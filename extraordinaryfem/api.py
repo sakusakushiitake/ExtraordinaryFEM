@@ -3,16 +3,21 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
+import math
 import os
+import re
 import secrets
 import socket
+import struct
 from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 import time
 import webbrowser
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -91,6 +96,104 @@ class Fillet(Strict):
     index:int
     radius:float=Field(gt=0)
 
+
+# Binary result streaming ------------------------------------------------------
+# mesh.bin layout (all little-endian, every section 4-byte aligned so a client
+# can create TypedArray views on the ArrayBuffer without copying):
+#   0  char[8]  magic  "EFEMMSH1"
+#   8  uint32   version (1)
+#  12  uint32   n_points
+#  16  uint32   n_triangles
+#  20  uint32   n_boundary
+#  24  uint32   boundary_cols (3: node a, node b, tag)
+#  28  uint32   reserved (0)
+#  32  float32  points[n_points*2]          (r0, z0, r1, z1, ...) in m
+#   .  int32    triangles[n_triangles*3]    node indices
+#   .  int32    material[n_triangles]
+#   .  int32    boundary[n_boundary*boundary_cols]
+MESH_MAGIC=b"EFEMMSH1"
+MESH_HEADER=struct.Struct("<8s6I")
+MESH_FORMAT="EFEMMSH1; header=32; points=f32x2; triangles=i32x3; material=i32; boundary=i32xcols; endian=little"
+FIELD_NAME=re.compile(r"[A-Za-z0-9_]{1,96}")
+REPORT_GLOB="ExtraordinaryFEM_technical_report_*.html"
+
+
+def mesh_binary(points,triangles,material,boundary):
+    """Pack the mesh datasets into the documented EFEMMSH1 byte layout."""
+    import numpy as np
+    points=np.asarray(points,dtype="<f4").reshape(-1,2)
+    triangles=np.asarray(triangles,dtype="<i4").reshape(-1,3)
+    material=np.asarray(material,dtype="<i4").reshape(-1)
+    boundary=np.asarray(boundary,dtype="<i4")
+    boundary=boundary.reshape(len(boundary),-1) if boundary.size else boundary.reshape(0,3)
+    if len(material)!=len(triangles):raise ValueError("Inconsistent mesh material array")
+    head=MESH_HEADER.pack(MESH_MAGIC,1,len(points),len(triangles),len(boundary),boundary.shape[1],0)
+    return b"".join((head,points.tobytes(),triangles.tobytes(),material.tobytes(),boundary.tobytes()))
+
+
+def read_mesh(file):
+    """Read only the mesh group of a result file (no node/cell/series data)."""
+    import h5py
+    with h5py.File(file,"r") as h:
+        if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+        group=h["mesh"]
+        arrays={k:group[k][:] for k in ("points","triangles","material","boundary")}
+    digest=hashlib.sha256(b"".join(a.tobytes() for a in arrays.values())).hexdigest()
+    return arrays,digest
+
+
+def read_field(file,location,name):
+    """Read a single node or cell dataset. Returns (float64 array, unit)."""
+    import h5py
+    import numpy as np
+    with h5py.File(file,"r") as h:
+        if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+        group=h.get(location)
+        item=group.get(name) if group is not None else None
+        if not isinstance(item,h5py.Dataset):raise KeyError("Unknown result field "+location+"/"+name)
+        data=np.asarray(item[:],dtype=np.float64).reshape(-1)
+        unit=item.attrs.get("unit","")
+    return data,unit.decode() if isinstance(unit,bytes) else str(unit)
+
+
+def read_series(file,names=None):
+    """Read the model and the series group (1D profiles, histories, spectra)."""
+    import h5py
+    with h5py.File(file,"r") as h:
+        if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+        model=Model.model_validate_json(h.attrs["model"]).model_dump(mode="json")
+        group=h["series"]
+        series={k:group[k][:].tolist() for k in group if names is None or k in names}
+    return model,series
+
+
+def report_file():
+    docs=Path(__file__).resolve().parents[1]/"docs"
+    files=sorted(docs.glob(REPORT_GLOB)) if docs.is_dir() else []
+    return files[-1] if files else None
+
+
+_report_cache={}
+_report_lock=Lock()
+def report_response():
+    """Serve the static technical report read-only with a hash-pinned CSP."""
+    file=report_file()
+    if file is None:raise HTTPException(404,"Technical report is not available")
+    stamp=file.stat().st_mtime_ns
+    with _report_lock:
+        cached=_report_cache.get(file)
+        if cached is None or cached[0]!=stamp:
+            data=file.read_bytes()
+            scripts=re.findall(rb"<script(?:\s[^>]*)?>(.*?)</script>",data,flags=re.S)
+            hashes=" ".join("'sha256-"+base64.b64encode(hashlib.sha256(s).digest()).decode()+"'" for s in scripts)
+            cached=_report_cache[file]=(stamp,data,hashes)
+    _,data,hashes=cached
+    policy=("default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; "
+            f"script-src {hashes or chr(39)+'none'+chr(39)}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    return Response(data,media_type="text/html; charset=utf-8",headers={
+        "Content-Security-Policy":policy,"X-EFEM-Report":file.name,
+        "Content-Disposition":f'inline; filename="{file.name}"'})
+
 def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     if not token or len(token)<24:raise ValueError("Use a random API token (24 characters minimum)")
     jobs=Jobs(root,workers,memory_mb,timeout)
@@ -115,7 +218,8 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         response.headers["Cache-Control"]="no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
-        response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+        # Endpoints with a stricter, document-specific policy (the static report) keep it.
+        response.headers.setdefault("Content-Security-Policy","default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
         return response
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["127.0.0.1","localhost","testserver"])
     @app.exception_handler(ValueError)
@@ -218,6 +322,45 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         if not file.is_file():raise HTTPException(404,"Missing case")
         result=Result.load(file)
         return result.summary() if summary else result.as_dict(fields.split(",") if fields else None)
+    def resultfile(key,case):
+        file=getfile(key,case)
+        if not file.is_file():raise HTTPException(404,"No field result for this job or case")
+        return file
+    @app.get("/v1/results/{key}/mesh.bin")
+    def mesh_stream(key:str,case:int|None=Query(None,ge=0,le=127)):
+        """Mesh only, as EFEMMSH1 binary (see MESH_FORMAT). No field data is read."""
+        arrays,digest=read_mesh(resultfile(key,case))
+        body=mesh_binary(**arrays)
+        return Response(body,media_type="application/octet-stream",headers={
+            "X-EFEM-Mesh-Format":MESH_FORMAT,"X-EFEM-Mesh-Hash":digest,
+            "X-EFEM-Nodes":str(len(arrays["points"])),"X-EFEM-Elements":str(len(arrays["triangles"]))})
+    @app.get("/v1/results/{key}/field/{location}/{name}.bin")
+    def field_stream(key:str,location:str,name:str,case:int|None=Query(None,ge=0,le=127)):
+        """One nodal or cell dataset as raw little-endian float32 values."""
+        import numpy as np
+        if location not in ("nodes","cells"):raise HTTPException(400,"Location must be nodes or cells")
+        if not FIELD_NAME.fullmatch(name):raise HTTPException(400,"Invalid field name")
+        file=resultfile(key,case)
+        try:data,unit=read_field(file,location,name)
+        except KeyError as ex:raise HTTPException(404,"Unknown result field") from ex
+        finite=data[np.isfinite(data)]
+        lo,hi=(float(finite.min()),float(finite.max())) if finite.size else (math.nan,math.nan)
+        return Response(data.astype("<f4").tobytes(),media_type="application/octet-stream",headers={
+            "X-EFEM-Count":str(len(data)),"X-EFEM-Dtype":"float32","X-EFEM-Location":location,
+            "X-EFEM-Min":repr(lo),"X-EFEM-Max":repr(hi),
+            # Units contain non-Latin-1 characters (m⁻³); RFC 3986 percent-encoded UTF-8.
+            "X-EFEM-Unit":quote(unit,safe="")})
+    @app.get("/v1/results/{key}/series")
+    def series_data(key:str,case:int|None=Query(None,ge=0,le=127),names:str|None=Query(None,max_length=8192)):
+        """Model and 1D series only (charts, wafer profiles, EEDF, RF waveforms)."""
+        wanted=None
+        if names:
+            wanted={n for n in names.split(",") if n}
+            if not all(FIELD_NAME.fullmatch(n) for n in wanted):raise HTTPException(400,"Invalid series name")
+        project,series=read_series(resultfile(key,case),wanted)
+        return {"project":project,"series":series}
+    @app.get("/v1/report")
+    def technical_report():return report_response()
     def microwave_response(key,case):
         file=getfile(key,case)
         if not file.is_file():raise HTTPException(404,"Choose a completed case")
@@ -282,6 +425,11 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         dest=file.with_suffix("."+fmt)
         if not dest.is_file():Result.load(file).export(dest)
         return FileResponse(dest,filename=dest.name)
+    # Browser navigation cannot attach the Bearer header, so the GUI link opens
+    # this read-only alias of /v1/report. It serves only the static public
+    # report from docs/ (no job data, no user input) under a strict CSP.
+    @app.get("/report",include_in_schema=False)
+    def report_page():return report_response()
     web=Path(__file__).with_name("web")
     if not web.exists():web=Path(__file__).resolve().parents[1]/"gui"/"dist"
     if web.exists():app.mount("/",StaticFiles(directory=web,html=True),name="workbench")

@@ -275,3 +275,36 @@ footer svg{height:13px;width:13px}
 .waveActions{padding:4px 0;flex-wrap:wrap;gap:12px}
 .waveActions label{display:flex;gap:5px;align-items:center;color:var(--muted);white-space:nowrap}
 .waveActions select,.waveActions button{font-size:12px}
+
+/* Phase 3A · layered cross-section: GPU (or CPU) field raster below a crisp 2D overlay */
+.plot canvas.fieldLayer{position:absolute;inset:0;pointer-events:none;cursor:default}
+.plot canvas.overlay{position:relative}
+.fieldLoading{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:11px;color:#dce9f8;background:#1f3046d9;padding:4px 10px;border-radius:5px;pointer-events:none;white-space:nowrap}
+
+/* Phase 3A · reliability status bar (deliberately no .green / .amber / .blue) */
+.app.withAssess{grid-template-rows:58px 27px minmax(0,1fr) 28px}
+.assessBar{display:flex;align-items:center;gap:5px;padding:0 18px;background:#f8fafd;border-bottom:1px solid #d4deec;font-size:11px;line-height:1;white-space:nowrap;overflow:hidden;min-width:0}
+.assessTitle{display:flex;align-items:center;gap:4px;font-weight:600;color:#4b6485;margin-right:3px}
+.assessTitle svg{width:13px;height:13px;stroke-width:2}
+.assessPill{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 7px;border-radius:10px;border:1px solid transparent;color:#3a506b;font-weight:500;flex:none;cursor:default}
+.assessPill i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.assessPill b{font-weight:700}
+.assessPass{background:#e6f6ef;color:#14705a;border-color:#bfe7d7}
+.assessWarn{background:#fff4e2;color:#9a5a0f;border-color:#f6dcb2}
+.assessFail{background:#fdecec;color:#b23434;border-color:#f3c7c7}
+.assessMuted{background:#eef2f7;color:#5f7189;border-color:#dce3ed}
+.assessSpacer{flex:1;min-width:4px}
+button.assessWarnings{height:19px;padding:0 8px;border-radius:10px;font-size:11px;gap:4px;border:1px solid}
+button.assessWarnings svg{width:12px;height:12px}
+button.assessWarnings:hover{filter:brightness(.97)}
+.reportLink{display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:var(--accent);font-weight:600;text-decoration:none}
+.reportLink svg{width:15px;height:15px}
+.reportLink:hover{text-decoration:underline}
+@media(max-height:800px){
+ .app.withAssess{grid-template-rows:50px 26px minmax(0,1fr) 25px}
+}
+@media(max-width:1180px){
+ .assessBar{padding:0 10px;gap:4px}
+ .assessPill{padding:0 5px}
+ .assessTitle{display:none}
+}

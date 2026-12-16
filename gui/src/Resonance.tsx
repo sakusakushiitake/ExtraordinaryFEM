@@ -29,8 +29,9 @@ export function Resonance({r}:{r:Result}){
    for(const x of values){low=Math.min(low,x);high=Math.max(high,x)}
    const transform=(x:number)=>high>low?(x-low)/(high-low):.5
    let right=0,top=-Infinity,bottom=Infinity
-   for(const face of r.mesh.boundary)for(const j of face.slice(0,2)){
-      const [x,y]=r.mesh.points[j]
+   const {boundary,bcols,xy}=r.mesh
+   for(let k=0;k+1<boundary.length;k+=bcols)for(const j of [boundary[k],boundary[k+1]]){
+      const x=xy[2*j],y=xy[2*j+1]
       right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y)
    }
    return {values,low,high,transform,extent:[right,bottom,top]}
@@ -61,9 +62,11 @@ export function Resonance({r}:{r:Result}){
      }
      ctx.strokeStyle="#9eb1c8";ctx.lineWidth=1.1
      ctx.beginPath()
-     for(const [a,b] of r.mesh.boundary){
-       ctx.moveTo(x(r.mesh.points[a][0],w),y(r.mesh.points[a][1],h))
-       ctx.lineTo(x(r.mesh.points[b][0],w),y(r.mesh.points[b][1],h))
+     const {boundary,bcols,xy}=r.mesh
+     for(let k=0;k+1<boundary.length;k+=bcols){
+       const a=boundary[k],b=boundary[k+1]
+       ctx.moveTo(x(xy[2*a],w),y(xy[2*a+1],h))
+       ctx.lineTo(x(xy[2*b],w),y(xy[2*b+1],h))
      }
      ctx.stroke();ctx.lineCap="round";ctx.lineWidth=3.4
      values.forEach((value,i)=>{

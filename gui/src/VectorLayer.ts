@@ -1,12 +1,14 @@
-import type {Result,Point} from "./types"
+import {hasNode,hasCell,type Result,type Point} from "./types"
 
-type Field={id:string,title:string,r:number[],z:number[],gas:boolean,nodal:boolean}
+// A vector choice names its two components; the arrays are fetched on demand.
+export type VectorChoice={id:string,title:string,r:string,z:string,gas:boolean,nodal:boolean,location:"nodes"|"cells"}
+type Field={r:ArrayLike<number>,z:ArrayLike<number>,gas:boolean,nodal:boolean}
 export function vectorChoices(res:Result|null){
- const choices:Field[]=[]
+ const choices:VectorChoice[]=[]
  if(!res)return choices
  function add(title:string,r:string,z:string,gas=false){
-  const nodal=!!res!.nodes[r],data=nodal?res!.nodes:res!.cells
-  if(data[r]&&data[z])choices.push({id:r,title,r:data[r],z:data[z],gas,nodal})
+  const nodal=hasNode(res,r),has=nodal?hasNode:hasCell
+  if(has(res,r)&&has(res,z))choices.push({id:r,title,r,z,gas,nodal,location:nodal?"nodes":"cells"})
  }
  add("電力流","Poynting_r","Poynting_z")
  add("Ar⁺ 速度","Ar_plus_ur","Ar_plus_uz",true)
@@ -22,6 +24,10 @@ export function vectorChoices(res:Result|null){
  add("外側電場 · 実部","Er_outer_re","Ez_outer_re")
  add("バイアス電場 · 実部","bias_Er_re","bias_Ez_re",true)
  return choices
+}
+export function vectorData(res:Result,choice:VectorChoice):Field|undefined{
+ const r=res[choice.location][choice.r],z=res[choice.location][choice.z]
+ return r&&z?{r,z,gas:choice.gas,nodal:choice.nodal}:undefined
 }
 // Re-sample in viewport coordinates so a refined mesh does not crowd
 // arrow glyphs. Never integrate across an empty or masked grid square.
@@ -39,11 +45,11 @@ export class VectorLayer{
   this.dy=new Float64Array(this.dx.length)
   this.valid=new Uint8Array(this.dx.length)
  }
- triangle(screen:number[][],ids:number[],e:number,material:number,sign:number){
+ // sx, sy: node positions in device pixels for the current mirror sign.
+ triangle(sx:ArrayLike<number>,sy:ArrayLike<number>,a:number,b:number,d:number,e:number,material:number,sign:number){
   const f=this.field
   if(f.gas&&material!==0)return
-  const [a,b,d]=ids
-  const [ax,ay]=screen[a],[bx,by]=screen[b],[cx,cy]=screen[d]
+  const ax=sx[a],ay=sy[a],bx=sx[b],by=sy[b],cx=sx[d],cy=sy[d]
   const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy)
   const p=this.ratio*this.step
   const x1=Math.max(0,Math.ceil(Math.min(ax,bx,cx)/p)),x2=Math.min(this.nx-1,Math.floor(Math.max(ax,bx,cx)/p))

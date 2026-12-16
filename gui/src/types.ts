@@ -6,9 +6,21 @@ export type Config={schema_version:1,name:string,parameters:Record<string,any>,g
 type Numbers=Record<string,number>
 type Data=Record<string,number[]>
 type Labels=Record<string,string>
-export type Mesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
-export type Warning={code:string,message:string}
-export type Result={power_ledger?:Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Mesh,project:Config,nodes:Data,cells:Data,stats:Numbers,warnings:Warning[],metadata:Record<string,any>,series:Data,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels}}
+// Compact mesh shared by the binary result stream (mesh.bin) and the JSON mesh preview.
+// xy holds interleaved (r, z) node coordinates; tri, material and boundary are flat.
+export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}
+export type Mesh={xy:Float32Array,tri:Uint32Array,material:Int32Array,boundary:Int32Array,bcols:number,nodes:number,elements:number,quality:Numbers,hash:string,bounds:Bounds}
+export type JsonMesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
+export type Warning={code:string,message:string,category?:string}
+export type Assessment={numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,experimentally_validated:boolean,design_eligible:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
+export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
+export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
+type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
+// GET /v1/results/{id}?summary=true · small and available before any array is fetched.
+export type Summary={assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels}}
+// nodes / cells hold only the arrays fetched so far (see fields for what exists).
+export type FieldData=Record<string,Float32Array|number[]>
+export type Result=Omit<Summary,"mesh">&{id:string,case?:number,mesh:Mesh,project:Config,series:Data,nodes:FieldData,cells:FieldData}
 export type Job={id:string,state:string,kind:string,elapsed:number,created:number,checkpoint:boolean,peak_rss_bytes:number,error?:{message:string},progress?:{case:number,cases:number,iteration:number,metrics:Numbers}}
 export type StudyCase={scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
 export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean}
@@ -44,7 +56,7 @@ export const finalStates=["completed","cancelled","failed","memory_limit","timeo
 export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}
 const token=new URLSearchParams(location.hash.slice(1)).get("token")||sessionStorage.getItem("efem-local")||""
 if(token){sessionStorage.setItem("efem-local",token);history.replaceState({},document.title,location.pathname)}
-async function request(path:string,body?:unknown){
+export async function request(path:string,body?:unknown){
  const binary=body instanceof ArrayBuffer
  const response=await fetch("/v1/"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,"Content-Type":binary?"application/octet-stream":"application/json"},body:body===undefined?undefined:binary?body:JSON.stringify(body)})
  if(!response.ok){
@@ -62,35 +74,68 @@ export async function download(key:string,format:string,which?:number){
  const resp=await request("results/"+key+"/download?fmt="+format+(which==null?"":"&case="+which))
  save((which==null?"result":"case-"+which)+"."+format,await resp.blob())
 }
-export function bounds(mesh:Mesh){
+export function bounds(mesh:Mesh){return mesh.bounds}
+function extent(xy:ArrayLike<number>):Bounds{
  let xmin=0,xmax=0,zmin=0,zmax=0
- for(const [x,y] of mesh.points){xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);zmin=Math.min(y,zmin);zmax=Math.max(y,zmax)}
+ for(let i=0;i<xy.length;i+=2){const x=xy[i],y=xy[i+1];if(x<xmin)xmin=x;if(x>xmax)xmax=x;if(y<zmin)zmin=y;if(y>zmax)zmax=y}
  return {xmin,xmax,zmin,zmax}
 }
+export function meshFromJson(m:JsonMesh):Mesh{
+ const xy=new Float32Array(m.points.length*2),tri=new Uint32Array(m.triangles.length*3)
+ m.points.forEach(([r,z],i)=>{xy[2*i]=r;xy[2*i+1]=z})
+ m.triangles.forEach(([a,b,c],i)=>{tri[3*i]=a;tri[3*i+1]=b;tri[3*i+2]=c})
+ const bcols=m.boundary[0]?.length||3,boundary=new Int32Array(m.boundary.length*bcols)
+ m.boundary.forEach((row,i)=>row.forEach((v,k)=>boundary[i*bcols+k]=v))
+ return {xy,tri,material:Int32Array.from(m.material),boundary,bcols,nodes:m.points.length,elements:m.triangles.length,quality:m.quality,hash:m.hash,bounds:extent(xy)}
+}
+// EFEMMSH1 layout, see extraordinaryfem/api.py: 32 byte header, then f32 points,
+// i32 triangles, i32 material, i32 boundary. All sections are 4-byte aligned.
+export function meshFromBinary(buffer:ArrayBuffer,quality:Numbers,hash:string):Mesh{
+ const head=new DataView(buffer,0,32)
+ const magic=new TextDecoder().decode(new Uint8Array(buffer,0,8))
+ if(magic!=="EFEMMSH1"||head.getUint32(8,true)!==1)throw new Error("メッシュ形式が不正です")
+ const n=head.getUint32(12,true),m=head.getUint32(16,true),b=head.getUint32(20,true),bcols=head.getUint32(24,true)||3
+ let at=32
+ const xy=new Float32Array(buffer,at,2*n);at+=8*n
+ const tri=new Uint32Array(buffer,at,3*m);at+=12*m
+ const material=new Int32Array(buffer,at,m);at+=4*m
+ const boundary=new Int32Array(buffer,at,b*bcols);at+=4*b*bcols
+ if(at!==buffer.byteLength)throw new Error("メッシュのデータ長が一致しません")
+ return {xy,tri,material,boundary,bcols,nodes:n,elements:m,quality,hash,bounds:extent(xy)}
+}
+export const emptyMesh:Mesh={xy:new Float32Array(0),tri:new Uint32Array(0),material:new Int32Array(0),boundary:new Int32Array(0),bcols:3,nodes:0,elements:0,quality:{},hash:"",bounds:{xmin:0,xmax:0,zmin:0,zmax:0}}
+export const hasNode=(res:{fields:Summary["fields"]}|null|undefined,key:string)=>!!res&&Object.hasOwn(res.fields.nodes,key)
+export const hasCell=(res:{fields:Summary["fields"]}|null|undefined,key:string)=>!!res&&Object.hasOwn(res.fields.cells,key)
+export const hasField=(res:{fields:Summary["fields"]}|null|undefined,key:string)=>hasNode(res,key)||hasCell(res,key)
+// Cell values win only when no nodal field has the same name (q_mw is always the cell average).
+export const fieldLocation=(res:{fields:Summary["fields"]}|null|undefined,key:string):"nodes"|"cells"|undefined=>
+ hasCell(res,key)&&(!hasNode(res,key)||key==="q_mw")?"cells":hasNode(res,key)?"nodes":undefined
 export const colors=[[17,26,73],[29,53,149],[33,96,204],[18,155,218],[25,197,195],[93,221,148],[198,234,84],[255,215,74],[255,123,50],[232,58,48]]
 export function rgb(t:number){
  const a=Math.max(0,Math.min(1,t))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(a))
  return colors[i].map((v,k)=>Math.round(v+(colors[i+1][k]-v)*(a-i)))
 }
-export function gasOnly(field:string,res:Result|null){return (field==='potential'&&!!res?.nodes.ne)||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
+export function gasOnly(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
 export function range(res:Result|null,key:string,log:boolean){
- const cell=!!res?.cells[key]&&(!res?.nodes[key]||key==="q_mw")
- const values=res?(cell?res.cells:res.nodes)[key]:undefined
+ const location=fieldLocation(res,key),cell=location==="cells"
+ const values=res&&location?res[location][key]:undefined
  let min=Infinity,max=-Infinity,minPositive=Infinity
  const gas=gasOnly(key,res)
  let mask:Uint8Array|undefined
- if(values&&res&&gas&&!cell){
+ const mesh=res?.mesh
+ if(values&&mesh&&gas&&!cell){
   mask=new Uint8Array(values.length)
-  for(let i=0;i<res.mesh.material.length;i++){
-   if(!res.mesh.material[i])for(const node of res.mesh.triangles[i])mask[node]=1
+  for(let i=0;i<mesh.elements;i++){
+   if(!mesh.material[i]){mask[mesh.tri[3*i]]=1;mask[mesh.tri[3*i+1]]=1;mask[mesh.tri[3*i+2]]=1}
   }
  }
- if(values&&res)for(let i=0;i<values.length;i++){
-  if(gas&&(cell?res.mesh.material[i]!==0:!mask?.[i]))continue
+ if(values&&mesh)for(let i=0;i<values.length;i++){
+  if(gas&&(cell?mesh.material[i]!==0:!mask?.[i]))continue
   const v=values[i]
   if(!Number.isFinite(v))continue
-  min=Math.min(min,v);max=Math.max(max,v)
-  if(v>0)minPositive=Math.min(minPositive,v)
+  if(v<min)min=v
+  if(v>max)max=v
+  if(v>0&&v<minPositive)minPositive=v
  }
  if(log&&min>=0&&minPositive<max)min=minPositive
  if(!Number.isFinite(min))min=0
@@ -99,5 +144,5 @@ export function range(res:Result|null,key:string,log:boolean){
  const useLog=log&&min>0
  if(useLog)min=Math.max(min,max*1e-6)
  const a=useLog?Math.log(min):min,b=useLog?Math.log(max):max
- return {cell,gas,values,min,max,log:useLog,unit:res?.fields[cell?"cells":"nodes"][key]||"",scale:(v:number)=>useLog?(Math.log(Math.max(min,v))-a)/(b-a):(v-min)/(max-min)}
+ return {cell,gas,values,available:!!location,min,max,log:useLog,unit:location&&res?res.fields[location][key]||"":"",scale:(v:number)=>useLog?(Math.log(Math.max(min,v))-a)/(b-a):(v-min)/(max-min)}
 }
