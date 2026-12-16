@@ -1,4 +1,5 @@
 #include "residual.hpp"
+#include "moment_cache.hpp"
 #include "harmonics.hpp"
 #include "mechanism.hpp"
 #include "mixture.hpp"
@@ -426,7 +427,81 @@ struct Plasma {
     std::vector<Factor> kine;
     Rates::Stencil standard;
     std::vector<Rates::Stencil> stencils;
+    moment::Provider* provider=nullptr;
+    moment::View view;
+    std::vector<Vec> requests;
+    std::vector<moment::Position> positions;
+    Vec frozen_T;
+    std::vector<Coeff> frozen_coeff;
+    struct alignas(64) Counts {size_t calls=0; double seconds=0.;};
+    mutable std::vector<Counts> lookups;
+    struct Layout {
+        Int fields;
+        std::map<std::string,int> columns;
+        std::array<std::vector<std::pair<std::string,int>>,3> costs;
+        void init(const moment::FrozenRateView& v){
+            columns=v.columns;
+            for(auto k:{"Ar_ion","N2_ion","N_ion","Ar_mt","N2_mt","N_mt","Ar_elastic","N2_elastic","N_elastic",
+                      "N2_vibration_loss","N2_superelastic_loss","N2_rotation_loss","Ar_meta","N2_diss","N2_di",
+                      "N2_A","N2_B","N2_C","ac_collision_N","ac_inertia","mobility_N","diffusion_N","field_td","ei_momentum_N"}){
+                auto it=v.columns.find(k);
+                if(it==v.columns.end())require(std::string(k)=="N2_superelastic_loss","Missing cache column "+std::string(k));
+                fields.push_back(it==v.columns.end()?-1:it->second);
+            }
+            for(auto& [k,i]:v.columns)if(k.ends_with("_loss")){
+                int j=0;
+                for(std::string gas:{"Ar_","N2_","N_"}){
+                    if(k.starts_with(gas) && k!=gas+"loss")costs[j].emplace_back(k.substr(0,k.size()-5),i);
+                    ++j;
+                }
+            }
+        }
+    } layout;
+    void publish(){
+        positions.clear();
+        view.reset();
+        view=provider->prepare(requests);
+        require(view && view->branch==0,"Invalid or ambiguous rate view");
+        if(layout.fields.empty())layout.init(*view);
+        else require(view->columns==layout.columns,"Changed rate layout");
+        for(auto& row:requests)positions.push_back(view->locate(std::span(row).first(5)));
+        // Materialize repeated base-state queries outside Newton. The
+        // evaluation path itself has no last-query cache.
+        frozen_T=u.Te;
+        frozen_coeff.resize(n);
+        for(int i=0;i<n;++i)frozen_coeff[i]=cached(i,frozen_T[i]);
+    }
+    Coeff cached(int i,double t)const{
+        Stopwatch timer;
+        moment::Sample y(positions[i],t);
+        auto col=[&](int j){
+            int k=layout.fields[j];
+            return k<0?0.:y.get(k,false,!view->linear[k]);
+        };
+        Coeff c;
+        for(int s=0;s<3;++s){
+            c.ion[s]=col(s);c.mt[s]=col(3+s);c.elastic[s]=col(6+s);
+            for(auto& item:layout.costs[s])c.loss[s]+=y.get(item.second);
+        }
+        c.vibr=col(9);c.super=col(10);c.rot=col(11);c.meta=col(12);c.diss=col(13);c.di=col(14);
+        c.exc_A=col(15);c.exc_B=col(16);c.exc_C=col(17);
+        // The fluid closure interpolates the real and reactive parts
+        // of the inverse complex mobility (collision rate and inertia).
+        c.ac=col(18);c.inertia=col(19);
+        c.muN=col(20);c.DN=col(21);c.field=col(22);c.ei=col(23);
+        c.step=get(p,"rx_Ar_step",6.8e-15)*std::pow(t,.67)*std::exp(-4.20/t);
+        auto& count=lookups[omp_get_thread_num()];
+        ++count.calls;count.seconds+=timer.lap();
+        return c;
+    }
     Coeff local_rates(int i,double t) const{
+        if(provider){
+            if(t==frozen_T[i]){
+                ++lookups[omp_get_thread_num()].calls;
+                return frozen_coeff[i];
+            }
+            return cached(i,t);
+        }
         auto k=rates(t,stencils.empty()?standard:stencils[i]);
         if(!kine.empty()){
             const auto& a=kine[i];
@@ -554,7 +629,20 @@ struct Plasma {
             Ar[i]=std::max(0.,(1-x)*count-occupiedAr);
             N2[i]=std::max(0.,x*count-occupiedN2);
             if(vib.active)vib.update(i,u.ev[i],Ar[i],N2[i],u.N[i],u.Tg[i],cex);
-            if(!stencils.empty())stencils[i]=rates.stencil(Ar[i],N2[i],u.N[i],u.Tg[i],ne[i]/neutral[i],vib.active?u.ev[i]:0.);
+            if(provider){
+                double nit=N2[i]+.5*u.N[i];
+                bool local=rates.local;
+                double temp=local?u.Tg[i]:Tin;
+                double y=local?nit/(Ar[i]+nit):fraction;
+                double d=local && nit>0?.5*u.N[i]/nit:0.;
+                double x=get(p,"cache_coulomb")?ne[i]/neutral[i]:0.;
+                double ev=vib.active?u.ev[i]:0.;
+                requests[i]={temp,y,d,x,ev,.6*T*.998,1.45*T*1.002};
+            }else if(!stencils.empty())stencils[i]=rates.stencil(Ar[i],N2[i],u.N[i],u.Tg[i],ne[i]/neutral[i],vib.active?u.ev[i]:0.);
+        }
+        if(provider)publish();
+        for(int i=0;i<n;++i){
+            double T=u.Te[i];
             auto k=local_rates(i,T);
             nu[i]=Ar[i]*k.mt[0]+N2[i]*k.mt[1]+u.N[i]*k.mt[2]+neutral[i]*k.ei;
             if(get(p,"collision_frequency")>0)nu[i]=get(p,"collision_frequency");
@@ -795,7 +883,19 @@ struct Plasma {
         v["ion_pressure_work"]=q*sum(ion_work);
     }
     // Frozen-density energy balance with a positive-Jacobian Picard-Newton step.
+    struct OutsideView {};
     Vec energy(bool final=false,bool ledger_only=false){
+        if(!provider)return energy_attempt(final,ledger_only);
+        for(int retries=0;;++retries){
+            try{return energy_attempt(final,ledger_only);}
+            catch(const OutsideView&){
+                require(retries<12,"needs_refinement: electron temperature trust region exhausted");
+                ++v["rejected_steps"];
+                publish(); // restart from unchanged u.Te, before entering OpenMP
+            }
+        }
+    }
+    Vec energy_attempt(bool final,bool ledger_only){
         energy_inexact=false;
         double residual=get(v,"residual",1.);
         double eta=2.e-6;
@@ -817,6 +917,18 @@ struct Plasma {
         // nonlinear residual. Never take a fifteenth linear solve.
         for(int it=0;it<=14;++it){
             Stopwatch clock;
+            if(provider){
+                bool missing=false;
+                for(int i=0;i<n;++i)for(auto vertex:positions[i]){
+                    if(T[i]-T[i]*.002<vertex.curve->T.front() || T[i]+T[i]*.002>vertex.curve->T.back()){
+                        if(!it)throw std::domain_error("needs_refinement: initial state outside accessible energy branch");
+                        requests[i][5]=std::min(requests[i][5],vib.active?std::max(.05987,.35*T[i]):.998*T[i]);
+                        requests[i][6]=std::max(requests[i][6],1.002*T[i]);
+                        missing=true;
+                    }
+                }
+                if(missing)throw OutsideView{};
+            }
             #pragma omp parallel for schedule(static) if(n>=1024)
             for(int i=0;i<n;++i){
                 double t=T[i],dh=t*.002;
@@ -866,6 +978,21 @@ struct Plasma {
             double err=0;
             for(int i=0;i<n;++i){
                 double t=std::clamp(next[i],std::max(.06,.6*T[i]),std::min(24.,T[i]*1.45));
+                if(provider && vib.active){
+                    // If the requested lower halo is below the zero-field
+                    // equilibrium, reject inadmissible Newton steps. Never
+                    // replace a queried temperature by an endpoint rate.
+                    for(auto vertex:positions[i]){
+                        double first=vertex.curve->T.front();
+                        if(first>requests[i][5] && .998*t<first){
+                            ++v["cold_step_backtracks"];
+                            while(t<T[i] && t-.002*t<first){
+                                double mid=std::midpoint(t,T[i]);
+                                t=mid==t?T[i]:mid;
+                            }
+                        }
+                    }
+                }
                 err=std::max(err,std::abs(t/T[i]-1));T[i]=t;
             }
             update=err;
@@ -1366,24 +1493,34 @@ struct Plasma {
     // the final grid. Accumulate population weights once per gas/table row,
     // rather than interpolating every channel inside the nonlinear loop.
     void account(){
+        // The interpolated channel costs are nonlinear in the weights.
+        // Integrate those same costs directly, independently of the loss sum.
+        std::map<std::string,double> integrated;
         std::array<Vec,3> occupation;
         for(auto& z:occupation)z.resize(rates.table.size());
         double step=0.,recomb=0.,elastic_W=0.,threshold=0.;
         for(int i=0;i<n;++i){
             const auto& z=stencils.empty()?standard:stencils[i];
-            double t=u.Te[i],Te=std::clamp(t,rates.T.front(),rates.T.back());
-            size_t j=std::min(rates.T.size()-1,size_t(std::upper_bound(rates.T.begin(),rates.T.end(),Te)-rates.T.begin()));
-            double w=(Te-rates.T[j-1])/(rates.T[j]-rates.T[j-1]);
+            double t=u.Te[i];
             double amount=q*ne[i]*g.vol[i];
             std::array<double,3> targets={Ar[i],N2[i],u.N[i]};
             double multiplier=kine.empty()?1.:kine[i].loss;
-            for(int u=0;u<z.n;++u){
-                size_t index=j+z.row[u]*rates.T.size();
-                double weight=z.weight[u]*amount*multiplier;
-                for(int s=0;s<3;++s){
-                    double a=weight*targets[s];
-                    occupation[s][index-1]+=a*(1.-w);
-                    occupation[s][index]+=a*w;
+            if(provider){
+                moment::Sample sample(positions[i],t);
+                for(int s=0;s<3;++s)for(auto& [key,column]:layout.costs[s])
+                    integrated[key]+=amount*targets[s]*sample.get(column);
+            }else{
+                double Te=std::clamp(t,rates.T.front(),rates.T.back());
+                size_t j=std::min(rates.T.size()-1,size_t(std::upper_bound(rates.T.begin(),rates.T.end(),Te)-rates.T.begin()));
+                double w=(Te-rates.T[j-1])/(rates.T[j]-rates.T[j-1]);
+                for(int u=0;u<z.n;++u){
+                    size_t index=j+z.row[u]*rates.T.size();
+                    double weight=z.weight[u]*amount*multiplier;
+                    for(int s=0;s<3;++s){
+                        double a=weight*targets[s];
+                        occupation[s][index-1]+=a*(1.-w);
+                        occupation[s][index]+=a*w;
+                    }
                 }
             }
             auto k=local_rates(i,t);
@@ -1401,6 +1538,10 @@ struct Plasma {
         v["cost_elastic_W"]=elastic_W;
         v["cost_network_W"]=q*dot(rx.energy,g.vol);
         if(!kine.empty())v["cost_mc_threshold_W"]=threshold;
+        for(auto& [key,value]:integrated){
+            v["cost_"+key+"_W"]=value;
+            sum+=value;
+        }
         for(auto [key,entry]:rates.ledger){
             double value=dot(occupation[entry.first],*entry.second);
             v["cost_"+key+"_W"]=value;
@@ -1582,11 +1723,19 @@ struct Plasma {
     }
 };
 } // namespace
-Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,Progress callback,StageCache* cache){
+Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,Progress callback,StageCache* cache,moment::Provider* provider){
     using Clock=std::chrono::steady_clock;
     auto t=Clock::now();
     if(get(p,"glow_lfa"))return glow(m,p,r,init,callback);
     Plasma a(m,p,mat,r,init,cache);
+    if(provider){
+        require(a.kine.empty(),"Hybrid MCC does not use a frozen rate view");
+        a.provider=provider;
+        a.lookups.resize(omp_get_max_threads());
+        a.requests.resize(a.n);
+        a.rates.local=get(p,"cache_local")!=0;
+        a.stencils.resize(a.n);
+    }
     int limit=(int)get(p,"max_iterations",120);
     int it=0;
     double relax=get(p,"relaxation",.35);
@@ -1708,6 +1857,10 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     o.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-t).count();
     if(a.pattern)for(auto& [k,x]:a.pattern->info())o.stats["wave_"+k]=x;
     if(a.wave)o.stats["seconds_wave_factor"]=a.wave->a.factor_seconds;
+    if(provider)for(auto& item:a.lookups){
+        o.stats["interpolation_hits"]+=item.calls;
+        o.stats["seconds_lookup"]+=item.seconds;
+    }
     o.stats["anderson_calls"]=accel.calls;
     o.stats["anderson_resets"]=accel.resets;
     o.stats["anderson_rejected"]=accel.rejected;

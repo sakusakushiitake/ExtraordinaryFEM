@@ -133,7 +133,14 @@ class Project:
                 meta.update(chemistry=becker.metadata(),eedf="tabulated eight-term Boltzmann moments",
                             experimentally_validated=False)
             else:
-                if shared is None:
+                if p.rate_cache=="adaptive":
+                    from .local_rates import plasma_provider
+                    if shared is None:rates,u,f=plasma_provider(model)
+                    else:
+                        if "rates" not in shared:shared["rates"]=plasma_provider(model)
+                        rates,u,f=shared["rates"]
+                    meta.update(rate_cache="adaptive",moment_model_key=f.model_key)
+                elif shared is None:
                     rates,u,f=chemistry.for_model(model)
                 else:
                     # A solve-local table. Only geometry, mesh and numerical
@@ -160,6 +167,21 @@ class Project:
                 for key in ("electron_mu","electron_D"):
                     rates[key]=np.interp(np.maximum(rates["field"],minimum),rates["field"],rates[key])
                 warnings.append("dc_floor")
+            seed_stats=None
+            if (p.rate_cache=="adaptive" and p.vibration_model=="transport" and initial is None
+                    and not resume and p.max_iterations>=120):
+                # Strong superelastic heating can make an ignition trial
+                # inaccessible. Continue from v=0 on the very same mesh.
+                seed=Project(model).set_parameters(vibration_model="off",
+                       tolerance=max(.005,p.tolerance),max_iterations=p.max_iterations//3)
+                start_state=seed._single(mesh_override=mesh,progress=progress)
+                seed_stats=start_state.stats
+                native["max_iterations"]-=int(seed_stats["iterations"])
+                meta["vibration_start"]={"iterations":int(seed_stats["iterations"]),
+                        "converged":start_state.convergence["converged"],
+                        "seconds":start_state.metadata["total_seconds"]}
+                if start_state.convergence["converged"] and not start_state.convergence.get("extinct"):
+                    initial=start_state
             if isinstance(initial,Result):
                 if initial.model.geometry!=model.geometry:
                     raise ValueError("Continuation requires the same geometry")
@@ -207,10 +229,24 @@ class Project:
                     # Use the QR corrector's effective damping from the first
                     # smoothing step on an already converged coarse seed.
                     native["relaxation"]=max(p.relaxation,min(.30,2*p.relaxation))
-                raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None,cache)
+                if p.rate_cache=="adaptive":
+                    raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None,cache,f.prepare)
+                    f.finish(raw,kernel)
+                    if seed_stats:
+                        for k in ("iterations","core_seconds","direct_solves","interpolation_hits","rejected_steps",
+                                  "refinement_requests","evictions","branch_conflicts","reconstruction_solves",
+                                  "seconds_direct","seconds_lookup","seconds_reconstruction"):
+                            raw["stats"][k]=raw["stats"].get(k,0)+seed_stats.get(k,0)
+                        for k in ("moment_cache_peak_bytes","transport_scratch_peak_bytes","index_peak_bytes",
+                                  "reconstruction_peak_bytes"):
+                            raw["stats"][k]=max(raw["stats"][k],seed_stats.get(k,0))
+                    meta["moment_spots"]=getattr(f,"diagnostics",[])
+                    meta["moment_digest"]=f.fingerprint()
+                    meta["moment_publications"]=f.publications.hexdigest()
+                else:raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None,cache)
             if p.mode in ("swp","icp"):
                 raw["stats"]["critical_density"]=chemistry.ME*chemistry.EPS0*(2*np.pi*p.microwave_frequency/chemistry.EV)**2
-            if p.mode not in ("pic","rf_fluid") and "Te" in raw["nodes"]:
+            if p.rate_cache=="off" and p.mode not in ("pic","rf_fluid") and "Te" in raw["nodes"]:
                 te=raw["nodes"]["Te"][kernel.gas_nodes]
                 self._eedf(raw,te,kernel,rates,u,f)
             if raw["stats"].get("sheath_width",0)>model.geometry.gap:warnings.append("overlap")

@@ -70,6 +70,7 @@ WARNINGS={
     "eigen_convergence":"固有値が未収束です。探索周波数を変更してください。",
     "charge_residual":"電流連続・Poisson・イオン輸送方程式のいずれかに1%を超える局所残差があります。",
     "em_balance":"電磁場の電力収支誤差が 0.5% を超えています。",
+    "rate_cache_accuracy":"電子輸送モーメントの直接照合または再構築精度が基準外です。",
     "rate_grid":"局所ガス状態が反応係数表の範囲外です。端点値を使用しました。rate_grid_outside と温度・組成・解離率の設定を確認してください。",
     "mode_conversion":"戻り電力に別の伝搬モードが含まれます。次数別の電力と遮断周波数を確認してください。",
     "port_non_tem":"ポートに高次モード成分があります。給電路を延長して再評価してください。",
@@ -128,7 +129,7 @@ WARNINGS={
 WARNING_GROUPS = {
     "numerical_invalid": frozenset("""
         not_converged post_finish_check_failed mesh_unconverged power_ledger em_balance
-        charge_residual rate_range rate_grid ionization_range mesh_transmissibility
+        charge_residual rate_range rate_grid rate_cache_accuracy ionization_range mesh_transmissibility
         mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
         weak_ionization hybrid_invalid hybrid_iteration ion_missing longitudinal_resolution
         wave_nonlinear wave_budget sheath_iteration eigen_convergence dc_range dc_step

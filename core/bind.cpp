@@ -8,6 +8,7 @@
 #include "submesh.hpp"
 #include "coulomb.hpp"
 #include "rate_moments.hpp"
+#include "moment_cache.hpp"
 #include "harmonics.hpp"
 #include "transport.hpp"
 #include "kinetic.hpp"
@@ -219,6 +220,57 @@ PYBIND11_MODULE(_core, m){
         }
         return py::make_tuple(out,field,log_lambda);
     });
+    namespace mc=ef::moment;
+    py::class_<mc::Curve,std::shared_ptr<mc::Curve>>(m,"MomentCurve")
+        .def(py::init<Vec,int,Vec>())
+        .def_property_readonly("bytes",&mc::Curve::bytes)
+        .def_readonly("knots",&mc::Curve::T)
+        .def("row",[](const mc::Curve& c,size_t i){
+            require(i<c.T.size(),"Invalid knot");
+            return Vec(c.values.begin()+i*c.width,c.values.begin()+(i+1)*c.width);
+        });
+    m.def("moment_requests",[](const mc::Axes& axes,const std::vector<Vec>& requests){
+        mc::validate_axes(axes);
+        std::map<Vec,std::pair<double,double>> result;
+        for(auto& x:requests){
+            size_t n=axes.size();
+            require(x.size()==n+2 && x[n]>0. && x[n+1]>=x[n],"Invalid request");
+            mc::simplex(axes,std::span(x).first(n),[&](const Vec& key,double){
+                auto& [lo,hi]=result.try_emplace(key,x[n],x[n+1]).first->second;
+                lo=std::min(lo,x[n]);hi=std::max(hi,x[n+1]);
+            });
+        }
+        std::vector<Vec> out;
+        for(auto& [key,bounds]:result){
+            auto& x=out.emplace_back(key);
+            x.push_back(bounds.first);x.push_back(bounds.second);
+        }
+        return out;
+    });
+    py::class_<mc::FrozenRateView,mc::View>(m,"FrozenRateView")
+        .def(py::init([](const mc::Axes& axes,const std::vector<Vec>& vertices,
+                const std::vector<std::shared_ptr<mc::Curve>>& curves,const std::vector<std::string>& keys,
+                const Int& linear,int branch){
+            require(vertices.size()==curves.size(),"Mismatched curve count");
+            mc::Curves rows;
+            for(size_t i=0;i<curves.size();++i)rows.emplace(vertices[i],curves[i]);
+            return std::make_shared<mc::FrozenRateView>(axes,std::move(rows),keys,linear,branch);
+        }))
+        .def("evaluate",&mc::FrozenRateView::evaluate)
+        .def_readonly("bytes",&mc::FrozenRateView::bytes)
+        .def("weights",[](const mc::FrozenRateView& view,const Vec& q,double t){
+            auto pos=view.locate(q);
+            mc::Sample sample(pos,t);
+            std::vector<std::tuple<Vec,size_t,double>> result;
+            int i=0;
+            mc::simplex(view.axes,q,[&](const Vec& key,double w){
+                auto& c=sample.cells[i++];
+                auto j=c.index/c.curve->width;
+                if(c.t<1.)result.emplace_back(key,j,w*(1.-c.t));
+                if(c.t>0.)result.emplace_back(key,j+1,w*c.t);
+            });
+            return result;
+        });
     py::class_<MomentChannels>(m,"MomentChannels")
         .def(py::init<std::vector<Vec>,Vec,Int>());
     py::class_<MomentRecord>(m,"MomentRecord")
@@ -270,7 +322,12 @@ PYBIND11_MODULE(_core, m){
             return result(out);
         })
         .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,
-                              const Fields& rates,const Fields& init,py::object callback,StageCache* cache){
+                              const Fields& rates,const Fields& init,py::object callback,StageCache* cache,py::object prepare){
+            moment::Provider provider;
+            if(!prepare.is_none())provider.prepare=[&](const std::vector<Vec>& requests){
+                py::gil_scoped_acquire lock;
+                return prepare(requests).cast<moment::View>();
+            };
             Output out;
             Progress cb;
             if(!callback.is_none()) cb=[&](int i,const Values& v,const Fields *state) {
@@ -284,10 +341,10 @@ PYBIND11_MODULE(_core, m){
                     lock=std::unique_lock(cache->mutex,std::try_to_lock);
                     require(lock.owns_lock(),"Concurrent use of a sheath-stage cache");
                 }
-                out=discharge(mesh,p,materials(mesh,mt),rates,init,cb,cache);
+                out=discharge(mesh,p,materials(mesh,mt),rates,init,cb,cache,provider.prepare?&provider:nullptr);
             }
             return result(out);
-        },py::arg("parameters"),py::arg("media"),py::arg("rates"),py::arg("checkpoint")=Fields{},py::arg("progress")=py::none(),py::arg("stage_cache")=nullptr)
+        },py::arg("parameters"),py::arg("media"),py::arg("rates"),py::arg("checkpoint")=Fields{},py::arg("progress")=py::none(),py::arg("stage_cache")=nullptr,py::arg("prepare_rates")=py::none())
         .def("recover_tm",[](const Mesh& mesh,const Values& cfg,const Fields& nodes,const Fields& cells){
             Output out;
             {py::gil_scoped_release unlock;out=kinetic::recover_tm(mesh,cfg,nodes,cells);}

@@ -166,7 +166,7 @@ class CollisionSet:
     sensitivity policy raises the momentum total to the inelastic sum.
     """
     def __init__(self,gas,temperature=300.,bins=4800,max_ev=120.,*,frequency=0.,density=1.e21,
-                 reversible=False,effective_policy="reject",blocks=None,masses=None):
+                 reversible=False,effective_policy="reject",blocks=None,masses=None,include_zero=False,vibration_temperature=None):
         from . import _core
         if (not 16<=bins<=12000 or not math.isfinite(temperature+max_ev+frequency+density)
                 or min(temperature,max_ev,density)<=0 or frequency<0):
@@ -175,7 +175,7 @@ class CollisionSet:
             raise ValueError("Unknown EFFECTIVE policy")
         if not all(math.isfinite(x) and x>=0 for x in gas.values()) or abs(math.fsum(gas.values())-1)>1.e-10:
             raise ValueError("Invalid gas fractions")
-        self.targets = sorted(k for k,x in gas.items() if x>0)
+        self.targets = sorted(k for k,x in gas.items() if x>0 or include_zero)
         self.fractions = [gas[k] for k in self.targets]
         masses = masses if masses is not None else MASS_U
         self.mass = [masses[k]*1.6605390666e-27 for k in self.targets]
@@ -201,6 +201,8 @@ class CollisionSet:
             down,up = np.zeros(bins),np.zeros(bins)
             attachment = np.zeros(bins)
             small = []
+            ladder = name=="N2" and vibration_temperature is not None
+            original = np.zeros(bins) if ladder else None
             for b in rows:
                 if b is elastic[0]:continue
                 if b.process=="unclassified":raise ValueError("Unclassified collision")
@@ -208,6 +210,9 @@ class CollisionSet:
                 sig[u<b.threshold]=0.
                 if b.levels:sig*=weights[b.levels[0][0]]
                 down+=sig
+                if ladder and b.process=="vibration":
+                    original+=sig
+                    continue
                 if b.multiplicity==0:attachment+=sig
                 key=f"{name}/{b.index}"
                 if 0<b.threshold<self.du:small.append(b.index)
@@ -226,6 +231,14 @@ class CollisionSet:
                         if rev.any():
                             up+=rev
                             self.events.append((f"{key}/reverse/{d}",-d*self.du,1,rev,target))
+            if ladder:
+                from .vibration import pairs
+                # Keep the original elastic reconstruction. Replace the
+                # ground-state ladder by discrete detailed-balance pairs.
+                up-=original
+                for j,(_,_,label,h,sig) in enumerate(pairs("iaa-2023",u,self.du,vibration_temperature)):
+                    up+=sig
+                    self.events.append((f"N2/{label}/{j}",h,1,sig,target))
             raw = mt-down if included else mt
             negative = raw<0
             self.audit[name] = dict(kind=elastic[0].kind,source_sha256=DIGEST if blocks is None else None,

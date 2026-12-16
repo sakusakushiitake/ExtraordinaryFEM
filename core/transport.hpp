@@ -54,5 +54,6 @@ struct Operator {
 using Progress=std::function<void(int,const Values&,const Fields*)>;
 Output rf_fluid(const Values&,const Fields&,const Fields&,const Progress&);
 Output glow(const Mesh&,const Values&,const Fields&,const Fields&,Progress);
-Output discharge(const Mesh&,const Values&,const Media&,const Fields&,const Fields&,Progress,StageCache* cache=nullptr);
+namespace moment { struct Provider; }
+Output discharge(const Mesh&,const Values&,const Media&,const Fields&,const Fields&,Progress,StageCache* cache=nullptr,moment::Provider* provider=nullptr);
 } // namespace ef

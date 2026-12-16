@@ -156,6 +156,7 @@ class Controls(Strict):
     ordering: Literal["amd","nd","auto"]="amd"
     parallel_front: bool=False
     fast_rates: bool=True
+    rate_cache: Literal["off","adaptive"]="off"
     anderson_qr: bool=True
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
     sheath_domain: Literal["fixed","mean","maximum"]="fixed"
@@ -297,6 +298,11 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if self.rate_cache=="adaptive":
+            if self.mode not in ("swp","icp","ccp") or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations:
+                raise ValueError("Adaptive cache requires a two-term 2D discharge without electron MCC")
+            if self.rate_tg_grid or self.rate_fraction_grid or self.rate_dissociation_grid or self.vibration_grid:
+                raise ValueError("Fixed grid overrides are not used by the adaptive cache")
         if self.pressure_poles and self.wave_pressure!=3.:
             raise ValueError("Use wave_pressure=3 for the kinetic pressure closure")
         if self.wave_refinements and self.mode not in ("swp","microwave"):
@@ -557,6 +563,8 @@ class Model(Strict):
             vals["icp_plane"]={"generator":0,"coil":1,"absorbed":2}[p.icp_power_plane]
             if self.geometry.template=="icp_300mm":
                 vals["coil_area"]=self.geometry.coil_width*self.geometry.coil_height
+        if p.rate_cache=="adaptive":
+            vals.update(cache_local=float(p.rate_model=="local"),cache_coulomb=float(p.coulomb!="off"))
         vals["pressure_schur"]=float(p.pressure_solver=="schur")
         vals["wave_max_nodes"]=self.mesh.max_nodes
         vals["radial_basis"]=float(p.tm_basis=="radial" or p.tm_basis=="auto" and p.wave_pressure>0.)

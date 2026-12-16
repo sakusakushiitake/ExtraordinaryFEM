@@ -118,7 +118,7 @@ VARIABLE_GROUPS = {
     "numerical": """
         generator size wafer_spacing interface_spacing wall_factor max_nodes refine radial_bands axial_bands
         sheath_height port_model inner_mode outer_mode rf_field_mode rf_field_tolerance energy_adaptive
-        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front fast_rates anderson_qr
+        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front fast_rates rate_cache anderson_qr
         sheath_iterations sheath_tolerance sheath_cells momentum_relaxation rf_cells rf_closure_density
         rf_closure_energy rf_energy_floor rf_absolute_tolerance rf_step_refinement rf_max_newton rf_seed
         rf_stretch rf_discretization rf_order pic_splitting pic_particles pic_limit pic_steps pic_cells
