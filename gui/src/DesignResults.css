@@ -1,0 +1,26 @@
+.designResults{display:flex;align-items:flex-start;gap:16px;min-width:max-content}
+.designResults table{flex:1;align-self:flex-start;font-variant-numeric:tabular-nums}
+.designResults td button{display:block;text-align:right;color:#355981;line-height:1.4;width:100%;font-weight:600}
+.designResults td button:hover{color:#0659ce;text-decoration:underline}
+.designResults td button.best{color:#095cdb}
+.designResults button small{display:block;color:#657a91;font-weight:400;font-size:10px}
+.designPlot{width:306px;position:sticky;top:46px;font-size:11px;color:#6b829b;flex:none}
+.designPlot svg{width:100%;fill:#4c617a}
+.designPlot g[role=button]{cursor:pointer}
+.designPlot g:focus-visible circle,.designPlot g:hover circle{stroke:#122340;stroke-width:2px}
+.designPlot div{display:flex;justify-content:center;gap:15px}
+.designPlot span:first-of-type{color:#175bd4}
+.designPlot span:nth-of-type(2){color:#008976}
+
+
+.studyReport .auditTools{left:0}
+.studyReport.studyLarge{position:fixed;inset:7vh 5vw;z-index:60;background:#fff;box-shadow:0 0 0 200vw #14223882,0 22px 90px #0b284b52;border:1px solid #ccdae7;border-radius:12px;padding-inline:24px}
+.studyReport.studyLarge .auditTools{padding-block:16px;margin-bottom:18px}
+.studyLarge .designPlot{width:clamp(300px,35vw,520px);top:80px;font-size:13px}
+.studyLarge .designPlot svg{font-size:11px}
+.studyLarge .designResults{gap:24px}
+.studyLarge.ledger td,.studyLarge.ledger th,.studyLarge.ledger p{font-size:13px;line-height:1.65}
+.studyLarge.ledger td{padding-block:11px}
+.studyReport:not(.studyLarge) .designPlot{width:clamp(205px,17.5vw,290px)}
+.studyReport:not(.studyLarge) .designResults{gap:6px}
+.studyReport:not(.studyLarge) .designResults :is(td,th){padding-inline:6px}

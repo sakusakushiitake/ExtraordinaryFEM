@@ -1,0 +1,194 @@
+"""Approximate N2(X) vibrational thermodynamics for the two-term closure.
+
+A Boltzmann distribution is imposed on the vibrational ladder only. This
+does not assume equilibrium with either the translating gas or the electrons.
+Ground-state v=0->n cross sections are data. Excited-state rates are
+estimated, as described in docs/model.md.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+import re
+import numpy as np
+from .chemistry import BUILTIN,EV,KB,load
+
+
+@lru_cache(maxsize=8)
+def transitions(key=BUILTIN):
+    indexed={}
+    for channel in load(key):
+        if channel.gas=="N2" and (match:=re.search(r"\(v=0-(\d+)\)",channel.label)):
+            n=int(match[1])
+            if n in indexed:raise ValueError(f"Multiple 0->{n} cross sections")
+            indexed[n]=channel
+    if len(indexed)<2 or set(indexed)!=set(range(1,len(indexed)+1)):
+        raise ValueError("Need consecutive v=0->n data including n=1 and n=2")
+    levels=np.array([0.]+[indexed[i].threshold for i in sorted(indexed)])
+    if not np.all(np.diff(levels)>0) or len(levels)>61:
+        raise ValueError("Invalid N2(X) vibrational ladder")
+    levels.setflags(write=False)
+    return levels,tuple(indexed[i] for i in sorted(indexed))
+
+
+def populations(temperature, key=BUILTIN):
+    """Normalized vibrational populations at temperatures in kelvin."""
+    energy=transitions(key)[0]
+    T=np.asarray(temperature,dtype=float)
+    if np.any(~np.isfinite(T)) or np.any(T<=0):raise ValueError("Invalid vibrational temperature")
+    ratios=np.exp(-energy/(T[...,None]*(KB/EV)))
+    return ratios/ratios.sum(axis=-1,keepdims=True)
+
+
+def mean_energy(temperature,key=BUILTIN):
+    """Mean energy above v=0, eV per ground electronic-state molecule."""
+    return populations(temperature,key)@transitions(key)[0]
+
+
+def temperature(energy,key=BUILTIN):
+    """Invert the truncated partition function, in kelvin."""
+    values=np.asarray(energy,dtype=float)
+    if np.any(values<0) or np.any(values>=np.mean(transitions(key)[0])):
+        raise ValueError("Energy outside the positive-temperature vibrational ladder")
+    lo=np.zeros_like(values)
+    hi=np.full_like(values,1.e10)
+    for i in range(54):
+        mid=.5*(lo+hi)
+        low=mean_energy(mid,key)<values
+        lo=np.where(low,mid,lo)
+        hi=np.where(low,hi,mid)
+    return .5*(lo+hi)
+
+
+def pairs(key,energy,du,tv):
+    """Make energy-bin jumps and their discrete detailed-balance reverses.
+
+    The lowering transitions are deposited on adjacent final energies.
+    Reverse jumps use the same pairs. At F(u) proportional to exp(-u/kTv)
+    each forward/reverse pair cancels, also on a coarse energy grid.
+    """
+    levels,xs=transitions(key)
+    weights=populations(tv,key)
+    jumps={}
+    for jump,ch in enumerate(xs,1):
+        for v in range(len(levels)-jump):
+            if weights[v]<1.e-15:break
+            delta=levels[v+jump]-levels[v]
+            # Shift the energy axis with the threshold. Use an approximate
+            # rate scaling, not additional experimental cross-section data.
+            strength=ch.interpolate(energy+ch.threshold-delta)*weights[v]/(1+.15*v)
+            cells=delta/du
+            j=int(np.floor(cells))
+            for d,weight in ((j,1+j-cells),(j+1,cells-j)):
+                if d==0 or weight<1.e-13 or d>=len(energy):continue
+                part=strength*weight
+                part[:d]=0.
+                if d==j and d+1<len(part):
+                    # Near the lowest cell there may be no (j+1)-jump.
+                    part[d]=strength[d]
+                jumps[d]=jumps.get(d,0.)+part
+    for d,down in sorted(jumps.items()):
+        if not np.any(down):continue
+        delta=d*du
+        reverse=np.zeros_like(down)
+        reverse[:-d]=down[d:]*energy[d:]/energy[:-d]*np.exp(-delta*EV/(KB*tv))
+        yield ("N2","EXCITATION","vibration",delta,down)
+        yield ("N2","SUPERELASTIC","superelastic",-delta,reverse)
+
+def extend_cold(xs,swarm,te,x,density,ei,output):
+    """Approximate EEPF when superelastic heating precludes a local solution.
+
+    Start at the nearest warmer solvable energy in the same mixture, scale
+    the energy axis, then exponentially tilt to recover the specified first
+    moment on the discrete grid. No heating field is invented. The native
+    solver marks only Newton steps trapped at the zero-field boundary.
+    """
+    for ratio in np.unique(x[output[:,-1]<0]):
+        ids=np.flatnonzero((x==ratio)&(output[:,-1]<0))
+        good=np.flatnonzero((x==ratio)&(output[:,-1]>0)&(te>max(te[ids])))
+        if len(good):
+            index=good[te[good].argmin()]
+            high=te[index]
+            anchor=output[index,:-3]
+        else:
+            high=max(2.,max(te[ids])+1.)
+            anchor=np.asarray(swarm.inverse([float(high)],[float(ratio)],density,ei))[0,:-3]
+        low=max(te[ids])
+        for _ in range(10):
+            if high-low<1.e-3:break
+            mid=.5*(low+high)
+            attempt=np.asarray(swarm.inverse_grid([float(mid)],[float(ratio)],density,ei))[0]
+            if attempt[-1]>0:
+                high=mid
+                anchor=attempt[:-3]
+            else:low=mid
+        u=xs.u
+        w=np.sqrt(u)*xs.du
+        for j in ids:
+            target=1.5*te[j]
+            source=np.interp(u*(high/te[j]),u,anchor,right=0.)
+            F=source/(w@source)
+            for _ in range(12):
+                err=(w*F)@u-target
+                if abs(err)<1.e-11:break
+                spread=(w*F)@((u-target)**2)
+                if spread<=0:raise ValueError("Increase energy resolution for cold extrapolation")
+                F*=np.exp(np.clip(-err/spread*(u-target),-350,350))
+                F/=w@F
+            if abs((w*F)@u-target)>1.e-8 or not np.isfinite(F).all():
+                raise ValueError("Cold EEPF first moment could not be recovered")
+            output[j,:-3]=F
+
+def vt_coefficients(temperature,vibrational_temperature,key=BUILTIN):
+    """Net V–T loss to translation in eV m³/s per collider, with detailed balance.
+
+    Returns (N2 or Ar, atomic nitrogen). For atoms see Guerra et al. (2019)
+    eq. 24 and table 3, both arrangements, jumps up to five levels. For
+    molecular partners see Richards et al. appendix, first fit. These are
+    approximate closures for the truncated, thermal vibrational populations.
+    """
+    T,Tv=np.broadcast_arrays(temperature,vibrational_temperature)
+    if np.any(T<100) or np.any(T>6000):raise ValueError("Gas temperature out of tabulation range")
+    levels=transitions(key)[0]
+    p=populations(Tv,key)
+    k10=3.e-10*np.exp(-400./np.cbrt(T)+886./np.cbrt(T)**2)
+    molec=np.zeros_like(T,dtype=float)
+    atoms=np.zeros_like(molec)
+    def net(v,w):
+        d=levels[v]-levels[w]
+        return d*(p[...,v]-p[...,w]*np.exp(-d*EV/(KB*T)))
+    for v in range(1,len(levels)):
+        molec+=k10*v*np.exp(1.94*(v-1)/np.cbrt(T))*net(v,v-1)
+        if v<7:continue
+        factor=.2e-16*2.212e4/T**1.426*np.exp(-3.210e4/(T**.8147*v)+2.521e5/(T**1.044*v*v))
+        if v>=9:
+            factor+=.2e-16*9.240e4/T**1.635*np.exp(-1.823e4/(T**.6984*v)+9.893e3/(T**.4376*v*v))
+        for jump in range(1,6):atoms+=factor*net(v,v-jump)
+    return molec,atoms
+
+
+def charge_transfer(temperature,key=BUILTIN):
+    """Thermal Ar+ + N2 rate and energy-weighted loss, m³/s and eV m³/s.
+
+    Viggiano & Morris (1993), v=0..3. No measured fit is extrapolated
+    to v>=4. There we assume the ground-state rate for sensitivity studies.
+    """
+    levels=transitions(key)[0]
+    rate=np.full_like(levels,1.2e-17)
+    rate[1]=3.e-16
+    rate[2:4]=7.6e-16
+    w=populations(temperature,key)
+    return w@rate,w@(rate*levels)
+
+
+@lru_cache(maxsize=4)
+def heavy_table(key):
+    T=np.geomspace(100,6000,97)
+    Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
+    km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
+    ct,ctv=charge_transfer(Tv,key)
+    p=populations(Tv,key)
+    return dict(rx_vib_T=T,rx_vib_Tv=Tv,rx_vib_E=mean_energy(Tv,key),rx_vib_p0=p[:,0],
+        rx_vib_pmax=p[:,-1],rx_vib_km=km.ravel(),rx_vib_ka=ka.ravel(),
+        rx_vib_ct=ct,rx_vib_ctv=ctv)
+
+

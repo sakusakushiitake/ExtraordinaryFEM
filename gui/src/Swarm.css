@@ -1,0 +1,10 @@
+.swarmReport{display:grid;min-height:0;grid-template-columns:minmax(266px,1fr) minmax(321px,47%);font-size:12px;overflow:auto}
+.swarmLeft{display:grid;grid-template-rows:32px minmax(145px,1fr);min-width:0}
+.swarmLeft>div:first-child{display:flex;justify-content:space-between;font-size:11px;align-items:center;gap:4px;padding:0 8px;color:var(--muted)}
+.swarmLeft>div:first-child>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.swarmLeft select{font-size:12px}
+.swarmNumbers{min-height:0;overflow:auto;border-left:1px solid var(--border);padding:7px 10px 8px;font-size:11.5px;color:var(--muted)}
+.swarmNumbers p{margin:4px 0;color:#985512}
+.swarmNumbers table{width:100%;margin:3px auto;color:#30415a}
+.swarmNumbers td,.swarmNumbers th{padding:2px 4px;text-align:right;font-size:11.5px}
+.swarmNumbers tr>:first-child{text-align:left}

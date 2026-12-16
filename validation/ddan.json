@@ -1,0 +1,635 @@
+{
+  "reference": "https://doi.org/10.34711/inptdat.72",
+  "comparison": "Becker et al., Table 6. DDAn with regularized mean energy transport. Modified Frost mobility and HLL ion outflow.",
+  "calibration": false,
+  "cases": [
+    {
+      "pressure_Pa": 20,
+      "source": "0b9365e4f6e038f9c378881e0cc0d71af4593361a06815d900de2b520ae5e101",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 721466173926626.5,
+      "seed_m3": 400000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 160,
+        "residual": 1.8365023903346783e-07
+      },
+      "power_W": 2.9168985427019107,
+      "peak_1e15": 1.5133746157524695,
+      "current_A_m2": 10.10000137212837,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 95.80706629019569,
+      "current_error": 8.632923705453348e-13,
+      "balance": 0.00029865160630016744,
+      "particle_balance": 2.6591093417887223e-06,
+      "ion_arrival_m2s": 5.538957782015001e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.3004881799943449,
+          "peak_error": -0.20383773286783857,
+          "integral_error": -0.3008706274303311
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3123354934105064,
+          "peak_error": -0.21111288392886884,
+          "integral_error": -0.3133778628092676
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.022485460033792252,
+          "peak_error": -0.002720051394670353,
+          "integral_error": -0.02333559050854972
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.30653508922149775,
+          "peak_error": 0.4560443264430991,
+          "integral_error": 0.08395464787294293
+        },
+        "pic_average": {
+          "relative_l2": 0.3064395210412643,
+          "peak_error": -0.20698432693435898,
+          "integral_error": -0.30718068775605956
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_time_refined",
+        "rf_becker",
+        "rf_eedf_clipped"
+      ],
+      "time_s": 149.38577539999096,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.024368966140848113,
+      "subdivisions": 4.0,
+      "max_depth": 1.0
+    },
+    {
+      "pressure_Pa": 40,
+      "source": "95a418205e877f442f59d78c6d41dc3d1fb2502171a3f60f70d90b9238ef4fb4",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 969941036653154.6,
+      "seed_m3": 600000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 132,
+        "residual": 1.7879066078760034e-07
+      },
+      "power_W": 4.208652753819077,
+      "peak_1e15": 1.949524178367224,
+      "current_A_m2": 10.099999268841344,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 88.04764467453663,
+      "current_error": 7.821205979905955e-13,
+      "balance": 0.00017893530983594647,
+      "particle_balance": 3.3436716982502154e-05,
+      "ion_arrival_m2s": 4.4197712790631424e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.3129919332113667,
+          "peak_error": -0.09750342853374794,
+          "integral_error": -0.30221724063953737
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3230092106791676,
+          "peak_error": -0.10651973179735885,
+          "integral_error": -0.3128416726783094
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.01992735211746178,
+          "peak_error": -0.007405453491082015,
+          "integral_error": -0.021729581774702966
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.3208161066239737,
+          "peak_error": 0.4463204960229641,
+          "integral_error": 0.046275584026100214
+        },
+        "pic_average": {
+          "relative_l2": 0.31802657810458934,
+          "peak_error": -0.10203421234063104,
+          "integral_error": -0.30757020877366403
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_time_refined",
+        "rf_becker",
+        "rf_eedf_clipped"
+      ],
+      "time_s": 108.66668290000234,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.027041082806742,
+      "subdivisions": 2.0,
+      "max_depth": 1.0
+    },
+    {
+      "pressure_Pa": 80,
+      "source": "78256a54aa040c4d3f658dd042aa588363723f91136f9ad5f1ce18f1ee7b643c",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 1403433099304461.8,
+      "seed_m3": 1500000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 133,
+        "residual": 1.7725331047380166e-07
+      },
+      "power_W": 7.117651091831878,
+      "peak_1e15": 2.222687289162725,
+      "current_A_m2": 10.899998067938917,
+      "current_target_A_m2": 10.9,
+      "voltage_V": 76.70188054099692,
+      "current_error": 6.32060260069688e-13,
+      "balance": 8.988714880367944e-05,
+      "particle_balance": 3.937077113466018e-05,
+      "ion_arrival_m2s": 4.6281466001000506e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.2713526666656335,
+          "peak_error": -0.140540345122673,
+          "integral_error": -0.2651320414785976
+        },
+        "PIC-INP": {
+          "relative_l2": 0.2798555944219039,
+          "peak_error": -0.14626231173732795,
+          "integral_error": -0.27363969871087024
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.015928767614658657,
+          "peak_error": -0.018991393114016875,
+          "integral_error": -0.0154537962010729
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.20228510225810045,
+          "peak_error": 0.21462928111193125,
+          "integral_error": 0.054621948862939806
+        },
+        "pic_average": {
+          "relative_l2": 0.2756192969255879,
+          "peak_error": -0.14332755451100532,
+          "integral_error": -0.26941063700951795
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_time_refined",
+        "rf_becker"
+      ],
+      "time_s": 122.25408249998873,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.03474138972644788,
+      "subdivisions": 17.0,
+      "max_depth": 1.0
+    },
+    {
+      "pressure_Pa": 20,
+      "source": "0b9365e4f6e038f9c378881e0cc0d71af4593361a06815d900de2b520ae5e101",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 720845280952171.4,
+      "seed_m3": 400000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 141,
+        "residual": 1.4398254433167779e-07
+      },
+      "power_W": 2.9172712292451832,
+      "peak_1e15": 1.512832419546004,
+      "current_A_m2": 10.099998545776302,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 95.95445199862043,
+      "current_error": 7.678030188157477e-13,
+      "balance": 0.0002985911444635214,
+      "particle_balance": 1.025677307668392e-06,
+      "ion_arrival_m2s": 5.539576416060236e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.30093660802784394,
+          "peak_error": -0.20412297365123533,
+          "integral_error": -0.3013503300112108
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3127797382391242,
+          "peak_error": -0.21139551824638092,
+          "integral_error": -0.31384898364072245
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.02308869745295591,
+          "peak_error": -0.0030773465410866008,
+          "integral_error": -0.024005721755023135
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.3063050830739378,
+          "peak_error": 0.4555226699397945,
+          "integral_error": 0.08321090020256561
+        },
+        "pic_average": {
+          "relative_l2": 0.3068859090169028,
+          "peak_error": -0.20726844038857473,
+          "integral_error": -0.30765606073451857
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker"
+      ],
+      "time_s": 74.01976650000142,
+      "closure_density_m3": 1000000000000.0,
+      "energy_floor_m_s": 300000000000000.0,
+      "max_artificial_flux_W_m2": 0.21591113927658198,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    },
+    {
+      "pressure_Pa": 40,
+      "source": "95a418205e877f442f59d78c6d41dc3d1fb2502171a3f60f70d90b9238ef4fb4",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 969190395561267.2,
+      "seed_m3": 600000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 108,
+        "residual": 1.669244036328621e-07
+      },
+      "power_W": 4.208186779988173,
+      "peak_1e15": 1.9488546713452028,
+      "current_A_m2": 10.100001685936476,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 88.20180096083807,
+      "current_error": 1.6275140202393446e-12,
+      "balance": 0.00017890049613563747,
+      "particle_balance": 1.0259834393125036e-05,
+      "ion_arrival_m2s": 4.4211893532991104e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.31341486026681026,
+          "peak_error": -0.09781336456770517,
+          "integral_error": -0.3026499442047381
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3234272442828388,
+          "peak_error": -0.10682657144584173,
+          "integral_error": -0.31326778790414567
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.020484984764231294,
+          "peak_error": -0.0077463310376556516,
+          "integral_error": -0.022336219144311387
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.32070431328842497,
+          "peak_error": 0.44582379957830054,
+          "integral_error": 0.04562677582710495
+        },
+        "pic_average": {
+          "relative_l2": 0.31844706383169363,
+          "peak_error": -0.10234259240949295,
+          "integral_error": -0.30799959289830103
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker"
+      ],
+      "time_s": 63.950834999996005,
+      "closure_density_m3": 1000000000000.0,
+      "energy_floor_m_s": 300000000000000.0,
+      "max_artificial_flux_W_m2": 0.23974919057694316,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    },
+    {
+      "pressure_Pa": 80,
+      "source": "78256a54aa040c4d3f658dd042aa588363723f91136f9ad5f1ce18f1ee7b643c",
+      "grid_cells": 120,
+      "steps": 144,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 1402393832276043.8,
+      "seed_m3": 1500000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 118,
+        "residual": 1.6206144796098965e-07
+      },
+      "power_W": 7.115423904887569,
+      "peak_1e15": 2.222157195351865,
+      "current_A_m2": 10.900000610580665,
+      "current_target_A_m2": 10.9,
+      "voltage_V": 76.8553348292028,
+      "current_error": 1.2453029846326934e-12,
+      "balance": 9.004369750143246e-05,
+      "particle_balance": 1.5216111937208481e-05,
+      "ion_arrival_m2s": 4.62869215070682e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.2718368662197999,
+          "peak_error": -0.14074531963526216,
+          "integral_error": -0.2655821615300743
+        },
+        "PIC-INP": {
+          "relative_l2": 0.2803350122162154,
+          "peak_error": -0.14646592160492033,
+          "integral_error": -0.2740846076668475
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.016376912705743367,
+          "peak_error": -0.01922535611612075,
+          "integral_error": -0.0160568487396906
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.2022468651529129,
+          "peak_error": 0.2143396013771588,
+          "integral_error": 0.05397597365010576
+        },
+        "pic_average": {
+          "relative_l2": 0.2761011083059625,
+          "peak_error": -0.14353186429560794,
+          "integral_error": -0.2698581363430571
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker"
+      ],
+      "time_s": 62.35330790000444,
+      "closure_density_m3": 1000000000000.0,
+      "energy_floor_m_s": 300000000000000.0,
+      "max_artificial_flux_W_m2": 0.3007411108105166,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    },
+    {
+      "pressure_Pa": 20,
+      "source": "0b9365e4f6e038f9c378881e0cc0d71af4593361a06815d900de2b520ae5e101",
+      "grid_cells": 240,
+      "steps": 320,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 719610410008570.9,
+      "seed_m3": 400000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 161,
+        "residual": 1.1845492331529789e-07
+      },
+      "power_W": 2.9201572026416693,
+      "peak_1e15": 1.499053340092912,
+      "current_A_m2": 10.099999233331468,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 95.88513317199742,
+      "current_error": 3.584517126896285e-12,
+      "balance": 2.7270531649916035e-05,
+      "particle_balance": 7.543051084181194e-06,
+      "ion_arrival_m2s": 5.5460124374561805e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.3018610116666766,
+          "peak_error": -0.21137192775828795,
+          "integral_error": -0.30247223495196096
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3136521419798331,
+          "peak_error": -0.21857823304727642,
+          "integral_error": -0.3149508180055287
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.02359173626999189,
+          "peak_error": -0.012157451034563893,
+          "integral_error": -0.02557299194771434
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.3014744370342022,
+          "peak_error": 0.44226557532987365,
+          "integral_error": 0.08147145951717705
+        },
+        "pic_average": {
+          "relative_l2": 0.3077836746038175,
+          "peak_error": -0.21448874516505323,
+          "integral_error": -0.30876783981282674
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker",
+        "rf_eedf_clipped"
+      ],
+      "time_s": 559.7404326999967,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.02514119685813481,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    },
+    {
+      "pressure_Pa": 40,
+      "source": "95a418205e877f442f59d78c6d41dc3d1fb2502171a3f60f70d90b9238ef4fb4",
+      "grid_cells": 240,
+      "steps": 320,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 968341806069132.8,
+      "seed_m3": 600000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 155,
+        "residual": 1.4763813822143902e-07
+      },
+      "power_W": 4.206998043559456,
+      "peak_1e15": 1.9411348956336885,
+      "current_A_m2": 10.100001451188225,
+      "current_target_A_m2": 10.1,
+      "voltage_V": 88.03788860806644,
+      "current_error": 3.921655663053348e-12,
+      "balance": 1.6225735961830135e-05,
+      "particle_balance": 4.580577790116502e-06,
+      "ion_arrival_m2s": 4.427653760451992e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.31328971735095706,
+          "peak_error": -0.10138709357780906,
+          "integral_error": -0.30326685329487735
+        },
+        "PIC-INP": {
+          "relative_l2": 0.3233188710968738,
+          "peak_error": -0.11036459746763994,
+          "integral_error": -0.31387530394377694
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.020838483009723286,
+          "peak_error": -0.011676832314094554,
+          "integral_error": -0.023201107113413166
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.31755474289195723,
+          "peak_error": 0.44009662268038974,
+          "integral_error": 0.044701764554014645
+        },
+        "pic_average": {
+          "relative_l2": 0.3183305266845067,
+          "peak_error": -0.1058983803059782,
+          "integral_error": -0.3086117694342795
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker",
+        "rf_eedf_clipped"
+      ],
+      "time_s": 496.43823669999256,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.02824914981503907,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    },
+    {
+      "pressure_Pa": 80,
+      "source": "78256a54aa040c4d3f658dd042aa588363723f91136f9ad5f1ce18f1ee7b643c",
+      "grid_cells": 240,
+      "steps": 320,
+      "closure": "ddan",
+      "ion_transport": "momentum",
+      "ion_drag": "frost",
+      "ne_avg_m3": 1402632615898219.5,
+      "seed_m3": 1500000000000000.0,
+      "convergence": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 163,
+        "residual": 1.981184360542299e-07
+      },
+      "power_W": 7.119937029337073,
+      "peak_1e15": 2.2276672350762894,
+      "current_A_m2": 10.900001588255765,
+      "current_target_A_m2": 10.9,
+      "voltage_V": 76.67740265524124,
+      "current_error": 3.0394974952326337e-12,
+      "balance": 8.319740239491983e-06,
+      "particle_balance": 2.677380667659431e-05,
+      "ion_arrival_m2s": 4.641120831097276e+17,
+      "comparison": {
+        "PIC-ITAP": {
+          "relative_l2": 0.2720127340022996,
+          "peak_error": -0.1386147199494654,
+          "integral_error": -0.2654874909227761
+        },
+        "PIC-INP": {
+          "relative_l2": 0.2804941518105455,
+          "peak_error": -0.14434950666904434,
+          "integral_error": -0.2739910330728772
+        },
+        "Fluid-DDAn": {
+          "relative_l2": 0.01529526740926345,
+          "peak_error": -0.01679343669124267,
+          "integral_error": -0.0159300129102794
+        },
+        "Fluid-DDA53": {
+          "relative_l2": 0.20215038521465134,
+          "peak_error": 0.21735066623635335,
+          "integral_error": 0.05411183710586154
+        },
+        "pic_average": {
+          "relative_l2": 0.2762684237605628,
+          "peak_error": -0.14140817409929485,
+          "integral_error": -0.2697640169330626
+        }
+      },
+      "warning_codes": [
+        "rf_planar",
+        "rf_regularization",
+        "rf_becker"
+      ],
+      "time_s": 555.2632698000089,
+      "closure_density_m3": 100000000000.0,
+      "energy_floor_m_s": 30000000000000.0,
+      "max_artificial_flux_W_m2": 0.03632500781353391,
+      "subdivisions": 0.0,
+      "max_depth": 0.0
+    }
+  ]
+}

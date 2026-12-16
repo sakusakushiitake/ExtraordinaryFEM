@@ -1,0 +1,103 @@
+export type Point=[number,number]
+export type Region={name:string,material:number,points:Point[],operation:string}
+export type Edge={kind:string,start:Point,end:Point}
+export type Material={name:string,epsilon_r:number,loss_tangent:number,conductivity:number,mu_r:number,source:number}
+export type Config={schema_version:1,name:string,parameters:Record<string,any>,geometry:Record<string,any>&{regions:Region[],boundaries:Edge[]},mesh:{generator:string,wafer_spacing:number,interface_spacing:number,size:number,wall_factor:number,max_nodes:number,refine:number[][],radial_bands?:number[][],axial_bands?:number[][]},materials:Material[],chemistry:string,mechanism:Record<string,any>}
+type Numbers=Record<string,number>
+type Data=Record<string,number[]>
+type Labels=Record<string,string>
+export type Mesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
+export type Warning={code:string,message:string}
+export type Result={power_ledger?:Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Mesh,project:Config,nodes:Data,cells:Data,stats:Numbers,warnings:Warning[],metadata:Record<string,any>,series:Data,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels}}
+export type Job={id:string,state:string,kind:string,elapsed:number,created:number,checkpoint:boolean,peak_rss_bytes:number,error?:{message:string},progress?:{case:number,cases:number,iteration:number,metrics:Numbers}}
+export type StudyCase={scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
+export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean}
+export type Study={designs?:Design[],goals?:{metric:string,direction:string}[],pareto?:number[],best_design?:number|null,feasible_design_count?:number,solves?:number,multiple_solutions?:boolean,secants?:{axis:string,path:number,start:number,end:number,first:number,last:number,derivative:Numbers,elasticity:Numbers}[],cases:StudyCase[],best_index:number|null,eligible_count:number}
+export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
+export const modes:Labels={rf_fluid:"1D · RF 流体",pic:"1D3V · PIC/MCC",surface_mode:"表面波・固有密度",cavity_tm:"共振器・TM 固有値",cavity_te:"共振器・TE 固有値",swp:"マイクロ波プラズマ",microwave:"マイクロ波電磁場",edge:"辺要素・電磁場",icp:"誘導結合プラズマ",ccp:"容量結合プラズマ",dc_glow:"DC グロー放電",electrostatic:"静電場",conduction:"DC 導電",magnetic:"静磁場・渦電流"}
+export const fields:Labels={
+ density_potential_rms:"温度 × 密度変調率",q_phase_mixing:"位相混合による加熱",chi_rms:"電子圧力電位 (RMS)",J_mw_rms:"マイクロ波電流密度",q_em_work:"電磁場の局所仕事",pressure_flux_r:"圧力エネルギー流 r",pressure_flux_z:"圧力エネルギー流 z",wave_modulation:"電子密度の変調率",longitudinal_step:"縦波の要素内位相差",
+ ne:"電子密度",Te:"電子温度",potential:"電位",q_mw:"吸収電力密度",Poynting:"電力流の大きさ",Poynting_r:"半径方向の電力流",Poynting_z:"軸方向の電力流",reactive_r:"半径方向の無効電力流",reactive_z:"軸方向の無効電力流",phase_k_r:"局所波数 r",phase_k_z:"局所波数 z",E_rms:"電場強度 (RMS)",H_rms:"磁場強度 (RMS)",
+ mc_ne:"軌道平均 電子密度",mc_Te:"軌道平均 電子温度",mc_q_mw:"電子軌道の電磁仕事",mc_q_bias:"軌道 RF 加熱",mc_q_dc:"軌道 静電仕事",mc_dwell:"電子滞在時間",
+ bias_potential_re:"RF 電位・実部",bias_potential_im:"RF 電位・虚部",q_bias_bulk:"RF バルク吸収",
+ Tv:"N₂ 振動温度",vibration_energy:"N₂ 振動エネルギー",N2_vibrational:"振動励起 N₂ 密度",q_vt:"振動から並進への移行",q_ev:"振動への電子正味電力",k_Ar_charge:"Ar⁺ 電荷移行係数",eedf_extrapolation:"EEDF の外挿割合",
+ Ar_plus_ur:"Ar⁺ 速度 r",Ar_plus_uz:"Ar⁺ 速度 z",N2_plus_ur:"N₂⁺ 速度 r",N2_plus_uz:"N₂⁺ 速度 z",N_plus_ur:"N⁺ 速度 r",N_plus_uz:"N⁺ 速度 z",
+ N2_equivalent:"窒素の供給換算比",ground_N2_fraction:"基底状態の N₂ 比率",element_divergence:"窒素元素の収支残差",N:"N 原子密度",Ar:"Ar 密度",N2:"N₂ 密度",Ar_plus:"Ar⁺ 密度",N2_plus:"N₂⁺ 密度",N_plus:"N⁺ 密度",
+ Ar_meta:"Ar 準安定密度",N2_A:"N₂(A) 密度",N2_B:"N₂(B) 密度",N2_C:"N₂(C) 密度",q_radiation:"放射電力密度",Tg:"ガス温度",velocity_r:"ガス流速 r",velocity_z:"ガス流速 z",
+ pressure_delta:"圧力変動",mfp:"平均自由行程",lambda_D:"デバイ長",energy_relaxation:"エネルギー緩和長",dissociation:"窒素解離率",
+ surface_charge:"表面電荷密度",ions:"陽イオン密度",reduced_field:"換算電界",q_electron:"電子への電力密度",q_ion:"イオンへの電力密度",ionization:"体積電離率",
+ mode_Hphi:"固有モード Hφ",mode_Ephi:"固有モード Eφ",q_pressure:"電子・電位勾配の仕事",nu_ac:"高周波実効衝突周波数",ac_inertia:"実効慣性係数",
+ space_charge:"空間電荷密度",electron_divergence:"電子束の発散",ion_divergence:"イオン束の発散",nu_m:"衝突周波数",ionization_fraction:"電離度",nu_ei:"電子・イオン衝突周波数",eedf_field_td:"EEDF 等価換算電界",q_rf:"RF 加熱密度",q_gas:"ガス加熱密度",q_loss:"電子エネルギー損失",
+ E:"電場強度",B:"磁束密度",joule:"ジュール発熱",reaction:"節点反力",eps_r_re:"比誘電率・実部",eps_r_im:"比誘電率・虚部"}
+export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合"}
+export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
+export function fmt(x:number|undefined,digits=3){
+ if(x==null||!Number.isFinite(x))return "—"
+ if(x===0)return "0"
+ if(Math.abs(x)<.001||Math.abs(x)>=1e5)return x.toExponential(digits-1).replace("e+","e")
+ return Number(x.toPrecision(digits)).toLocaleString("en-US",{maximumFractionDigits:8})
+}
+export const pc=(x:number)=>x==null?"—":(x*100).toFixed(2)+"%"
+export const label=(key:string)=>fields[key]??key
+export const errText=(e:unknown)=>e instanceof Error?e.message:String(e)
+export const finalStates=["completed","cancelled","failed","memory_limit","timeout","interrupted"]
+export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}
+const token=new URLSearchParams(location.hash.slice(1)).get("token")||sessionStorage.getItem("efem-local")||""
+if(token){sessionStorage.setItem("efem-local",token);history.replaceState({},document.title,location.pathname)}
+async function request(path:string,body?:unknown){
+ const binary=body instanceof ArrayBuffer
+ const response=await fetch("/v1/"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,"Content-Type":binary?"application/octet-stream":"application/json"},body:body===undefined?undefined:binary?body:JSON.stringify(body)})
+ if(!response.ok){
+  const d=await response.json().catch(()=>({detail:response.statusText}));const why=d.detail
+  throw new Error(response.status===401?"ローカル認証が必要です。アプリの起動用リンクを使ってください。":Array.isArray(why)?why.map((x:any)=>x.loc.join(".")+" "+x.msg).join(" / "):String(why??"API error"))
+ }
+ return response
+}
+export async function api<T>(path:string,body?:unknown):Promise<T>{return (await request(path,body)).json()}
+export function save(name:string,blob:Blob){
+ const url=URL.createObjectURL(blob);const a=document.createElement("a")
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+export async function download(key:string,format:string,which?:number){
+ const resp=await request("results/"+key+"/download?fmt="+format+(which==null?"":"&case="+which))
+ save((which==null?"result":"case-"+which)+"."+format,await resp.blob())
+}
+export function bounds(mesh:Mesh){
+ let xmin=0,xmax=0,zmin=0,zmax=0
+ for(const [x,y] of mesh.points){xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);zmin=Math.min(y,zmin);zmax=Math.max(y,zmax)}
+ return {xmin,xmax,zmin,zmax}
+}
+export const colors=[[17,26,73],[29,53,149],[33,96,204],[18,155,218],[25,197,195],[93,221,148],[198,234,84],[255,215,74],[255,123,50],[232,58,48]]
+export function rgb(t:number){
+ const a=Math.max(0,Math.min(1,t))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(a))
+ return colors[i].map((v,k)=>Math.round(v+(colors[i+1][k]-v)*(a-i)))
+}
+export function gasOnly(field:string,res:Result|null){return (field==='potential'&&!!res?.nodes.ne)||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
+export function range(res:Result|null,key:string,log:boolean){
+ const cell=!!res?.cells[key]&&(!res?.nodes[key]||key==="q_mw")
+ const values=res?(cell?res.cells:res.nodes)[key]:undefined
+ let min=Infinity,max=-Infinity,minPositive=Infinity
+ const gas=gasOnly(key,res)
+ let mask:Uint8Array|undefined
+ if(values&&res&&gas&&!cell){
+  mask=new Uint8Array(values.length)
+  for(let i=0;i<res.mesh.material.length;i++){
+   if(!res.mesh.material[i])for(const node of res.mesh.triangles[i])mask[node]=1
+  }
+ }
+ if(values&&res)for(let i=0;i<values.length;i++){
+  if(gas&&(cell?res.mesh.material[i]!==0:!mask?.[i]))continue
+  const v=values[i]
+  if(!Number.isFinite(v))continue
+  min=Math.min(min,v);max=Math.max(max,v)
+  if(v>0)minPositive=Math.min(minPositive,v)
+ }
+ if(log&&min>=0&&minPositive<max)min=minPositive
+ if(!Number.isFinite(min))min=0
+ if(!Number.isFinite(max))max=1
+ if(max===min)max=min+1
+ const useLog=log&&min>0
+ if(useLog)min=Math.max(min,max*1e-6)
+ const a=useLog?Math.log(min):min,b=useLog?Math.log(max):max
+ return {cell,gas,values,min,max,log:useLog,unit:res?.fields[cell?"cells":"nodes"][key]||"",scale:(v:number)=>useLog?(Math.log(Math.max(min,v))-a)/(b-a):(v-min)/(max-min)}
+}

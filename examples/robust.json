@@ -1,0 +1,345 @@
+{
+  "model": {
+    "schema_version": 1,
+    "name": "SWP 915 RING",
+    "geometry": {
+      "template": "swp_300mm",
+      "radius": 0.235,
+      "wafer_radius": 0.15,
+      "powered_ring_width": 0.008,
+      "gap": 0.13,
+      "window": 0.02,
+      "slot_radii": [
+        0.02925,
+        0.177
+      ],
+      "slot_width": 0.021,
+      "coil_width": 0.008,
+      "coil_height": 0.008,
+      "coil_standoff": 0.005,
+      "shield_height": 0.085,
+      "rings": [],
+      "feed_layout": "coaxial",
+      "inner_cavity_height": 0.00325,
+      "separator": 0.002,
+      "window_standoff": 0.0,
+      "stage_height": 0.02,
+      "sheath_height": 0.0,
+      "sheath_material": 2,
+      "plate": 0.003,
+      "cavity_height": 0.02525,
+      "feed_length": 0.086,
+      "feed_width": 0.02441819470480157,
+      "outer_feed_width": 0.059148283810263054,
+      "feed_radii": [
+        0.030959097352400784,
+        0.0749923366099331
+      ],
+      "divider": 0.12825,
+      "guard": 0.006,
+      "outlet_width": 0.032,
+      "inlet_height": 0.009,
+      "regions": [],
+      "boundaries": []
+    },
+    "mesh": {
+      "generator": "auto",
+      "size": 0.005,
+      "wafer_spacing": 0.0,
+      "interface_spacing": 0.0,
+      "wall_factor": 0.45,
+      "max_nodes": 120000,
+      "refine": [],
+      "radial_bands": [],
+      "axial_bands": []
+    },
+    "parameters": {
+      "mode": "swp",
+      "microwave_frequency": 915000000.0,
+      "microwave_power": 500.0,
+      "microwave_reference": "incident",
+      "inner_power_fraction": 0.5,
+      "coherent": false,
+      "port_model": "modal",
+      "inner_mode": 0,
+      "outer_mode": 0,
+      "matching": "off",
+      "matching_limit": 0.995,
+      "matching_inner": [
+        0.0,
+        0.0
+      ],
+      "matching_outer": [
+        0.0,
+        0.0
+      ],
+      "rf_bulk_model": "distributed",
+      "rf_field_tolerance": 0.02,
+      "sheath_model": "periodic_ions",
+      "sheath_domain": "mean",
+      "sheath_iterations": 10,
+      "sheath_tolerance": 0.004,
+      "sheath_cells": 128,
+      "ion_transport": "drift_diffusion",
+      "momentum_relaxation": 0.45,
+      "ion_cx_cross_section": 5e-19,
+      "rf_cells": 90,
+      "rf_electron_model": "project",
+      "rf_wall": "thermal",
+      "rf_drag": "constant",
+      "rf_current_density": 10.1,
+      "rf_background_pairs": 0.0,
+      "rf_background_energy": 3.88,
+      "rf_closure_density": 0.0,
+      "rf_closure_energy": 3.88,
+      "rf_energy_floor": 0.0,
+      "rf_absolute_tolerance": 0.0,
+      "rf_step_refinement": 0,
+      "rf_max_newton": 35,
+      "rf_seed": "peaked",
+      "rf_stretch": 0.75,
+      "rf_discretization": "sg",
+      "rf_order": 2,
+      "rf_blocking": true,
+      "rf_ground_emission": null,
+      "rf_secondary_energy": 1.0,
+      "rf_ion_mobility": 0.144409938,
+      "rf_ion_diffusion": 0.006428571,
+      "pic_splitting": "centered",
+      "pic_ion_fit": "becker_figure",
+      "pic_cross_sections": "becker",
+      "pic_particles": 20000,
+      "pic_limit": 500000,
+      "pic_steps": 1024,
+      "pic_cells": 128,
+      "pic_cycles": 1000,
+      "pic_average": 100,
+      "pic_ion_stride": 16,
+      "pic_phases": 64,
+      "pic_blocking": false,
+      "pic_secondary_energy": 2.0,
+      "pic_tolerance": 0.03,
+      "hybrid_iterations": 0,
+      "hybrid_weight": 0.35,
+      "hybrid_damping": 0.55,
+      "hybrid_limit": 3.0,
+      "hybrid_tolerance": 0.03,
+      "electron_field": "cell",
+      "electron_samples": 0,
+      "electron_time": 2e-7,
+      "electron_max_dt": 2e-10,
+      "electron_steps_per_cycle": 24,
+      "electron_energy_bins": 4800,
+      "electron_max_ev": 240.0,
+      "electron_burn_fraction": 0.2,
+      "electron_smoothing": 0.008,
+      "electron_branch_limit": 32,
+      "ion_samples": 0,
+      "random_seed": 237,
+      "ion_phase_steps": 48,
+      "ion_max_steps": 50000,
+      "ion_elastic_cross_section": 1e-19,
+      "ion_collisions": "phelps",
+      "stochastic_factor": 0.5,
+      "anderson": 9,
+      "rf_harmonics": 9,
+      "rf_series_resistance": 0.0,
+      "rf_series_inductance": 0.0,
+      "rf_samples": 128,
+      "phase_deg": 0.0,
+      "wall_conductivity": 35000000.0,
+      "bias_frequency": 13560000.0,
+      "bias_mode": "power",
+      "bias_power": 50.0,
+      "bias_voltage": 100.0,
+      "blocking_capacitance": 1e-8,
+      "voltage": 100.0,
+      "dc_model": "local_field",
+      "dc_transport_floor_td": 0.0,
+      "dc_ionization": "swarm",
+      "ballast_resistance": 1000.0,
+      "dielectric_charging": true,
+      "contact_resistivity": 0.0,
+      "float_charge": 0.0,
+      "magnetic_frequency": 0.0,
+      "pressure": 10.0,
+      "flow_sccm": 100.0,
+      "gas": {
+        "Ar": 0.9,
+        "N2": 0.1
+      },
+      "rate_model": "local",
+      "rate_tg_grid": [],
+      "rate_fraction_grid": [],
+      "rate_dissociation_grid": [],
+      "vibration_model": "off",
+      "vibration_grid": [],
+      "vibration_wafer": 0.01,
+      "vibration_wall": 0.01,
+      "vibration_window": 0.0011,
+      "vibration_charge_transfer": "level",
+      "vt_atoms": 1.0,
+      "vt_molecules": 1.0,
+      "gas_model": "mixture",
+      "binary_diffusion": 0.00002,
+      "gas_temperature": 300.0,
+      "wall_temperature": 350.0,
+      "wall_n_recombination": 0.05,
+      "secondary_emission": 0.03,
+      "edge_exclusion": 0.003,
+      "ne_initial": 1e+17,
+      "te_initial": 3.0,
+      "collision_frequency": 0.0,
+      "transport_model": "poisson",
+      "electron_transport": "einstein",
+      "charge_solver": "mixed",
+      "charge_iterations": 5,
+      "conductivity_model": "eedf",
+      "subcell": true,
+      "tm_basis": "auto",
+      "wave_refinements": 0,
+      "wave_fraction": 0.7,
+      "wave_pressure": 0.0,
+      "nonlocal_broadening": 0.0,
+      "energy_cells": 1200,
+      "coulomb": "off",
+      "eedf": "two_term",
+      "gas_heat": true,
+      "max_iterations": 500,
+      "tolerance": 0.00015,
+      "relaxation": 0.16,
+      "linear_solver": "direct"
+    },
+    "materials": [
+      {
+        "name": "Plasma",
+        "epsilon_r": 1.0,
+        "loss_tangent": 0.0,
+        "conductivity": 0.0,
+        "mu_r": 1.0,
+        "source": 0.0
+      },
+      {
+        "name": "Quartz",
+        "epsilon_r": 3.78,
+        "loss_tangent": 0.0002,
+        "conductivity": 0.0,
+        "mu_r": 1.0,
+        "source": 0.0
+      },
+      {
+        "name": "Vacuum",
+        "epsilon_r": 1.0,
+        "loss_tangent": 0.0,
+        "conductivity": 0.0,
+        "mu_r": 1.0,
+        "source": 0.0
+      },
+      {
+        "name": "Coil",
+        "epsilon_r": 1.0,
+        "loss_tangent": 0.0,
+        "conductivity": 0.0,
+        "mu_r": 1.0,
+        "source": 1000000.0
+      }
+    ],
+    "mechanism": {
+      "enabled": true,
+      "tracers": [],
+      "reactions": [],
+      "multipliers": {},
+      "surfaces": {
+        "wafer": {
+          "temperature": null,
+          "accommodation": 0.8,
+          "n2_ion_dissociation": 0.0,
+          "n_ion_return": 1.0,
+          "loss_probability": {}
+        },
+        "wall": {
+          "temperature": null,
+          "accommodation": 0.8,
+          "n2_ion_dissociation": 0.0,
+          "n_ion_return": 1.0,
+          "loss_probability": {}
+        },
+        "window": {
+          "temperature": null,
+          "accommodation": 0.8,
+          "n2_ion_dissociation": 0.0,
+          "n_ion_return": 1.0,
+          "loss_probability": {}
+        },
+        "neutral_law": "thermal"
+      },
+      "include_rate_fields": false,
+      "ar_charge_transfer": 7e-17,
+      "n_charge_transfer": 1e-16,
+      "n2_dissociative_recombination": 1e-13,
+      "ar_stepwise": 6.8e-15
+    },
+    "chemistry": "iaa-2023"
+  },
+  "continuation": false,
+  "bounds": {
+    "inner_power_fraction": [
+      0.2,
+      0.68
+    ],
+    "microwave_power": [
+      400.0,
+      650.0
+    ]
+  },
+  "objective": "wafer_full.ion_flux.cv",
+  "direction": "min",
+  "objective_scale": 0.1,
+  "additional": [
+    {
+      "metric": "wafer_full.N_flux.cv",
+      "direction": "min",
+      "scale": 0.1,
+      "weight": 1.0
+    },
+    {
+      "metric": "stats.efficiency",
+      "direction": "max",
+      "scale": 1.0,
+      "weight": 0.2
+    }
+  ],
+  "constraints": [
+    {
+      "metric": "stats.absorbed",
+      "operator": ">=",
+      "value": 325.0
+    },
+    {
+      "metric": "wafer_full.N_flux.mean",
+      "operator": ">=",
+      "value": 3e+20
+    }
+  ],
+  "budget": 36,
+  "scenarios": [
+    {
+      "name": "9 Pa",
+      "settings": {
+        "pressure": "9 Pa"
+      },
+      "offsets": {},
+      "via": []
+    },
+    {
+      "name": "11 Pa",
+      "settings": {
+        "pressure": "11 Pa"
+      },
+      "offsets": {},
+      "via": []
+    }
+  ],
+  "initial_path": [],
+  "method": "hybrid"
+}

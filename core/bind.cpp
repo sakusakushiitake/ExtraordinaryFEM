@@ -1,0 +1,331 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/numpy.h>
+#include <pybind11/stl.h>
+#include <pybind11/complex.h>
+#include "fields.hpp"
+#include "window.hpp"
+#include "submesh.hpp"
+#include "coulomb.hpp"
+#include "harmonics.hpp"
+#include "transport.hpp"
+#include "kinetic.hpp"
+#include "electron.hpp"
+#include "momentum.hpp"
+
+namespace py=pybind11;
+namespace ef {
+Output driven_tm(const Mesh&,const Values&,const Media&,const Fields&,const CVec&,const Int&,const CVec&);
+py::dict dict(const Fields &src){
+    py::dict d;
+    for(auto &[name,f]:src)d[py::str(name)]=py::array_t<double>(f.size(),f.data());
+    return d;
+}
+py::dict result(const Output &o){
+    py::dict d;
+    d["nodes"]=dict(o.nodes);d["cells"]=dict(o.cells);d["series"]=dict(o.series);
+    d["stats"]=o.stats;d["warnings"]=o.warnings;
+    return d;
+}
+Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table){
+    require((int)table.size()>=mesh.nm,"Missing material");
+    Media m;
+    for(auto [eps,loss,sig,mu,source]:table){
+        require(eps>0 && loss>=0 && sig>=0 && mu>0,"Invalid passive material constants");
+        m.push_back({eps,loss,sig,mu,source});
+    }
+    return m;
+}
+PYBIND11_MODULE(_core, m){
+    m.doc()="ExtraordinaryFEM double precision axisymmetric kernels (SI units)";
+    m.def("bernoulli",py::vectorize(&bernoulli));
+    m.def("rf_circuit",[](const Values &cfg,const Vec& wafer,const Vec& ground,const CVec& Z){
+        auto electrode=[&](const Vec& a){
+            require(a.size()==5 && std::all_of(a.begin(),a.end(),[](double x){return x>0 && std::isfinite(x);}),
+                "Electrodes specify area, electron temperature, density, ion current and collision length");
+            auto y=get(cfg,"secondary_emission");
+            Sheath s(a[0],a[1],a[2],a[3],y);
+            if(get(cfg,"collisional_sheath"))s.collisions(a[4],y);
+            return s;
+        };
+        RFState state;Output o;
+        auto a=electrode(wafer),b=electrode(ground);
+        if(get(cfg,"periodic_ions")){
+            Vec hist_a,hist_b;
+            for(int iter=0;iter<80;++iter){
+                a.profile(hist_a,wafer[4],(int)get(cfg,"sheath_cells",128));
+                b.profile(hist_b,ground[4],(int)get(cfg,"sheath_cells",128));
+                state=rf_circuit(cfg,a,b,Z,state,0.);
+                double da=a.advance_profile(hist_a,state.Vw,.55);
+                double db=b.advance_profile(hist_b,state.Vg,.55);
+                o.stats["rf_profile_residual"]=std::max(da,db);
+                if(std::max(da,db)<1.e-6)break;
+                if(iter==79)o.warnings.push_back("rf_profile");
+            }
+            a.ions.record(o,"wafer",wafer[3]/(wafer[0]*wafer[2]*q),wafer[2],wafer[0]);
+            b.ions.record(o,"ground",ground[3]/(ground[0]*ground[2]*q),ground[2],ground[0]);
+        }else state=rf_circuit(cfg,a,b,Z,RFState(),0.);
+        state.append(o);
+        return result(o);
+    });
+    m.def("edge_field",[](const Values &cfg,const Fields &data){
+        Output out;
+        {py::gil_scoped_release unlock;out=kinetic::edge_field(cfg,data);}
+        return result(out);
+    });
+    m.def("edge_trace",[](const Values &cfg,const Fields &data){
+        Fields out;
+        {py::gil_scoped_release unlock;out=kinetic::edge_trace(cfg,data);}
+        return dict(out);
+    });
+    m.def("ion_trace",[](const Values &cfg,const Fields &rf){
+        Fields out;
+        {py::gil_scoped_release unlock;out=kinetic::ion_trace(cfg,rf);}
+        return dict(out);
+    });
+    py::class_<kinetic::ETable>(m,"ElectronTable")
+        .def(py::init<double,const Int&,const Int&,const Vec&,const std::vector<Vec>&>())
+        .def_readonly("max_rates",&kinetic::ETable::nu_max);
+    m.def("swarm_mc",[](const Values& cfg,const kinetic::ETable& xs,const Vec& density,const Vec& energy,const Vec& cdf){
+        Output out;
+        {py::gil_scoped_release unlock;out=kinetic::swarm_mc(cfg,xs,density,energy,cdf);}
+        return result(out);
+    });
+    m.def("electron_mc",[](const Mesh& mesh,const Values& cfg,const Fields& node,const Fields& cell,
+                    const Fields& series,const kinetic::ETable& xs,const Vec& te,const Vec& energy,const std::vector<Vec>& cdf){
+        Output out;
+        {py::gil_scoped_release unlock;out=kinetic::electron_mc(mesh,cfg,node,cell,series,xs,te,energy,cdf);}
+        return result(out);
+    });
+    m.def("pic_ion_cross_sections",&kinetic::pic_ion_cross_sections);
+    m.def("rf_fluid",[](const Values& cfg,const Fields& state,const Fields& tables,py::object callback){
+        Progress cb;
+        if(!callback.is_none())cb=[&](int i,const Values& v,const Fields *snapshot){
+            py::gil_scoped_acquire lock;
+            if(snapshot)callback(i,v,dict(*snapshot));else callback(i,v,py::none());
+        };
+        Output out;
+        {py::gil_scoped_release unlock;out=rf_fluid(cfg,state,tables,cb);}
+        return result(out);
+    },py::arg("config"),py::arg("state"),py::arg("tables"),py::arg("progress")=py::none());
+    m.def("pic",[](const Values& cfg,const Fields& state,const kinetic::ETable& xs,py::object callback){
+        Progress cb;
+        if(!callback.is_none())cb=[&](int i,const Values& v,const Fields *snapshot){
+            py::gil_scoped_acquire lock;
+            if(snapshot)callback(i,v,dict(*snapshot));else callback(i,v,py::none());
+        };
+        Output out;
+        {py::gil_scoped_release unlock;out=kinetic::pic(cfg,state,xs,cb);}
+        return result(out);
+    },py::arg("config"),py::arg("state"),py::arg("xs"),py::arg("progress")=py::none());
+    m.def("landau_flux",[](const Vec& f,double h){return Coulomb((int)f.size(),h).flux(f);});
+    py::class_<Swarm>(m,"Swarm")
+        .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&>())
+        .def("inverse",&inverse_table<false>,py::call_guard<py::gil_scoped_release>())
+        .def("inverse_grid",&inverse_table<true>,py::call_guard<py::gil_scoped_release>())
+        .def("table",&Swarm::table,py::call_guard<py::gil_scoped_release>());
+    py::class_<WindowMap>(m,"WindowMap")
+        .def(py::init([](const Mesh& m,double level,const Values& p,
+                    const std::vector<std::array<double,5>>& mt,const std::vector<Fields>& gas,double cut){
+              py::gil_scoped_release release;
+              return WindowMap(m,level,p,materials(m,mt),gas,cut);
+        }))
+        .def_readonly("stats",&WindowMap::stats)
+        .def("screen_shape",&WindowMap::screen_shape,py::call_guard<py::gil_scoped_release>())
+        .def("screen",&WindowMap::screen,py::call_guard<py::gil_scoped_release>());
+    py::class_<Mesh>(m,"Mesh")
+        .def(py::init<std::vector<Point>,const std::vector<Tags>&,const Int&,const std::vector<Tags>&>())
+        .def("ordering",[](const Mesh& m,bool modal,int pressure){
+            py::gil_scoped_release rl;
+            require(pressure>=0 && pressure<=11,"Too many pressure fields");
+            return Pattern(m,modal,pressure).info();
+        },py::arg("modal")=false,py::arg("pressure_fields")=0)
+        .def_readonly("gas_nodes",&Mesh::node).def_readonly("volumes",&Mesh::volumes)
+        .def("driven_tm",[](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
+            const Fields& data,const CVec& magnetic,const Int& indices,const CVec& trace){
+            Output out;
+            {py::gil_scoped_release unlock;out=driven_tm(mesh,p,materials(mesh,mt),data,magnetic,indices,trace);}
+            return result(out);
+        },py::arg("parameters"),py::arg("media"),py::arg("plasma"),py::arg("magnetic_current"),
+          py::arg("indices"),py::arg("trace"))
+        .def("prescribed_ions",[](const Mesh& mesh,const Values& p,const Fields& values){
+            Output out;
+            {py::gil_scoped_release unlock;out=prescribed_ions(mesh,p,values);}
+            return result(out);
+        })
+        .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,
+                              const Fields& rates,const Fields& init,py::object callback){
+            Output out;
+            Progress cb;
+            if(!callback.is_none()) cb=[&](int i,const Values& v,const Fields *state) {
+                py::gil_scoped_acquire lock;
+                if(state)callback(i,v,dict(*state));else callback(i,v,py::none());
+            };
+            {
+                py::gil_scoped_release unlock;
+                out=discharge(mesh,p,materials(mesh,mt),rates,init,cb);
+            }
+            return result(out);
+        },py::arg("parameters"),py::arg("media"),py::arg("rates"),py::arg("checkpoint")=Fields{},py::arg("progress")=py::none())
+        .def("recover_tm",[](const Mesh& mesh,const Values& cfg,const Fields& nodes,const Fields& cells){
+            Output out;
+            {py::gil_scoped_release unlock;out=kinetic::recover_tm(mesh,cfg,nodes,cells);}
+            return result(out);
+        })
+        .def("wave_grid",[](const Mesh& mesh,const Vec& marks,const Fields& plasma){
+            WaveGrid tree(mesh);
+            Fields data;
+            std::vector<Tags> tri,bd;
+            Int ids;
+            {
+                py::gil_scoped_release unlock;
+                tree.replay(marks);
+                for(auto& [key,u]:plasma){
+                    require(u.size()==mesh.node.size(),"Expected a gas field");
+                    data[key]=tree.interpolate(u);
+                }
+                for(auto& t:tree.mesh().tri){tri.push_back(t.v);ids.push_back(t.mat);}
+                for(auto& b:tree.mesh().bd)bd.push_back({b.a,b.b,b.tag});
+            }
+            auto& x=tree.mesh().x;
+            return py::make_tuple(py::array_t<double>({int(x.size()),2},x[0].data()),
+              py::array_t<int>({int(tri.size()),3},tri[0].data()),py::array_t<int>(ids.size(),ids.data()),
+              py::array_t<int>({int(bd.size()),3},bd.empty()?nullptr:bd[0].data()),dict(data));
+        },py::arg("marks"),py::arg("plasma")=Fields{})
+        .def("wave_prolong",[](const Mesh& mesh,const Vec& marks,Fields nodes,Fields cells){
+            {
+                py::gil_scoped_release release;
+                WaveGrid tree(mesh);
+                tree.replay(marks);
+                if(tree.finer){
+                    for(auto& [name,x]:nodes){
+                        require(x.size()==size_t(mesh.n),"Expected a global transport field");
+                        x=tree.finer->extend(tree.interpolate(mesh.localize(x)));
+                    }
+                    for(auto& [name,x]:cells){
+                        require(x.size()==mesh.tri.size(),"Expected a global element field");
+                        Vec y(tree.owner.size());
+                        for(size_t i=0;i<y.size();++i)y[i]=x[tree.owner[i]];
+                        x.swap(y);
+                    }
+                }
+            }
+            return py::make_tuple(dict(nodes),dict(cells));
+        })
+        .def("wave_restrict_tracks",[](const Mesh& mesh,const Vec& marks,Fields nodes,Fields cells){
+            {
+                py::gil_scoped_release release;
+                WaveGrid tree(mesh);
+                tree.replay(marks);
+                tree.restrict_tracks(nodes,cells);
+            }
+            return py::make_tuple(dict(nodes),dict(cells));
+        })
+        .def("tm_table",[](const Mesh& mesh,const Values& settings,
+                         const std::vector<std::array<double,5>>& mt,const Fields& plasma,
+                         const Vec& frequency,const Vec& fraction,const Vec& phase){
+            const size_t count=frequency.size();
+            require(count>0 && count<=100000 && fraction.size()==count && phase.size()==count,
+                    "Provide equal numbers of frequencies, fractions and phases");
+            Fields results;
+            {
+                py::gil_scoped_release release;
+                auto mat=materials(mesh,mt);
+                Pattern s(mesh,get(settings,"modal_port")!=0,plasma.contains("ne")?pressure_fields(settings):0);
+                Wave w(mesh,s,true,get(settings,"radial_basis"));
+                CVec sigma(mesh.node.size());
+                bool drude=plasma.contains("ne");
+                if(w.thermal()){
+                    require(plasma.contains("Te"),"Provide electron temperature for spatial dispersion");
+                    w.pressure(plasma.at("ne"),plasma.at("Te"),get(settings,"wave_pressure"));
+                }
+                if(drude){
+                    require(plasma.contains("nu") && plasma.at("ne").size()==sigma.size()
+                           && plasma.at("nu").size()==sigma.size(),"Incorrect Drude fields");
+                    for(auto &key:{"ne","nu"})for(double x:plasma.at(key))
+                        require(std::isfinite(x) && x>=0.,"Invalid Drude parameters");
+                }
+                Values p=settings;
+                double prev=0.;
+                for(size_t j=0;j<count;++j){
+                    require(frequency[j]>0. && std::isfinite(frequency[j]) && std::isfinite(phase[j]),
+                            "Invalid microwave scan");
+                    if(drude && frequency[j]!=prev){
+                        const auto &n=plasma.at("ne"),&nu=plasma.at("nu");
+                        for(size_t i=0;i<sigma.size();++i)sigma[i]=n[i]*q*q/me/C(nu[i],2*pi*frequency[j]);
+                    }
+                    p["frequency"]=prev=frequency[j];
+                    p["inner_power_fraction"]=fraction[j];p["phase"]=phase[j];
+                    auto out=w.tm(p,mat,sigma,false);
+                    for(const auto& [key,v]:out.stats){
+                        if(!results.contains(key))results[key].resize(count,std::numeric_limits<double>::quiet_NaN());
+                        results[key][j]=v;
+                    }
+                }
+            }
+            return dict(results);
+        },py::arg("parameters"),py::arg("media"),py::arg("plasma"),py::arg("frequency"),
+        py::arg("fraction"),py::arg("phase"))
+        .def("field",[](const Mesh& mesh,const std::string &kind,const Values &p,
+                      const std::vector<std::array<double,5>>& mt,const Fields &data){
+            Output out;
+            {
+                py::gil_scoped_release unlock;
+                auto mat=materials(mesh,mt);
+                if(kind=="tm" && get(p,"wave_refinements")>0.){
+                    require(!get(p,"forms_only"),"Use an explicit mesh for response forms");
+                    bool loaded=data.contains("ne");
+                    NestedTM tm(mesh,p,mat,loaded);
+                    const Vec empty;
+                    auto find=[&](const char* name)->const Vec&{
+                        return data.contains(name)?data.at(name):empty;
+                    };
+                    const auto& n=find("ne");
+                    const auto& nu=find("nu");
+                    const auto& te=find("Te");
+                    require(!loaded || (n.size()==mesh.node.size() && nu.size()==n.size()),
+                            "Invalid effective wave load");
+                    const Vec* actual=data.contains("physical_Te")?&find("physical_Te"):nullptr;
+                    while(!tm.complete())tm.solve(n,nu,te,false,true,actual);
+                    out=tm.solve(n,nu,te,true,false,actual);
+                }else{
+                Pattern s(mesh,kind=="tm" && get(p,"modal_port")!=0,
+                          kind=="tm" && data.contains("ne")?pressure_fields(p):0);
+                if(kind=="tm" || kind=="te"){
+                    Wave w(mesh,s,kind=="tm",get(p,"radial_basis")); CVec sigma(mesh.node.size(),0);
+                    double omega=2*pi*get(p,"frequency");
+                    require(omega>0 || kind=="te","TM frequency must be positive");
+                    for(const auto &[key,f]:data)require(f.size()==mesh.node.size(),"Incorrect gas field size");
+                    if(data.contains("ne")){
+                        require(data.contains("nu"),"Provide momentum transfer frequency");
+                        if(w.thermal()){
+                            require(data.contains("Te"),"Provide electron temperature for spatial dispersion");
+                            w.pressure(data.at("ne"),data.at("Te"),get(p,"wave_pressure"));
+                        }
+                        for(size_t i=0;i<sigma.size();++i){
+                            double ne=data.at("ne")[i],nu=data.at("nu")[i];
+                            require(ne>=0 && nu>=0 && omega+nu>0,"Invalid Drude parameters");
+                            sigma[i]=ne*q*q/me/C(nu,omega);
+                        }
+                    }
+                    out=kind=="tm"?w.tm(p,mat,sigma,!get(p,"forms_only")):w.te(p,mat,sigma);
+                }
+                else if(kind=="cavity_tm" || kind=="cavity_te" || kind=="surface_mode"){
+                    bool tm=kind!="cavity_te";Wave w(mesh,s,tm,get(p,"radial_basis"));
+                    out=w.cavity(p,mat,tm);
+                }
+                else if(kind=="scalar") out=scalar_field(mesh,s,p,mat,data);
+#ifdef EFEM_MFEM
+                else if(kind=="mfem")out=mfem_reference(mesh,p,mat);
+#endif
+                else throw std::invalid_argument("Unknown field type: "+kind);
+                }
+            }
+            return result(out);
+        },py::arg("kind"),py::arg("parameters"),py::arg("media"),py::arg("fields")=Fields{});
+#ifdef EFEM_MFEM
+    m.attr("mfem")=true;
+#else
+    m.attr("mfem")=false;
+#endif
+}
+} // namespace ef

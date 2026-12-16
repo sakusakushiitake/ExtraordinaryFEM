@@ -1,0 +1,545 @@
+"""Simulation results. Data arrays retain SI units and original mesh ordering."""
+from __future__ import annotations
+import csv
+import json
+import math
+from pathlib import Path
+import os
+import platform
+from uuid import uuid4
+from xml.sax.saxutils import escape
+import numpy as np
+from .config import Model
+from .mesh import Mesh
+
+UNITS = {
+    "Poynting_r":"W/m²","Poynting_z":"W/m²","Poynting":"W/m²","reactive_r":"var/m²","reactive_z":"var/m²",
+    "phase_k_r":"rad/m","phase_k_z":"rad/m","Ephi":"V/m","Hphi":"A/m",
+    "bias_Er":"V/m","bias_Ez":"V/m","bias_potential":"V","q_bias_bulk":"W/m³",
+    "surface_charge":"C/m²","ions":"m⁻³","reduced_field":"Td","q_electron":"W/m³","q_ion":"W/m³","ionization":"m⁻³ s⁻¹",
+    "mode_Hphi":"1","mode_Ephi":"1","q_pressure":"W/m³","nu_ac":"s⁻¹","ac_inertia":"1","space_charge":"C/m³","electron_divergence":"m⁻³ s⁻¹","ion_divergence":"m⁻³ s⁻¹",
+    "ne":"m⁻³","Te":"eV","Tg":"K","N":"m⁻³","Ar":"m⁻³","N2":"m⁻³",
+    "N2_equivalent":"1","ground_N2_fraction":"1","element_divergence":"m⁻³ s⁻¹","Ar_plus":"m⁻³","N2_plus":"m⁻³","N_plus":"m⁻³","N2_A":"m⁻³","Ar_meta":"m⁻³",
+    "velocity_r":"m/s","velocity_z":"m/s","pressure_delta":"Pa","nu_m":"s⁻¹","ionization_fraction":"1","nu_ei":"s⁻¹","eedf_field_td":"Td","mfp":"m","energy_relaxation":"m","lambda_D":"m",
+    "density_potential_rms":"V","q_phase_mixing":"W/m³","chi_rms":"V","chi_inner_re":"V","chi_inner_im":"V","chi_outer_re":"V","chi_outer_im":"V",
+    "pressure_flux_r":"W/m²","pressure_flux_z":"W/m²","J_mw_rms":"A/m²","q_em_work":"W/m³","drude_Te":"eV",
+    "potential":"V","q_mw":"W/m³","q_rf":"W/m³","q_loss":"W/m³","q_gas":"W/m³",
+    "E_rms":"V/m","H_rms":"A/m","B":"T","Br":"T","Bz":"T","E":"V/m","Er":"V/m","Ez":"V/m",
+    "joule":"W/m³","Aphi":"T m","current":"A","phase_deg":"°","wafer_drop":"V","ground_drop":"V",
+    "wafer_voltage":"V","capacitor_voltage":"V","wafer_charge":"C","electron_current":"A",
+    "displacement_current":"A","sheath_width":"m","generator_voltage":"V","r":"m","area":"m²","N_recombined":"m⁻² s⁻¹","dissociation":"1",
+    "ion_flux":"m⁻² s⁻¹","N_flux":"m⁻² s⁻¹","Ar_meta_flux":"m⁻² s⁻¹"
+}
+UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
+             k_Ar_charge="m³/s",eedf_extrapolation="1")
+UNITS.update(drude_physical_Te="eV",wave_power_W="W")
+WARNINGS={
+    "resonance_thin":"臨界密度面で推定した共鳴層幅を3分割できていない領域があります。通過加熱の指標と電磁場の細分化結果を確認してください。",
+    "transit_kick":"臨界密度面で線形近似による電子の速度変化が熱速度の20%を超える領域があります。固定場の電子軌道と比較してください。", 
+    "power_ledger":"電力収支に1%を超える残差があります。制御領域ごとの入出力と反復残差を確認してください。",
+    "vibration_thermal":"N₂(X)の振動準位分布をボルツマン分布で近似しました。高準位の断面積、電荷移行および壁面緩和への感度を確認してください。",
+    "vibration_tail":"最高振動準位の割合が1%を超えました。振動準位の打ち切りと解離率への影響に注意してください。",
+    "cold_eedf":"局所電界で実現できる最低電子温度を下回る表の成分を使用しました。分布を平均エネルギーに合わせて外挿しています。eedf_extrapolation で影響範囲を確認してください。",
+    "mesh_unconverged":"格子の収束を確認できませんでした。各段の相対変化と終了理由を確認してください。",
+    "hybrid_clipped":"局所係数と粒子平均の比に上限または下限を適用しました。補正範囲を確認してください。",
+    "hybrid_iteration":"MCC係数の外部反復が未収束です。流体の反復残差とは別に評価してください。",
+    "hybrid_invalid":"打ち切り・追跡不能な電子が存在するため、係数への反映を停止しました。",
+    "mcc_power":"電子MCCが受けたマイクロ波の仕事とMaxwell吸収が20%以上異なります。空間・時間分解能と非局所応答を確認してください。",
+    "pic_planar":"平行平板の1次元PIC/MCCです。表示は径方向に一様で、ウェハ面の均一性を評価できません。",
+    "pic_periodic":"PIC平均期間の密度変化、生成消失数、または入射統計が周期判定基準を満たしていません。",
+    "pic_resolution":"PICの時間・空間分解能を要確認。ステップ数と格子数を増やし、統計的な収束を確認してください。",
+    "pic_energy_balance":"粒子と静電場のエネルギー収支誤差が1%を超えています。時間刻み・イオンの更新間隔を小さくしてください。",
+    "mcc_empty":"計測期間に電子が残りませんでした。追跡時間・初期分布を見直してください。",
+    "mcc_noise":"電子MCCの電離率または計測区間の高周波加熱の標準誤差が15%を超えるか、独立した標本群が4組未満です。",
+    "mcc_dc_step":"電子の静電場の仕事と軌道に沿った電位差のずれが吸収の1%を超えています。電子の時間刻みを短くして確認してください。",
+    "mcc_recovery":"接線電場の連続性とファラデーの法則を満たすために、給電基底の電場を体積加重ノルムで10%を超えて補正しました。",
+    "mcc_sparse":"電子軌道または電離イベントが少ないため、標本数を増やして結果を確認してください。",
+    "mcc_truncation":"電子の追跡範囲、エネルギー上限または分岐上限に達した軌道があります。",
+    "mcc_timestep":"衝突周波数と時間刻みの積が大きいため、時間刻み依存性を確認してください。",
+    "mcc_transient":"追跡中に電子数が25%以上変化しました。過渡的な試験粒子分布です。",
+    "mcc_frozen":"電子MCCは固定した電磁場と周期的な壁電位障壁での有限時間追跡です。シース内の電子運動は含みません。",
+    "ion_sampling":"イオンの到着数が少ないか、打ち切った軌道が0.5%を超えています。粒子数または追跡ステップ上限を増やしてください。",
+    "ion_return":"5%を超えるイオンがシースからバルクに戻りました。到着分布の注入位置依存性を確認してください。",
+    "ion_missing":"入射種の一部が時間内に到着しなかったため、混合分布を出力できません。",
+    "ion_mix":"イオンの窒素関連衝突には一定断面積を使用し、異種間電荷移行を軌道追跡に含めていません。",
+    "lossless_cavity":"固有値解析ではPEC壁を仮定し、導電率と誘電損失を無視しています。",
+    "eigen_convergence":"固有値が未収束です。探索周波数を変更してください。",
+    "charge_residual":"電流連続・Poisson・イオン輸送方程式のいずれかに1%を超える局所残差があります。",
+    "em_balance":"電磁場の電力収支誤差が 0.5% を超えています。",
+    "rate_grid":"局所ガス状態が反応係数表の範囲外です。端点値を使用しました。rate_grid_outside と温度・組成・解離率の設定を確認してください。",
+    "mode_conversion":"戻り電力に別の伝搬モードが含まれます。次数別の電力と遮断周波数を確認してください。",
+    "port_non_tem":"ポートに高次モード成分があります。給電路を延長して再評価してください。",
+    "nonlocal":"電子の平均自由行程またはエネルギー緩和長がギャップの10%を超えています。非局所輸送を要検証。",
+    "thick_sheath":"推定シース幅がギャップの10%を超えています。バルク近似の適用性を要検証。",
+    "sheath_collapse":"RF周期中にシース崩壊が発生しました。低電圧で線形化したモデルを使用しています。",
+    "rf_periodic":"RF周期の終始で電荷残差が残っています。",
+    "rf_time_resolution":"RF回路の収支誤差が1%を超えています。RF位相分割を増やしてください。",
+    "reservoir_limited":"中性基底種の枯渇で密度制限が働きました。希薄近似の適用範囲外です。",
+    "not_converged":"反復上限に到達しました。残差履歴を確認し、緩和係数や初期密度を調整してください。",
+    "dc_lfa":"DC局所電界近似です。電子エネルギー分布は局所電界で決め、陽イオンを1種に集約します。中性ガスは等温です。",
+    "weak_ionization":"弱電離近似が破綻したため解析を停止しました。結果は無効です。",
+    "dc_floor":"弱電界でのDC移動度・拡散係数に下限換算電界を適用しました。係数依存性を要検証。",
+    "dc_range":"電離源の1%以上で係数の適用範囲を超えています。外挿またはテーブル端点を使用しました。",
+    "dc_step":"DCの陰的積分が進みません。陰極近傍の要素寸法、電圧、直列抵抗を確認してください。",
+    "unpowered":"主電源とバイアスの入力がゼロのため定常放電はありません。",
+    "open_load":"消炎状態ではコイルへの実電力指定を適用できません。無励振の結果です。",
+    "extinction":"維持可能な電離源がなく、消炎判定となりました。",
+    "ionization_range":"局所電離度が衝突テーブルの上限 0.003 を超え、端点値を使用しました。",
+    "rf_ion_time":"イオンのシース通過時間がRF周期より短く、周期平均の運動量近似に注意が必要です。",
+    "sheath_displaced":"ウェハシースを電子欠乏層と仮定しました。端での横方向の束と層内の体積反応は含みません。",
+    "sheath_iteration":"シース端位置が未収束です。厚さとギャップ、各反復の状態を確認してください。",
+    "rf_harmonics":"RF電源電圧の未解像の高調波成分が3%を超えています。高調波次数と位相分割を増やしてください。",
+    "rate_range":"電子温度が反応係数テーブルを外れ、端点値を使用しました。",
+    "wave_nonlinear":"高周波の電子密度変動が局所密度の20%を超える箇所があります。線形応答近似を確認してください。",
+    "wave_pressure":"波動に電子圧力の線形応答を含めました。プラズマ境界で高周波電子電流の法線成分をゼロとする流体近似です。",
+    "kinetic_pressure":"一様なMaxwell分布の縦応答を有理関数で近似しています。位相混合は線形近似で、壁での電子反射や非線形捕捉は含みません。",
+    "wave_budget":"電磁場の局所細分化が節点上限に達しました。max_nodes を増やして格子依存性を確認してください。",
+    "longitudinal_resolution":"縦波の波長を10分割できないセルで全吸収の1%以上を計算しています。臨界密度層の両側を細分化してください。",
+    "broadening":"指定した実効衝突周波数の増分をマイクロ波吸収に使用しました。",
+    "sealed":"入口または出口がないため流量を適用できません。",
+    "mesh_transmissibility":"負の拡散係数が生じる辺を除外しました。メッシュを改善してください。",
+    "flow_inertia":"流れの慣性が無視できない可能性があります。Stokes近似を要確認。",
+    "outside_range":"主要な検討範囲から外れています。",
+    "thin_window":"誘電体窓が粗いメッシュです。窓の近傍を細分化してください。",
+    "low_pressure":"低圧で局所的な流体近似の精度が低下する可能性があります。",
+    "rf_planar":"平行平板の1次元・周期分解流体です。Ar直接電離と一定ガス温度を仮定し、径方向の均一性は評価できません。",
+    "rf_becker":"300 Kの純Ar向け公開係数表を使用。イオンの移動度と壁面の離散化は参照論文と異なります。",
+    "rf_regularization":"希薄部の輸送係数の補間、エネルギー拡散の追加または絶対許容誤差を使用。係数を下げて結果の感度を確認してください。",
+    "rf_time_refined":"Newton 反復の失敗時に時間刻みを分割しました。波形と周期平均は元の出力刻みの値です。",
+    "rf_background":"設定された背景対生成を含みます。生成率に占める割合と感度を確認してください。",
+    "rf_periodic":"RF周期の始点・終点または粒子収支が許容値を超えています。周期数を増やしてください。",
+    "rf_eedf_clipped":"RF周期中に平均エネルギーが係数表を外れました。表の端の値を使った区間を含みます。",
+    "rf_conservation":"電荷・粒子・エネルギー収支のいずれかが1%を超えています。位相分割と収束を確認してください。",
+    "high_incident_power":"正味・吸収電力を保つのに指定の10倍を超える入射電力が必要です。反射と整合条件を確認してください。",
+    "strong_matching":"給電部の循環電力が入射の10倍を超えています。理想整合器の仮定を確認してください。",
+    "geometry_approximation":"方位方向の離散構造は環状に等価化されます。",
+    "scalar_amg_fallback":"浮遊境界があるため直接法を使用しました。",
+    "overlap":"シース幅が放電空間を超えています。この電圧予測は適用範囲外です。",
+    "powered_ring":"周辺リングはウェハと面一の同電位導体として電極に含めています。リングの絶縁膜、隙間、段差と端部でのイオン軌道の曲がりはモデル外です。",
+    "high_frequency_ccp":"バイアスに対する集中定数近似を要確認。",
+    "underresolved":"局所スケールに対してメッシュが粗い可能性があります。細分化で収束性を確認してください。"
+}
+
+def units(name):
+    if name.startswith("resonance_"):
+        key=name[10:]
+        if key in ("r1","z1","r2","z2","r","z","density_scale","collision_width","width","h","min_width"):return "m"
+        return {"area":"m²","ne_critical":"m⁻³","density":"m⁻³","Te":"eV","nu":"s⁻¹","nu_conv":"s⁻¹",
+                "normal_current_rms":"A/m²","cold_field_rms":"V/m","transit_speed":"m/s"}.get(key,"1")
+    if name.startswith("ring_"):return units(name[5:])
+    if name in ("electrode_r","mw_radial_edges","mw_axial_edges"):return "m"
+    if name=="electrode_area":return "m²"
+    if name.startswith("mw_"):return "1"
+    if name=="drude_ne":return "m⁻³"
+    if name=="drude_nu":return "s⁻¹"
+    if name.endswith(("_ur","_uz")):return "m/s"
+    if name.startswith('rate_'):return 'm⁻³ s⁻¹'
+    if name=='q_radiation':return 'W/m³'
+    if name.startswith("pic_"):
+        return {"pic_z":"m","pic_ne":"m⁻³","pic_ni":"m⁻³","pic_Te":"eV","pic_potential":"V","pic_field":"V/m",
+                "pic_xt_ne":"m⁻³","pic_xt_ni":"m⁻³","pic_xt_field":"V/m","pic_ionization":"m⁻³ s⁻¹",
+                "pic_drive":"V","pic_current":"A/m²","pic_voltage":"V","pic_eedf":"eV⁻¹",
+                "pic_ion_energy":"eV","pic_iedf":"eV⁻¹"}.get(name,"")
+    if name.startswith("kin_"):return "1"
+    if name.startswith("mc_"):
+        return {"mc_ne":"m⁻³","mc_Te":"eV","mc_q_mw":"W/m³","mc_q_dc":"W/m³","mc_q_bias":"W/m³","mc_energy_ev":"eV",
+                "mc_dwell":"s","mc_eedf":"eV⁻¹","mc_loss":"eV/s"}.get(name,"m³/s")
+    if name=="ion_heat_flux":return "W/m²"
+    if name.endswith("iedf"):return "eV⁻¹"
+    if name.endswith("iadf"):return "deg⁻¹"
+    if name in ("iedf_energy","iedf_width","ion_phase_energy"):return "eV"
+    if name in ("iadf_angle","ion_impact_phase"):return "°"
+    if name.endswith("_flux"):return "m⁻² s⁻¹"
+    base=name.removesuffix("_re").removesuffix("_im")
+    if base in ("chi_inner","chi_outer"):return "V/√W"
+    if name=="longitudinal_step":return "rad"
+    if name=="wave_modulation":return "1"
+    if name.startswith("wave_level_") and name[11:] in ("absorbed","reflected","pressure_redistribution_W","phase_mixing_W"):return "W"
+    if base.startswith("turn_"):return "V/m²/√W"
+    if base.startswith(("Er_","Ez_")):return "V/m/√W"
+    if base.startswith("Hphi_"):return "A/m/√W"
+    if name in UNITS:return UNITS[name]
+    if name.startswith(('Ar_','N2_','N_')) and name!='N_recombined':return 'm⁻³'
+    return UNITS.get(base,"")
+
+def _surface_weights(x):
+    """Area of each radial P1 basis function on the surface."""
+    h=np.diff(x)
+    if len(x)<2 or any(h<=0.):raise ValueError("Expected an ordered nonzero radial interval")
+    a=np.zeros_like(x)
+    a[:-1]+=np.pi*h*(2.*x[:-1]+x[1:])/3.
+    a[1:]+=np.pi*h*(2.*x[1:]+x[:-1])/3.
+    return a
+
+
+def _split_ring(result):
+    """Keep a common interface sample with separate half-face areas.
+
+    The RF circuit sees the whole powered area. Only r <= wafer_radius
+    contributes to wafer uniformity and ion sampling weights.
+    """
+    s=result.series
+    g=result.model.geometry
+    if not g.powered_ring_width or "r" not in s or "ring_r" in s:return
+    order=np.argsort(s["r"])
+    r=s["r"][order]
+    if abs(r[-1]-g.powered_radius)>1.e-9 or r[0]>1.e-9:
+        raise ValueError("The powered ring requires a connected planar driven surface")
+    inside=r<=g.wafer_radius+1.e-10
+    outside=r>=g.wafer_radius-1.e-10
+    if np.count_nonzero(inside & outside)!=1:
+        raise ValueError("Include a mesh vertex at the wafer-ring junction")
+    wafer_weight=_surface_weights(r[inside])
+    ring_weight=_surface_weights(r[outside])
+    total=_surface_weights(r)
+    if not np.allclose(total,s["area"][order],rtol=1.e-6,atol=1.e-13):
+        raise ValueError("Inconsistent powered surface weights")
+    for key in list(s):
+        if key=="area" or not (key in ("r","N_recombined") or key.endswith("_flux")):continue
+        array=s[key][order]
+        s[key]=array[inside]
+        s["ring_"+key]=array[outside]
+    s["area"]=wafer_weight
+    s["ring_area"]=ring_weight
+    s["electrode_area"]=total
+    s["electrode_r"]=r
+    result.stats.update(wafer_area=float(wafer_weight.sum()),ring_area=float(ring_weight.sum()),
+                        powered_area=float(total.sum()))
+    if "ion_flux" in s:
+        wafer=float(s["ion_flux"]@wafer_weight)
+        ring=float(s["ring_ion_flux"]@ring_weight)
+        result.stats.update(ring_ions_s=ring,wafer_ions_s=wafer,ring_ion_fraction=ring/max(1.e-30,wafer+ring))
+    result.metadata["powered_ring"]=dict(width_m=g.powered_ring_width,
+        model="Flush equipotential conductor sharing the wafer surface physics and RF terminal")
+    if "powered_ring" not in result.warnings:result.warnings.append("powered_ring")
+
+class Wafer:
+    def __init__(self,series,edge):
+        self.edge=edge
+        ids=np.argsort(series.get("r",[]))
+        self.data={k:v[ids] for k,v in series.items() if not k.startswith("ring_") and (k.endswith("_flux") or k in ("r","area","N_recombined"))}
+    def __getitem__(self,name):return self.data[name]
+    def uniformity(self,name="ion_flux",edge_exclusion=None):
+        """Annular quadrature of a piecewise-linear radial trace. Fractions, not percent."""
+        if name not in self.data:raise ValueError(f"No wafer series: {name}")
+        x=self.data["r"];y=self.data[name]
+        edge=self.edge if edge_exclusion is None else edge_exclusion
+        stop=x[-1]-edge
+        if edge<0 or stop<=x[0]:raise ValueError("Invalid edge exclusion")
+        if np.any(np.diff(x)<=0):raise ValueError("Wafer must be a single-valued radial curve")
+        r=np.r_[x[x<stop],stop]
+        # Two-point Gauss quadrature is exact through r*f(r)^2 on each segment.
+        half=np.diff(r)/2
+        mid=r[:-1]+half
+        sample=np.concatenate((mid-half/np.sqrt(3),mid+half/np.sqrt(3)))
+        w=2*np.pi*sample*np.tile(half,2)
+        yq=np.interp(sample,x,y)
+        f=np.interp(r,x,y);ymin=float(f.min());ymax=float(f.max())
+        mean=float(np.average(yq,weights=w));std=math.sqrt(np.average((yq-mean)**2,weights=w))
+        return dict(mean=mean,minimum=ymin,maximum=ymax,std=std,cv=std/abs(mean) if mean else None,
+                    nonuniformity=(ymax-ymin)/(ymax+ymin) if ymax+ymin else None,
+                    integral=float(yq@w),edge_exclusion_m=edge)
+    def summary(self,edge_exclusion=None):
+        return {k:self.uniformity(k,edge_exclusion=edge_exclusion) for k in self.data if k.endswith("_flux") or k=="N_recombined"}
+
+class Result:
+    def __init__(self,model,mesh,raw,metadata=None):
+        self.model=model;self.mesh=mesh
+        self.nodes=raw["nodes"];self.cells=raw["cells"];self.series=raw["series"];self.stats=raw["stats"]
+        self.warnings=list(dict.fromkeys(raw["warnings"]))
+        self.metadata=metadata or {}
+        for block in (self.nodes,self.cells,self.series,self.stats):
+            for key,value in block.items():
+                if not np.isfinite(value).all():raise FloatingPointError(f"Non-finite result: {key}")
+        _split_ring(self)
+        self.wafer=Wafer(self.series,model.parameters.edge_exclusion)
+        self.ring=Wafer({k[5:]:v for k,v in self.series.items() if k.startswith("ring_")},0.)
+        if self.ring.data:
+            # Both surfaces have the same, state-independent probability of
+            # loss per arrival, including the series diffusion resistance.
+            for key in list(self.stats):
+                if not key.endswith("_wafer_loss_s"):continue
+                name=key.removesuffix("_wafer_loss_s")
+                wall=name+"_powered_loss_s"
+                flux=name+"_flux"
+                if wall in self.stats or flux not in self.ring.data:continue
+                total=self.stats[wall]=self.stats[key]
+                a=self.wafer["area"]@self.wafer[flux]
+                b=self.ring["area"]@self.ring[flux]
+                self.stats[key]=float(total*a/(a+b)) if a+b else 0.
+                self.stats[name+"_ring_loss_s"]=total-self.stats[key]
+    @property
+    def convergence(self):
+        s=self.stats
+        return dict(converged=bool(s.get("converged",True) and s.get("hybrid_converged",True) and s.get("mesh_converged",True) and s.get("sheath_domain_converged",True)),
+                    sheath_domain_converged=bool(s["sheath_domain_converged"]) if "sheath_domain_converged" in s else None,
+                    mesh_converged=bool(s["mesh_converged"]) if "mesh_converged" in s else None,
+                    fluid_converged=bool(s.get("converged",True)),hybrid_error=s.get("hybrid_error"),extinct=bool(s.get("extinct")),unpowered=bool(s.get("unpowered")),
+                    iterations=int(s.get("iterations",1)),residual=s.get("residual",s.get("linear_residual",0)))
+    @property
+    def power_balance(self):
+        return {k:self.stats[k] for k in ("power_setpoint","incident","net_power","reflected","transmitted","absorbed","dielectric_loss","conductor_loss","em_error",
+                "terminal_power","ballast_power","supply_power","ion_power","bias_power","bias_bulk","bias_external_loss","bias_secondary","bias_to_electrons","bias_to_ions","bias_stochastic","rf_balance_error","rf_harmonic_error","electron_input","electron_volume_loss",
+                "electron_wall_loss","energy_error","combined_energy_error","combined_energy_residual_W","worst_power_error") if k in self.stats}
+    @property
+    def power_ledger(self):
+        from .power import ledger
+        return ledger(self.stats) if self.model.parameters.mode in ("swp","icp","ccp") else {}
+    def summary(self):
+        return dict(name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
+                    convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
+                    ring=self.ring.summary(),warnings=[dict(code=w,message=WARNINGS.get(w,w)) for w in self.warnings],
+                    mesh=self.mesh.quality,metadata=self.metadata,
+                    fields={k:{name:units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells)]})
+    def as_dict(self,include=None):
+        return self.summary()|{"mesh":self.mesh.json(),"project":self.model.model_dump(mode="json"),
+            "series":{k:v.tolist() for k,v in self.series.items()}}|{k:{name:v.tolist() for name,v in a.items()
+            if include is None or name in include} for k,a in (("nodes",self.nodes),("cells",self.cells))}
+    def solution_id(self):
+        """Content identifier of the model, mesh and calculated fields.
+
+        Excludes timing and iteration histories. HDF5 round trips preserve
+        this ID. It identifies stored data, not a proof of uniqueness.
+        """
+        import hashlib
+        digest=hashlib.sha256()
+        digest.update(self.model.model_dump_json().encode())
+        digest.update(self.mesh.digest.encode("ascii"))
+        for group in [self.nodes,self.cells,self.series]:
+            for name,data in sorted(group.items()):
+                if name.startswith("history_"):continue
+                digest.update(name.encode()+bytes(1))
+                digest.update(np.ascontiguousarray(data,dtype="<f8").view("u1"))
+        return digest.hexdigest()
+
+    def origin(self):
+        p=self.model.parameters
+        return dict(solution_id=self.metadata.get("solution_id") or self.solution_id(),
+                    mesh=self.mesh.digest,mode=p.mode,inner_power_fraction=p.inner_power_fraction,
+                    pressure_pa=p.pressure,frequency_hz=p.microwave_frequency,
+                    incident_w=self.stats.get("incident"),absorbed_w=self.stats.get("absorbed"),
+                    dc_bias_v=self.stats.get("dc_bias"),ne_m3=self.stats.get("ne_avg"))
+
+    def initial_state(self,mesh=None,*,new_height=None):
+        """Return gas-local arrays for a continuation solve on the same domain."""
+        if not self.convergence["converged"] or self.model.parameters.mode not in ("swp","icp","ccp"):
+            raise ValueError("A converged RF or microwave discharge is required")
+        cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
+        if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
+        if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
+        cols.update({x.name:x.name for x in self.model.mechanism.states if x.name in self.nodes})
+        if "space_charge" in self.nodes:
+            cols.update(electron="ne",phi_bulk="potential")
+        if mesh is None or mesh.digest==self.mesh.digest:
+            gas=self.mesh.kernel.gas_nodes
+            return {k:self.nodes[name][gas] for k,name in cols.items()}
+        new=mesh.points[mesh.kernel.gas_nodes].copy()
+        if new_height is not None and new_height!=self.model.geometry.sheath_height:
+            g=self.model.geometry
+            old=g.sheath_height
+            # Put the new boundary at the old boundary during interpolation.
+            on=new[:,0]<=g.powered_radius+1.e-10
+            mask=on&(new[:,1]>=new_height-1.e-10)
+            new[mask,1]=old+(new[mask,1]-new_height)*(g.gap-old)/(g.gap-new_height)
+            if new_height>0:
+                skirt=on&~mask&(new[:,1]>=0.)
+                new[skirt,1]*=old/new_height
+        data=self.sample(new,["nodes."+k for k in cols.values()],material=0)
+        if np.any(data["cell"]<0):
+            raise ValueError("Continuation mesh extends outside old gas region")
+        return {k:data["nodes."+name] for k,name in cols.items()}
+
+    def recover_electric(self):
+        """Tangentially conforming TM reconstruction for electron trajectories.
+
+        Applies in the gas. Use direct phasor amplitudes per sqrt W at the
+        centroid plus turn * (-(z-z_c),r-r_c) in each element.
+        """
+        if self.model.parameters.mode not in ("swp","microwave") or "Hphi_inner_re" not in self.nodes:
+            raise ValueError("Expected TM fields")
+        if "wave_marks" in self.series:
+            raise ValueError("Call wave_solution() first to restore the field mesh")
+        node={k:v for k,v in self.nodes.items() if k.startswith("Hphi_")}
+        cell={k:v for k,v in self.cells.items() if k.startswith(("Er_","Ez_"))}
+        return self.mesh.kernel.recover_tm(self.model.native(),node,cell)
+
+    def electron_mcc(self,**options):
+        from .kinetics import run
+        if any(not k.startswith("electron_") and k!="random_seed" for k in options):
+            raise ValueError("Use electron transport controls or random_seed")
+        return run(self,**options)
+
+    def screen_launchers(self,additional=(),*,progress=None,**options):
+        """Optimize coaxial geometry at equal, independent incident powers.
+
+        Significant changes in absorption require a new coupled solution.
+        additional holds other SWP results at the same frequency and with
+        the same gas domain. Lengths in LauncherOptions use mm.
+        """
+        from .launcher import LauncherStudy,search
+        return search(LauncherStudy(model=self.model,**options),[self,*additional],progress)
+
+    def edge_sheath(self,*,progress=None,**options):
+        """Resolve a frozen RF edge sheath and trace ions. See EdgeStudy for options."""
+        from .edge import EdgeStudy,solve
+        return solve(self,EdgeStudy(**options),progress)
+
+    def ion_impacts(self,**options):
+        from .ions import impacts
+        return impacts(self,**options)
+
+    def sample(self,coords,fields=None,material=None):
+        """Piecewise affine nodal fields and cell constants on the simulation mesh.
+
+        Returns an array per field. Missing points are NaN with cell=-1.
+        A name shared by node and cell fields selects the cell value unless
+        prefixed by nodes. (e.g. nodes.q_mw).
+        """
+        coords=np.asarray(coords,dtype=float)
+        elements,w=self.mesh.locate(coords,material)
+        good=elements>=0
+        out={"r":coords[:,0],"z":coords[:,1],"cell":elements}
+        for key in fields or tuple(dict.fromkeys((*self.nodes,*self.cells))):
+            name=key.removeprefix("cells.").removeprefix("nodes.")
+            y=np.full(len(coords),np.nan)
+            if name in self.cells and not key.startswith("nodes."):
+                y[good]=self.cells[name][elements[good]]
+            elif name in self.nodes and not key.startswith("cells."):
+                values=self.nodes[name][self.mesh.triangles[elements[good]]]
+                y[good]=(w[good]*values).sum(axis=1)
+            else:raise ValueError("Unknown result field "+key)
+            out[key]=y
+        return out
+
+    def line(self,start,end,fields=None,count=201,material=None):
+        if not 2<=count<=100000:raise ValueError("Choose 2–100000 line points")
+        points=np.linspace(start,end,count)
+        out=self.sample(points,fields,material)
+        out["distance"]=np.linalg.norm(points-points[0],axis=1)
+        return out
+
+    def wave_solution(self,*,additional_levels=0,**overrides):
+        """Reconstruct the actual TM mesh and re-solve its frozen effective load.
+
+        Additional levels refine only the EM solution. Electron transport
+        and chemistry remain frozen. The returned result exposes the fields
+        on the final fine mesh for inspection or export.
+        """
+        from .spectra import resolve
+        return resolve(self,additional_levels,overrides)
+
+    def spectrum(self,frequencies,*,retune=False,progress=None):
+        """Re-solve the wave field with frozen effective Drude coefficients."""
+        from .spectra import Spectrum,scan
+        return scan(self,Spectrum(frequencies=frequencies,retune=retune),progress)
+
+    @property
+    def microwave(self):
+        """Two-port response of the frozen final microwave load."""
+        from .microwave import MicrowaveResponse
+        return MicrowaveResponse(self)
+
+    def eedf_at(self,r,z):
+        """Re-solve the selected homogeneous closure at a sampled gas point.
+
+        Coordinates in m. Uses the local Ar / N2 / N composition, electron
+        temperature and gas temperature, even for a run using an inlet
+        table. Not a measurement of the nonlocal trajectory distribution.
+        """
+        from .chemistry import CrossSections,KB
+        p=self.model.parameters
+        if p.mode not in ("swp","icp","ccp") or "Te" not in self.nodes:
+            raise ValueError("A sustained microwave or RF fluid discharge is required")
+        vibr="Tv" in self.nodes
+        data=self.sample([[r,z]],fields=["Te","ne","Ar","N2","N","Tg"]+(["Tv"] if vibr else []),material=0)
+        if data["cell"][0]<0:raise ValueError("Specify a point in the plasma")
+        T,Tg,ne=(float(data[k][0]) for k in ("Te","Tg","ne"))
+        neutral=p.pressure/(KB*Tg)
+        Tv=float(data["Tv"][0]) if vibr else None
+        xs=CrossSections(self.model.chemistry,Tg,n=p.energy_cells,vibrational_temperature=Tv)
+        mixture={k:float(data[k][0]) for k in ("Ar","N2","N") if data[k][0]>0.}
+        total=sum(mixture.values())
+        mixture={k:v/total for k,v in mixture.items()}
+        f=p.bias_frequency if p.mode=="ccp" else p.microwave_frequency
+        omega_n=2*np.pi*f/neutral
+        field=None
+        cold=False
+        if p.eedf=="maxwellian":
+            F=xs.maxwell([T])
+            rates=xs.coefficients(F)
+        else:
+            try:
+                sol=xs.inverse(mixture,[T],[ne/neutral if p.coulomb!="off" else 0.],
+                               neutral,omega_n,p.coulomb=="ee_ei",cold_extension=vibr)
+            except RuntimeError as e:
+                raise ValueError(f"Local fixed-energy EEDF unavailable at Te={T:.4g} eV: {e}") from e
+            F,rates=sol["F"],sol["rates"]
+            cold=bool(sol["cold_extension"][0])
+            if not cold:field=float(sol["field_td"][0])
+        y=np.sqrt(xs.u)*F[0]
+        return dict(r_m=r,z_m=z,Te_eV=T,Tg_K=Tg,Tv_K=Tv,cold_extension=cold,ne_m3=ne,targets=mixture,
+                    closure=p.eedf,coulomb=p.coulomb,reduced_field_Td=field,
+                    energy_ev=xs.u,eedf=y,integral=float(y.sum()*xs.du),
+                    mean_energy_ev=float((y@xs.u)*xs.du),
+                    rates_m3_s={k:float(v[0]) for k,v in rates.items() if not k.endswith("_loss")},
+                    losses_ev_m3_s={k:float(v[0]) for k,v in rates.items() if k.endswith("_loss")})
+
+    def export(self,file):
+        path=Path(file)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        suffix=path.suffix.lower()
+        if suffix in (".h5",".hdf5",".xdmf"):
+            import h5py
+            h5=path.with_suffix(".h5") if suffix==".xdmf" else path
+            tmp=h5.with_name(h5.name+"."+uuid4().hex+".tmp")
+            with h5py.File(tmp,"w") as h:
+                h.attrs["model"]=self.model.model_dump_json()
+                h.attrs["summary"]=json.dumps(self.summary(),ensure_ascii=False)
+                h.attrs["version"]=1
+                for section,block in (("mesh",self.mesh.arrays()),("nodes",self.nodes),("cells",self.cells),("series",self.series)):
+                    obj=h.create_group(section)
+                    for k,a in block.items():
+                        obj.create_dataset(k,data=a,compression="lzf",shuffle=True).attrs["unit"]=units(k)
+            os.replace(tmp,h5)
+            self._xdmf(h5)
+        elif suffix in (".vtk",".vtu"):
+            import meshio
+            meshio.write_points_cells(path,np.column_stack((self.mesh.points,np.zeros(len(self.mesh.points)))),
+                [("triangle",self.mesh.triangles)],point_data=self.nodes,
+                cell_data={k:[v] for k,v in (self.cells|{"material":self.mesh.material}).items()})
+        elif suffix==".csv" and self.ring.data:
+            keys=list(self.wafer.data)
+            with path.open("w",newline="",encoding="utf-8-sig") as f:
+                writer=csv.writer(f)
+                writer.writerow(["surface",*keys])
+                for name,table in (("wafer",self.wafer),("ring",self.ring)):
+                    for i in range(len(table["r"])):
+                        writer.writerow([name,*[table[k][i] if k in table.data else "" for k in keys]])
+        elif suffix==".csv":
+            block=self.wafer.data or dict(r=self.mesh.points[:,0],z=self.mesh.points[:,1])|self.nodes
+            with path.open("w",newline="",encoding="utf-8-sig") as f:
+                writer=csv.writer(f);writer.writerow(block);writer.writerows(zip(*block.values()))
+        elif suffix==".json":path.write_text(json.dumps(self.as_dict(),ensure_ascii=False,allow_nan=False),encoding="utf8")
+        else:raise ValueError("Choose .h5, .xdmf, .vtu, .vtk, .csv or .json")
+        return path
+    def _xdmf(self,h5):
+        n,c=len(self.mesh.points),len(self.mesh.triangles)
+        name=escape(h5.name)
+        items=['<?xml version="1.0" encoding="UTF-8"?>','<Xdmf Version="3.0"><Domain><Grid Name="rz">',
+               f'<Topology TopologyType="Triangle" NumberOfElements="{c}"><DataItem Dimensions="{c} 3" NumberType="Int" Precision="4" Format="HDF">{name}:/mesh/triangles</DataItem></Topology>',
+               f'<Geometry GeometryType="XY"><DataItem Dimensions="{n} 2" NumberType="Float" Precision="8" Format="HDF">{name}:/mesh/points</DataItem></Geometry>']
+        for key,location,size,f in [("nodes","Node",n,self.nodes),("cells","Cell",c,self.cells)]:
+            for k in f:
+                items.append(f'<Attribute Name="{k}" AttributeType="Scalar" Center="{location}"><DataItem Dimensions="{size}" NumberType="Float" Precision="8" Format="HDF">{name}:/{key}/{k}</DataItem></Attribute>')
+        items.append("</Grid></Domain></Xdmf>")
+        h5.with_suffix(".xdmf").write_text("\n".join(items),encoding="utf8")
+    @classmethod
+    def load(cls,path):
+        import h5py
+        with h5py.File(path) as h:
+            if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+            data=json.loads(h.attrs["summary"])
+            def read(section):return {k:a[:] for k,a in h[section].items()}
+            return cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
+                       dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),stats=data["stats"],
+                            warnings=[w["code"] for w in data["warnings"]]),data["metadata"])

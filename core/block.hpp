@@ -1,0 +1,130 @@
+#pragma once
+#include "numerics.hpp"
+#include <Eigen/Core>
+#include <Eigen/LU>
+
+namespace ef {
+// Nonsymmetric block LDU on the undirected gas-node graph. Entries in a
+// diagonal block can pivot against each other. Across nodes the AMD order
+// and symbolic fill are reused by all Newton steps.
+template<int N> struct Blocks {
+    using M=Eigen::Matrix<double,N,N>;
+    using V=Eigen::Matrix<double,N,1>;
+    using Vector=std::vector<V>;
+    const Pattern& s;
+    std::shared_ptr<const Pattern::Dependencies> tree;
+    // The pattern includes a diagonal slot per node, but the diagonal is
+    // already stored separately. Compress those holes in both edge arrays.
+    struct EdgeBlocks {
+        const Int& slots;
+        std::vector<M> entries;
+        EdgeBlocks(const Int& map,int count):slots(map),entries(count){}
+        M& operator[](int k){return entries[slots[k]];}
+        const M& operator[](int k)const{return entries[slots[k]];}
+    };
+    template<class T> struct Factors {
+        std::vector<Eigen::Matrix<T,N,N>> L,U;
+        void release(){Factors().exchange(*this);}
+        void exchange(Factors& other){L.swap(other.L);U.swap(other.U);}
+        size_t bytes()const{return (L.size()+U.size())*N*N*sizeof(T);}
+    };
+    Int slots;
+    std::vector<M> diagonal,inverse;
+    EdgeBlocks below,above;
+    Factors<double> full;
+    Factors<float> reduced;
+    size_t bytes()const{return full.bytes()+reduced.bytes()+inverse.size()*sizeof(M);}
+    Vector b;
+    Blocks(const Pattern&p):s(p),slots(p.addr.size()-p.n-1),diagonal(s.n),
+        below(slots,int(slots.size())-s.n),above(slots,int(slots.size())-s.n),b(s.n){
+        for(int j=0,k=0;j<s.n;++j)
+            for(int e=s.addr[j];e<s.addr[j+1];++e,++k)
+                slots[k]=s.addr[e]==j?-1:k-j;
+    }
+    void clear(){
+        for(auto &v:diagonal)v.setZero();
+        for(auto &v:above.entries)v.setZero();
+        for(auto &v:below.entries)v.setZero();
+        for(auto &v:b)v.setZero();
+    }
+    // Only off-node factors are eligible for reduced storage. Pivots,
+    // Schur updates, matrix assembly, triangular substitution and the
+    // residual of the unmodified Newton system use double throughout.
+    void factor(bool mixed=false){
+        if(!tree)tree=s.dependencies();
+        inverse.resize(s.n);
+        if constexpr(N==5){
+            if(mixed){
+                full.release();
+                factor_impl(reduced);
+                return;
+            }
+        }
+        reduced.release();
+        factor_impl(full);
+    }
+    template<class T> void factor_impl(Factors<T>& store){
+        auto& [L,U]=store;
+        L.resize(s.start.back());U.resize(s.start.back());
+        std::vector<M>x(s.n,M::Zero()),y(s.n,M::Zero());
+        for(int k=0;k<s.n;++k){
+            for(int e=s.p[k];e<s.p[k+1];++e){
+                int i=s.row[e];
+                if(i==k)continue;
+                int slot=s.index[e];
+                bool reversed=s.perm[i]>s.perm[k];
+                x[i]=reversed?below[slot]:above[slot];
+                y[i]=reversed?above[slot]:below[slot];
+            }
+            M d=diagonal[s.perm[k]];
+            for(int f=tree->begin[k];f<tree->begin[k+1];++f){
+                const auto [i,end]=tree->reach[f];
+                for(int e=s.start[i];e<end;++e){
+                    int j=s.index[s.p.back()+e];
+                    x[j].noalias()-=L[e].template cast<double>()*x[i];
+                    y[j].noalias()-=y[i]*U[e].template cast<double>();
+                }
+                M lower=y[i]*inverse[i];
+                L[end]=(lower).template cast<T>();
+                U[end]=(inverse[i]*x[i]).template cast<T>();
+                d.noalias()-=lower*x[i];
+                x[i].setZero();y[i].setZero();
+            }
+            inverse[k]=d.partialPivLu().inverse();
+            if(!inverse[k].allFinite())throw std::runtime_error("Singular block in the transport Jacobian");
+        }
+    }
+    Vector solve(const Vector&rhs)const {
+        if constexpr(N==5)if(!reduced.L.empty())return solve_impl(rhs,reduced);
+        return solve_impl(rhs,full);
+    }
+    template<class T> Vector solve_impl(const Vector&rhs,const Factors<T>& store)const {
+        auto& [L,U]=store;
+        Vector y(s.n),out(s.n);
+        for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];
+        int base=s.p.back();
+        for(int i=0;i<s.n;++i){
+            for(int e=s.start[i];e<s.start[i+1];++e)y[s.index[base+e]].noalias()-=L[e].template cast<double>()*y[i];
+            y[i]=(inverse[i]*y[i]).eval();
+        }
+        for(int i=s.n-1;i>=0;--i){
+            for(int e=s.start[i];e<s.start[i+1];++e)y[i].noalias()-=U[e].template cast<double>()*y[s.index[base+e]];
+            out[s.perm[i]]=y[i];
+        }
+        return out;
+    }
+    Vector apply(const Vector&x)const {
+        Vector f(s.n);
+        for(int i=0;i<s.n;++i)f[i].noalias()=diagonal[i]*x[i];
+        for(int j=0,k=0;j<s.n;++j){
+            for(int e=s.addr[j];e<s.addr[j+1];++e,++k){
+                int i=s.addr[e];
+                if(i==j)continue;
+                f[i].noalias()+=above[k]*x[j];
+                f[j].noalias()+=below[k]*x[i];
+            }
+        }
+        return f;
+    }
+};
+} // namespace ef

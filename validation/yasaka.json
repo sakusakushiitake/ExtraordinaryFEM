@@ -1,0 +1,190 @@
+{
+  "source": "Yasaka, Tobita and Tsuji (2013), Fig. 4",
+  "inner_power": "incident",
+  "outer_W": 180,
+  "overrides": {},
+  "calibration": false,
+  "validated": false,
+  "cases": [
+    {
+      "incident_inner_W": 290,
+      "observed_inner_reflected_W": 100,
+      "model_input_W": 470,
+      "simulation": {
+        "converged": true,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 97,
+        "residual": 0.0009501647090990984
+      },
+      "warnings": [
+        "nonlocal",
+        "outside_range",
+        "strong_matching"
+      ],
+      "power": {
+        "incident": 470.0,
+        "reflected": 7.043820500309485,
+        "absorbed": 408.77251196969604,
+        "dielectric_loss": 2.002957815527187,
+        "conductor_loss": 52.18070971439419,
+        "em_error": 1.555332694787215e-13,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "electron_input": 395.3482873877967,
+        "electron_volume_loss": 354.991368710953,
+        "electron_wall_loss": 40.52828527707216,
+        "energy_error": -0.0004334572975154273
+      },
+      "measurement": {
+        "mean_A_per_m2": 100.28387096774196,
+        "half_cv": 0.008828674886439474,
+        "gradient": 0.028948704926358575
+      },
+      "prediction": {
+        "mean_A_per_m2": 95.61540597551445,
+        "half_cv": 0.10448000396395152,
+        "gradient": -0.339848607963143
+      },
+      "relative_L2": 0.21753451179686312,
+      "normalized_profile_rms": 0.2222425073394207
+    },
+    {
+      "incident_inner_W": 350,
+      "observed_inner_reflected_W": 110,
+      "model_input_W": 530,
+      "simulation": {
+        "converged": true,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 93,
+        "residual": 0.0009953459683631409
+      },
+      "warnings": [
+        "nonlocal",
+        "outside_range",
+        "strong_matching"
+      ],
+      "power": {
+        "incident": 530.0,
+        "reflected": 14.528916762831988,
+        "absorbed": 444.7498575010249,
+        "dielectric_loss": 2.3839873180925433,
+        "conductor_loss": 68.33723841801627,
+        "em_error": 6.478004715458121e-14,
+        "bias_power": -0.0,
+        "bias_bulk": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "electron_input": 430.0370068245414,
+        "electron_volume_loss": 385.69512478634897,
+        "electron_wall_loss": 44.602881187093885,
+        "energy_error": -0.0006069225316879898
+      },
+      "measurement": {
+        "mean_A_per_m2": 103.40322580645162,
+        "half_cv": 0.004953303606644597,
+        "gradient": 0.0029296875000000416
+      },
+      "prediction": {
+        "mean_A_per_m2": 103.76313095633984,
+        "half_cv": 0.0986857292380504,
+        "gradient": -0.32538048537066616
+      },
+      "relative_L2": 0.19914796356647527,
+      "normalized_profile_rms": 0.19844119561320633
+    },
+    {
+      "incident_inner_W": 400,
+      "observed_inner_reflected_W": 120,
+      "model_input_W": 580,
+      "simulation": {
+        "converged": true,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 108,
+        "residual": 0.0009566343064038409
+      },
+      "warnings": [
+        "nonlocal",
+        "outside_range",
+        "strong_matching"
+      ],
+      "power": {
+        "incident": 580.0,
+        "reflected": 23.310449273500975,
+        "absorbed": 470.8346042288094,
+        "dielectric_loss": 2.7433693122090697,
+        "conductor_loss": 83.11157718538483,
+        "em_error": 1.6504192648551843e-13,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "electron_input": 455.2294748258307,
+        "electron_volume_loss": 407.41836170022253,
+        "electron_wall_loss": 47.50897003070003,
+        "energy_error": 0.0006637160193191784
+      },
+      "measurement": {
+        "mean_A_per_m2": 104.5,
+        "half_cv": 0.00563254932148829,
+        "gradient": -0.009560229445506692
+      },
+      "prediction": {
+        "mean_A_per_m2": 108.38481475216483,
+        "half_cv": 0.09162219009359594,
+        "gradient": -0.305673008247015
+      },
+      "relative_L2": 0.1903220448179509,
+      "normalized_profile_rms": 0.17986770527888019
+    },
+    {
+      "incident_inner_W": 450,
+      "observed_inner_reflected_W": 150,
+      "model_input_W": 630,
+      "simulation": {
+        "converged": true,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 56,
+        "residual": 0.0008597426248329296
+      },
+      "warnings": [
+        "nonlocal",
+        "outside_range",
+        "strong_matching"
+      ],
+      "power": {
+        "incident": 630.0,
+        "reflected": 35.547084168676726,
+        "absorbed": 491.6847147071679,
+        "dielectric_loss": 3.150785693212766,
+        "conductor_loss": 99.61741543083934,
+        "em_error": 1.6385341055750374e-13,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "electron_input": 475.34933629293556,
+        "electron_volume_loss": 425.2658229820125,
+        "electron_wall_loss": 49.87037120679321,
+        "energy_error": 0.00044839045278170477
+      },
+      "measurement": {
+        "mean_A_per_m2": 106.83548387096772,
+        "half_cv": 0.009184581501506764,
+        "gradient": -0.027126436781609222
+      },
+      "prediction": {
+        "mean_A_per_m2": 112.37995283786589,
+        "half_cv": 0.08813151071836356,
+        "gradient": -0.29599408359360785
+      },
+      "relative_L2": 0.1862238024245877,
+      "normalized_profile_rms": 0.16977422219067279
+    }
+  ]
+}

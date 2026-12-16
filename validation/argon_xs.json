@@ -1,0 +1,53 @@
+{
+  "url": "https://oa.tib.eu/renate/server/api/core/bitstreams/02797560-45dd-4d1c-bed2-f7c16706ed86/content",
+  "sha256": "e66485a44abf488a4d6ecffd98fefef5190b852e14b82469b277df6acca6f41c",
+  "axes": "lab energy eV, sigma m^2",
+  "figure": 3,
+  "elastic": {
+    "n": 42,
+    "min_ev": 0.0010120236294002345,
+    "max_ev": 1004.0903938815843,
+    "median_abs_relative": 0.001818426052617672,
+    "max_abs_relative": 0.024204563324398687,
+    "p95_abs_relative": 0.01660014418902896,
+    "worst_eV": 0.21858723778104594
+  },
+  "excitation": {
+    "n": 362,
+    "min_ev": 11.74951577963285,
+    "max_ev": 1004.0167037986081,
+    "median_abs_relative": 0.0027733792648196864,
+    "max_abs_relative": 0.12938575819157205,
+    "p95_abs_relative": 0.010752078063800623,
+    "worst_eV": 11.74951577963285
+  },
+  "ionization": {
+    "n": 272,
+    "min_ev": 33.47606188263403,
+    "max_ev": 1004.0167037986081,
+    "median_abs_relative": 0.0012190091345318232,
+    "max_abs_relative": 0.004143840538463506,
+    "p95_abs_relative": 0.0031669049916483887,
+    "worst_eV": 33.47606188263403
+  },
+  "isotropic": {
+    "n": 188,
+    "min_ev": 0.10477199897844194,
+    "max_ev": 999.8536881351126,
+    "median_abs_relative": 0.0028858761658290266,
+    "max_abs_relative": 0.010054782671181206,
+    "p95_abs_relative": 0.007963089220766184,
+    "worst_eV": 366.6704797708072,
+    "alternate_1994_median_abs_relative": 0.3572137299895712
+  },
+  "backward": {
+    "n": 13,
+    "min_ev": 0.10477199897844194,
+    "max_ev": 999.8536881351126,
+    "median_abs_relative": 0.001129215153536145,
+    "max_abs_relative": 0.0016196312850244032,
+    "p95_abs_relative": 0.001615621002235157,
+    "worst_eV": 1.0140910386550896,
+    "alternate_1994_median_abs_relative": 0.014326033430721141
+  }
+}

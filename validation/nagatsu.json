@@ -1,0 +1,479 @@
+{
+  "source": "https://doi.org/10.1143/JJAP.38.L679",
+  "template": "nagatsu_1999",
+  "reference": {
+    "net_W": [
+      100,
+      1000
+    ],
+    "ne_m3": [
+      5e+16,
+      6e+17
+    ],
+    "reported_uniformity": 0.05,
+    "uniformity_distance_m": 0.23,
+    "uniformity_diameter_m": 0.2,
+    "endpoint_probe_location_m": null
+  },
+  "assumptions": "Assumed axisymmetric annular slots, chamber height and feed. Endpoint density probe position and uniformity power unknown. No absolute pass criterion.",
+  "trend": [
+    {
+      "distance_m": 0.002,
+      "high_to_low_ratio": 3.5360193474343142,
+      "linear_relative_L2": 0.10417542438678756
+    },
+    {
+      "distance_m": 0.01,
+      "high_to_low_ratio": 3.5648558808615083,
+      "linear_relative_L2": 0.0792144661617928
+    },
+    {
+      "distance_m": 0.03,
+      "high_to_low_ratio": 4.106414193822208,
+      "linear_relative_L2": 0.04385467827275609
+    },
+    {
+      "distance_m": 0.055,
+      "high_to_low_ratio": 4.83271983646715,
+      "linear_relative_L2": 0.026127151194467513
+    },
+    {
+      "distance_m": 0.1,
+      "high_to_low_ratio": 5.659509542385588,
+      "linear_relative_L2": 0.022493915896501432
+    },
+    {
+      "distance_m": 0.23,
+      "high_to_low_ratio": 7.815037272717933,
+      "linear_relative_L2": 0.030363532596762187
+    }
+  ],
+  "cases": [
+    {
+      "net_W": 100,
+      "prediction": [
+        {
+          "distance_m": 0.002,
+          "axis_ne_m3": 6.807599855461097e+16,
+          "mean_ne_m3": 4.710588402478698e+16,
+          "half_range": 0.5313451712732825
+        },
+        {
+          "distance_m": 0.01,
+          "axis_ne_m3": 1.918530003281409e+17,
+          "mean_ne_m3": 1.325476105283292e+17,
+          "half_range": 0.4886272279450004
+        },
+        {
+          "distance_m": 0.03,
+          "axis_ne_m3": 3.887152744641738e+17,
+          "mean_ne_m3": 2.8816239813200182e+17,
+          "half_range": 0.3964781222570537
+        },
+        {
+          "distance_m": 0.055,
+          "axis_ne_m3": 4.979977192286504e+17,
+          "mean_ne_m3": 4.0275510420157766e+17,
+          "half_range": 0.3031845712897966
+        },
+        {
+          "distance_m": 0.1,
+          "axis_ne_m3": 5.281609319243335e+17,
+          "mean_ne_m3": 4.5508541811602144e+17,
+          "half_range": 0.23120444372001608
+        },
+        {
+          "distance_m": 0.23,
+          "axis_ne_m3": 1.520237481933281e+17,
+          "mean_ne_m3": 1.3347025709722536e+17,
+          "half_range": 0.20978166361320655
+        }
+      ],
+      "simulation": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 192,
+        "residual": 0.00019311767916286676
+      },
+      "max_ne_m3": 5.344746770821848e+17,
+      "volume_ne_m3": 1.3364645361857474e+17,
+      "warnings": [
+        "nonlocal"
+      ],
+      "power": {
+        "power_setpoint": 100.0,
+        "incident": 100.03014753345356,
+        "net_power": 100.0,
+        "reflected": 0.030147533453561352,
+        "transmitted": 0.0,
+        "absorbed": 99.51340983546923,
+        "dielectric_loss": 0.2962336545347164,
+        "conductor_loss": 0.1903565099969322,
+        "em_error": -8.808074506216866e-15,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_external_loss": 0.0,
+        "bias_secondary": 0.0,
+        "bias_to_electrons": 0.0,
+        "bias_to_ions": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "rf_harmonic_error": 0.0,
+        "electron_input": 96.71517054908003,
+        "electron_volume_loss": 91.12609964514616,
+        "electron_wall_loss": 5.606439644537621,
+        "energy_error": -0.0001795865168322624,
+        "combined_energy_error": -0.00016538114835728783,
+        "combined_energy_residual_W": -0.01654583703896151,
+        "worst_power_error": 0.000179554271304875
+      }
+    },
+    {
+      "net_W": 250,
+      "prediction": [
+        {
+          "distance_m": 0.002,
+          "axis_ne_m3": 6.241953604866918e+16,
+          "mean_ne_m3": 6.269644037012246e+16,
+          "half_range": 0.13127618972292368
+        },
+        {
+          "distance_m": 0.01,
+          "axis_ne_m3": 2.0131599948387126e+17,
+          "mean_ne_m3": 1.912152629673816e+17,
+          "half_range": 0.12284929847084991
+        },
+        {
+          "distance_m": 0.03,
+          "axis_ne_m3": 5.150543568264804e+17,
+          "mean_ne_m3": 4.786854300588348e+17,
+          "half_range": 0.1292251537364809
+        },
+        {
+          "distance_m": 0.055,
+          "axis_ne_m3": 8.058074240335704e+17,
+          "mean_ne_m3": 7.410592445750994e+17,
+          "half_range": 0.14137305752163132
+        },
+        {
+          "distance_m": 0.1,
+          "axis_ne_m3": 1.007807567958104e+18,
+          "mean_ne_m3": 9.151414433984801e+17,
+          "half_range": 0.15872681041897757
+        },
+        {
+          "distance_m": 0.23,
+          "axis_ne_m3": 3.437183142499425e+17,
+          "mean_ne_m3": 3.0588610238880346e+17,
+          "half_range": 0.18953955740791242
+        }
+      ],
+      "simulation": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 169,
+        "residual": 0.0001884002546462368
+      },
+      "max_ne_m3": 1.0094455443118093e+18,
+      "volume_ne_m3": 3.03322509580816e+17,
+      "warnings": [
+        "nonlocal"
+      ],
+      "power": {
+        "power_setpoint": 250.0,
+        "incident": 254.64871136882516,
+        "net_power": 250.0,
+        "reflected": 4.64871136882517,
+        "transmitted": 0.0,
+        "absorbed": 247.87504565384646,
+        "dielectric_loss": 1.2179218814635253,
+        "conductor_loss": 0.9070324646153392,
+        "em_error": 2.9331486494317984e-13,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_external_loss": 0.0,
+        "bias_secondary": 0.0,
+        "bias_to_electrons": 0.0,
+        "bias_to_ions": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 5.465244067954442e-16,
+        "rf_harmonic_error": 0.0,
+        "electron_input": 240.87788712787994,
+        "electron_volume_loss": 225.1965585994236,
+        "electron_wall_loss": 15.723194601855033,
+        "energy_error": -0.00017380621317253988,
+        "combined_energy_error": -0.00015770004138534888,
+        "combined_energy_residual_W": -0.040164446256426345,
+        "worst_power_error": 0.0001737760098244338
+      }
+    },
+    {
+      "net_W": 500,
+      "prediction": [
+        {
+          "distance_m": 0.002,
+          "axis_ne_m3": 1.16778076942264e+17,
+          "mean_ne_m3": 1.038557915752031e+17,
+          "half_range": 0.1389990949924426
+        },
+        {
+          "distance_m": 0.01,
+          "axis_ne_m3": 3.4253249864040275e+17,
+          "mean_ne_m3": 3.0907132604709504e+17,
+          "half_range": 0.13166362762605727
+        },
+        {
+          "distance_m": 0.03,
+          "axis_ne_m3": 8.278079732132268e+17,
+          "mean_ne_m3": 7.577933259464655e+17,
+          "half_range": 0.1237958110542324
+        },
+        {
+          "distance_m": 0.055,
+          "axis_ne_m3": 1.2585357769396452e+18,
+          "mean_ne_m3": 1.1613788847666783e+18,
+          "half_range": 0.1234360678261187
+        },
+        {
+          "distance_m": 0.1,
+          "axis_ne_m3": 1.564598882341819e+18,
+          "mean_ne_m3": 1.4361208976909596e+18,
+          "half_range": 0.13939267539890965
+        },
+        {
+          "distance_m": 0.23,
+          "axis_ne_m3": 5.690430420911496e+17,
+          "mean_ne_m3": 5.100872319253447e+17,
+          "half_range": 0.1782880673378068
+        }
+      ],
+      "simulation": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 198,
+        "residual": 0.00019732619867298383
+      },
+      "max_ne_m3": 1.5690048273795625e+18,
+      "volume_ne_m3": 5.08939277903368e+17,
+      "warnings": [
+        "nonlocal"
+      ],
+      "power": {
+        "power_setpoint": 500.0,
+        "incident": 1745.125193685988,
+        "net_power": 500.0000000000002,
+        "reflected": 1245.1251936859878,
+        "transmitted": 0.0,
+        "absorbed": 484.5759656433028,
+        "dielectric_loss": 5.781328721292403,
+        "conductor_loss": 9.642705635357286,
+        "em_error": 2.736105811539297e-14,
+        "bias_power": -0.0,
+        "bias_bulk": 0.0,
+        "bias_external_loss": 0.0,
+        "bias_secondary": 0.0,
+        "bias_to_electrons": 0.0,
+        "bias_to_ions": -0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "rf_harmonic_error": 0.0,
+        "electron_input": 470.99975502999365,
+        "electron_volume_loss": 434.5152400486747,
+        "electron_wall_loss": 36.56867215540947,
+        "energy_error": -0.00017867774492822723,
+        "combined_energy_error": -4.632573709828743e-05,
+        "combined_energy_residual_W": -0.080847956267462,
+        "worst_power_error": 0.00017864582489587847
+      }
+    },
+    {
+      "net_W": 750,
+      "prediction": [
+        {
+          "distance_m": 0.002,
+          "axis_ne_m3": 1.623525089684848e+17,
+          "mean_ne_m3": 1.5598968034860195e+17,
+          "half_range": 0.0861359752869893
+        },
+        {
+          "distance_m": 0.01,
+          "axis_ne_m3": 4.8190276763539757e+17,
+          "mean_ne_m3": 4.580133341205194e+17,
+          "half_range": 0.08363208717630773
+        },
+        {
+          "distance_m": 0.03,
+          "axis_ne_m3": 1.1683068988637233e+18,
+          "mean_ne_m3": 1.1061072586494158e+18,
+          "half_range": 0.08867331315838523
+        },
+        {
+          "distance_m": 0.055,
+          "axis_ne_m3": 1.7923079131362652e+18,
+          "mean_ne_m3": 1.6848112685101865e+18,
+          "half_range": 0.10162187240552835
+        },
+        {
+          "distance_m": 0.1,
+          "axis_ne_m3": 2.251653632206528e+18,
+          "mean_ne_m3": 2.084963194029054e+18,
+          "half_range": 0.1269897865851899
+        },
+        {
+          "distance_m": 0.23,
+          "axis_ne_m3": 8.670336771322614e+17,
+          "mean_ne_m3": 7.815223523592986e+17,
+          "half_range": 0.16954279790814497
+        }
+      ],
+      "simulation": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 164,
+        "residual": 0.00017101464341231785
+      },
+      "max_ne_m3": 2.2612263647937743e+18,
+      "volume_ne_m3": 7.643829127445349e+17,
+      "warnings": [
+        "high_incident_power",
+        "nonlocal",
+        "rf_ion_time"
+      ],
+      "power": {
+        "power_setpoint": 750.0,
+        "incident": 7733.5377487488,
+        "net_power": 750.0,
+        "reflected": 6983.5377487488,
+        "transmitted": 0.0,
+        "absorbed": 718.7767269688399,
+        "dielectric_loss": 13.542340806787251,
+        "conductor_loss": 17.680932224277793,
+        "em_error": 1.2348416312005174e-14,
+        "bias_power": 0.0,
+        "bias_bulk": 0.0,
+        "bias_external_loss": 0.0,
+        "bias_secondary": 0.0,
+        "bias_to_electrons": 0.0,
+        "bias_to_ions": 0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "rf_harmonic_error": 0.0,
+        "electron_input": 697.9056603727762,
+        "electron_volume_loss": 644.3956938135517,
+        "electron_wall_loss": 53.41406999901129,
+        "energy_error": 0.00013740619349896603,
+        "combined_energy_error": 1.1805396084061652e-05,
+        "combined_energy_residual_W": 0.09129747625502205,
+        "worst_power_error": 0.0001438005455806212
+      }
+    },
+    {
+      "net_W": 1000,
+      "prediction": [
+        {
+          "distance_m": 0.002,
+          "axis_ne_m3": 2.407180479850148e+17,
+          "mean_ne_m3": 2.2316294923366883e+17,
+          "half_range": 0.10266381506749518
+        },
+        {
+          "distance_m": 0.01,
+          "axis_ne_m3": 6.83928296480698e+17,
+          "mean_ne_m3": 6.40120411180844e+17,
+          "half_range": 0.0960620628738253
+        },
+        {
+          "distance_m": 0.03,
+          "axis_ne_m3": 1.5962259204151788e+18,
+          "mean_ne_m3": 1.5068500590413084e+18,
+          "half_range": 0.09419117947497055
+        },
+        {
+          "distance_m": 0.055,
+          "axis_ne_m3": 2.406683456231697e+18,
+          "mean_ne_m3": 2.2587940701765174e+18,
+          "half_range": 0.10469766176115962
+        },
+        {
+          "distance_m": 0.1,
+          "axis_ne_m3": 2.9891318341410304e+18,
+          "mean_ne_m3": 2.7686415706311224e+18,
+          "half_range": 0.1263063433829335
+        },
+        {
+          "distance_m": 0.23,
+          "axis_ne_m3": 1.1880712584691446e+18,
+          "mean_ne_m3": 1.0744334627743462e+18,
+          "half_range": 0.16411668989036618
+        }
+      ],
+      "simulation": {
+        "converged": true,
+        "sheath_domain_converged": null,
+        "mesh_converged": null,
+        "fluid_converged": true,
+        "hybrid_error": null,
+        "extinct": false,
+        "unpowered": false,
+        "iterations": 161,
+        "residual": 0.00019991471348395433
+      },
+      "max_ne_m3": 3.000569971619123e+18,
+      "volume_ne_m3": 1.0287449256419258e+18,
+      "warnings": [
+        "nonlocal",
+        "rf_ion_time"
+      ],
+      "power": {
+        "power_setpoint": 1000.0,
+        "incident": 9136.789404984593,
+        "net_power": 1000.0000000000009,
+        "reflected": 8136.789404984592,
+        "transmitted": 0.0,
+        "absorbed": 962.4617350634669,
+        "dielectric_loss": 22.37076238040915,
+        "conductor_loss": 15.167502555290708,
+        "em_error": 9.137959727648511e-14,
+        "bias_power": -0.0,
+        "bias_bulk": 0.0,
+        "bias_external_loss": 0.0,
+        "bias_secondary": 0.0,
+        "bias_to_electrons": 0.0,
+        "bias_to_ions": -0.0,
+        "bias_stochastic": 0.0,
+        "rf_balance_error": 0.0,
+        "rf_harmonic_error": 0.0,
+        "electron_input": 933.816096232663,
+        "electron_volume_loss": 860.4676370552348,
+        "electron_wall_loss": 73.18537439778619,
+        "energy_error": 0.00017464335890106112,
+        "combined_energy_error": 1.6912810031989056e-05,
+        "combined_energy_residual_W": 0.15452878350879473,
+        "worst_power_error": 0.0001993242175108657
+      }
+    }
+  ],
+  "calibration": false,
+  "validated": false,
+  "overrides": {}
+}

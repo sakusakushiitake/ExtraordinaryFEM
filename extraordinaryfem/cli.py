@@ -1,0 +1,165 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+from .project import Project, TEMPLATES,capabilities
+from .result import Result
+
+def emit(data,stream=None):
+    print(json.dumps(data,ensure_ascii=False,allow_nan=False),file=stream or sys.stdout,flush=True)
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(prog="efem",description="ExtraordinaryFEM | axisymmetric discharge workbench")
+    cmd=parser.add_subparsers(dest="action",required=True)
+    cmd.add_parser("capabilities")
+    t=cmd.add_parser("new");t.add_argument("template",choices=TEMPLATES);t.add_argument("file")
+    for name in ["solve","mesh","validate"]:
+        p=cmd.add_parser(name);p.add_argument("file",help="Template name or JSON path")
+        p.add_argument("--set",action="append",default=[],metavar="KEY=VALUE")
+        if name!="validate":p.add_argument("-o","--output",default="result.h5" if name=="solve" else "mesh.json")
+        if name=="solve":
+            p.add_argument("--initial",help="Continue from a converged coupled result .h5")
+            p.add_argument("--checkpoint");p.add_argument("--resume",action="store_true");p.add_argument("--progress",action="store_true")
+    p=cmd.add_parser("swarm",help="Homogeneous electron swarm study from JSON")
+    p.add_argument("file");p.add_argument("-o","--output",default="swarm.json")
+    p=cmd.add_parser("wave",help="Reconstruct the fine TM field at fixed plasma load")
+    p.add_argument("file")
+    p.add_argument("--levels",type=int,default=0,help="Further levels after reconstruction")
+    p.add_argument("--wave-pressure",type=float)
+    p.add_argument("--pressure-poles",type=int)
+    p.add_argument("--max-nodes",type=int)
+    p.add_argument("-o","--output",default="wave.h5")
+    p=cmd.add_parser("launchers",help="Optimize coaxial feed geometry over frozen SWP loads")
+    p.add_argument("file",nargs="+",help="Converged .h5 loads with the same gas domain")
+    p.add_argument("--settings",help="LauncherOptions JSON")
+    p.add_argument("--project",help="Write a coupled project for the highest-ranked design")
+    p.add_argument("--progress",action="store_true")
+    p.add_argument("-o","--output",default="launchers.json")
+    p=cmd.add_parser("edge",help="Resolve the RF sheath above a wafer and a coplanar guard")
+    p.add_argument("file",help="Converged .h5 with a periodic ion sheath")
+    p.add_argument("--settings",help="EdgeStudy JSON")
+    p.add_argument("--samples",type=int,help="Trajectories per species (0 for fields only)")
+    p.add_argument("--phases",type=int)
+    p.add_argument("-o","--output",default="edge.h5")
+    p=cmd.add_parser("spectrum");p.add_argument("file")
+    p.add_argument("frequencies",nargs="+",help="Frequency values with optional units, e.g. 915MHz")
+    p.add_argument("--retune",action="store_true")
+    p=cmd.add_parser("feed-scan");p.add_argument("file");p.add_argument("settings",help="JSON with fractions, phases in degrees, coherent, power and matching")
+    p=cmd.add_parser("match");p.add_argument("file")
+    p.add_argument("--forward-limit",type=float,default=2.)
+    p.add_argument("--reflection-limit",type=float,default=.95)
+    p.add_argument("-o","--output",help="Save a new project with the proposed fixed tuner")
+    t=cmd.add_parser("export");t.add_argument("file");t.add_argument("output")
+    t=cmd.add_parser("refine");t.add_argument("file");t.add_argument("-o","--output",default="refined.h5")
+    t.add_argument("--levels",type=int,default=4);t.add_argument("--tolerance",type=float,default=.02)
+    t.add_argument("--ratio",type=float,default=1.45);t.add_argument("--metric",action="append",default=[])
+    t.add_argument("--strategy",choices=["local","global"],default="local")
+    for name in ("sweep","optimize"):
+        p=cmd.add_parser(name);p.add_argument("file");p.add_argument("-o","--output",default="study")
+    for name in ["gui","serve"]:
+        p=cmd.add_parser(name);p.add_argument("--port",type=int,default=0 if name=="gui" else 8094)
+        p.add_argument("--home",default=os.getenv("EFEM_HOME","runs"));p.add_argument("--browser",action="store_true")
+        p.add_argument("--workers",type=int,choices=range(1,9),default=1)
+        p.add_argument("--memory-mb",type=int,default=8192);p.add_argument("--timeout",type=int,default=3600)
+    p=cmd.add_parser("import-cross-sections");p.add_argument("file")
+    for name in ("source","license-name","version"):p.add_argument("--"+name,required=True)
+    args=parser.parse_args(argv)
+    a=args.action
+    try:
+        if a=="capabilities":emit(capabilities())
+        elif a=="new":
+            Project.from_template(args.template).save(args.file);emit({"file":args.file})
+        elif a=="swarm":
+            from .swarm import SwarmStudy
+            report=SwarmStudy.model_validate_json(Path(args.file).read_text(encoding="utf-8-sig")).report()
+            Path(args.output).write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf8")
+            report.pop("series")
+            emit(report|dict(file=args.output))
+        elif a=="wave":
+            from .spectra import WaveStudy
+            spec=WaveStudy(additional_levels=args.levels,wave_pressure=args.wave_pressure,
+                           pressure_poles=args.pressure_poles,max_nodes=args.max_nodes)
+            r=Result.load(args.file).wave_solution(**spec.model_dump(exclude_none=True))
+            r.export(args.output)
+            emit(r.summary()|dict(file=args.output))
+        elif a=="launchers":
+            spec=json.loads(Path(args.settings).read_text(encoding="utf-8-sig")) if args.settings else {}
+            base,*others=map(Result.load,args.file)
+            def progress(i,v):emit(dict(generation=i,**v),sys.stderr)
+            report=base.screen_launchers(others,progress=progress if args.progress else None,**spec)
+            Path(args.output).write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf8")
+            candidate=report["candidates"][0]
+            if args.project:
+                Project(base.model).set_parameters(**candidate["parameters"]).save(args.project)
+            emit(dict(file=args.output,best=candidate,project=args.project,elapsed=report["elapsed_s"]))
+        elif a=="edge":
+            spec=json.loads(Path(args.settings).read_text(encoding="utf-8-sig")) if args.settings else {}
+            for k in ("samples","phases"):
+                if getattr(args,k) is not None:spec[k]=getattr(args,k)
+            edge=Result.load(args.file).edge_sheath(**spec)
+            edge.export(args.output)
+            report=edge.summary(False)
+            report.pop("profiles")
+            emit(report|{"file":args.output})
+        elif a=="spectrum":
+            emit(Result.load(args.file).spectrum(args.frequencies,retune=args.retune))
+        elif a=="feed-scan":
+            from .microwave import FeedScan,MicrowaveResponse
+            spec=FeedScan.model_validate_json(Path(args.settings).read_text(encoding="utf-8-sig"))
+            mw=MicrowaveResponse.load(args.file)
+            emit(mw.grid(spec)|{"best":mw.best_drive(spec.coherent,spec.matching,spec.rho)})
+        elif a=="match":
+            result=Result.load(args.file)
+            proposal=result.microwave.match(forward_limit=args.forward_limit,reflection_limit=args.reflection_limit)
+            if args.output:
+                Project(result.model).set_parameters(matching="fixed",matching_inner=proposal["matching_inner"],
+                    matching_outer=proposal["matching_outer"]).save(args.output)
+                proposal.update(file=args.output)
+            emit(proposal)
+        elif a=="export":
+            Result.load(args.file).export(args.output);emit({"file":args.output})
+        elif a=="refine":
+            model=Project.from_template(args.file) if args.file in TEMPLATES else Project.load(args.file)
+            r=model.solve_adaptive(levels=args.levels,tolerance=args.tolerance,ratio=args.ratio,
+                                   strategy=args.strategy,metrics=args.metric)
+            r.export(args.output);emit(r.summary())
+            if not r.convergence["converged"]:return 3
+        elif a in ("sweep","optimize"):
+            from .studies import Optimization,Sweep,execute
+            spec=(Sweep if a=="sweep" else Optimization).model_validate_json(Path(args.file).read_text(encoding="utf-8-sig"))
+            target=Path(args.output);target.mkdir(exist_ok=True,parents=True)
+            report=execute(spec,store=lambda i,r:r.export(target/f"case-{i}.h5"))
+            (target/"summary.json").write_text(json.dumps(report),encoding="utf8")
+            emit(report)
+            if not report["eligible_count"] or (a=="optimize" and report["best_index"] is None):return 3
+        elif a in ("serve","gui"):
+            from .api import serve
+            serve(args.home,args.port,desktop=a=="gui" and not args.browser,browser=args.browser,
+                  workers=args.workers,timeout=args.timeout,memory_mb=args.memory_mb)
+        elif a=="import-cross-sections":
+            from .chemistry import register
+            emit({"chemistry":register(args.file,source=args.source,license_name=args.license_name,version=args.version)})
+        else:
+            model=Project.from_template(args.file) if args.file in TEMPLATES else Project.load(args.file)
+            params={}
+            for pair in args.set:
+                k,val=pair.split("=",1)
+                try:val=json.loads(val)
+                except json.JSONDecodeError:pass
+                params[k]=val
+            model.set_parameters(**params)
+            if a=="validate":emit(model.validate())
+            elif a=="mesh":
+                mesh=model.mesh()
+                Path(args.output).write_text(json.dumps(mesh.json()),encoding="utf8")
+                emit(mesh.quality)
+            else:
+                def progress(i,v):emit({"iteration":i,"metrics":v},sys.stderr)
+                r=model.solve(progress=progress if args.progress else None,checkpoint=args.checkpoint,resume=args.resume,
+                              initial=Result.load(args.initial) if args.initial else None)
+                r.export(args.output);emit(r.summary())
+                if not r.convergence["converged"]:return 3
+    except Exception as e:
+        emit({"error":type(e).__name__,"message":str(e)},sys.stderr);return 2
+    return 0

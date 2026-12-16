@@ -1,0 +1,291 @@
+"""Common entry point for Python, REST workers, command line and WebView2."""
+from __future__ import annotations
+from pathlib import Path
+import json
+import os
+import platform
+import time
+from uuid import uuid4
+import numpy as np
+from . import chemistry, _core
+from .config import Model, changed
+from .geometry import topology,partition
+from .mesh import build
+from .result import Result,WARNINGS
+TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
+VERSION="0.1.0"
+
+def capabilities():
+    return dict(version=VERSION,templates=list(TEMPLATES),schema=Model.model_json_schema(),
+                reference_nd=_core.mfem, backend="C++20 CPU FP64",warnings=WARNINGS,
+                units="SI except eV, sccm, phase_deg", validated_hardware=False,
+                closures=["axisymmetric_m0","quasineutral_ambipolar","poisson_sg_bulk","periodic_current_sheath","shift_invert_cavity",
+                          "steady_stokes","trace_species","two_term_or_maxwellian"],
+                data=chemistry.metadata(),benchmark={"speedup":None,"peak_memory_ratio":None})
+
+class Project:
+    def __init__(self,model=None):
+        self.model=Model.model_validate(model or {}) if not isinstance(model,Model) else model.model_copy(deep=True)
+        self._mesh=None
+    @classmethod
+    def from_template(cls,name="swp_300mm"):
+        return cls(Model.template(name))
+    @classmethod
+    def load(cls,file):
+        return cls(Model.model_validate_json(Path(file).read_text(encoding="utf-8-sig")))
+    def save(self,file):
+        Path(file).write_text(self.model.model_dump_json(indent=2),encoding="utf8")
+    def set_parameters(self,**changes):
+        self.model=changed(self.model,changes)
+        self._mesh=None
+        return self
+    def validate(self):
+        model=Model.model_validate(self.model.model_dump())
+        topology(model)
+        p=model.parameters
+        w=[]
+        if p.pressure<2.7 and model.discharge:w.append("low_pressure")
+        if (p.pressure<1 or p.pressure>1000 or p.microwave_power>1000 or
+            (p.microwave_frequency>2e9 and p.mode in ("swp","microwave","edge"))):w.append("outside_range")
+        if model.geometry.template=="swp_300mm" and model.geometry.window<3*model.mesh.size*model.mesh.wall_factor:
+            w.append("thin_window")
+        if model.discharge and p.bias_frequency>50e6 and p.bias_mode!="off":w.append("high_frequency_ccp")
+        if p.mode=="edge" and not _core.mfem:raise ValueError("Rebuild with EFEM_MFEM enabled")
+        if p.mode=="edge" and (p.matching!="off" or p.wall_conductivity or p.ne_initial):
+            raise ValueError("Reference ND solve uses a passive cavity. Set matching off, wall conductivity=0 and ne_initial=0.")
+        if p.mode=="conduction":
+            for k,poly in partition(model)[0]:
+                if model.materials[k].conductivity<=0:raise ValueError("Each DC conductor needs positive conductivity")
+        if model.discharge:chemistry.load(model.chemistry)
+        return {"valid":True,"warnings":[{"code":k,"message":WARNINGS[k]} for k in w]}
+    def mesh(self):
+        if self.model.parameters.mode in ("pic","rf_fluid"):
+            from .pic import slab
+            from .rf_fluid import grid
+            self._mesh=slab(self.model,grid(self.model) if self.model.parameters.mode=="rf_fluid" else None)
+        else:self._mesh=build(self.model)
+        return self._mesh
+    def solve(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None):
+        if resume and initial is not None:raise ValueError("Choose either a checkpoint or an initial state")
+        mode=self.model.parameters.mode
+        if isinstance(initial,Result) and mode not in ("swp","icp","ccp","rf_fluid"):
+            raise ValueError("Solution continuation requires a coupled discharge or a planar RF fluid run")
+        kw=dict(progress=progress,checkpoint=checkpoint,resume=resume,initial=initial,fields=fields)
+        if self.model.parameters.sheath_domain!="fixed":
+            from .sheath_domain import solve
+            result=solve(self,**kw)
+        else:
+            result=self._single(**kw)
+        if self.model.discharge:
+            result.metadata["solution_id"]=result.solution_id()
+            if isinstance(initial,Result):
+                parent=initial.origin()
+                result.metadata["initialization"]="continuation"
+                result.metadata["continued_from"]=parent
+                result.metadata["lineage"]=(initial.metadata.get("lineage",[])+[parent])[-16:]
+                result.metadata["continuation_steps"]=initial.metadata.get("continuation_steps",0)+1
+            else:
+                result.metadata["initialization"]="checkpoint" if resume else "arrays" if initial else "cold"
+        return result
+
+    def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None):
+        begin=time.perf_counter()
+        warnings=[x["code"] for x in self.validate()["warnings"]]
+        model=self.model.model_copy(deep=True)
+        p=model.parameters
+        mesh=self.mesh() if mesh_override is None else mesh_override
+        mt=[x.numeric() for x in model.materials]
+        native=model.native()
+        kernel=mesh.kernel
+        tmesh=time.perf_counter()
+        meta=dict(version=VERSION,mesh_hash=mesh.digest,backend="C++20 CPU FP64",os=platform.platform(),
+                  machine=platform.machine(),mesh_seconds=tmesh-begin)
+        if model.discharge:
+            if p.mode=="pic":
+                meta.update(plasma_model="1D3V electrostatic PIC/MCC, Ar, absorbing plane electrodes",
+                    chemistry={"source":"https://doi.org/10.1088/0963-0252/8/3/201","ion_model":p.pic_ion_fit,"revision":"ar-fig3-r2",
+                        "thresholds_ev":[11.55,15.76]} if p.pic_cross_sections=="becker" else chemistry.metadata(model.chemistry),
+                    eedf="particle histogram",experimentally_validated=False,dimensions=1)
+            elif p.mode=="rf_fluid" and p.rf_electron_model!="project":
+                from . import becker
+                rates={}
+                meta.update(chemistry=becker.metadata(),eedf="tabulated eight-term Boltzmann moments",
+                            experimentally_validated=False)
+            else:
+                rates,u,f=chemistry.for_model(model)
+                meta.update(chemistry=chemistry.metadata(model.chemistry),eedf=p.eedf,coulomb=p.coulomb,
+                            temperature_interval=[rates["temperature"][0],rates["temperature"][-1]],
+                            plasma_model=p.transport_model+" bulk + two matched sheaths",experimentally_validated=False)
+            if p.mode in ("swp","icp","ccp"):
+                meta.update(vibration_model=p.vibration_model,bulk_ion_transport=p.ion_transport,gas_model=p.gas_model,rate_model=p.rate_model,
+                            rate_axes={k:rates[k].tolist() for k in ("tg_grid","fraction_grid","dissociation_grid","vibration_energy_grid","ionization_grid") if k in rates})
+            if p.mode in ("swp","icp","ccp") or (p.mode=="dc_glow" and not native["glow_lfa"]):
+                meta["reaction_network"]=model.mechanism.catalog()
+            if p.mode=="rf_fluid":
+                meta.update(plasma_model="Time-resolved planar RF fluid, Ar, "+p.rf_discretization,
+                            dimensions=1,rf_history="last RF period",electron_transport=p.electron_transport if p.rf_electron_model=="project" else p.rf_electron_model,
+                            ion_transport=p.ion_transport,ion_drag=p.rf_drag)
+            if native["glow_lfa"]:
+                meta.update(plasma_model="DC local-field Poisson–SG, effective cation, fixed neutral temperature",eedf="two_term")
+            if native["glow_lfa"] and p.dc_transport_floor_td:
+                rates=dict(rates)
+                minimum=p.dc_transport_floor_td*1.e-21*p.pressure/(chemistry.KB*p.gas_temperature)
+                for key in ("electron_mu","electron_D"):
+                    rates[key]=np.interp(np.maximum(rates["field"],minimum),rates["field"],rates[key])
+                warnings.append("dc_floor")
+            if isinstance(initial,Result):
+                if initial.model.geometry!=model.geometry:
+                    raise ValueError("Continuation requires the same geometry")
+                if p.mode=="rf_fluid":
+                    from .rf_fluid import initial as phase_seed
+                    init=phase_seed(model,initial)
+                else:init=initial.initial_state(mesh)
+                meta["continued_from_mesh"]=initial.mesh.digest
+            else:init=initial or {}
+            if resume:
+                if not checkpoint:raise ValueError("Specify the saved checkpoint")
+                with np.load(checkpoint,allow_pickle=False) as h:
+                    if h["mesh_hash"].item()!=mesh.digest:raise ValueError("Checkpoint mesh mismatch")
+                    previous=Model.model_validate_json(h["model"].item())
+                    if p.mode=="pic" and "pic_ion_fit" not in previous.parameters.model_fields_set:
+                        raise ValueError("Checkpoint uses a superseded collision dataset")
+                    a=previous.model_dump();b=model.model_dump()
+                    for x in [a,b]:
+                        for k in ("max_iterations","tolerance","anderson","relaxation"):x["parameters"].pop(k)
+                    if a!=b:raise ValueError("Checkpoint physics mismatch")
+                    init={k:h[k] for k in h.files if k not in ("mesh_hash","model","iteration")}
+                    meta["resumed_at"]=int(h["iteration"])
+            def notify(i,metrics,state):
+                if checkpoint and state is not None:
+                    dest=Path(checkpoint);dest.parent.mkdir(parents=True,exist_ok=True)
+                    tmp=dest.with_name(dest.name+"."+uuid4().hex+".tmp")
+                    with tmp.open("wb") as h:
+                        np.savez(h,mesh_hash=mesh.digest,iteration=i,model=model.model_dump_json(),**state)
+                    os.replace(tmp,dest)
+                if progress:progress(i,metrics)
+            start=time.perf_counter()
+            if p.mode=="pic":
+                from . import pic
+                raw=pic.solve(model,init,notify if checkpoint or progress else None)
+            elif p.mode=="rf_fluid":
+                from . import rf_fluid
+                raw=rf_fluid.solve(model,init,rates,notify if checkpoint or progress else None)
+            else:raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None)
+            if p.mode in ("swp","icp"):
+                raw["stats"]["critical_density"]=chemistry.ME*chemistry.EPS0*(2*np.pi*p.microwave_frequency/chemistry.EV)**2
+            if p.mode not in ("pic","rf_fluid") and "Te" in raw["nodes"]:
+                te=raw["nodes"]["Te"][kernel.gas_nodes]
+                self._eedf(raw,te,kernel,rates,u,f)
+            if raw["stats"].get("sheath_width",0)>model.geometry.gap:warnings.append("overlap")
+        else:
+            kind={"microwave":"tm","magnetic":"te","edge":"mfem","electrostatic":"scalar","conduction":"scalar","cavity_tm":"cavity_tm","cavity_te":"cavity_te","surface_mode":"surface_mode"}[p.mode]
+            fields={} if fields is None else dict(fields)
+            if kind=="tm":
+                from .spectra import prescribed
+                fields=prescribed(model,kernel,fields)
+            start=time.perf_counter()
+            raw=kernel.field(kind,native,mt,fields)
+            if kind=="tm":
+                for k,v in fields.items():
+                    arr=np.zeros(len(mesh.points))
+                    arr[kernel.gas_nodes]=v
+                    raw["nodes"]["drude_"+k]=arr
+                if "chi_rms" in raw["nodes"] and "wave_modulation" not in raw["nodes"]:
+                    chi=raw["nodes"]["density_potential_rms" if p.pressure_poles else "chi_rms"]
+                    mod=np.zeros_like(chi)
+                    ix=kernel.gas_nodes
+                    mod[ix]=chi[ix]/((1. if p.pressure_poles else p.wave_pressure)*np.asarray(fields.get("physical_Te",fields["Te"])))
+                    raw["nodes"]["wave_modulation"]=mod
+                    raw["stats"]["wave_modulation_max"]=float(np.max(mod))
+                    if np.max(mod)>.2:warnings.append("wave_nonlinear")
+        end=time.perf_counter()
+        meta.update(total_seconds=end-begin,coefficients_seconds=start-tmesh,solve_seconds=end-start)
+        s=raw["stats"]
+        if s.get("feed_forward",0)>10*s.get("incident",0):warnings.append("strong_matching")
+        if "float_voltage" in s and p.linear_solver=="amg":warnings.append("scalar_amg_fallback")
+        raw["warnings"].extend(warnings)
+        result=Result(model,mesh,raw,meta)
+        if p.electron_samples and p.mode in ("swp","icp","ccp") and "Te" in result.nodes:
+            from . import kinetics
+            if p.hybrid_iterations:
+                def resolve(state,outer):
+                    def notify_hybrid(i,metrics,unused):
+                        if progress:progress(i,metrics|{"hybrid_iteration":outer})
+                    data=kernel.discharge(native,mt,rates,state,notify_hybrid if progress else None)
+                    if "critical_density" in s:data["stats"]["critical_density"]=s["critical_density"]
+                    if "Te" in data["nodes"]:
+                        self._eedf(data,data["nodes"]["Te"][kernel.gas_nodes],kernel,rates,u,f)
+                    extra=[w for w in warnings if w not in ("strong_matching","overlap")]
+                    if data["stats"].get("feed_forward",0)>10*data["stats"].get("incident",0):extra.append("strong_matching")
+                    if data["stats"].get("sheath_width",0)>model.geometry.gap:extra.append("overlap")
+                    data["warnings"].extend(extra)
+                    return Result(model,mesh,data,meta)
+                result=kinetics.hybrid(result,resolve)
+            else:kinetics.merge(result,kinetics.run(result))
+            meta["total_seconds"]=time.perf_counter()-begin
+        if p.ion_samples and p.mode in ("swp","icp","ccp") and "wafer_charge" in result.series:
+            from . import ions
+            ions.append(result)
+            meta["total_seconds"]=time.perf_counter()-begin
+        from .power import audit
+        audit(result)
+        if p.mode in ("swp","microwave"):
+            from .resonance import attach
+            attach(result)
+        meta["total_seconds"]=time.perf_counter()-begin
+        return result
+
+    def microwave_response(self,fields=None):
+        """Compute integrated two-port forms only, with a prescribed TM load."""
+        from .spectra import prescribed
+        mesh=self._mesh if self._mesh is not None else self.mesh()
+        model=self.model
+        if model.parameters.wave_refinements:
+            return self.solve(fields=fields).microwave
+        fields=prescribed(model,mesh.kernel,fields)
+        raw=mesh.kernel.field("tm",model.native()|{"forms_only":1.},
+                              [d.numeric() for d in model.materials],fields)
+        return Result(model,mesh,raw).microwave
+
+    def sweep(self,axes,*,paths=None,continuation=False,branch_tolerance=.03,notify=None,store=None):
+        """Explore operating points. Each path starts independently."""
+        from .studies import Sweep,execute
+        return execute(Sweep(model=self.model,axes=axes,paths=paths or [],continuation=continuation,
+                             branch_tolerance=branch_tolerance),notify,store)
+
+    def optimize(self,bounds,*,notify=None,store=None,**options):
+        """Constrained derivative-free search. Bounds are numeric in project units."""
+        from .studies import Optimization,execute
+        return execute(Optimization(model=self.model,bounds=bounds,**options),notify,store)
+
+    def solve_adaptive(self,*,progress=None,store=None,**settings):
+        """Run a sequence of refined meshes. The solver and the mesh
+        convergence flags are separate. The input project is unchanged.
+        """
+        from .refinement import Refinement,solve
+        return solve(Refinement(model=self.model,**settings),progress=progress,store=store)
+
+    @staticmethod
+    def _eedf(raw,te,kernel,rates,u,f):
+        avg=np.average(te,weights=kernel.volumes)
+        if "ionization_fraction" in raw["nodes"]:
+            from .local_rates import average_distributions
+            by_volume,by_particle=average_distributions(rates,f,raw["nodes"],kernel)
+            raw["series"].update(energy_ev=u,eedf=np.sqrt(u)*by_volume,eedf_density=np.sqrt(u)*by_particle)
+            raw["stats"]["Te_volume_average"]=float(avg)
+            w=kernel.volumes*raw["nodes"]["ne"][kernel.gas_nodes]
+            raw["stats"]["Te_electron_average"]=float(np.average(te,weights=w))
+            return
+        temp=rates.get("field",rates["temperature"])
+        value=raw["stats"].get("mean_field",avg)
+        idx=int(np.clip(np.searchsorted(temp,value),1,len(temp)-1))
+        mix=np.clip((value-temp[idx-1])/(temp[idx]-temp[idx-1]),0,1)
+        if "ionization_grid" in rates:
+            x=rates["ionization_grid"]
+            v=raw["stats"]["ionization_avg"]
+            j=int(np.clip(np.searchsorted(x,v),1,len(x)-1))
+            a=np.clip((v-x[j-1])/(x[j]-x[j-1]),0,1)
+            block=f.reshape(len(x),len(temp),-1)
+            f=(1-a)*block[j-1]+a*block[j]
+        raw["series"].update(energy_ev=u,eedf=np.sqrt(u)*((1-mix)*f[idx-1]+mix*f[idx]))
+        raw["stats"]["Te_volume_average"]=float(avg)

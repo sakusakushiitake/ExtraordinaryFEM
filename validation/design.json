@@ -1,0 +1,3875 @@
+{
+  "cases": [
+    {
+      "index": 0,
+      "parameters": {
+        "inner_power_fraction": 0.44000000000000006,
+        "microwave_power": 525.0
+      },
+      "scenario": "nominal",
+      "design": 0,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.11613293346247303,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11613293346247303,
+        "wafer_full.N_flux.cv": 0.18890447176776312,
+        "stats.efficiency": 0.8881528066162808
+      },
+      "feasible": true,
+      "margins": [
+        141.28022347354744,
+        2.1967480959196443e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "544925e52380c0012c15e723cefa4c6b1c521c9c591f5e4aa85ecadb8747953d",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "76311ae3502598e1d159a12eee443f3ab69d44d4fd9bbe6fa35457301310816d",
+      "values": {
+        "incident": 525.0,
+        "absorbed": 466.28022347354744,
+        "efficiency": 0.8881528066162808,
+        "reflected": 55.017704597892816,
+        "net_power": 469.9822954021072,
+        "dielectric_loss": 2.3377678123822654,
+        "conductor_loss": 1.364304116187265,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.298931905058707e+16,
+        "ne_max": 2.2683594932518717e+17,
+        "Te_electron_average": 1.0523926629618778,
+        "Te_volume_average": 0.9838807444069451,
+        "Te_max": 2.4428488144147886,
+        "dc_bias": -926.9824915097149,
+        "bias_power": 50.00000000032346,
+        "bias_voltage_fundamental": 1010.7359879549534,
+        "sheath_height": 0.0145970425,
+        "sheath_width": 0.014592880185876348,
+        "sheath_width_max": 0.020133904546679352,
+        "kn_max": 0.11668127507307662,
+        "Tg_max": 368.0751513295821,
+        "wall_ions_s": 6.418539008273423e+18,
+        "iterations": 467,
+        "residual": 0.00014487964273303316,
+        "energy_error": 1.573756250479509e-05,
+        "em_error": -1.8622986750588532e-14,
+        "gas_energy_error": 3.732593040804223e-06,
+        "rf_balance_error": 0.00011987411459167318,
+        "rf_charge_error": 2.5610768205306167e-12,
+        "rf_harmonic_error": 5.996850297523086e-12,
+        "ion_local_error": 4.944969914860361e-05,
+        "current_divergence": 8.605683303599775e-11,
+        "particle_error": -1.3008783946970314e-05,
+        "N_balance_error": -9.937350411145295e-07,
+        "poisson_error": 1.702924083022311e-11,
+        "sheath_domain_error": 0.0002851477704235429,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.8622986750588185e-14,
+        "bias": 0.00011987411459167318,
+        "electrons": 1.5737562506317694e-05,
+        "gas": 3.7325930393123437e-06,
+        "modeled_total": 2.3220388024036477e-05
+      },
+      "ion_flux": {
+        "mean": 3.4703637447771034e+18,
+        "cv": 0.11613293346247303,
+        "integral": 2.4530555803221248e+17
+      },
+      "N_flux": {
+        "mean": 5.1967480959196443e+20,
+        "cv": 0.18890447176776312,
+        "integral": 3.673364769157027e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.6623532553772216e+16,
+        "cv": 0.16813996134198275,
+        "integral": 3295623315495045.0
+      }
+    },
+    {
+      "index": 1,
+      "parameters": {
+        "inner_power_fraction": 0.44000000000000006,
+        "microwave_power": 525.0,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 0,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12238019455479883,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12238019455479883,
+        "wafer_full.N_flux.cv": 0.18756060855130072,
+        "stats.efficiency": 0.8932666668051282
+      },
+      "feasible": true,
+      "margins": [
+        143.9650000726923,
+        2.5494093837018818e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "3bf8546fca4b4410eea8043640664f1c7d722358071f89f927f88d97cc9c70aa",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "370bb3939c8bea3d2c9357c21f8a494bd50dbdc78344d05df013ec894757ff44",
+      "values": {
+        "incident": 525.0,
+        "absorbed": 468.9650000726923,
+        "efficiency": 0.8932666668051282,
+        "reflected": 52.01170660272027,
+        "net_power": 472.98829339727973,
+        "dielectric_loss": 2.542867522619487,
+        "conductor_loss": 1.4804258019637968,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.5972664852697976e+16,
+        "ne_max": 2.3081199428861485e+17,
+        "Te_electron_average": 1.0723549909143386,
+        "Te_volume_average": 1.015976006657902,
+        "Te_max": 2.7543142364988147,
+        "dc_bias": -739.3662700164937,
+        "bias_power": 50.00000000024262,
+        "bias_voltage_fundamental": 812.7451948326625,
+        "sheath_height": 0.0117954657,
+        "sheath_width": 0.011794749607559805,
+        "sheath_width_max": 0.01621779710905456,
+        "kn_max": 0.12457504073609847,
+        "Tg_max": 369.25967937726136,
+        "wall_ions_s": 6.729678681742484e+18,
+        "iterations": 195,
+        "residual": 4.586357389943103e-05,
+        "energy_error": 1.67318910194696e-05,
+        "em_error": 7.795668872339385e-15,
+        "gas_energy_error": 2.671981361610345e-06,
+        "rf_balance_error": 0.00011587741248420162,
+        "rf_charge_error": 4.2667507711246483e-13,
+        "rf_harmonic_error": 4.09036138344427e-12,
+        "ion_local_error": 1.8383119167597736e-05,
+        "current_divergence": 8.327766245784009e-11,
+        "particle_error": -7.214691868772155e-06,
+        "N_balance_error": 5.130338712895732e-07,
+        "poisson_error": 1.68996887727264e-11,
+        "sheath_domain_error": 6.070912827084792e-05,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 7.795668872339385e-15,
+        "bias": 0.00011587741248420162,
+        "electrons": 1.6731891019480965e-05,
+        "gas": 2.671981360491489e-06,
+        "modeled_total": 2.374030079585783e-05
+      },
+      "ion_flux": {
+        "mean": 4.3898572445751793e+18,
+        "cv": 0.12238019455479883,
+        "integral": 3.1030072357196954e+17
+      },
+      "N_flux": {
+        "mean": 5.549409383701882e+20,
+        "cv": 0.18756060855130072,
+        "integral": 3.92264634411002e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 8.536991497061957e+16,
+        "cv": 0.17285785650247767,
+        "integral": 6034443698458884.0
+      }
+    },
+    {
+      "index": 2,
+      "parameters": {
+        "inner_power_fraction": 0.44000000000000006,
+        "microwave_power": 525.0,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 0,
+      "excluded": [],
+      "eligible": false,
+      "converged": false,
+      "mesh": "7d6e9f86fa7d7a1b5f68b869ce4e33480caefdc4097ab982981320850dfb8d0c",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "not_converged",
+        "nonlocal",
+        "powered_ring",
+        "sheath_iteration"
+      ],
+      "solution": "3cde7802685ce589a17a45ddb461783459a367ae4559132605ce19a517363121",
+      "values": {
+        "incident": 525.0,
+        "absorbed": 458.1797289763696,
+        "efficiency": 0.872723293288323,
+        "reflected": 63.48133212016843,
+        "net_power": 461.5186678798316,
+        "dielectric_loss": 2.091294529126777,
+        "conductor_loss": 1.2476443743417929,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.995920981869501e+16,
+        "ne_max": 2.3077732974873818e+17,
+        "Te_electron_average": 1.0343487004498952,
+        "Te_volume_average": 0.9555484862328999,
+        "Te_max": 2.260740341273647,
+        "dc_bias": -1118.0053972793737,
+        "bias_power": 50.00000001729596,
+        "bias_voltage_fundamental": 1213.5926861572987,
+        "sheath_height": 0.0177823137,
+        "sheath_width": 0.017373784942814777,
+        "sheath_width_max": 0.024032819089218754,
+        "kn_max": 0.10996627975062587,
+        "Tg_max": 367.1194000770318,
+        "wall_ions_s": 6.11954500571669e+18,
+        "iterations": 1037,
+        "residual": 0.005156800825749022,
+        "energy_error": 0.00017945288692737337,
+        "em_error": -1.2559688738769009e-14,
+        "gas_energy_error": -0.002522706963788774,
+        "rf_balance_error": 0.00012228506201741637,
+        "rf_charge_error": 1.4939940020607366e-11,
+        "rf_harmonic_error": 3.449908335716526e-10,
+        "ion_local_error": 0.004741929574832698,
+        "current_divergence": 4.910396991482333e-09,
+        "particle_error": -0.0014143380612096723,
+        "N_balance_error": -0.003929904373072459,
+        "poisson_error": 1.886668600151519e-10,
+        "sheath_domain_error": 0.02297388090646621,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.2559688738768851e-14,
+        "bias": 0.00012228506201741637,
+        "electrons": 0.00017945288692895219,
+        "gas": -0.0025163589275978174,
+        "modeled_total": 0.00013815395251106242
+      },
+      "ion_flux": {
+        "mean": 2.8485514639848166e+18,
+        "cv": 0.11422374677314397,
+        "integral": 2.0135223793411088e+17
+      },
+      "N_flux": {
+        "mean": 4.798846941156314e+20,
+        "cv": 0.19163666893118964,
+        "integral": 3.392105016608668e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.67457324981397e+16,
+        "cv": 0.16720312376042143,
+        "integral": 1890544426448252.8
+      }
+    },
+    {
+      "index": 3,
+      "parameters": {
+        "inner_power_fraction": 0.654261521451079,
+        "microwave_power": 621.5425293715335
+      },
+      "scenario": "nominal",
+      "design": 1,
+      "excluded": [],
+      "eligible": false,
+      "converged": false,
+      "mesh": "39a0f4a3a30241dafb2b5a02f8963549e3484f14b6bc811821e287042e225bc8",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "not_converged",
+        "nonlocal",
+        "powered_ring",
+        "sheath_iteration"
+      ],
+      "solution": "1ea9702052fd4d96ddf0afa0fb13570f8011dba16d253f88417bcf61c048e5c5",
+      "values": {
+        "incident": 621.5425293715335,
+        "absorbed": 507.8557682014199,
+        "efficiency": 0.8170893288910304,
+        "reflected": 109.7547439032927,
+        "net_power": 511.7877854682408,
+        "dielectric_loss": 2.827378876292973,
+        "conductor_loss": 1.1046383905235035,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.698626925537993e+16,
+        "ne_max": 2.5548226926585997e+17,
+        "Te_electron_average": 1.0576686968557338,
+        "Te_volume_average": 0.9780462617236868,
+        "Te_max": 2.3037068584251856,
+        "dc_bias": -881.1018130383629,
+        "bias_power": 49.999999989940655,
+        "bias_voltage_fundamental": 982.0136235436332,
+        "sheath_height": 0.0124635375,
+        "sheath_width": 0.013957645717725448,
+        "sheath_width_max": 0.019298325328969936,
+        "kn_max": 0.11766425617499898,
+        "Tg_max": 369.8027519463004,
+        "wall_ions_s": 6.758076763766395e+18,
+        "iterations": 596,
+        "residual": 0.0026477933922208555,
+        "energy_error": 9.438212963528259e-05,
+        "em_error": 7.133520976635668e-15,
+        "gas_energy_error": -0.00014757652202099477,
+        "rf_balance_error": 0.00012149074627274071,
+        "rf_charge_error": 1.7211009829040537e-11,
+        "rf_harmonic_error": 1.2758879999484607e-10,
+        "ion_local_error": 0.002307879947103113,
+        "current_divergence": 7.2449120928138e-10,
+        "particle_error": -0.0001520460090271085,
+        "N_balance_error": -0.0005797065926857783,
+        "poisson_error": 7.667681505466655e-11,
+        "sheath_domain_error": 0.10704586202729105,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 7.133520976635668e-15,
+        "bias": 0.00012149074627274071,
+        "electrons": 9.438212963824345e-05,
+        "gas": -0.00014755474640397513,
+        "modeled_total": 7.957735184040321e-05
+      },
+      "ion_flux": {
+        "mean": 3.6533787183409577e+18,
+        "cv": 0.08480485214080326,
+        "integral": 2.5824212420222797e+17
+      },
+      "N_flux": {
+        "mean": 6.216882909391483e+20,
+        "cv": 0.17543059421684185,
+        "integral": 4.39445557718375e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 5.438443606618999e+16,
+        "cv": 0.12839539397502178,
+        "integral": 3844209258341241.0
+      }
+    },
+    {
+      "index": 4,
+      "parameters": {
+        "inner_power_fraction": 0.654261521451079,
+        "microwave_power": 621.5425293715335,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 1,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.08710597854915422,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.08710597854915422,
+        "wafer_full.N_flux.cv": 0.1719063937368076,
+        "stats.efficiency": 0.8305442675848668
+      },
+      "feasible": true,
+      "margins": [
+        191.21858482972584,
+        3.6771368623688214e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "6e79bb6cd1b99da0273711aa52f0db519ffe43cea2838994d88003bea24b915e",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "24a74c6cf5df6b4de83e15b6729fa622f125db171721b49a21814935bcfdfdd7",
+      "values": {
+        "incident": 621.5425293715335,
+        "absorbed": 516.2185848297258,
+        "efficiency": 0.8305442675848668,
+        "reflected": 101.13679416645337,
+        "net_power": 520.4057352050802,
+        "dielectric_loss": 3.08097326116083,
+        "conductor_loss": 1.1061771141888297,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 6.106936445527954e+16,
+        "ne_max": 2.5015857378543747e+17,
+        "Te_electron_average": 1.0782536427913412,
+        "Te_volume_average": 1.0109451312781579,
+        "Te_max": 2.3692072744993786,
+        "dc_bias": -671.068636751515,
+        "bias_power": 49.99999999996856,
+        "bias_voltage_fundamental": 758.4861388788013,
+        "sheath_height": 0.0107682874,
+        "sheath_width": 0.010777265359677185,
+        "sheath_width_max": 0.014847971113539917,
+        "kn_max": 0.1256104530028018,
+        "Tg_max": 370.79360348960813,
+        "wall_ions_s": 7.150263795062303e+18,
+        "iterations": 249,
+        "residual": 0.00014001513184645555,
+        "energy_error": 5.597091520420926e-06,
+        "em_error": 7.499342565181087e-15,
+        "gas_energy_error": 1.3426224943676553e-05,
+        "rf_balance_error": 0.00011677516599512454,
+        "rf_charge_error": 2.237273145853094e-12,
+        "rf_harmonic_error": 4.2329795728298673e-13,
+        "ion_local_error": 0.00010887200016969143,
+        "current_divergence": 1.5354782807801822e-10,
+        "particle_error": 3.650810177177234e-06,
+        "N_balance_error": -1.0565786031707636e-05,
+        "poisson_error": 6.06247064715714e-12,
+        "sheath_domain_error": 0.0008330461742898156,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 7.499342565181087e-15,
+        "bias": 0.00011677516599512454,
+        "electrons": 5.597091522152497e-06,
+        "gas": 1.3426224944975161e-05,
+        "modeled_total": 1.3079278148874916e-05
+      },
+      "ion_flux": {
+        "mean": 4.818943746685527e+18,
+        "cv": 0.08710597854915422,
+        "integral": 3.4063106113461875e+17
+      },
+      "N_flux": {
+        "mean": 6.677136862368821e+20,
+        "cv": 0.1719063937368076,
+        "integral": 4.7197899256120844e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 1.0108128986196995e+17,
+        "cv": 0.12901997406758842,
+        "integral": 7145015347029267.0
+      }
+    },
+    {
+      "index": 5,
+      "parameters": {
+        "inner_power_fraction": 0.654261521451079,
+        "microwave_power": 621.5425293715335,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 1,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.08389568993295453,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.08389568993295453,
+        "wafer_full.N_flux.cv": 0.17971977919409354,
+        "stats.efficiency": 0.8047506396420178
+      },
+      "feasible": true,
+      "margins": [
+        175.18674807645925,
+        2.7732577828896355e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "99a1b06c6cd8f15d930b9b25f99d25083cb2afcffd942d4ec3d782e06a471112",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "63c66438837e99e968eb398cb65a4f5dbef9fb5972f4b1032bdd38912a739c36",
+      "values": {
+        "incident": 621.5425293715335,
+        "absorbed": 500.18674807645925,
+        "efficiency": 0.8047506396420178,
+        "reflected": 117.64408253078118,
+        "net_power": 503.89844684075234,
+        "dielectric_loss": 2.6103913182615233,
+        "conductor_loss": 1.1013074460324481,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.372297072737774e+16,
+        "ne_max": 2.5882778325649357e+17,
+        "Te_electron_average": 1.0411559776920276,
+        "Te_volume_average": 0.9511569031300696,
+        "Te_max": 2.312493886292175,
+        "dc_bias": -1040.9242672480912,
+        "bias_power": 50.00000000000699,
+        "bias_voltage_fundamental": 1156.1849500356527,
+        "sheath_height": 0.0162929542,
+        "sheath_width": 0.016280440105842217,
+        "sheath_width_max": 0.022569855123489867,
+        "kn_max": 0.11076075907887242,
+        "Tg_max": 368.95810011853115,
+        "wall_ions_s": 6.474295774074632e+18,
+        "iterations": 236,
+        "residual": 0.0001458392475439657,
+        "energy_error": -6.082405642270753e-07,
+        "em_error": -1.280375559908966e-15,
+        "gas_energy_error": 1.3749450804211234e-06,
+        "rf_balance_error": 0.000123485215672599,
+        "rf_charge_error": 1.0628999673972132e-10,
+        "rf_harmonic_error": 1.458983137182607e-13,
+        "ion_local_error": 1.1771453842362954e-05,
+        "current_divergence": 1.3482473665411463e-10,
+        "particle_error": -5.185538819766796e-07,
+        "N_balance_error": 1.8410198250220032e-08,
+        "poisson_error": 1.826275005591993e-12,
+        "sheath_domain_error": 0.0007680678411152673,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.4632863541816734e-15,
+        "bias": 0.000123485215672599,
+        "electrons": -6.082401959660601e-07,
+        "gas": 1.3749450802412022e-06,
+        "modeled_total": 8.748413125314318e-06
+      },
+      "ion_flux": {
+        "mean": 3.06252552364605e+18,
+        "cv": 0.08389568993295453,
+        "integral": 2.164771729466474e+17
+      },
+      "N_flux": {
+        "mean": 5.7732577828896355e+20,
+        "cv": 0.17971977919409354,
+        "integral": 4.080875453551389e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 3.094915515659288e+16,
+        "cv": 0.13134059387947955,
+        "integral": 2187666865682163.8
+      }
+    },
+    {
+      "index": 6,
+      "parameters": {
+        "inner_power_fraction": 0.414261521451079,
+        "microwave_power": 454.8758627048669
+      },
+      "scenario": "nominal",
+      "design": 2,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.13424186779748604,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.13424186779748604,
+        "wafer_full.N_flux.cv": 0.19830931124633797,
+        "stats.efficiency": 0.9471750562741365
+      },
+      "feasible": true,
+      "margins": [
+        105.84707085522865,
+        1.668161094057026e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "c7e0ad5b93b7f36df0dc62e143eb1ca444662228e0e62b0819c6bd1f5a0152ff",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "f41d9f086c96730dcdec2afe29ebadfe1ff28dd4d2361565b89d2210040fb121",
+      "values": {
+        "incident": 454.8758627048669,
+        "absorbed": 430.84707085522865,
+        "efficiency": 0.9471750562741365,
+        "reflected": 21.171978236878303,
+        "net_power": 433.7038844679886,
+        "dielectric_loss": 1.7797595069806034,
+        "conductor_loss": 1.0770541057792355,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.967764276498858e+16,
+        "ne_max": 2.2504685480057574e+17,
+        "Te_electron_average": 1.0463782760496425,
+        "Te_volume_average": 0.9793498595322496,
+        "Te_max": 2.692040656958414,
+        "dc_bias": -969.4045540197266,
+        "bias_power": 50.00000000083313,
+        "bias_voltage_fundamental": 1058.2503900397558,
+        "sheath_height": 0.0152470126,
+        "sheath_width": 0.015282417147186539,
+        "sheath_width_max": 0.02109965338833195,
+        "kn_max": 0.11705380819064384,
+        "Tg_max": 367.55298676550467,
+        "wall_ions_s": 5.954801242899339e+18,
+        "iterations": 656,
+        "residual": 0.00013204739627596025,
+        "energy_error": 2.0095998611280374e-05,
+        "em_error": 2.4992936984079645e-16,
+        "gas_energy_error": 3.437821032222791e-06,
+        "rf_balance_error": 0.00012078172387103876,
+        "rf_charge_error": 4.921507117273228e-12,
+        "rf_harmonic_error": 1.5859949651893777e-11,
+        "ion_local_error": 9.293661441639751e-05,
+        "current_divergence": 1.4826123311869193e-10,
+        "particle_error": -2.1238963459156354e-05,
+        "N_balance_error": 8.870451925275785e-07,
+        "poisson_error": 5.865612700192521e-11,
+        "sheath_domain_error": 0.0023166850404326474,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.4992936984079645e-16,
+        "bias": 0.00012078172387103876,
+        "electrons": 2.0095998612408405e-05,
+        "gas": 3.4378210327881193e-06,
+        "modeled_total": 2.915918817012184e-05
+      },
+      "ion_flux": {
+        "mean": 3.30585896466301e+18,
+        "cv": 0.13424186779748604,
+        "integral": 2.336774003367586e+17
+      },
+      "N_flux": {
+        "mean": 4.668161094057026e+20,
+        "cv": 0.19830931124633797,
+        "integral": 3.2997286347442295e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.262348970741878e+16,
+        "cv": 0.19307859840528158,
+        "integral": 3012876948041707.5
+      }
+    },
+    {
+      "index": 7,
+      "parameters": {
+        "inner_power_fraction": 0.414261521451079,
+        "microwave_power": 454.8758627048669,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 2,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.13789318130097625,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.13789318130097625,
+        "wafer_full.N_flux.cv": 0.19546199212861634,
+        "stats.efficiency": 0.9523715113568499
+      },
+      "feasible": true,
+      "margins": [
+        108.21081284398508,
+        1.9992959521668812e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "a3450916012a1875fe44230b712782630074f4d86ae2dbafa2c0c444f731f3c8",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "639f25a0e3329cfd6ce3b34288ea9fc8b62f84f1ff207df4ff4b6d1445056e0a",
+      "values": {
+        "incident": 454.8758627048669,
+        "absorbed": 433.2108128439851,
+        "efficiency": 0.9523715113568499,
+        "reflected": 18.634477436661943,
+        "net_power": 436.24138526820497,
+        "dielectric_loss": 1.9141506019400403,
+        "conductor_loss": 1.1164218223030167,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.242434361404797e+16,
+        "ne_max": 2.221532749852328e+17,
+        "Te_electron_average": 1.0663561957919183,
+        "Te_volume_average": 1.0106835518816912,
+        "Te_max": 2.3982425503003646,
+        "dc_bias": -775.9073849498066,
+        "bias_power": 50.00000000332738,
+        "bias_voltage_fundamental": 854.5740670274275,
+        "sheath_height": 0.0123612768,
+        "sheath_width": 0.012403491506350065,
+        "sheath_width_max": 0.01707063301698726,
+        "kn_max": 0.1250816719554667,
+        "Tg_max": 368.5371685401208,
+        "wall_ions_s": 6.228927793921464e+18,
+        "iterations": 349,
+        "residual": 0.00011171242420884224,
+        "energy_error": 3.4445858373058565e-05,
+        "em_error": -5.0985591447522474e-14,
+        "gas_energy_error": 1.4723797249342235e-05,
+        "rf_balance_error": 0.00011727318763150869,
+        "rf_charge_error": 9.008361769895141e-13,
+        "rf_harmonic_error": 5.831063348392179e-11,
+        "ion_local_error": 4.3290244687367455e-05,
+        "current_divergence": 8.42017798256655e-11,
+        "particle_error": 9.339418016155673e-07,
+        "N_balance_error": 1.7335972411400038e-05,
+        "poisson_error": 3.0507229471759608e-12,
+        "sheath_domain_error": 0.0034034534815018482,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -5.0985591447519874e-14,
+        "bias": 0.00011727318763150869,
+        "electrons": 3.4445858375218255e-05,
+        "gas": 1.4723797249206947e-05,
+        "modeled_total": 4.129132576271552e-05
+      },
+      "ion_flux": {
+        "mean": 4.1678998471392384e+18,
+        "cv": 0.13789318130097625,
+        "integral": 2.9461147966508966e+17
+      },
+      "N_flux": {
+        "mean": 4.999295952166881e+20,
+        "cv": 0.19546199212861634,
+        "integral": 3.5337940732009497e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 7.770715518751872e+16,
+        "cv": 0.19458812920451307,
+        "integral": 5492795127040593.0
+      }
+    },
+    {
+      "index": 8,
+      "parameters": {
+        "inner_power_fraction": 0.414261521451079,
+        "microwave_power": 454.8758627048669,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 2,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.1355468413055882,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.1355468413055882,
+        "wafer_full.N_flux.cv": 0.20353687310170823,
+        "stats.efficiency": 0.9305169800580921
+      },
+      "feasible": true,
+      "margins": [
+        98.26971406545209,
+        1.2899706889533568e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "f17a06c2fe1d34dd501c81f8ab46cf4b6ac7bfc8ea42998e2f51b0b6421130b5",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "90e9ddcaff1c6be35b406f88cb010aeafc1ed2f85389ba1e3309ce16bec26b4a",
+      "values": {
+        "incident": 454.8758627048669,
+        "absorbed": 423.2697140654521,
+        "efficiency": 0.9305169800580921,
+        "reflected": 28.994353180205326,
+        "net_power": 425.88150952466157,
+        "dielectric_loss": 1.603843457468187,
+        "conductor_loss": 1.0079520017416832,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.682112490952348e+16,
+        "ne_max": 2.3386800933417712e+17,
+        "Te_electron_average": 1.0283009006229429,
+        "Te_volume_average": 0.9513724842524223,
+        "Te_max": 2.346091025938696,
+        "dc_bias": -1172.8756473366138,
+        "bias_power": 50.00000000111051,
+        "bias_voltage_fundamental": 1273.767112449027,
+        "sheath_height": 0.0182516677,
+        "sheath_width": 0.01824751095482483,
+        "sheath_width_max": 0.025255734619369988,
+        "kn_max": 0.11024614761913153,
+        "Tg_max": 366.7910531187775,
+        "wall_ions_s": 5.675104158107241e+18,
+        "iterations": 754,
+        "residual": 7.335539339696701e-05,
+        "energy_error": 2.9224034058376763e-06,
+        "em_error": -8.747527944427876e-16,
+        "gas_energy_error": 2.992982963673109e-06,
+        "rf_balance_error": 0.00012290365392428148,
+        "rf_charge_error": 2.7398194528975092e-11,
+        "rf_harmonic_error": 2.0679904289805315e-11,
+        "ion_local_error": 1.4384111500508796e-05,
+        "current_divergence": 1.3988634815629e-10,
+        "particle_error": -5.490975511560758e-06,
+        "N_balance_error": 3.7211590767974034e-06,
+        "poisson_error": 3.4102102420310014e-12,
+        "sheath_domain_error": 0.00022774604729261283,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -8.747527944427868e-16,
+        "bias": 0.0001229036539244236,
+        "electrons": 2.9224034071103484e-06,
+        "gas": 2.9929829628441943e-06,
+        "modeled_total": 1.4647402192614535e-05
+      },
+      "ion_flux": {
+        "mean": 2.704824589033773e+18,
+        "cv": 0.1355468413055882,
+        "integral": 1.9119278380854445e+17
+      },
+      "N_flux": {
+        "mean": 4.289970688953357e+20,
+        "cv": 0.20353687310170823,
+        "integral": 3.0324015901195665e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.4530551578547124e+16,
+        "cv": 0.19658944451099428,
+        "integral": 1733962514122555.8
+      }
+    },
+    {
+      "index": 9,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 538.2091960382002
+      },
+      "scenario": "nominal",
+      "design": 3,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.1044817211647127,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.1044817211647127,
+        "wafer_full.N_flux.cv": 0.1849612230274561,
+        "stats.efficiency": 0.8938024967678461
+      },
+      "feasible": true,
+      "margins": [
+        156.05272320235844,
+        2.580198215719268e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "bf04905601cb33d9548fcf543a6f34813e85dc4c26c236982ebccf03b18a2fe2",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "c575680b258a2a5f11524b8f2875cd54f97906638ec5960a7ea55b19de0ec2e2",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 481.05272320235844,
+        "efficiency": 0.8938024967678461,
+        "reflected": 53.54468885261505,
+        "net_power": 484.6645071855851,
+        "dielectric_loss": 2.408932353427547,
+        "conductor_loss": 1.2028516297855196,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.444339567774304e+16,
+        "ne_max": 2.3336805865398125e+17,
+        "Te_electron_average": 1.0547233264486464,
+        "Te_volume_average": 0.9824354055399587,
+        "Te_max": 2.296283803312695,
+        "dc_bias": -897.2679517785575,
+        "bias_power": 50.0000000004237,
+        "bias_voltage_fundamental": 986.3537925284983,
+        "sheath_height": 0.0141580981,
+        "sheath_width": 0.014153346784235245,
+        "sheath_width_max": 0.01953953028516758,
+        "kn_max": 0.11708900892958324,
+        "Tg_max": 368.5835984612811,
+        "wall_ions_s": 6.533541754499272e+18,
+        "iterations": 148,
+        "residual": 7.503516646586048e-05,
+        "energy_error": -6.343901899933583e-06,
+        "em_error": 2.5347802726183134e-14,
+        "gas_energy_error": -2.9584583924146703e-05,
+        "rf_balance_error": 0.00012018776963512795,
+        "rf_charge_error": 4.869754113096381e-12,
+        "rf_harmonic_error": 8.281966724887067e-12,
+        "ion_local_error": 4.753765836079572e-05,
+        "current_divergence": 1.3480436797287515e-10,
+        "particle_error": -4.370047193411509e-06,
+        "N_balance_error": -6.673961854519801e-06,
+        "poisson_error": 3.015453537917871e-12,
+        "sheath_domain_error": 0.0003355899733987135,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.5347802726183134e-14,
+        "bias": 0.00012018776963512795,
+        "electrons": -6.343861655684322e-06,
+        "gas": -2.9583708703078483e-05,
+        "modeled_total": 4.831985064359294e-06
+      },
+      "ion_flux": {
+        "mean": 3.5914178833337697e+18,
+        "cv": 0.1044817211647127,
+        "integral": 2.538623708606784e+17
+      },
+      "N_flux": {
+        "mean": 5.580198215719268e+20,
+        "cv": 0.1849612230274561,
+        "integral": 3.944409687017667e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.966125005321388e+16,
+        "cv": 0.15391351703456826,
+        "integral": 3510346912543404.0
+      }
+    },
+    {
+      "index": 10,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 538.2091960382002,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 3,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.11097596170591016,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11097596170591016,
+        "wafer_full.N_flux.cv": 0.1837468855792859,
+        "stats.efficiency": 0.9031540778499689
+      },
+      "feasible": true,
+      "margins": [
+        161.0858301382538,
+        2.987360270185237e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "098848c56c2351cfa73563edb7f4d55b58d48de3a7d3cb18f3ba13d9705c6007",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "8b1c80c23a0c76da6ffe3087e2d1b266a417f7dde51ba0087608a03f1d5170bf",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 486.0858301382538,
+        "efficiency": 0.9031540778499689,
+        "reflected": 48.21333742634535,
+        "net_power": 489.9958586118548,
+        "dielectric_loss": 2.6321297421179586,
+        "conductor_loss": 1.2778987314978725,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.780460542822465e+16,
+        "ne_max": 2.3511146650882762e+17,
+        "Te_electron_average": 1.0748264890984274,
+        "Te_volume_average": 1.014657825746105,
+        "Te_max": 2.5723162177859535,
+        "dc_bias": -711.3191826618096,
+        "bias_power": 50.0000000000345,
+        "bias_voltage_fundamental": 788.9636546149544,
+        "sheath_height": 0.0113682946,
+        "sheath_width": 0.011369172733184382,
+        "sheath_width_max": 0.01564095775675772,
+        "kn_max": 0.1250058266472065,
+        "Tg_max": 369.8046990143693,
+        "wall_ions_s": 6.869912817686274e+18,
+        "iterations": 159,
+        "residual": 0.00010796937344554972,
+        "energy_error": -1.5148083810714226e-06,
+        "em_error": -2.767135130941659e-14,
+        "gas_energy_error": 3.4981009721831754e-05,
+        "rf_balance_error": 0.00011601504241091288,
+        "rf_charge_error": 7.343336382189042e-13,
+        "rf_harmonic_error": 5.674168613526696e-13,
+        "ion_local_error": 7.527930514329696e-05,
+        "current_divergence": 8.393347780155294e-11,
+        "particle_error": -3.222225094707144e-06,
+        "N_balance_error": 6.01827649910467e-05,
+        "poisson_error": 1.56057782459056e-10,
+        "sheath_domain_error": 7.723808978802156e-05,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -2.7460119620030975e-14,
+        "bias": 0.00011601504241091288,
+        "electrons": -1.5148060872747845e-06,
+        "gas": 3.498100972192902e-05,
+        "modeled_total": 8.847696889093431e-06
+      },
+      "ion_flux": {
+        "mean": 4.5681508225290276e+18,
+        "cv": 0.11097596170591016,
+        "integral": 3.229035539523158e+17
+      },
+      "N_flux": {
+        "mean": 5.987360270185237e+20,
+        "cv": 0.1837468855792859,
+        "integral": 4.232215583822101e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 9.16909875823351e+16,
+        "cv": 0.15874796328173463,
+        "integral": 6481253992253779.0
+      }
+    },
+    {
+      "index": 11,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 538.2091960382002,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 3,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.10515267300669388,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.10515267300669388,
+        "wafer_full.N_flux.cv": 0.18993888946387674,
+        "stats.efficiency": 0.8736794713222958
+      },
+      "feasible": true,
+      "margins": [
+        145.2223258554526,
+        2.105323179044832e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "eb83ee4512a699faa79cda7d616f13d99a8bd219c0a3ffc4ee84625acebb8e95",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "aa6b0267ee3908e8cfb67145bc8118d33f4c998e6d4e1720bcc72fbd07eb80fe",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 470.2223258554526,
+        "efficiency": 0.8736794713222958,
+        "reflected": 64.69542103850938,
+        "net_power": 473.5137749996908,
+        "dielectric_loss": 2.1356854649419983,
+        "conductor_loss": 1.155763679306821,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.098991651302525e+16,
+        "ne_max": 2.482110930748888e+17,
+        "Te_electron_average": 1.0364214889754737,
+        "Te_volume_average": 0.9539604754380153,
+        "Te_max": 2.269418051905031,
+        "dc_bias": -1097.405538957912,
+        "bias_power": 49.99999999999929,
+        "bias_voltage_fundamental": 1199.0464415804176,
+        "sheath_height": 0.0170909096,
+        "sheath_width": 0.017086790375011894,
+        "sheath_width_max": 0.023651426141926495,
+        "kn_max": 0.11032764360038554,
+        "Tg_max": 367.77546278604945,
+        "wall_ions_s": 6.21174842968525e+18,
+        "iterations": 314,
+        "residual": 0.0001467439758084798,
+        "energy_error": -2.25631415025068e-07,
+        "em_error": -1.985577880217679e-14,
+        "gas_energy_error": 3.9256730240750835e-05,
+        "rf_balance_error": 0.0001226426196450365,
+        "rf_charge_error": 2.925853159339784e-11,
+        "rf_harmonic_error": 4.116191715408037e-14,
+        "ion_local_error": 7.924592396088379e-05,
+        "current_divergence": 1.3391653963481662e-10,
+        "particle_error": 1.588383904245935e-05,
+        "N_balance_error": 5.512276781355497e-05,
+        "poisson_error": 5.42337631576606e-12,
+        "sheath_domain_error": 0.0002410184761672884,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.9855778802176394e-14,
+        "bias": 0.0001226426196450365,
+        "electrons": -2.256313624975571e-07,
+        "gas": 3.9256730240435576e-05,
+        "modeled_total": 1.0488246934411472e-05
+      },
+      "ion_flux": {
+        "mean": 2.910039805448751e+18,
+        "cv": 0.10515267300669388,
+        "integral": 2.056985926751625e+17
+      },
+      "N_flux": {
+        "mean": 5.105323179044832e+20,
+        "cv": 0.18993888946387674,
+        "integral": 3.608740303535009e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.808488707332193e+16,
+        "cv": 0.1572159995360374,
+        "integral": 1985203685395059.8
+      }
+    },
+    {
+      "index": 12,
+      "parameters": {
+        "inner_power_fraction": 0.2942615214510789,
+        "microwave_power": 593.7647515937558
+      },
+      "scenario": "nominal",
+      "design": 4,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12149425841178589,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12149425841178589,
+        "wafer_full.N_flux.cv": 0.1849790329981435,
+        "stats.efficiency": 0.7558043911451316
+      },
+      "feasible": true,
+      "margins": [
+        123.77000656175898,
+        1.6940864868689484e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "610dc0109ec869edda8da76fed6f67232a24e1634d05ac8c093570bd7a2153c0",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "180b830380b0d629d1a4fd517df56b6dac38e0fb7ea31c55039a21ca64d15166",
+      "values": {
+        "incident": 593.7647515937558,
+        "absorbed": 448.770006561759,
+        "efficiency": 0.7558043911451316,
+        "reflected": 140.86683782793335,
+        "net_power": 452.89791376582247,
+        "dielectric_loss": 2.4888618104281393,
+        "conductor_loss": 1.6390453936373968,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.134311804675788e+16,
+        "ne_max": 2.2422070709070544e+17,
+        "Te_electron_average": 1.0492296425708236,
+        "Te_volume_average": 0.9844643987547502,
+        "Te_max": 2.496643360563965,
+        "dc_bias": -968.0638708394627,
+        "bias_power": 50.0000000019555,
+        "bias_voltage_fundamental": 1047.2916838844587,
+        "sheath_height": 0.0151759293,
+        "sheath_width": 0.01521220159608366,
+        "sheath_width_max": 0.02097903860827663,
+        "kn_max": 0.11622133030073624,
+        "Tg_max": 367.4264792451659,
+        "wall_ions_s": 6.25414371822282e+18,
+        "iterations": 549,
+        "residual": 0.00013649455314189624,
+        "energy_error": -1.700658457979949e-05,
+        "em_error": -3.446420612702818e-15,
+        "gas_energy_error": 7.085492703043609e-06,
+        "rf_balance_error": 0.00011990073367755399,
+        "rf_charge_error": 1.284439004182515e-12,
+        "rf_harmonic_error": 3.668291014594468e-11,
+        "ion_local_error": 6.032622870401883e-05,
+        "current_divergence": 7.904149862951265e-11,
+        "particle_error": 1.0314372271808003e-05,
+        "N_balance_error": -1.7786431232901702e-06,
+        "poisson_error": 2.9850582109907804e-11,
+        "sheath_domain_error": 0.002384421206526603,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -3.4464206127028063e-15,
+        "bias": 0.00011990073367755399,
+        "electrons": -1.7006295358418586e-05,
+        "gas": 7.0854927001388875e-06,
+        "modeled_total": -2.5146494627000872e-06
+      },
+      "ion_flux": {
+        "mean": 3.3004583447989386e+18,
+        "cv": 0.12149425841178589,
+        "integral": 2.3329565301373814e+17
+      },
+      "N_flux": {
+        "mean": 4.6940864868689484e+20,
+        "cv": 0.1849790329981435,
+        "integral": 3.3180542150540866e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.258658828793322e+16,
+        "cv": 0.172962249786035,
+        "integral": 3010268540403541.5
+      }
+    },
+    {
+      "index": 13,
+      "parameters": {
+        "inner_power_fraction": 0.2942615214510789,
+        "microwave_power": 593.7647515937558,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 4,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12251175659376218,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12251175659376218,
+        "wafer_full.N_flux.cv": 0.18098273046062027,
+        "stats.efficiency": 0.7665666458323462
+      },
+      "feasible": true,
+      "margins": [
+        130.16025404270164,
+        2.063519911776035e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "2e82d0fdc0fb2f6470aa809b9a771c2c284eef36579c08733449e50efbba327c",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "c45b7333e62931165890097efce49cc303636fee2339c7f7c809088ede09486b",
+      "values": {
+        "incident": 593.7647515937558,
+        "absorbed": 455.16025404270164,
+        "efficiency": 0.7665666458323462,
+        "reflected": 133.94400774980446,
+        "net_power": 459.8207438439514,
+        "dielectric_loss": 2.8057472192882336,
+        "conductor_loss": 1.8547425819705075,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.454891485992598e+16,
+        "ne_max": 2.1966953128968643e+17,
+        "Te_electron_average": 1.0699538922590843,
+        "Te_volume_average": 1.0171298977495573,
+        "Te_max": 2.4159836435830364,
+        "dc_bias": -772.6936506449135,
+        "bias_power": 50.000000000005194,
+        "bias_voltage_fundamental": 841.6612131258757,
+        "sheath_height": 0.0122572889,
+        "sheath_width": 0.012301789157233522,
+        "sheath_width_max": 0.01690700551651047,
+        "kn_max": 0.12403885732808247,
+        "Tg_max": 368.3797445383222,
+        "wall_ions_s": 6.614270964017786e+18,
+        "iterations": 136,
+        "residual": 0.00014400613838507162,
+        "energy_error": 7.82001743696215e-06,
+        "em_error": -1.5125957133529034e-14,
+        "gas_energy_error": 4.860474416377123e-06,
+        "rf_balance_error": 0.00011595920893397466,
+        "rf_charge_error": 2.0372980118131561e-13,
+        "rf_harmonic_error": 1.0614636046154211e-13,
+        "ion_local_error": 1.717277350644033e-05,
+        "current_divergence": 8.233267343907603e-11,
+        "particle_error": -3.75630370309414e-07,
+        "N_balance_error": 7.906942480113289e-07,
+        "poisson_error": 1.2300865566538135e-11,
+        "sheath_domain_error": 0.0036173809081547843,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.5125957133528807e-14,
+        "bias": 0.00011595920893411676,
+        "electrons": 7.82001744003337e-06,
+        "gas": 4.860474417344108e-06,
+        "modeled_total": 1.4564376111102393e-05
+      },
+      "ion_flux": {
+        "mean": 4.175035176967254e+18,
+        "cv": 0.12251175659376218,
+        "integral": 2.951158464098839e+17
+      },
+      "N_flux": {
+        "mean": 5.063519911776035e+20,
+        "cv": 0.18098273046062027,
+        "integral": 3.5791913151317766e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 7.81573774792239e+16,
+        "cv": 0.17107495442647372,
+        "integral": 5524619465532917.0
+      }
+    },
+    {
+      "index": 14,
+      "parameters": {
+        "inner_power_fraction": 0.2942615214510789,
+        "microwave_power": 593.7647515937558,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 4,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12447203209818766,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12447203209818766,
+        "wafer_full.N_flux.cv": 0.1902608604722067,
+        "stats.efficiency": 0.7402787867112509
+      },
+      "feasible": true,
+      "margins": [
+        114.55144990173284,
+        1.29950685015276e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "e61c2900f99aad9da370de151acf75b9aae2b28c5787cd90c16bca903e02a1fb",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "2cee1cce7f161646b81ddd21b5ca195cbab224488ba5b24891360e366de92eb8",
+      "values": {
+        "incident": 593.7647515937558,
+        "absorbed": 439.55144990173284,
+        "efficiency": 0.7402787867112509,
+        "reflected": 150.57344281065676,
+        "net_power": 443.1913087830991,
+        "dielectric_loss": 2.1874370638138037,
+        "conductor_loss": 1.4524218175561292,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.82841179930974e+16,
+        "ne_max": 2.3462387831300835e+17,
+        "Te_electron_average": 1.0308241667550524,
+        "Te_volume_average": 0.9555489542966618,
+        "Te_max": 2.397406943012979,
+        "dc_bias": -1172.851380364469,
+        "bias_power": 50.000000001498734,
+        "bias_voltage_fundamental": 1263.5645763660752,
+        "sheath_height": 0.0182007152,
+        "sheath_width": 0.018195433437820204,
+        "sheath_width_max": 0.02515833729752049,
+        "kn_max": 0.10959538960614724,
+        "Tg_max": 366.68976794799,
+        "wall_ions_s": 5.933068812899445e+18,
+        "iterations": 321,
+        "residual": 0.00011478746380381638,
+        "energy_error": 6.146384364114439e-06,
+        "em_error": -6.3184377899551665e-15,
+        "gas_energy_error": 2.04060430023638e-05,
+        "rf_balance_error": 0.00012232494101712608,
+        "rf_charge_error": 2.7248147591014224e-11,
+        "rf_harmonic_error": 2.8363833453929403e-11,
+        "ion_local_error": 4.873563881190488e-05,
+        "current_divergence": 1.246544072828485e-10,
+        "particle_error": -7.040457498087665e-06,
+        "N_balance_error": 1.4954374657661265e-05,
+        "poisson_error": 2.3079517678267592e-11,
+        "sheath_domain_error": 0.00029019530945653796,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -6.318437789955127e-15,
+        "bias": 0.00012232494101712608,
+        "electrons": 6.14638436220268e-06,
+        "gas": 2.04060430013667e-05,
+        "modeled_total": 1.3815611196101433e-05
+      },
+      "ion_flux": {
+        "mean": 2.6956933595638257e+18,
+        "cv": 0.12447203209818766,
+        "integral": 1.9054733523157126e+17
+      },
+      "N_flux": {
+        "mean": 4.29950685015276e+20,
+        "cv": 0.1902608604722067,
+        "integral": 3.039142305262252e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.4410604312027604e+16,
+        "cv": 0.17853839269956348,
+        "integral": 1725483941467947.5
+      }
+    },
+    {
+      "index": 15,
+      "parameters": {
+        "inner_power_fraction": 0.5942615214510789,
+        "microwave_power": 427.0980849270892
+      },
+      "scenario": "nominal",
+      "design": 5,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.1603685136128693,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.1603685136128693,
+        "wafer_full.N_flux.cv": 0.2320934538657519,
+        "stats.efficiency": 0.8867393412171631
+      },
+      "feasible": true,
+      "margins": [
+        53.724674463359065,
+        1.744769957122991e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "7f49e6dcbb5dac1b653b79909ed0f5f59b44f2ff19a76446046fbc61aacd4f3b",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "a9a1edcb9a75c19458a9e6ee21c53942758f7cbb6d5c8e3cb6bd09407b045c3a",
+      "values": {
+        "incident": 427.0980849270892,
+        "absorbed": 378.72467446335907,
+        "efficiency": 0.8867393412171631,
+        "reflected": 45.8498570447072,
+        "net_power": 381.24822788238197,
+        "dielectric_loss": 1.7254031051305787,
+        "conductor_loss": 0.7981503139022444,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.47377612728313e+16,
+        "ne_max": 2.2966109962155587e+17,
+        "Te_electron_average": 1.040084583543772,
+        "Te_volume_average": 0.9700255924305139,
+        "Te_max": 2.3294965063757873,
+        "dc_bias": -942.3841688761676,
+        "bias_power": 50.00000000004102,
+        "bias_voltage_fundamental": 1078.9170888533704,
+        "sheath_height": 0.0150686097,
+        "sheath_width": 0.015110257178875555,
+        "sheath_width_max": 0.020978442544602433,
+        "kn_max": 0.11736499320534333,
+        "Tg_max": 368.07406417570667,
+        "wall_ions_s": 4.972180489304106e+18,
+        "iterations": 484,
+        "residual": 0.00014490414213843604,
+        "energy_error": 6.602546666657018e-05,
+        "em_error": -2.315804081273056e-14,
+        "gas_energy_error": 3.7641481852101454e-05,
+        "rf_balance_error": 0.00012376677245076243,
+        "rf_charge_error": 6.484062155247472e-10,
+        "rf_harmonic_error": 2.2707710055638993e-12,
+        "ion_local_error": 8.916232162991238e-05,
+        "current_divergence": 1.5691975703908461e-10,
+        "particle_error": 1.4770822883322904e-05,
+        "N_balance_error": 3.579077139778366e-05,
+        "poisson_error": 9.545759781559939e-12,
+        "sheath_domain_error": 0.002756238916553874,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -2.3158040812730024e-14,
+        "bias": 0.00012376677245076243,
+        "electrons": 6.602546666304525e-05,
+        "gas": 3.764148185106334e-05,
+        "modeled_total": 6.57870226841571e-05
+      },
+      "ion_flux": {
+        "mean": 3.391382447616622e+18,
+        "cv": 0.1603685136128693,
+        "integral": 2.3972269911627933e+17
+      },
+      "N_flux": {
+        "mean": 4.744769957122991e+20,
+        "cv": 0.2320934538657519,
+        "integral": 3.353880249061007e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.512144216266112e+16,
+        "cv": 0.2236849221712327,
+        "integral": 3189446802395840.5
+      }
+    },
+    {
+      "index": 16,
+      "parameters": {
+        "inner_power_fraction": 0.5942615214510789,
+        "microwave_power": 427.0980849270892,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 5,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.24411525532064948,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.24411525532064948,
+        "wafer_full.N_flux.cv": 0.28414888300244223,
+        "stats.efficiency": 0.6787761920532945
+      },
+      "feasible": false,
+      "margins": [
+        -35.095988279935796,
+        1.3201085138156578e+20
+      ],
+      "violation": 0.1079876562459563,
+      "converged": true,
+      "mesh": "21f01eaeb0539cc5c6c01ece839722ffa43ad37e53f379b4552647ba590ee608",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "f50c471547581ed1c66b85ab9960d57f2c7fe06372691cf55630f3db895f4944",
+      "values": {
+        "incident": 427.0980849270892,
+        "absorbed": 289.9040117200642,
+        "efficiency": 0.6787761920532945,
+        "reflected": 134.88318418750157,
+        "net_power": 292.2149007395876,
+        "dielectric_loss": 1.6017971709254037,
+        "conductor_loss": 0.7090918485909017,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 3.748913744658716e+16,
+        "ne_max": 2.4567317933029843e+17,
+        "Te_electron_average": 1.0473668157256362,
+        "Te_volume_average": 0.9766872316619312,
+        "Te_max": 2.4509436339050557,
+        "dc_bias": -769.6254122853206,
+        "bias_power": 49.99999999998865,
+        "bias_voltage_fundamental": 1007.6680767305464,
+        "sheath_height": 0.0131332308,
+        "sheath_width": 0.013164387985880587,
+        "sheath_width_max": 0.01849698786133901,
+        "kn_max": 0.12400159285321899,
+        "Tg_max": 369.2579947665962,
+        "wall_ions_s": 3.8116853850216166e+18,
+        "iterations": 158,
+        "residual": 0.00014871161983842648,
+        "energy_error": 7.111521618166929e-06,
+        "em_error": 1.663652357236391e-14,
+        "gas_energy_error": -6.845653810811289e-06,
+        "rf_balance_error": 0.00012970338497029946,
+        "rf_charge_error": 9.767617969008841e-14,
+        "rf_harmonic_error": 1.610611271203148e-13,
+        "ion_local_error": 3.284450978955011e-05,
+        "current_divergence": 3.743245964312392e-10,
+        "particle_error": -1.0039239850440632e-05,
+        "N_balance_error": -1.3467371113738347e-05,
+        "poisson_error": 6.035560901840393e-11,
+        "sheath_domain_error": 0.0023667781528472795,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 1.663652357236391e-14,
+        "bias": 0.00012970338497015734,
+        "electrons": 7.111521618824313e-06,
+        "gas": -6.845606952112554e-06,
+        "modeled_total": 1.7909608714467047e-05
+      },
+      "ion_flux": {
+        "mean": 3.9919536686672476e+18,
+        "cv": 0.24411525532064948,
+        "integral": 2.8217457717650653e+17
+      },
+      "N_flux": {
+        "mean": 4.320108513815658e+20,
+        "cv": 0.28414888300244223,
+        "integral": 3.0537047631856472e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 7.440025816735819e+16,
+        "cv": 0.31412499794320103,
+        "integral": 5259044350884521.0
+      }
+    },
+    {
+      "index": 17,
+      "parameters": {
+        "inner_power_fraction": 0.5942615214510789,
+        "microwave_power": 427.0980849270892,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 5,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.14873877889151152,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.14873877889151152,
+        "wafer_full.N_flux.cv": 0.22974382207743632,
+        "stats.efficiency": 0.8974312882957441
+      },
+      "feasible": true,
+      "margins": [
+        58.29118458476279,
+        1.4546729138521545e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "f669043625c7cfd33e3560bfc757a8fba6ca37f0a34b5214a26401ca6724c477",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "9f9c0888ac20f7957d5650097f42fa07fffcf25704ebc5a9693b428e2c561fd1",
+      "values": {
+        "incident": 427.0980849270892,
+        "absorbed": 383.2911845847628,
+        "efficiency": 0.8974312882957441,
+        "reflected": 41.41165735239814,
+        "net_power": 385.68642757469104,
+        "dielectric_loss": 1.5978164241054493,
+        "conductor_loss": 0.7974265658179951,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.316414378561555e+16,
+        "ne_max": 2.2861059108893414e+17,
+        "Te_electron_average": 1.0239115697796757,
+        "Te_volume_average": 0.9447899764629852,
+        "Te_max": 2.288310809766696,
+        "dc_bias": -1136.4337418499692,
+        "bias_power": 50.00000000000339,
+        "bias_voltage_fundamental": 1281.3333258213347,
+        "sheath_height": 0.0179158979,
+        "sheath_width": 0.017913101549765664,
+        "sheath_width_max": 0.024902672180486123,
+        "kn_max": 0.11041482844114706,
+        "Tg_max": 367.03689493619305,
+        "wall_ions_s": 4.922199492086821e+18,
+        "iterations": 300,
+        "residual": 0.00014984239608873328,
+        "energy_error": 4.730384624137991e-06,
+        "em_error": 1.1179743840628547e-14,
+        "gas_energy_error": -5.603539828669193e-06,
+        "rf_balance_error": 0.00012477745929586213,
+        "rf_charge_error": 1.283618742614696e-11,
+        "rf_harmonic_error": 6.817402510107257e-14,
+        "ion_local_error": 2.1843975632824957e-05,
+        "current_divergence": 1.4603179028043625e-10,
+        "particle_error": -4.714785727360381e-06,
+        "N_balance_error": -1.3953391946701668e-06,
+        "poisson_error": 3.5126591105588054e-12,
+        "sheath_domain_error": 0.00015608205907097816,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 1.1312836029207458e-14,
+        "bias": 0.00012477745929586213,
+        "electrons": 4.730384623630271e-06,
+        "gas": -5.603508428467747e-06,
+        "modeled_total": 1.685800567918492e-05
+      },
+      "ion_flux": {
+        "mean": 2.79484301930813e+18,
+        "cv": 0.14873877889151152,
+        "integral": 1.9755581169139056e+17
+      },
+      "N_flux": {
+        "mean": 4.4546729138521545e+20,
+        "cv": 0.22974382207743632,
+        "integral": 3.1488227325682565e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.6353529478136412e+16,
+        "cv": 0.21007954023685907,
+        "integral": 1862821228605196.2
+      }
+    },
+    {
+      "index": 18,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 538.2091960382002
+      },
+      "scenario": "nominal",
+      "design": 6,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12549283706526085,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12549283706526085,
+        "wafer_full.N_flux.cv": 0.18579817598174414,
+        "stats.efficiency": 0.8087021932599777
+      },
+      "feasible": true,
+      "margins": [
+        110.2509572687818,
+        1.4705867373070778e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "942915f4376892f32ab8bb078f43a29e750eb09850935b098a98fdf2155b1958",
+      "pressure_pa": 10.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "2bdb7407134a8efd5814da260de424673b4b04d679cca5420a8111ea40ecc781",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 435.2509572687818,
+        "efficiency": 0.8087021932599777,
+        "reflected": 99.18311556068934,
+        "net_power": 439.02608047751085,
+        "dielectric_loss": 2.2548635772406502,
+        "conductor_loss": 1.5202596314815453,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.003610335487997e+16,
+        "ne_max": 2.201653605702216e+17,
+        "Te_electron_average": 1.0471122491924665,
+        "Te_volume_average": 0.9833696265572219,
+        "Te_max": 2.3662487461726016,
+        "dc_bias": -979.928244061245,
+        "bias_power": 50.000000000047805,
+        "bias_voltage_fundamental": 1059.9907269694559,
+        "sheath_height": 0.0154655243,
+        "sheath_width": 0.015405590952875397,
+        "sheath_width_max": 0.021248404499906164,
+        "kn_max": 0.11628136159109362,
+        "Tg_max": 367.1032659722985,
+        "wall_ions_s": 6.095949701025605e+18,
+        "iterations": 780,
+        "residual": 0.0001087400068310805,
+        "energy_error": 1.5151257171305084e-06,
+        "em_error": 1.2673901363091567e-14,
+        "gas_energy_error": 1.4445948120065287e-05,
+        "rf_balance_error": 0.00012006179869604129,
+        "rf_charge_error": 1.5082485353524965e-12,
+        "rf_harmonic_error": 9.487906773418614e-13,
+        "ion_local_error": 9.792836232336452e-05,
+        "current_divergence": 7.745693352365584e-11,
+        "particle_error": 4.500068485756094e-05,
+        "N_balance_error": 3.0099230508191776e-05,
+        "poisson_error": 1.9615273150178903e-11,
+        "sheath_domain_error": 0.003875287120049543,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 1.2673901363091567e-14,
+        "bias": 0.00012006179869604129,
+        "electrons": 1.5151257180191423e-06,
+        "gas": 1.4445948120478127e-05,
+        "modeled_total": 1.1414874846780794e-05
+      },
+      "ion_flux": {
+        "mean": 3.2537881394521354e+18,
+        "cv": 0.12549283706526085,
+        "integral": 2.2999673059290963e+17
+      },
+      "N_flux": {
+        "mean": 4.470586737307078e+20,
+        "cv": 0.18579817598174414,
+        "integral": 3.160071551510971e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.083874376466911e+16,
+        "cv": 0.1778695267674898,
+        "integral": 2886720691340709.5
+      }
+    },
+    {
+      "index": 19,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 538.2091960382002,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 6,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12574582463688044,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12574582463688044,
+        "wafer_full.N_flux.cv": 0.18180571582927202,
+        "stats.efficiency": 0.8196641374179737
+      },
+      "feasible": true,
+      "margins": [
+        116.15077642107246,
+        1.8257957179271977e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "0ac902c3f5481fbb0279ca0426e7e36c6f8a39b8a4f42d7a35536ad4a29f7932",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "913b3bcc83bbe1ff7a59226c91255ce245de9b4650251ee0198bfb3c63472043",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 441.15077642107246,
+        "efficiency": 0.8196641374179737,
+        "reflected": 92.8270772965382,
+        "net_power": 445.38211874166194,
+        "dielectric_loss": 2.5185337220803983,
+        "conductor_loss": 1.7128085985073784,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.311769957133983e+16,
+        "ne_max": 2.195008967359392e+17,
+        "Te_electron_average": 1.0677704203633478,
+        "Te_volume_average": 1.015961846986605,
+        "Te_max": 2.4421086210443965,
+        "dc_bias": -789.0141998263447,
+        "bias_power": 50.000000000007525,
+        "bias_voltage_fundamental": 858.75844004416,
+        "sheath_height": 0.0125239576,
+        "sheath_width": 0.012566379292375132,
+        "sheath_width_max": 0.017273939337467573,
+        "kn_max": 0.12410069292600477,
+        "Tg_max": 368.02618294846786,
+        "wall_ions_s": 6.437770354398524e+18,
+        "iterations": 134,
+        "residual": 0.00014986314723357597,
+        "energy_error": 3.2918032143770457e-06,
+        "em_error": 3.168475340772892e-15,
+        "gas_energy_error": 8.075545112467675e-06,
+        "rf_balance_error": 0.00011630963294249978,
+        "rf_charge_error": 2.3952187812485515e-13,
+        "rf_harmonic_error": 1.6766656639014256e-13,
+        "ion_local_error": 3.727617429361581e-05,
+        "current_divergence": 8.321011683091938e-11,
+        "particle_error": -7.240080923850587e-06,
+        "N_balance_error": -9.366862188355269e-07,
+        "poisson_error": 1.0103643319813575e-10,
+        "sheath_domain_error": 0.0033758086866653866,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 3.168475340772892e-15,
+        "bias": 0.00011630963294249978,
+        "electrons": 3.2918032153431753e-06,
+        "gas": 8.075545112772046e-06,
+        "modeled_total": 1.2406944504600051e-05
+      },
+      "ion_flux": {
+        "mean": 4.0808885604648136e+18,
+        "cv": 0.12574582463688044,
+        "integral": 2.8846101423768486e+17
+      },
+      "N_flux": {
+        "mean": 4.825795717927198e+20,
+        "cv": 0.18180571582927202,
+        "integral": 3.4111539844121616e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 7.495284156635141e+16,
+        "cv": 0.17512513054652443,
+        "integral": 5298104169686906.0
+      }
+    },
+    {
+      "index": 20,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 538.2091960382002,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 6,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.12860499239909945,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12860499239909945,
+        "wafer_full.N_flux.cv": 0.19076831133619077,
+        "stats.efficiency": 0.791340111170835
+      },
+      "feasible": true,
+      "margins": [
+        100.90652502603507,
+        1.085465892155162e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "7778cff6e9c2f917c416f93a76a0952c0f9054c2eecf221c7f159a4670b260e4",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "1fc07c27e1d39be3ab60fc2aeded6dfc5a8835e2d01b9d41f3b7b648025bd4ea",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 425.90652502603507,
+        "efficiency": 0.791340111170835,
+        "reflected": 108.98086217910975,
+        "net_power": 429.2283338590904,
+        "dielectric_loss": 1.9767184942599,
+        "conductor_loss": 1.3450903388008804,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.7062275734469624e+16,
+        "ne_max": 2.3206411767778067e+17,
+        "Te_electron_average": 1.028447632075437,
+        "Te_volume_average": 0.9543400459653606,
+        "Te_max": 2.7054636779131767,
+        "dc_bias": -1194.5109669295007,
+        "bias_power": 50.00000001279498,
+        "bias_voltage_fundamental": 1286.2034008183027,
+        "sheath_height": 0.0185153452,
+        "sheath_width": 0.01853499370142248,
+        "sheath_width_max": 0.025630752393754737,
+        "kn_max": 0.10964696458582586,
+        "Tg_max": 366.3704112751347,
+        "wall_ions_s": 5.770246984391799e+18,
+        "iterations": 779,
+        "residual": 0.0001437691606553662,
+        "energy_error": 3.12858352075889e-05,
+        "em_error": -1.0139121090473254e-14,
+        "gas_energy_error": -4.376249505654832e-05,
+        "rf_balance_error": 0.00012247828850951936,
+        "rf_charge_error": 4.199520880170116e-11,
+        "rf_harmonic_error": 2.509614087547581e-10,
+        "ion_local_error": 9.977440581453067e-05,
+        "current_divergence": 1.381212591263185e-10,
+        "particle_error": -7.812634685548988e-05,
+        "N_balance_error": -1.5909905523189146e-05,
+        "poisson_error": 3.81532355396424e-11,
+        "sheath_domain_error": 0.0010600759697570927,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.0139121090473151e-14,
+        "bias": 0.00012247828850951936,
+        "electrons": 3.128583521006484e-05,
+        "gas": -4.376057998380562e-05,
+        "modeled_total": 3.286536100635681e-05
+      },
+      "ion_flux": {
+        "mean": 2.639888206183617e+18,
+        "cv": 0.12860499239909945,
+        "integral": 1.866027013840077e+17
+      },
+      "N_flux": {
+        "mean": 4.085465892155162e+20,
+        "cv": 0.19076831133619077,
+        "integral": 2.887845667489423e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.350137248888863e+16,
+        "cv": 0.1834628650959036,
+        "integral": 1661214131108320.2
+      }
+    },
+    {
+      "index": 21,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 538.2091960382002
+      },
+      "scenario": "nominal",
+      "design": 7,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.10525304549509877,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.10525304549509877,
+        "wafer_full.N_flux.cv": 0.1908109846935556,
+        "stats.efficiency": 0.8751737335222427
+      },
+      "feasible": true,
+      "margins": [
+        146.02655151275627,
+        2.793351118593681e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "aab0b63f52e31f7246e7a556ca112e4e51574256dbe7366eaa082ac1d6c82665",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "f9f5626f4b2eb942cbe63d06f1b149641bee7b703933b64835ffb4c94a30ca33",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 471.02655151275627,
+        "efficiency": 0.8751737335222427,
+        "reflected": 63.649862333640144,
+        "net_power": 474.55933370456,
+        "dielectric_loss": 2.4781162288308174,
+        "conductor_loss": 1.0546659629682917,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.361937714302574e+16,
+        "ne_max": 2.507429964670081e+17,
+        "Te_electron_average": 1.0536313455549047,
+        "Te_volume_average": 0.9767219522507568,
+        "Te_max": 2.301870444077029,
+        "dc_bias": -875.7467566653869,
+        "bias_power": 49.999999999997556,
+        "bias_voltage_fundamental": 983.1516285725304,
+        "sheath_height": 0.0139119455,
+        "sheath_width": 0.01390965431345636,
+        "sheath_width_max": 0.01924750228132234,
+        "kn_max": 0.11762429437690668,
+        "Tg_max": 369.38908838264064,
+        "wall_ions_s": 6.256231914925842e+18,
+        "iterations": 225,
+        "residual": 0.00014961871665856684,
+        "energy_error": 1.7482589003160762e-05,
+        "em_error": 8.660499264779238e-15,
+        "gas_energy_error": -1.172251978144856e-05,
+        "rf_balance_error": 0.0001217492559355608,
+        "rf_charge_error": 3.796296245578957e-11,
+        "rf_harmonic_error": 4.5353769295141346e-14,
+        "ion_local_error": 7.621493333849231e-05,
+        "current_divergence": 1.4582650290797342e-10,
+        "particle_error": -8.562531197252941e-06,
+        "N_balance_error": -1.1239658995118723e-05,
+        "poisson_error": 8.27786902184219e-12,
+        "sheath_domain_error": 0.00016469202985590058,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 8.660499264779238e-15,
+        "bias": 0.00012174925593570292,
+        "electrons": 1.7482589001540842e-05,
+        "gas": -1.1722382365727565e-05,
+        "modeled_total": 2.4289280331763066e-05
+      },
+      "ion_flux": {
+        "mean": 3.669506517787658e+18,
+        "cv": 0.10525304549509877,
+        "integral": 2.593821311680853e+17
+      },
+      "N_flux": {
+        "mean": 5.793351118593681e+20,
+        "cv": 0.1908109846935556,
+        "integral": 4.095078595614026e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 5.1759869820200136e+16,
+        "cv": 0.15586017803996172,
+        "integral": 3658689602502857.5
+      }
+    },
+    {
+      "index": 22,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 538.2091960382002,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 7,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.11015821575936345,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11015821575936345,
+        "wafer_full.N_flux.cv": 0.1878832516240001,
+        "stats.efficiency": 0.8864998382783588
+      },
+      "feasible": true,
+      "margins": [
+        152.12236524778996,
+        3.2123308594060984e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "40ae517368a967434d68ed09f6a9917b7a21c696d9c4542240a0a81d3a797832",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "92e96df3b036824eb751a104ecbc127ebf6e20db0fc9298d6b6f7454bc84a471",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 477.12236524778996,
+        "efficiency": 0.8864998382783588,
+        "reflected": 57.3256753285513,
+        "net_power": 480.88352070964885,
+        "dielectric_loss": 2.6909814863043033,
+        "conductor_loss": 1.0701739755375386,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.712838351414512e+16,
+        "ne_max": 2.4662946948254704e+17,
+        "Te_electron_average": 1.0734215823444333,
+        "Te_volume_average": 1.0081457945628605,
+        "Te_max": 2.3524119645126738,
+        "dc_bias": -692.1736633354124,
+        "bias_power": 49.999999999955996,
+        "bias_voltage_fundamental": 786.0135266874167,
+        "sheath_height": 0.0111495484,
+        "sheath_width": 0.011149064678738482,
+        "sheath_width_max": 0.01537568045900801,
+        "kn_max": 0.12567572382611172,
+        "Tg_max": 370.40693059712146,
+        "wall_ions_s": 6.585728296863272e+18,
+        "iterations": 206,
+        "residual": 0.00013877382655413053,
+        "energy_error": -1.2184541372864446e-05,
+        "em_error": 3.168475340772892e-14,
+        "gas_energy_error": 7.624561051703246e-06,
+        "rf_balance_error": 0.00011787666949483793,
+        "rf_charge_error": 5.60095209111668e-12,
+        "rf_harmonic_error": 1.011223887730087e-12,
+        "ion_local_error": 8.526448000361223e-05,
+        "current_divergence": 1.5798738940797564e-10,
+        "particle_error": -2.6130523244474586e-06,
+        "N_balance_error": 1.7420145225643695e-05,
+        "poisson_error": 2.1944025532627738e-10,
+        "sheath_domain_error": 4.338482996479925e-05,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 3.168475340772892e-14,
+        "bias": 0.00011787666949483793,
+        "electrons": -1.2184392911196814e-05,
+        "gas": 7.624561052307791e-06,
+        "modeled_total": 1.854900162593023e-07
+      },
+      "ion_flux": {
+        "mean": 4.673245032907254e+18,
+        "cv": 0.11015821575936345,
+        "integral": 3.3033222593564435e+17
+      },
+      "N_flux": {
+        "mean": 6.212330859406098e+20,
+        "cv": 0.1878832516240001,
+        "integral": 4.391237922655357e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 9.558456705592733e+16,
+        "cv": 0.1586196382639807,
+        "integral": 6756474907337900.0
+      }
+    },
+    {
+      "index": 23,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 538.2091960382002,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 7,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.10427656032216241,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.10427656032216241,
+        "wafer_full.N_flux.cv": 0.1956415568129427,
+        "stats.efficiency": 0.8609908872490001
+      },
+      "feasible": true,
+      "margins": [
+        138.393213222501,
+        2.3727672420014273e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "526df77b2283e9d4b6201833b2ea315a787963afb771bf406d499e7ad814c1ff",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "ddb4cff7680cadfcd296a1cfb7116fa2bf2630255d7437bb9b6ccdeb7650845b",
+      "values": {
+        "incident": 538.2091960382002,
+        "absorbed": 463.393213222501,
+        "efficiency": 0.8609908872490001,
+        "reflected": 71.49220359383187,
+        "net_power": 466.7169924443683,
+        "dielectric_loss": 2.2682682448096845,
+        "conductor_loss": 1.0555109770468218,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.04288031252197e+16,
+        "ne_max": 2.5754232215229162e+17,
+        "Te_electron_average": 1.0362662978306598,
+        "Te_volume_average": 0.9493664194472804,
+        "Te_max": 2.267381222273109,
+        "dc_bias": -1067.2327658377428,
+        "bias_power": 49.99999999999384,
+        "bias_voltage_fundamental": 1189.1941133718783,
+        "sheath_height": 0.0167428357,
+        "sheath_width": 0.016722503961112724,
+        "sheath_width_max": 0.023197943815633757,
+        "kn_max": 0.11069732839151189,
+        "Tg_max": 368.6042663600482,
+        "wall_ions_s": 5.983499765037792e+18,
+        "iterations": 284,
+        "residual": 0.00014939802956069704,
+        "energy_error": -1.979918877070315e-06,
+        "em_error": 2.0067010491561648e-14,
+        "gas_energy_error": 1.9386080708704684e-05,
+        "rf_balance_error": 0.00012379066344878813,
+        "rf_charge_error": 2.1439532814836303e-10,
+        "rf_harmonic_error": 1.556850026393161e-13,
+        "ion_local_error": 3.888591190776186e-05,
+        "current_divergence": 1.3824012783888396e-10,
+        "particle_error": 7.781608868004204e-06,
+        "N_balance_error": 2.1520597221470822e-05,
+        "poisson_error": 3.921607347262649e-12,
+        "sheath_domain_error": 0.0012143545604569354,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.0067010491561648e-14,
+        "bias": 0.00012379066344864602,
+        "electrons": -1.9799149578371598e-06,
+        "gas": 1.938608070732379e-05,
+        "modeled_total": 9.077372720431304e-06
+      },
+      "ion_flux": {
+        "mean": 2.9884829828795156e+18,
+        "cv": 0.10427656032216241,
+        "integral": 2.1124341414882893e+17
+      },
+      "N_flux": {
+        "mean": 5.3727672420014273e+20,
+        "cv": 0.1956415568129427,
+        "integral": 3.7977853718069035e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.95987345680433e+16,
+        "cv": 0.15683865772674074,
+        "integral": 2092211259176679.0
+      }
+    },
+    {
+      "index": 24,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 413.20919603820016
+      },
+      "scenario": "nominal",
+      "design": 8,
+      "excluded": [],
+      "eligible": false,
+      "converged": false,
+      "mesh": "13e60d0ed36c1c5496602a516cec974e1338970b03d79a81dd9580c3e917bab9",
+      "pressure_pa": 10.0,
+      "nodes": 2849,
+      "size_m": 0.005,
+      "warnings": [
+        "thick_sheath",
+        "not_converged",
+        "nonlocal",
+        "powered_ring",
+        "sheath_iteration"
+      ],
+      "solution": "aabb3eeec78b8ba2a9f9efe8c559a214d3f0dc1819dccb03cd63b28dfc5e7da8",
+      "values": {
+        "incident": 413.20919603820016,
+        "absorbed": 364.37863612595856,
+        "efficiency": 0.8818260571632406,
+        "reflected": 46.61494095492772,
+        "net_power": 366.59425508327246,
+        "dielectric_loss": 1.459977175787572,
+        "conductor_loss": 0.7556417815165022,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.2174702517913416e+16,
+        "ne_max": 2.3688738818964586e+17,
+        "Te_electron_average": 1.0261195542393358,
+        "Te_volume_average": 0.9559619635780643,
+        "Te_max": 2.329562628231402,
+        "dc_bias": -1604.3839966230478,
+        "bias_power": 50.00000000001194,
+        "bias_voltage_fundamental": 1735.7246353788987,
+        "sheath_height": 0.0,
+        "sheath_width": 0.025501302748183113,
+        "sheath_width_max": 0.03534944660412027,
+        "kn_max": 0.1183726391983408,
+        "Tg_max": 367.6231716134904,
+        "wall_ions_s": 4.726246992587218e+18,
+        "iterations": 500,
+        "residual": 0.004328288186955262,
+        "energy_error": 0.0015815880703412809,
+        "em_error": 2.3798868847078287e-14,
+        "gas_energy_error": -0.0013196675292997484,
+        "rf_balance_error": 0.0001232581344856659,
+        "rf_charge_error": 4.4026447656279023e-10,
+        "rf_harmonic_error": 2.6912720257753966e-13,
+        "ion_local_error": 0.004052746460123491,
+        "current_divergence": 3.451057210943536e-10,
+        "particle_error": -0.002601412793288658,
+        "N_balance_error": -0.0002941949561168043,
+        "poisson_error": 9.526911190981382e-10,
+        "sheath_domain_error": 1.0,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.366130313119922e-14,
+        "bias": 0.0001232581344856659,
+        "electrons": 0.0015815880703378125,
+        "gas": -0.0013179283021139464,
+        "modeled_total": 0.0012559853460829648
+      },
+      "ion_flux": {
+        "mean": 2.093559394748527e+18,
+        "cv": 0.15675396218182192,
+        "integral": 1.4798499332390694e+17
+      },
+      "N_flux": {
+        "mean": 4.4199636227721704e+20,
+        "cv": 0.22560712732693658,
+        "integral": 3.124288180447915e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 6.642096726179303e+16,
+        "cv": 0.19292929146003893,
+        "integral": 4695021512864485.0
+      }
+    },
+    {
+      "index": 25,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 413.20919603820016,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 8,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.27408363370460453,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.27408363370460453,
+        "wafer_full.N_flux.cv": 0.3042974377542774,
+        "stats.efficiency": 0.6267840224128473
+      },
+      "feasible": false,
+      "margins": [
+        -66.00707800919815,
+        8.823128598752546e+19
+      ],
+      "violation": 0.20309870156676355,
+      "converged": true,
+      "mesh": "27474ba9e2ca265017ad91d8f55261d1e486a609e2a2a089fc59949c5ddee3fe",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "12c556093e18a175e8adaeb40ef0def01683d5e954a1fa645b53f565bf93c3a3",
+      "values": {
+        "incident": 413.20919603820016,
+        "absorbed": 258.99292199080185,
+        "efficiency": 0.6267840224128473,
+        "reflected": 152.1708482933046,
+        "net_power": 261.03834774489553,
+        "dielectric_loss": 1.3974260748151104,
+        "conductor_loss": 0.6479996792807416,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 3.406671275155788e+16,
+        "ne_max": 2.3480043560415306e+17,
+        "Te_electron_average": 1.0418069873584441,
+        "Te_volume_average": 0.9702305710921865,
+        "Te_max": 2.983959236113149,
+        "dc_bias": -797.8991316509328,
+        "bias_power": 50.000000003411515,
+        "bias_voltage_fundamental": 1071.8807050043813,
+        "sheath_height": 0.0137949567,
+        "sheath_width": 0.013812308252132501,
+        "sheath_width_max": 0.019476981238008728,
+        "kn_max": 0.12333517466478079,
+        "Tg_max": 368.55876441494297,
+        "wall_ions_s": 3.4036721503981286e+18,
+        "iterations": 219,
+        "residual": 0.00010265828670534555,
+        "energy_error": 1.1855675859452957e-06,
+        "em_error": -5.2274972034044795e-15,
+        "gas_energy_error": -7.312678848343726e-06,
+        "rf_balance_error": 0.00013146225545311287,
+        "rf_charge_error": 1.555619080497975e-14,
+        "rf_harmonic_error": 6.431607106724517e-11,
+        "ion_local_error": 4.2858352155760175e-05,
+        "current_divergence": 3.830912898388901e-10,
+        "particle_error": -1.2342843661738723e-05,
+        "N_balance_error": -3.4164628148059203e-06,
+        "poisson_error": 6.705666347626129e-11,
+        "sheath_domain_error": 0.0012562384082199125,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -5.227497203404452e-15,
+        "bias": 0.00013146225545311287,
+        "electrons": 1.185567586672726e-06,
+        "gas": -7.312625373881924e-06,
+        "modeled_total": 1.4826203799971221e-05
+      },
+      "ion_flux": {
+        "mean": 3.8020582858677023e+18,
+        "cv": 0.27408363370460453,
+        "integral": 2.6875166353654886e+17
+      },
+      "N_flux": {
+        "mean": 3.8823128598752546e+20,
+        "cv": 0.3042974377542774,
+        "integral": 2.7442452508922876e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 6.891053939314851e+16,
+        "cv": 0.3462599462400124,
+        "integral": 4870998997029571.0
+      }
+    },
+    {
+      "index": 26,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 413.20919603820016,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 8,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.15485881477389585,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.15485881477389585,
+        "wafer_full.N_flux.cv": 0.23098420621431018,
+        "stats.efficiency": 0.9191133559691032
+      },
+      "feasible": true,
+      "margins": [
+        54.7860908879652,
+        1.2603408127432268e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "46f8cfafbad7daf131bb1c0ec65f685cd790206b49862f4cd6d3164b809d3741",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "eca0b0a800efea8f57cf1324e4c438d239f201822eecbf8a08e34cf69fde5c06",
+      "values": {
+        "incident": 413.20919603820016,
+        "absorbed": 379.7860908879652,
+        "efficiency": 0.9191133559691032,
+        "reflected": 31.247502934585498,
+        "net_power": 381.96169310361466,
+        "dielectric_loss": 1.4283372565146477,
+        "conductor_loss": 0.7472649591352011,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.289638615946779e+16,
+        "ne_max": 2.2774652181436902e+17,
+        "Te_electron_average": 1.022246161619315,
+        "Te_volume_average": 0.9447943552352696,
+        "Te_max": 2.3343441827227327,
+        "dc_bias": -1160.4183572188197,
+        "bias_power": 50.00000000017297,
+        "bias_voltage_fundamental": 1297.425326427731,
+        "sheath_height": 0.0182422098,
+        "sheath_width": 0.0182409667090438,
+        "sheath_width_max": 0.025337146390036615,
+        "kn_max": 0.11053452725955341,
+        "Tg_max": 366.8288609130736,
+        "wall_ions_s": 4.92612520354928e+18,
+        "iterations": 619,
+        "residual": 0.00013848860643063193,
+        "energy_error": 2.0163254605532095e-05,
+        "em_error": -8.253942952743915e-16,
+        "gas_energy_error": -8.94135248343559e-06,
+        "rf_balance_error": 0.00012450129551950357,
+        "rf_charge_error": 8.552042056516571e-10,
+        "rf_harmonic_error": 3.540319534899573e-12,
+        "ion_local_error": 5.005438923654739e-05,
+        "current_divergence": 1.4368344666833696e-10,
+        "particle_error": -1.2023330480205047e-05,
+        "N_balance_error": -9.402204271997537e-07,
+        "poisson_error": 1.941335634940892e-11,
+        "sheath_domain_error": 6.814366076410875e-05,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -9.629600111534558e-16,
+        "bias": 0.00012450129551936148,
+        "electrons": 2.016325460653831e-05,
+        "gas": -8.941272538787451e-06,
+        "modeled_total": 2.9981421575287154e-05
+      },
+      "ion_flux": {
+        "mean": 2.7358605536600335e+18,
+        "cv": 0.15485881477389585,
+        "integral": 1.9338658687405043e+17
+      },
+      "N_flux": {
+        "mean": 4.260340812743227e+20,
+        "cv": 0.23098420621431018,
+        "integral": 3.01145746479815e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.5267818895659636e+16,
+        "cv": 0.2199409233761908,
+        "integral": 1786076869833937.0
+      }
+    },
+    {
+      "index": 27,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 650.0
+      },
+      "scenario": "nominal",
+      "design": 9,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.08649450539244433,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.08649450539244433,
+        "wafer_full.N_flux.cv": 0.1746205982952868,
+        "stats.efficiency": 0.7900155941186454
+      },
+      "feasible": true,
+      "margins": [
+        188.51013617711953,
+        3.054831986158575e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "84a653b3aead64021f3e960d15131fbebdc6e05fdf2caa47477d4da4dd9fbca3",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "a2df4bf23f15aea6fd7e197ab40bd63d38c05c033b92f3120db65a3c7ece88a8",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 513.5101361771195,
+        "efficiency": 0.7900155941186454,
+        "reflected": 132.183040596029,
+        "net_power": 517.8169594039709,
+        "dielectric_loss": 2.9145556919459903,
+        "conductor_loss": 1.3922675348981937,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.749416245467056e+16,
+        "ne_max": 2.513825314894505e+17,
+        "Te_electron_average": 1.0595088050460162,
+        "Te_volume_average": 0.9852900187900948,
+        "Te_max": 2.2533169824973296,
+        "dc_bias": -866.4490071172733,
+        "bias_power": 50.00000000050723,
+        "bias_voltage_fundamental": 952.4213942852446,
+        "sheath_height": 0.0136563215,
+        "sheath_width": 0.01365483617550701,
+        "sheath_width_max": 0.018843171713177315,
+        "kn_max": 0.11685506763057467,
+        "Tg_max": 369.4809863521787,
+        "wall_ions_s": 6.938483078198615e+18,
+        "iterations": 219,
+        "residual": 0.00014589364606340822,
+        "energy_error": 1.669415664051775e-05,
+        "em_error": 1.1193780944897578e-14,
+        "gas_energy_error": -4.073987260424967e-05,
+        "rf_balance_error": 0.00011961070274572613,
+        "rf_charge_error": 3.1806268760979197e-12,
+        "rf_harmonic_error": 8.65788192725546e-12,
+        "ion_local_error": 0.00012478952005405216,
+        "current_divergence": 1.2541194216248558e-10,
+        "particle_error": -9.335653080392052e-06,
+        "N_balance_error": -4.246932787869424e-05,
+        "poisson_error": 4.5923137525034823e-10,
+        "sheath_domain_error": 0.00010876461080610118,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 1.1193780944897578e-14,
+        "bias": 0.00011961070274572613,
+        "electrons": 1.6694156642547864e-05,
+        "gas": -4.073821293418301e-05,
+        "modeled_total": 2.0554868682098893e-05
+      },
+      "ion_flux": {
+        "mean": 3.720727797719717e+18,
+        "cv": 0.08649450539244433,
+        "integral": 2.630027500947808e+17
+      },
+      "N_flux": {
+        "mean": 6.054831986158575e+20,
+        "cv": 0.1746205982952868,
+        "integral": 4.279908529448161e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 5.3121484206749416e+16,
+        "cv": 0.12981765634385484,
+        "integral": 3754936451963478.0
+      }
+    },
+    {
+      "index": 28,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 650.0,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 9,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.09040092287898972,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.09040092287898972,
+        "wafer_full.N_flux.cv": 0.17222740881469445,
+        "stats.efficiency": 0.8003421807799733
+      },
+      "feasible": true,
+      "margins": [
+        195.22241750698265,
+        3.506554962282418e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "e55587c149543503856088a0a97abfe825dfc948da6febb53becfa50ded48d0f",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "c63d1e08838919998364a4501beddf23374cd98913a507922cfe00605a7e0b85",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 520.2224175069827,
+        "efficiency": 0.8003421807799733,
+        "reflected": 125.06365100036398,
+        "net_power": 524.936348999636,
+        "dielectric_loss": 3.2281461977862627,
+        "conductor_loss": 1.4857852948333667,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 6.124183847094991e+16,
+        "ne_max": 2.4674735438075366e+17,
+        "Te_electron_average": 1.0795700675771136,
+        "Te_volume_average": 1.0178790857493119,
+        "Te_max": 2.2927010183628274,
+        "dc_bias": -683.2999855537377,
+        "bias_power": 49.999999999998224,
+        "bias_voltage_fundamental": 757.9205639115709,
+        "sheath_height": 0.0108973543,
+        "sheath_width": 0.010907275462280135,
+        "sheath_width_max": 0.014996779821670367,
+        "kn_max": 0.12468435924413579,
+        "Tg_max": 370.49630915254187,
+        "wall_ions_s": 7.318540448768237e+18,
+        "iterations": 123,
+        "residual": 0.0001491558214297012,
+        "energy_error": -1.3098819626664692e-06,
+        "em_error": 5.1946139697415325e-14,
+        "gas_energy_error": 2.5968795312469563e-06,
+        "rf_balance_error": 0.0001149851499201345,
+        "rf_charge_error": 5.198192063415575e-13,
+        "rf_harmonic_error": 4.221616678075979e-14,
+        "ion_local_error": 5.879403738114601e-05,
+        "current_divergence": 7.8608965990592e-11,
+        "particle_error": 8.179641827650408e-06,
+        "N_balance_error": 8.63878250714305e-07,
+        "poisson_error": 5.840000110661158e-11,
+        "sheath_domain_error": 0.0009095912461773529,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 5.1946139697415325e-14,
+        "bias": 0.0001149851499201345,
+        "electrons": -1.309880246949711e-06,
+        "gas": 2.5968795327702176e-06,
+        "modeled_total": 7.256190986351761e-06
+      },
+      "ion_flux": {
+        "mean": 4.755639351866488e+18,
+        "cv": 0.09040092287898972,
+        "integral": 3.361563371462913e+17
+      },
+      "N_flux": {
+        "mean": 6.506554962282418e+20,
+        "cv": 0.17222740881469445,
+        "integral": 4.599212685679047e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 9.882649237862528e+16,
+        "cv": 0.13119904724008952,
+        "integral": 6985633104826579.0
+      }
+    },
+    {
+      "index": 29,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 650.0,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 9,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.08624495681778332,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.08624495681778332,
+        "wafer_full.N_flux.cv": 0.17873802357171747,
+        "stats.efficiency": 0.7766051250622177
+      },
+      "feasible": true,
+      "margins": [
+        179.79333129044147,
+        2.5933022120601485e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "4cc5ef342936101a8dd0686ecc32c9553a07cd029f41be739b47f6f9271c9cee",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "738afeaa8f15fb96d3fa4dcf08dcbc6929b613ead92b9c3d988e0706ca46b7c4",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 504.7933312904415,
+        "efficiency": 0.7766051250622177,
+        "reflected": 141.24350599460007,
+        "net_power": 508.75649400539993,
+        "dielectric_loss": 2.6280279522608896,
+        "conductor_loss": 1.3351347626818104,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.40529473455635e+16,
+        "ne_max": 2.5811552225037398e+17,
+        "Te_electron_average": 1.0417773750943926,
+        "Te_volume_average": 0.9567224372784102,
+        "Te_max": 2.2026300368522653,
+        "dc_bias": -1059.236161924344,
+        "bias_power": 50.000000000000604,
+        "bias_voltage_fundamental": 1157.5709460705332,
+        "sheath_height": 0.0164971631,
+        "sheath_width": 0.016480922482733213,
+        "sheath_width_max": 0.02280499668339993,
+        "kn_max": 0.11015888805610066,
+        "Tg_max": 368.6714486904499,
+        "wall_ions_s": 6.624647969022885e+18,
+        "iterations": 293,
+        "residual": 0.00014428133253349584,
+        "energy_error": 2.555010265771053e-06,
+        "em_error": 2.4136590162435403e-14,
+        "gas_energy_error": 1.085951613631926e-06,
+        "rf_balance_error": 0.00012228359195660084,
+        "rf_charge_error": 1.966306191901004e-11,
+        "rf_harmonic_error": 3.339229480283068e-14,
+        "ion_local_error": 3.538722464061851e-05,
+        "current_divergence": 1.370188563529171e-10,
+        "particle_error": 4.749227265101729e-07,
+        "N_balance_error": -1.02589011294233e-06,
+        "poisson_error": 3.3285221446595762e-12,
+        "sheath_domain_error": 0.0009844490939649492,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.431149298969943e-14,
+        "bias": 0.00012228359195660084,
+        "electrons": 2.5550102684883137e-06,
+        "gas": 1.0859516153524995e-06,
+        "modeled_total": 1.0585095244063519e-05
+      },
+      "ion_flux": {
+        "mean": 3.017360527841442e+18,
+        "cv": 0.08624495681778332,
+        "integral": 2.1328464751871606e+17
+      },
+      "N_flux": {
+        "mean": 5.5933022120601485e+20,
+        "cv": 0.17873802357171747,
+        "integral": 3.953672356211032e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 3.0075915393792028e+16,
+        "cv": 0.13217089253715694,
+        "integral": 2125941184150316.8
+      }
+    },
+    {
+      "index": 30,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 650.0
+      },
+      "scenario": "nominal",
+      "design": 10,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.11683512184896754,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11683512184896754,
+        "wafer_full.N_flux.cv": 0.18342804172687294,
+        "stats.efficiency": 0.7102434924561015
+      },
+      "feasible": true,
+      "margins": [
+        136.65827009646597,
+        1.9087333286183233e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "d2d4cc441c470b46ee99f95b75b439ada5ada22caad2d0462b0aa2d66da59b0a",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "c0c3384607cde1ee6f91951c5455a128a683e57fa55d25806374361e9e9ee5d6",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 461.65827009646597,
+        "efficiency": 0.7102434924561015,
+        "reflected": 183.8951874162162,
+        "net_power": 466.10481258378377,
+        "dielectric_loss": 2.7110172815720697,
+        "conductor_loss": 1.7355252057440433,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.2571538586601096e+16,
+        "ne_max": 2.2449807548496906e+17,
+        "Te_electron_average": 1.0512606334221497,
+        "Te_volume_average": 0.9853247351858937,
+        "Te_max": 2.6892444242692886,
+        "dc_bias": -951.0856512170085,
+        "bias_power": 50.00000000677556,
+        "bias_voltage_fundamental": 1029.8277556067849,
+        "sheath_height": 0.0149071237,
+        "sheath_width": 0.014943220663687907,
+        "sheath_width_max": 0.020606096674498833,
+        "kn_max": 0.11620436297826535,
+        "Tg_max": 367.6650363596459,
+        "wall_ions_s": 6.407534318168739e+18,
+        "iterations": 886,
+        "residual": 0.0001421432773880275,
+        "energy_error": 3.4197282353953354e-05,
+        "em_error": 2.62354240896037e-15,
+        "gas_energy_error": -5.253643920634889e-05,
+        "rf_balance_error": 0.00011971151818881454,
+        "rf_charge_error": 1.163792208757312e-12,
+        "rf_harmonic_error": 1.2963858369205176e-10,
+        "ion_local_error": 0.00012728067350816391,
+        "current_divergence": 8.028025362788117e-11,
+        "particle_error": 7.442398248253166e-07,
+        "N_balance_error": -9.054349685434848e-05,
+        "poisson_error": 1.88228827025945e-10,
+        "sheath_domain_error": 0.002415608020540203,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 2.62354240896037e-15,
+        "bias": 0.00011971151818881454,
+        "electrons": 3.4197282355668074e-05,
+        "gas": -5.2533679272434796e-05,
+        "modeled_total": 3.084237935145891e-05
+      },
+      "ion_flux": {
+        "mean": 3.365956986601977e+18,
+        "cv": 0.11683512184896754,
+        "integral": 2.3792547918168016e+17
+      },
+      "N_flux": {
+        "mean": 4.908733328618323e+20,
+        "cv": 0.18342804172687294,
+        "integral": 3.469779126814206e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 4.4171001884155784e+16,
+        "cv": 0.1671209292545684,
+        "integral": 3122264137971706.0
+      }
+    },
+    {
+      "index": 31,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 650.0,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 10,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.1190061872191116,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.1190061872191116,
+        "wafer_full.N_flux.cv": 0.1797756833730314,
+        "stats.efficiency": 0.7191418947863341
+      },
+      "feasible": true,
+      "margins": [
+        142.4422316111171,
+        2.2748300059053883e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "8a1cc9ab135a7ebfaa99fc4288ed68b9666189bb8266c85d0d1f5dbe3af62fd2",
+      "pressure_pa": 9.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "b64463c4d3fcd8c8d779d07ae67f3930950abd1e1a775ac4892cb62dcc39708a",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 467.4422316111171,
+        "efficiency": 0.7191418947863341,
+        "reflected": 177.5423684951065,
+        "net_power": 472.45763150489347,
+        "dielectric_loss": 3.0523176166398103,
+        "conductor_loss": 1.9630822771282872,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.581111195359081e+16,
+        "ne_max": 2.2342329101607242e+17,
+        "Te_electron_average": 1.071820361316369,
+        "Te_volume_average": 1.0179672921017255,
+        "Te_max": 2.404258386125588,
+        "dc_bias": -757.990672929462,
+        "bias_power": 50.000000000292495,
+        "bias_voltage_fundamental": 826.496077160526,
+        "sheath_height": 0.012070753,
+        "sheath_width": 0.012064565507362002,
+        "sheath_width_max": 0.01657865250942025,
+        "kn_max": 0.12402022092210079,
+        "Tg_max": 368.70288554401634,
+        "wall_ions_s": 6.766562295749299e+18,
+        "iterations": 363,
+        "residual": 2.3839951117162283e-05,
+        "energy_error": 6.3571039976188775e-06,
+        "em_error": 1.27679063902738e-14,
+        "gas_energy_error": 1.8109963351523629e-06,
+        "rf_balance_error": 0.00011566677666838225,
+        "rf_charge_error": 1.7402603781404305e-13,
+        "rf_harmonic_error": 5.568675740435927e-12,
+        "ion_local_error": 1.0265657482196824e-05,
+        "current_divergence": 8.388277805855813e-11,
+        "particle_error": -1.0078655285724006e-07,
+        "N_balance_error": 1.8001062716202133e-06,
+        "poisson_error": 7.675715364053641e-11,
+        "sheath_domain_error": 0.0005126020421424923,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 1.27679063902738e-14,
+        "bias": 0.00011566677666838225,
+        "electrons": 6.357103998291586e-06,
+        "gas": 1.8109963360706544e-06,
+        "modeled_total": 1.2516665967555743e-05
+      },
+      "ion_flux": {
+        "mean": 4.262268517708339e+18,
+        "cv": 0.1190061872191116,
+        "integral": 3.012820079143404e+17
+      },
+      "N_flux": {
+        "mean": 5.2748300059053883e+20,
+        "cv": 0.1797756833730314,
+        "integral": 3.7285576189846585e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 8.09978279296891e+16,
+        "cv": 0.1667175140955109,
+        "integral": 5725399076564433.0
+      }
+    },
+    {
+      "index": 32,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 650.0,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 10,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.11861786559556181,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11861786559556181,
+        "wafer_full.N_flux.cv": 0.18829225902226415,
+        "stats.efficiency": 0.6964715410181117
+      },
+      "feasible": true,
+      "margins": [
+        127.70650166177262,
+        1.5077105484325565e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "6fa49e6c0ce58403717427a341cab988a392a54aff8e8915a841203e2d3b968d",
+      "pressure_pa": 11.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "47b0f5624234d32e35b33385967678ae9a26e159680110bb56e7307551dad608",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 452.7065016617726,
+        "efficiency": 0.6964715410181117,
+        "reflected": 193.3677148583574,
+        "net_power": 456.63228514164257,
+        "dielectric_loss": 2.385822948891772,
+        "conductor_loss": 1.5399605309781512,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 4.946221769713757e+16,
+        "ne_max": 2.331790943926225e+17,
+        "Te_electron_average": 1.0330002803358642,
+        "Te_volume_average": 0.9564852530187415,
+        "Te_max": 2.318724979691342,
+        "dc_bias": -1153.2467346748115,
+        "bias_power": 50.00000000495827,
+        "bias_voltage_fundamental": 1243.3827012633576,
+        "sheath_height": 0.0178907661,
+        "sheath_width": 0.017889619082987553,
+        "sheath_width_max": 0.024733757091497055,
+        "kn_max": 0.10958105952935349,
+        "Tg_max": 366.8828774792271,
+        "wall_ions_s": 6.086731422285249e+18,
+        "iterations": 654,
+        "residual": 0.0001308048503278624,
+        "energy_error": 1.6112829987729882e-05,
+        "em_error": 1.7490282726402466e-16,
+        "gas_energy_error": -3.145534331003176e-05,
+        "rf_balance_error": 0.00012221042052825052,
+        "rf_charge_error": 1.7868815437153774e-11,
+        "rf_harmonic_error": 9.37484520639007e-11,
+        "ion_local_error": 0.00010990012767146014,
+        "current_divergence": 1.2685182770871132e-10,
+        "particle_error": -1.932947580406422e-05,
+        "N_balance_error": -5.5247968893109774e-05,
+        "poisson_error": 5.710034715793887e-11,
+        "sheath_domain_error": 6.411223566591484e-05,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 0.0,
+        "bias": 0.0001222104205281084,
+        "electrons": 1.6112829986100435e-05,
+        "gas": -3.1454353902001326e-05,
+        "modeled_total": 1.9008085694357858e-05
+      },
+      "ion_flux": {
+        "mean": 2.747850908069439e+18,
+        "cv": 0.11861786559556181,
+        "integral": 1.9423413508389728e+17
+      },
+      "N_flux": {
+        "mean": 4.5077105484325565e+20,
+        "cv": 0.18829225902226415,
+        "integral": 3.1863128272796103e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 2.5296253514791252e+16,
+        "cv": 0.17109937460443322,
+        "integral": 1788086794621796.2
+      }
+    },
+    {
+      "index": 33,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 650.0
+      },
+      "scenario": "nominal",
+      "design": 11,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.07831604452962257,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.07831604452962257,
+        "wafer_full.N_flux.cv": 0.17180784760007856,
+        "stats.efficiency": 0.7916923667381329
+      },
+      "feasible": true,
+      "margins": [
+        189.60003837978638,
+        3.3535948595372556e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "a90960cf1ca635ad210f67952d60db94fce68a07fff5c5c6e050a212a59ae16a",
+      "pressure_pa": 10.0,
+      "nodes": 2963,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "7e0471857f4115338994482e9373fcbd009b26ead7bf0d432c32bb244e27115b",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 514.6000383797864,
+        "efficiency": 0.7916923667381329,
+        "reflected": 131.39560447593962,
+        "net_power": 518.6043955240604,
+        "dielectric_loss": 2.9029911252286,
+        "conductor_loss": 1.1013660190487027,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.780692283694172e+16,
+        "ne_max": 2.576113088443529e+17,
+        "Te_electron_average": 1.0591158874712658,
+        "Te_volume_average": 0.9781663227096343,
+        "Te_max": 2.3504133572665316,
+        "dc_bias": -842.0485248124713,
+        "bias_power": 49.99999999999276,
+        "bias_voltage_fundamental": 947.9645643552092,
+        "sheath_height": 0.0133732128,
+        "sheath_width": 0.013370518465077967,
+        "sheath_width_max": 0.018499193476890864,
+        "kn_max": 0.11774720617262244,
+        "Tg_max": 370.00892366503075,
+        "wall_ions_s": 6.810121029150605e+18,
+        "iterations": 208,
+        "residual": 0.0001437724471907725,
+        "energy_error": 3.977010523679939e-06,
+        "em_error": -5.072181990656715e-15,
+        "gas_energy_error": 4.128960723586573e-06,
+        "rf_balance_error": 0.00012171277195223582,
+        "rf_charge_error": 2.6956776297273477e-11,
+        "rf_harmonic_error": 1.0178390721925404e-13,
+        "ion_local_error": 4.3500411326380305e-05,
+        "current_divergence": 1.447822637846625e-10,
+        "particle_error": -1.6595129282912312e-06,
+        "N_balance_error": 4.5025888023487325e-06,
+        "poisson_error": 4.384101986661517e-12,
+        "sheath_domain_error": 0.00020147252289532717,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -5.0721819906566896e-15,
+        "bias": 0.00012171277195223582,
+        "electrons": 3.977010524911757e-06,
+        "gas": 4.1289607246185975e-06,
+        "modeled_total": 1.1642536648456233e-05
+      },
+      "ion_flux": {
+        "mean": 3.803460015984014e+18,
+        "cv": 0.07831604452962257,
+        "integral": 2.688507459998526e+17
+      },
+      "N_flux": {
+        "mean": 6.353594859537256e+20,
+        "cv": 0.17180784760007856,
+        "integral": 4.491091560286825e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 5.533632687826107e+16,
+        "cv": 0.12153797848075545,
+        "integral": 3911494454941238.0
+      }
+    },
+    {
+      "index": 34,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 650.0,
+        "pressure": "9 Pa"
+      },
+      "scenario": "9 Pa",
+      "design": 11,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.07921964707337048,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.07921964707337048,
+        "wafer_full.N_flux.cv": 0.16739115337114419,
+        "stats.efficiency": 0.8082582851487716
+      },
+      "feasible": true,
+      "margins": [
+        200.36788534670154,
+        3.8711618874649516e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "8afbb57b0761ed4b18bad458f3d1204b75465a3165f151f774eb3d0905441176",
+      "pressure_pa": 9.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "e7805f5feec1743674bbf3bbc2f678f03848e97e30d1599250ed64f8d211ab3f",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 525.3678853467015,
+        "efficiency": 0.8082582851487716,
+        "reflected": 120.36866925437144,
+        "net_power": 529.6313307456286,
+        "dielectric_loss": 3.1774795816898798,
+        "conductor_loss": 1.0859658172445181,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 6.21100910804954e+16,
+        "ne_max": 2.5420982439436003e+17,
+        "Te_electron_average": 1.0791744838216255,
+        "Te_volume_average": 1.0100643084214498,
+        "Te_max": 2.390245492388285,
+        "dc_bias": -659.6124918858993,
+        "bias_power": 49.99999999999965,
+        "bias_voltage_fundamental": 751.9043844373253,
+        "sheath_height": 0.0106064205,
+        "sheath_width": 0.010619073843874623,
+        "sheath_width_max": 0.014641490197745487,
+        "kn_max": 0.12579116489890463,
+        "Tg_max": 371.0608712810259,
+        "wall_ions_s": 7.202309343789881e+18,
+        "iterations": 133,
+        "residual": 0.00014259029725407653,
+        "energy_error": -6.684456432885216e-07,
+        "em_error": -1.1368683772161604e-14,
+        "gas_energy_error": 1.3474277181687598e-05,
+        "rf_balance_error": 0.00011741316026828567,
+        "rf_charge_error": 3.5961212423435554e-12,
+        "rf_harmonic_error": 1.1552345318780487e-14,
+        "ion_local_error": 3.731040962791059e-05,
+        "current_divergence": 1.5465195413728534e-10,
+        "particle_error": 4.427904535061082e-06,
+        "N_balance_error": 6.7020913784205404e-06,
+        "poisson_error": 1.3355859988770615e-11,
+        "sheath_domain_error": 0.0011915675567056767,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": -1.1368683772161474e-14,
+        "bias": 0.00011741316026828567,
+        "electrons": -6.68445195336053e-07,
+        "gas": 1.3474277181416608e-05,
+        "modeled_total": 7.967007469622855e-06
+      },
+      "ion_flux": {
+        "mean": 4.883270299782298e+18,
+        "cv": 0.07921964707337048,
+        "integral": 3.45178037234009e+17
+      },
+      "N_flux": {
+        "mean": 6.871161887464952e+20,
+        "cv": 0.16739115337114419,
+        "integral": 4.856938134139364e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 1.0361963221485936e+17,
+        "cv": 0.11912143247509574,
+        "integral": 7324440195012263.0
+      }
+    },
+    {
+      "index": 35,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 650.0,
+        "pressure": "11 Pa"
+      },
+      "scenario": "11 Pa",
+      "design": 11,
+      "excluded": [],
+      "eligible": true,
+      "value": 0.07289699012093319,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.07289699012093319,
+        "wafer_full.N_flux.cv": 0.1725747570435707,
+        "stats.efficiency": 0.7813345274380653
+      },
+      "feasible": true,
+      "margins": [
+        182.86744283474246,
+        2.9179907293385484e+20
+      ],
+      "violation": 0.0,
+      "converged": true,
+      "mesh": "7273973d64ca11649fc0f31d211957828d43737c7c255a750e33185ed1b5772d",
+      "pressure_pa": 11.0,
+      "nodes": 2906,
+      "size_m": 0.005,
+      "warnings": [
+        "sheath_displaced",
+        "thick_sheath",
+        "nonlocal",
+        "powered_ring"
+      ],
+      "solution": "f789f44c38050b223dbfaa780e690003f353558fa9b07aea9b889f2e8ba18f5d",
+      "values": {
+        "incident": 650.0,
+        "absorbed": 507.86744283474246,
+        "efficiency": 0.7813345274380653,
+        "reflected": 138.41526683009278,
+        "net_power": 511.5847331699072,
+        "dielectric_loss": 2.6882352247697567,
+        "conductor_loss": 1.0290551103915044,
+        "critical_density": 1.0385295630208648e+16,
+        "ne_avg": 5.44634022156799e+16,
+        "ne_max": 2.548372363480368e+17,
+        "Te_electron_average": 1.0420572009564137,
+        "Te_volume_average": 0.9501738597755671,
+        "Te_max": 2.2942468627326935,
+        "dc_bias": -1028.0199025240754,
+        "bias_power": 50.000000000001876,
+        "bias_voltage_fundamental": 1150.8093607174546,
+        "sheath_height": 0.016100636,
+        "sheath_width": 0.016115987740270492,
+        "sheath_width_max": 0.02236136649586103,
+        "kn_max": 0.11090337821154113,
+        "Tg_max": 368.8697567027129,
+        "wall_ions_s": 6.521219386477108e+18,
+        "iterations": 578,
+        "residual": 0.00014108961851586914,
+        "energy_error": 2.75155134636747e-06,
+        "em_error": 5.421987645184765e-15,
+        "gas_energy_error": 6.424304581684911e-06,
+        "rf_balance_error": 0.00012422138051177957,
+        "rf_charge_error": 1.902944641419896e-10,
+        "rf_harmonic_error": 4.25847615625834e-14,
+        "ion_local_error": 0.00013243455287033847,
+        "current_divergence": 1.3256469325054253e-10,
+        "particle_error": 1.5764955745078176e-05,
+        "N_balance_error": -9.611427681509905e-06,
+        "poisson_error": 8.767105866676455e-12,
+        "sheath_domain_error": 0.000952578304097998,
+        "rate_grid_outside": 0.0,
+        "negative_edge_weight_fraction": 0.0
+      },
+      "ledger": {
+        "microwave_or_coil": 5.421987645184765e-15,
+        "bias": 0.00012422138051177957,
+        "electrons": 2.7515513449876486e-06,
+        "gas": 6.424304580645397e-06,
+        "modeled_total": 1.0907596661776783e-05
+      },
+      "ion_flux": {
+        "mean": 3.089458859306745e+18,
+        "cv": 0.07289699012093319,
+        "integral": 2.1838097825923434e+17
+      },
+      "N_flux": {
+        "mean": 5.917990729338548e+20,
+        "cv": 0.1725747570435707,
+        "integral": 4.183181144843058e+19
+      },
+      "Ar_meta_flux": {
+        "mean": 3.152356133615471e+16,
+        "cv": 0.11713138324319956,
+        "integral": 2228269245944644.5
+      }
+    }
+  ],
+  "solves": 36,
+  "budget": 36,
+  "designs": [
+    {
+      "design": 0,
+      "parameters": {
+        "inner_power_fraction": 0.44000000000000006,
+        "microwave_power": 525.0
+      },
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "eligible": false,
+      "feasible": false
+    },
+    {
+      "design": 1,
+      "parameters": {
+        "inner_power_fraction": 0.654261521451079,
+        "microwave_power": 621.5425293715335
+      },
+      "indices": [
+        3,
+        4,
+        5
+      ],
+      "eligible": false,
+      "feasible": false
+    },
+    {
+      "design": 2,
+      "parameters": {
+        "inner_power_fraction": 0.414261521451079,
+        "microwave_power": 454.8758627048669
+      },
+      "indices": [
+        6,
+        7,
+        8
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.13789318130097625,
+        "wafer_full.N_flux.cv": 0.20353687310170823,
+        "stats.efficiency": 0.9305169800580921
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 7,
+        "wafer_full.N_flux.cv": 8,
+        "stats.efficiency": 8
+      },
+      "violation": 0.0,
+      "score": 3.228197148015226,
+      "costs": [
+        1.3789318130097623,
+        2.035368731017082,
+        -0.18610339601161843
+      ]
+    },
+    {
+      "design": 3,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 538.2091960382002
+      },
+      "indices": [
+        9,
+        10,
+        11
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11097596170591016,
+        "wafer_full.N_flux.cv": 0.18993888946387674,
+        "stats.efficiency": 0.8736794713222958
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 10,
+        "wafer_full.N_flux.cv": 11,
+        "stats.efficiency": 11
+      },
+      "violation": 0.0,
+      "score": 2.8344126174334097,
+      "costs": [
+        1.1097596170591015,
+        1.8993888946387674,
+        -0.17473589426445918
+      ]
+    },
+    {
+      "design": 4,
+      "parameters": {
+        "inner_power_fraction": 0.2942615214510789,
+        "microwave_power": 593.7647515937558
+      },
+      "indices": [
+        12,
+        13,
+        14
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12447203209818766,
+        "wafer_full.N_flux.cv": 0.1902608604722067,
+        "stats.efficiency": 0.7402787867112509
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 14,
+        "wafer_full.N_flux.cv": 14,
+        "stats.efficiency": 14
+      },
+      "violation": 0.0,
+      "score": 2.999273168361693,
+      "costs": [
+        1.2447203209818765,
+        1.902608604722067,
+        -0.14805575734225018
+      ]
+    },
+    {
+      "design": 5,
+      "parameters": {
+        "inner_power_fraction": 0.5942615214510789,
+        "microwave_power": 427.0980849270892
+      },
+      "indices": [
+        15,
+        16,
+        17
+      ],
+      "eligible": true,
+      "feasible": false,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.24411525532064948,
+        "wafer_full.N_flux.cv": 0.28414888300244223,
+        "stats.efficiency": 0.6787761920532945
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 16,
+        "wafer_full.N_flux.cv": 16,
+        "stats.efficiency": 16
+      },
+      "violation": 0.1079876562459563,
+      "score": 5.146886144820257,
+      "costs": [
+        2.4411525532064946,
+        2.841488830024422,
+        -0.13575523841065892
+      ]
+    },
+    {
+      "design": 6,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 538.2091960382002
+      },
+      "indices": [
+        18,
+        19,
+        20
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.12860499239909945,
+        "wafer_full.N_flux.cv": 0.19076831133619077,
+        "stats.efficiency": 0.791340111170835
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 20,
+        "wafer_full.N_flux.cv": 20,
+        "stats.efficiency": 20
+      },
+      "violation": 0.0,
+      "score": 3.035465015118735,
+      "costs": [
+        1.2860499239909944,
+        1.9076831133619077,
+        -0.15826802223416703
+      ]
+    },
+    {
+      "design": 7,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 538.2091960382002
+      },
+      "indices": [
+        21,
+        22,
+        23
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.11015821575936345,
+        "wafer_full.N_flux.cv": 0.1956415568129427,
+        "stats.efficiency": 0.8609908872490001
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 22,
+        "wafer_full.N_flux.cv": 23,
+        "stats.efficiency": 23
+      },
+      "violation": 0.0,
+      "score": 2.8857995482732615,
+      "costs": [
+        1.1015821575936344,
+        1.956415568129427,
+        -0.17219817744980004
+      ]
+    },
+    {
+      "design": 8,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 413.20919603820016
+      },
+      "indices": [
+        24,
+        25,
+        26
+      ],
+      "eligible": false,
+      "feasible": false
+    },
+    {
+      "design": 9,
+      "parameters": {
+        "inner_power_fraction": 0.534261521451079,
+        "microwave_power": 650.0
+      },
+      "indices": [
+        27,
+        28,
+        29
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.09040092287898972,
+        "wafer_full.N_flux.cv": 0.17873802357171747,
+        "stats.efficiency": 0.7766051250622177
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 28,
+        "wafer_full.N_flux.cv": 29,
+        "stats.efficiency": 29
+      },
+      "violation": 0.0,
+      "score": 2.5360684394946285,
+      "costs": [
+        0.9040092287898972,
+        1.7873802357171746,
+        -0.15532102501244355
+      ]
+    },
+    {
+      "design": 10,
+      "parameters": {
+        "inner_power_fraction": 0.294261521451079,
+        "microwave_power": 650.0
+      },
+      "indices": [
+        30,
+        31,
+        32
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.1190061872191116,
+        "wafer_full.N_flux.cv": 0.18829225902226415,
+        "stats.efficiency": 0.6964715410181117
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 31,
+        "wafer_full.N_flux.cv": 32,
+        "stats.efficiency": 32
+      },
+      "violation": 0.0,
+      "score": 2.9336901542101352,
+      "costs": [
+        1.190061872191116,
+        1.8829225902226414,
+        -0.13929430820362235
+      ]
+    },
+    {
+      "design": 11,
+      "parameters": {
+        "inner_power_fraction": 0.68,
+        "microwave_power": 650.0
+      },
+      "indices": [
+        33,
+        34,
+        35
+      ],
+      "eligible": true,
+      "feasible": true,
+      "objectives": {
+        "wafer_full.ion_flux.cv": 0.07921964707337048,
+        "wafer_full.N_flux.cv": 0.1725747570435707,
+        "stats.efficiency": 0.7813345274380653
+      },
+      "limiting_case": {
+        "wafer_full.ion_flux.cv": 34,
+        "wafer_full.N_flux.cv": 35,
+        "stats.efficiency": 35
+      },
+      "violation": 0.0,
+      "score": 2.3616771356817985,
+      "costs": [
+        0.7921964707337048,
+        1.7257475704357068,
+        -0.15626690548761307
+      ]
+    }
+  ],
+  "rejected": [],
+  "pareto": [
+    2,
+    3,
+    7,
+    11
+  ],
+  "goals": [
+    {
+      "metric": "wafer_full.ion_flux.cv",
+      "direction": "min",
+      "scale": 0.1,
+      "weight": 1.0
+    },
+    {
+      "metric": "wafer_full.N_flux.cv",
+      "direction": "min",
+      "scale": 0.1,
+      "weight": 1.0
+    },
+    {
+      "metric": "stats.efficiency",
+      "direction": "max",
+      "scale": 1.0,
+      "weight": 0.2
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "nominal",
+      "settings": {},
+      "offsets": {},
+      "via": []
+    },
+    {
+      "name": "9 Pa",
+      "settings": {
+        "pressure": "9 Pa"
+      },
+      "offsets": {},
+      "via": []
+    },
+    {
+      "name": "11 Pa",
+      "settings": {
+        "pressure": "11 Pa"
+      },
+      "offsets": {},
+      "via": []
+    }
+  ],
+  "constraints": [
+    {
+      "metric": "stats.absorbed",
+      "operator": ">=",
+      "value": 325.0
+    },
+    {
+      "metric": "wafer_full.N_flux.mean",
+      "operator": ">=",
+      "value": 3e+20
+    }
+  ],
+  "aggregation": "worst_per_metric",
+  "best_design": 11,
+  "best_index": 33,
+  "feasible_design_count": 8,
+  "feasible_count": 31,
+  "eligible_count": 33,
+  "source": "examples/robust.json",
+  "assumption": "Simulation only. No measured validation or assurance of global optimality. All pressures tested independently. Rechecks do not change selection."
+}

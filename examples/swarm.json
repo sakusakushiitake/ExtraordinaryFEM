@@ -1,0 +1,10 @@
+{
+  "field_td": 900.0,
+  "frequency": 915000000.0,
+  "gas": {"Ar": 0.9, "N2": 0.1},
+  "pressure": 10,
+  "temperature": 300,
+  "batches": 8,
+  "per_batch": 1024,
+  "seed": 237
+}

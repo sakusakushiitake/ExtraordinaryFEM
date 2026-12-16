@@ -1,0 +1,44 @@
+.edgePanel.edgeFull{position:fixed;inset:7vh 5vw;z-index:60;background:white;border:1px solid #ccdae7;border-radius:12px;box-shadow:0 0 0 200vw #14223882,0 22px 90px #0b284b52;grid-template-rows:50px minmax(230px,1fr) 30px}
+.edgePanel .feedControls .border{display:flex;align-items:center;gap:4px}
+.edgePanel .link{padding:4px}
+.edgePanel input[type=number]{width:80px;text-align:right}
+.edgePanel p{margin:8px 12px;color:#6b7686}
+.edgeForm{overflow:auto;display:flex;flex-direction:column}
+.edgeForm>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px 20px;padding:6px 14px}
+.edgeForm label{display:flex;justify-content:space-between;align-items:center}
+.edgeForm select{max-width:102px}
+.edgeMap{display:grid;grid-template-columns:minmax(0,1fr) 53px;padding:11px 6px 24px 52px;gap:12px;min-height:0}
+.edgeMap>div,.edgeAngular>div{position:relative;min-width:0;min-height:0}
+.edgeMap canvas,.edgeAngular canvas{width:100%;height:100%;display:block;border-radius:4px;cursor:crosshair}
+.edgeMap span,.edgeMap i,.edgeMap strong,.edgeMap aside i,.edgeAngular span,.edgeAngular i,.edgeAngular>div>b{position:absolute;white-space:nowrap;font-style:normal;font-weight:400;font-size:10px}
+.edgeMap span{top:calc(100% + 7px);transform:translateX(-50%)}
+.edgeMap>div i{right:calc(100% + 6px);transform:translateY(50%)}
+.edgeMap strong{top:4px;left:4px;padding:4px 7px;background:#0008;color:white;pointer-events:none;border-radius:4px}
+.edgeBars{position:absolute;display:flex;width:100%;height:5px;bottom:-4px;gap:1px}
+.edgeMap aside{position:relative;display:grid;grid-template-rows:auto 1fr auto;min-height:0;justify-items:center;gap:2px;font-size:10px}
+.edgeMap aside div{width:10px;border-radius:2px}
+.edgeMap aside i{bottom:-21px}
+.edgeAngular{display:grid;grid-template-columns:minmax(200px,1fr) 190px;gap:22px;padding:4px 6px 22px 68px;min-height:0}
+.edgeAngular canvas{image-rendering:pixelated}
+.edgeAngular span,.edgeAngular i{right:calc(100% + 8px);top:0}
+.edgeAngular i{top:auto;bottom:0}
+.edgeAngular>div>b{top:calc(100% + 6px);left:50%;transform:translateX(-50%)}
+.edgeAngular aside{display:flex;flex-direction:column;gap:5px;align-items:flex-start;overflow:auto}
+.edgeAngular input[type=number]{width:68px}
+.edgeFull .edgeForm>div{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));max-width:1060px;margin:2em auto;gap:20px 38px;font-size:13px}
+.edgeFull .edgeForm{align-items:center}
+.edgeFull .edgeForm select,.edgeFull .edgeForm input[type=number]{width:140px;max-width:none}
+.edgeFull .edgeMap{padding:35px 24px 50px 70px}
+.edgeFull .edgeMap span,.edgeFull .edgeMap i,.edgeFull .edgeMap strong,.edgeFull small{font-size:12px}
+
+
+.edgeAngular>div>b{width:100%;display:flex;justify-content:space-between}
+.edgeAngular em{font-style:normal}
+.edgeAngular .few{color:#ba5000}
+
+
+.launcherPane .edgeForm>div{grid-template-columns:repeat(auto-fit,minmax(216px,1fr))}
+.launcherPane .edgeForm span input[type=number]{width:59px}
+.launcherPane .edgeForm span button{display:inline-block}
+.launchDims{display:flex;gap:7px 18px;flex-wrap:wrap;padding:3px 14px;font-size:11px}
+.launcherPane .edgeForm>p{max-width:910px}

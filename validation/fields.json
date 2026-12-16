@@ -1,0 +1,118 @@
+{
+  "electrostatic_and_conduction": {
+    "potential_error": 3.1530333899354446e-14,
+    "energy_error": 1.1857181902996672e-12,
+    "charge_error": 1.2491963256173676e-12,
+    "contact_current_error": 4.374278717023117e-14
+  },
+  "magnetostatic": {
+    "A_error": 4.975675256252826e-06,
+    "B_l2_error": 0.000920714013476008,
+    "energy_error": 2.9669908526708255e-06
+  },
+  "coax_915MHz_tm": {
+    "s11_abs_error": 1.9124153215438897e-05,
+    "power_error": 4.547473508864641e-16,
+    "magnitude": 0.99999999998438
+  },
+  "coax_915MHz_mfem": {
+    "s11_abs_error": 8.465426056251802e-06,
+    "power_error": 1.7763568394002505e-15,
+    "magnitude": 0.9999999999741088
+  },
+  "coax_2000MHz_tm": {
+    "s11_abs_error": 0.000264337947379175,
+    "power_error": 1.1368683772161603e-15,
+    "magnitude": 0.9999999972207458
+  },
+  "coax_2000MHz_mfem": {
+    "s11_abs_error": 0.00012717454033265172,
+    "power_error": 5.329070518200751e-15,
+    "magnitude": 0.9999999998793045
+  },
+  "coax_2450MHz_tm": {
+    "s11_abs_error": 0.00040845138729418907,
+    "power_error": 5.684341886080802e-16,
+    "magnitude": 0.9999999996516029
+  },
+  "coax_2450MHz_mfem": {
+    "s11_abs_error": 7.969564333371288e-05,
+    "power_error": 3.885780586188048e-15,
+    "magnitude": 0.9999999999894671
+  },
+  "circular_TM01_915MHz": {
+    "n": 180,
+    "frequency_hz": 915000000.0,
+    "mode": 0,
+    "cutoff_hz": 764979967.5869533,
+    "cutoff_error": 3.893327885684528e-05,
+    "s21_error": 0.00011677762921848711,
+    "reflected_amplitude": 2.2769465002649272e-05,
+    "other_power": 0.0,
+    "power_error": 2.2737367544323206e-16
+  },
+  "circular_TM01_2000MHz": {
+    "n": 180,
+    "frequency_hz": 2000000000.0,
+    "mode": 0,
+    "cutoff_hz": 764979967.5869533,
+    "cutoff_error": 3.893327885684528e-05,
+    "s21_error": 0.0002781689960799072,
+    "reflected_amplitude": 8.683300435047826e-06,
+    "other_power": 5.230965257396747e-06,
+    "power_error": 1.7053025658242404e-15
+  },
+  "circular_TM02_2450MHz": {
+    "n": 180,
+    "frequency_hz": 2450000000.0,
+    "mode": 1,
+    "cutoff_hz": 1756047622.946398,
+    "cutoff_error": 9.554085949314839e-05,
+    "s21_error": 0.0009495276945466793,
+    "reflected_amplitude": 9.664499248827008e-06,
+    "other_power": 1.6323250122241006e-05,
+    "power_error": 4.547473508864641e-15
+  },
+  "cavity_tm": {
+    "predicted_hz": 1148165969.0155637,
+    "expected_hz": 1147425278.3521001,
+    "error": 0.0006455240941940499,
+    "residual": 4.007224595857077e-10
+  },
+  "cavity_te": {
+    "predicted_hz": 2620623298.984457,
+    "expected_hz": 2617865713.051709,
+    "error": 0.0010533718055130148,
+    "residual": 5.48207579789396e-10
+  },
+  "surface_915MHz": {
+    "n_r": 4,
+    "frequency_hz": 915000000.0,
+    "h": 0.001,
+    "expected_m3": 2.0325680168361482e+17,
+    "predicted_m3": 2.0331621092757258e+17,
+    "error": 0.0002922866219761122,
+    "residual": 1.7122491087356627e-10,
+    "nodes": 35636
+  },
+  "surface_2000MHz": {
+    "n_r": 8,
+    "frequency_hz": 2000000000.0,
+    "h": 0.001,
+    "expected_m3": 6.674446855482797e+17,
+    "predicted_m3": 6.679176705014356e+17,
+    "error": 0.0007086504146294192,
+    "residual": 5.356281969835542e-11,
+    "nodes": 35636
+  },
+  "surface_2450MHz": {
+    "n_r": 10,
+    "frequency_hz": 2450000000.0,
+    "h": 0.001,
+    "expected_m3": 8.265539101268525e+17,
+    "predicted_m3": 8.272337417820508e+17,
+    "error": 0.0008224891889918595,
+    "residual": 5.431778420881963e-11,
+    "nodes": 35636
+  }
+}

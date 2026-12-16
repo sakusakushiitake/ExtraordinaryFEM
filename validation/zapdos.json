@@ -1,0 +1,98 @@
+{
+  "source": "https://github.com/shannon-lab/zapdos/tree/ee422875d102ae3c3629df3b306b1de8b9792076/tutorial/tutorial04-PressureVsTe",
+  "archive_sha256": "154f633759d635ab43536a4d8c0b9923bdc730cedfcb1bb2ea8909d8b9fe6188",
+  "input_file": "RF_Plasma_WithOut_Metastables-1Torr.i",
+  "duration_s": 2.0000000000043854e-07,
+  "time_step_s": 1e-09,
+  "time_steps": 200,
+  "nodes": 91,
+  "initial_conditions": "only t0 from regression file",
+  "calibration": false,
+  "note": "1 Torr Ar after startup, excitation and direct ionization. Transient code comparison only.",
+  "results": [
+    {
+      "method": "log_fem",
+      "errors": {
+        "rf_ne": {
+          "space_time_L2": 9.53926417384213e-11,
+          "peak_step_L2": 1.7511847103996328e-10
+        },
+        "rf_ni": {
+          "space_time_L2": 3.4531686069959337e-11,
+          "peak_step_L2": 7.173959461255377e-11
+        },
+        "rf_energy": {
+          "space_time_L2": 1.562380390707527e-10,
+          "peak_step_L2": 2.823866929003048e-10
+        },
+        "rf_phi": {
+          "space_time_L2": 5.759946909888419e-10,
+          "peak_step_L2": 2.970454980598545e-09
+        },
+        "rf_Te": {
+          "space_time_L2": 9.75701878941206e-09,
+          "peak_step_L2": 1.1890743729005806e-07
+        }
+      },
+      "peak_current_imbalance": 0.07146486444415047,
+      "seconds": 0.15505210000264924,
+      "newton_iterations": 902.0
+    },
+    {
+      "method": "conservative_fem",
+      "errors": {
+        "rf_ne": {
+          "space_time_L2": 0.00015595077162699203,
+          "peak_step_L2": 0.00030096723053726383
+        },
+        "rf_ni": {
+          "space_time_L2": 7.343455733502844e-05,
+          "peak_step_L2": 0.00011231731068426937
+        },
+        "rf_energy": {
+          "space_time_L2": 0.000318670009586779,
+          "peak_step_L2": 0.00043230657630287367
+        },
+        "rf_phi": {
+          "space_time_L2": 0.001034866906599226,
+          "peak_step_L2": 0.004215124603078506
+        },
+        "rf_Te": {
+          "space_time_L2": 0.0007946681091294962,
+          "peak_step_L2": 0.001321028557726331
+        }
+      },
+      "peak_current_imbalance": 2.1857022575093192e-12,
+      "seconds": 0.13302360000670888,
+      "newton_iterations": 819.0
+    },
+    {
+      "method": "sg",
+      "errors": {
+        "rf_ne": {
+          "space_time_L2": 0.0009212539142386999,
+          "peak_step_L2": 0.0012122443128904075
+        },
+        "rf_ni": {
+          "space_time_L2": 0.000963009707796587,
+          "peak_step_L2": 0.0014918749198985187
+        },
+        "rf_energy": {
+          "space_time_L2": 0.0009314590151970349,
+          "peak_step_L2": 0.001196864246862188
+        },
+        "rf_phi": {
+          "space_time_L2": 0.004719939456299208,
+          "peak_step_L2": 0.015116909192981049
+        },
+        "rf_Te": {
+          "space_time_L2": 0.001472327702795925,
+          "peak_step_L2": 0.0025578675815926375
+        }
+      },
+      "peak_current_imbalance": 2.427103509999966e-12,
+      "seconds": 0.10072089999448508,
+      "newton_iterations": 824.0
+    }
+  ]
+}

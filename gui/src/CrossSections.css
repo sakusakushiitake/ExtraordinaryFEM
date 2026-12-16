@@ -1,0 +1,15 @@
+.crossSections details{border-bottom:1px solid var(--border);padding-block:8px;font-size:12px}
+.crossSections summary{cursor:pointer;color:var(--accent);line-height:1.8}
+.crossSections summary svg{width:14px;height:14px;vertical-align:middle}
+.crossSections details p{margin:6px 0}
+.crossSections button.border svg{width:14px;height:14px}
+.crossSections :is(select,input){max-width:100%;min-width:0}
+.collisionUpload,.collisionUpload label{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.collisionUpload input[type=file]{width:100%;font-size:11px}
+.collisionAlert{padding:9px;line-height:1.65;color:#754604;background:#fff5df;border-radius:6px;font-size:12px;margin:10px 0;overflow-wrap:anywhere}
+.collisionAlert svg,.channelList svg{color:#b16a13;vertical-align:middle}
+.collisionAlert button{font-weight:600;padding:1px 8px}
+.crossSections .channelList b{overflow-wrap:anywhere}
+
+
+.channelChoice{display:flex;justify-content:space-between;align-items:center}.channelChoice .link:disabled{opacity:.45}

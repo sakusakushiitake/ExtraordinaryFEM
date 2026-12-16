@@ -1,0 +1,401 @@
+[
+  {
+    "chemistry": {
+      "source": "https://doi.org/10.1088/0963-0252/8/3/201",
+      "ion_model": "becker_figure",
+      "revision": "ar-fig3-r2",
+      "thresholds_ev": [
+        11.55,
+        15.76
+      ]
+    },
+    "pressure_Pa": 20,
+    "voltage_peak_V": 90.0,
+    "reference": "0b9365e4f6e038f9c378881e0cc0d71af4593361a06815d900de2b520ae5e101",
+    "convergence": {
+      "converged": true,
+      "sheath_domain_converged": null,
+      "mesh_converged": null,
+      "fluid_converged": true,
+      "hybrid_error": null,
+      "extinct": false,
+      "unpowered": false,
+      "iterations": 1800,
+      "residual": 0.009835068300102476
+    },
+    "warnings": [
+      "pic_planar"
+    ],
+    "stats": {
+      "bias_power": 2.2735292535525518,
+      "core_seconds": 2257.2940917,
+      "energy_error": -6.343200749712118e-05,
+      "ne_avg": 1026573697348484.0,
+      "particle_error": 0.0,
+      "pic_W_m2": 32.163859463725835,
+      "pic_charge_error": 1.1901663169769308e-16,
+      "pic_collision_W_m2": 29.88908032007501,
+      "pic_current_area": 0.07068583470577035,
+      "pic_current_density_peak": 10.383348530213043,
+      "pic_delta_J_m2": 3.2963461656503745e-08,
+      "pic_dz_over_debye": 0.3374461867269406,
+      "pic_electron_hits": 14597.0,
+      "pic_energy_resolution": 0.01,
+      "pic_final_electrons": 28358.0,
+      "pic_final_ions": 30576.0,
+      "pic_ion_energy_ev": 7.212022750955984,
+      "pic_ion_flux": 7.208496e+17,
+      "pic_ion_hits": 14619.0,
+      "pic_ion_majorant_dt": 0.01965201676443384,
+      "pic_losses_J_m2": 0.0005931631333765346,
+      "pic_max_courant": 0.9586819264893505,
+      "pic_max_ion_courant": 0.02992137337916194,
+      "pic_ni_max": 1861555970955721.2,
+      "pic_nu_dt": 0.03847184990742904,
+      "pic_omega_dt": 0.06561733619620554,
+      "pic_overflow": 0.0,
+      "pic_particle_steps": 155494273397.0,
+      "pic_particle_work_W_m2": 32.16719602740827,
+      "pic_period_samples": 250.0,
+      "pic_periodic": 1.0,
+      "pic_population_drift": 0.006716712761754247,
+      "pic_secondary_count": 0.0,
+      "pic_secondary_left": 0.0,
+      "pic_source_J_m2": 0.0005931584713098677,
+      "pic_source_imbalance": 0.006921354414059849,
+      "pic_wall_W_m2": 2.2840880342682244
+    },
+    "parameters": {
+      "pic_splitting": "centered",
+      "pic_ion_fit": "becker_figure",
+      "pic_cross_sections": "becker",
+      "pic_particles": 33000,
+      "pic_limit": 500000,
+      "pic_steps": 3072,
+      "pic_cells": 256,
+      "pic_cycles": 1800,
+      "pic_average": 250,
+      "pic_ion_stride": 8,
+      "pic_phases": 64,
+      "pic_blocking": false,
+      "pic_secondary_energy": 2.0,
+      "pic_tolerance": 0.03,
+      "electron_energy_bins": 20000,
+      "electron_max_ev": 200.0,
+      "random_seed": 237,
+      "ne_initial": 1200000000000000.0
+    },
+    "comparison": {
+      "PIC-ITAP": {
+        "relative_l2": 0.025582416782300277,
+        "peak_error": -0.024108083835116645,
+        "integral_error": -0.02575022426614193
+      },
+      "PIC-INP": {
+        "relative_l2": 0.04153228672236282,
+        "peak_error": -0.03302556385449984,
+        "integral_error": -0.04317928924476311
+      },
+      "Fluid-DDAn": {
+        "relative_l2": 0.3582295945917608,
+        "peak_error": 0.22241090814683884,
+        "integral_error": 0.3610000083632119
+      },
+      "Fluid-DDA53": {
+        "relative_l2": 0.66209335356403,
+        "peak_error": 0.7847390493296125,
+        "integral_error": 0.5105109498037179
+      }
+    },
+    "pic_average": {
+      "relative_l2": 0.03344108054849154,
+      "peak_error": -0.02796500577143335,
+      "integral_error": -0.03454341061820776
+    },
+    "peak_1e15": 1.8550113646579167,
+    "reference_peak_1e15": 1.9083792000000002,
+    "table_6": {
+      "pic_current_density_peak": {
+        "reference": 10.1,
+        "computed": 10.383348530213043,
+        "relative_error": 0.028054309922083576
+      },
+      "pic_ni_max": {
+        "reference": 1900000000000000.0,
+        "computed": 1861555970955721.2,
+        "relative_error": -0.020233699496988833
+      },
+      "pic_ion_flux": {
+        "reference": 7.4e+17,
+        "computed": 7.208496e+17,
+        "relative_error": -0.025878918918918914
+      }
+    }
+  },
+  {
+    "chemistry": {
+      "source": "https://doi.org/10.1088/0963-0252/8/3/201",
+      "ion_model": "becker_figure",
+      "revision": "ar-fig3-r2",
+      "thresholds_ev": [
+        11.55,
+        15.76
+      ]
+    },
+    "pressure_Pa": 40,
+    "voltage_peak_V": 70.0,
+    "reference": "95a418205e877f442f59d78c6d41dc3d1fb2502171a3f60f70d90b9238ef4fb4",
+    "convergence": {
+      "converged": true,
+      "sheath_domain_converged": null,
+      "mesh_converged": null,
+      "fluid_converged": true,
+      "hybrid_error": null,
+      "extinct": false,
+      "unpowered": false,
+      "iterations": 2600,
+      "residual": 0.007863160975820665
+    },
+    "warnings": [
+      "pic_planar"
+    ],
+    "stats": {
+      "bias_power": 3.0472288967559065,
+      "core_seconds": 6320.9954239,
+      "energy_error": -4.679006875492607e-05,
+      "ne_avg": 1358088618430389.8,
+      "particle_error": 0.0,
+      "pic_W_m2": 43.10947036899247,
+      "pic_charge_error": 1.8496027847066867e-17,
+      "pic_collision_W_m2": 41.80875786035036,
+      "pic_current_area": 0.07068583470577035,
+      "pic_current_density_peak": 10.309359186923121,
+      "pic_delta_J_m2": -1.5970690774713144e-07,
+      "pic_dz_over_debye": 0.33046480657620314,
+      "pic_electron_hits": 13853.0,
+      "pic_energy_resolution": 0.01,
+      "pic_final_electrons": 37276.0,
+      "pic_final_ions": 39596.0,
+      "pic_ion_energy_ev": 3.8095842974048506,
+      "pic_ion_flux": 6.810078545454546e+17,
+      "pic_ion_hits": 13811.0,
+      "pic_ion_majorant_dt": 0.025840179481038877,
+      "pic_losses_J_m2": 0.0007951431360631334,
+      "pic_max_courant": 0.6610710076605721,
+      "pic_max_ion_courant": 0.019298515495596316,
+      "pic_ni_max": 2088958734842345.2,
+      "pic_nu_dt": 0.05770777486114356,
+      "pic_omega_dt": 0.052426663155851795,
+      "pic_overflow": 0.0,
+      "pic_particle_steps": 388157361077.0,
+      "pic_particle_work_W_m2": 43.11415211640464,
+      "pic_period_samples": 250.0,
+      "pic_periodic": 1.0,
+      "pic_population_drift": 0.00032820823550203234,
+      "pic_secondary_count": 0.0,
+      "pic_secondary_left": 0.0,
+      "pic_source_J_m2": 0.0007949462243533799,
+      "pic_source_imbalance": -0.000470400926327978,
+      "pic_wall_W_m2": 1.3198058397140016
+    },
+    "parameters": {
+      "pic_splitting": "centered",
+      "pic_ion_fit": "becker_figure",
+      "pic_cross_sections": "becker",
+      "pic_particles": 33000,
+      "pic_limit": 500000,
+      "pic_steps": 4096,
+      "pic_cells": 256,
+      "pic_cycles": 2600,
+      "pic_average": 250,
+      "pic_ion_stride": 8,
+      "pic_phases": 64,
+      "pic_blocking": false,
+      "pic_secondary_energy": 2.0,
+      "pic_tolerance": 0.03,
+      "electron_energy_bins": 20000,
+      "electron_max_ev": 200.0,
+      "random_seed": 237,
+      "ne_initial": 1200000000000000.0
+    },
+    "comparison": {
+      "PIC-ITAP": {
+        "relative_l2": 0.037890488521940976,
+        "peak_error": -0.03737691875325333,
+        "integral_error": -0.036630475120893236
+      },
+      "PIC-INP": {
+        "relative_l2": 0.05057766642621006,
+        "peak_error": -0.04699391000117714,
+        "integral_error": -0.05129872810937797
+      },
+      "Fluid-DDAn": {
+        "relative_l2": 0.3534581800993664,
+        "peak_error": 0.05872360183792846,
+        "integral_error": 0.3506150666043373
+      },
+      "Fluid-DDA53": {
+        "relative_l2": 0.5205343601577082,
+        "peak_error": 0.5426778742106402,
+        "integral_error": 0.4445040361840531
+      }
+    },
+    "pic_average": {
+      "relative_l2": 0.04414022632326224,
+      "peak_error": -0.042209554362670376,
+      "integral_error": -0.044020864606573507
+    },
+    "peak_1e15": 2.0794062059382186,
+    "reference_peak_1e15": 2.17104505,
+    "table_6": {
+      "pic_current_density_peak": {
+        "reference": 10.1,
+        "computed": 10.309359186923121,
+        "relative_error": 0.020728632368625988
+      },
+      "pic_ni_max": {
+        "reference": 2160000000000000.0,
+        "computed": 2088958734842345.2,
+        "relative_error": -0.03288947461002534
+      },
+      "pic_ion_flux": {
+        "reference": 6.9e+17,
+        "computed": 6.810078545454546e+17,
+        "relative_error": -0.013032094861660015
+      }
+    }
+  },
+  {
+    "chemistry": {
+      "source": "https://doi.org/10.1088/0963-0252/8/3/201",
+      "ion_model": "becker_figure",
+      "revision": "ar-fig3-r2",
+      "thresholds_ev": [
+        11.55,
+        15.76
+      ]
+    },
+    "pressure_Pa": 80,
+    "voltage_peak_V": 60.0,
+    "reference": "78256a54aa040c4d3f658dd042aa588363723f91136f9ad5f1ce18f1ee7b643c",
+    "convergence": {
+      "converged": true,
+      "sheath_domain_converged": null,
+      "mesh_converged": null,
+      "fluid_converged": true,
+      "hybrid_error": null,
+      "extinct": false,
+      "unpowered": false,
+      "iterations": 4000,
+      "residual": 0.007812418137814819
+    },
+    "warnings": [
+      "pic_planar"
+    ],
+    "stats": {
+      "bias_power": 5.180498564324774,
+      "core_seconds": 20507.9365084,
+      "energy_error": -4.6779070391343715e-05,
+      "ne_avg": 1833999115909085.8,
+      "particle_error": 0.0,
+      "pic_W_m2": 73.28906259491154,
+      "pic_charge_error": 1.515888573978871e-15,
+      "pic_collision_W_m2": 72.39916228941158,
+      "pic_current_area": 0.07068583470577035,
+      "pic_current_density_peak": 10.954485013113432,
+      "pic_delta_J_m2": -2.81501664230054e-07,
+      "pic_dz_over_debye": 0.35057273430804137,
+      "pic_electron_hits": 13668.0,
+      "pic_energy_resolution": 0.01,
+      "pic_final_electrons": 50352.0,
+      "pic_final_ions": 52993.0,
+      "pic_ion_energy_ev": 2.0859080250975177,
+      "pic_ion_flux": 6.981674181818182e+17,
+      "pic_ion_hits": 14159.0,
+      "pic_ion_majorant_dt": 0.04352469432480525,
+      "pic_losses_J_m2": 0.001351702138074143,
+      "pic_max_courant": 0.64051390471784,
+      "pic_max_ion_courant": 0.015488083915571863,
+      "pic_ni_max": 2484954949428892.0,
+      "pic_nu_dt": 0.11541554972228713,
+      "pic_omega_dt": 0.05644250033213758,
+      "pic_overflow": 0.0,
+      "pic_particle_steps": 801641607432.0,
+      "pic_particle_work_W_m2": 73.28928016649235,
+      "pic_period_samples": 250.0,
+      "pic_periodic": 1.0,
+      "pic_population_drift": 0.004433673373536982,
+      "pic_secondary_count": 0.0,
+      "pic_secondary_left": 0.0,
+      "pic_source_J_m2": 0.0013513574050404479,
+      "pic_source_imbalance": -0.00835634870051696,
+      "pic_wall_W_m2": 0.9171616797299498
+    },
+    "parameters": {
+      "pic_splitting": "centered",
+      "pic_ion_fit": "becker_figure",
+      "pic_cross_sections": "becker",
+      "pic_particles": 33000,
+      "pic_limit": 500000,
+      "pic_steps": 4096,
+      "pic_cells": 256,
+      "pic_cycles": 4000,
+      "pic_average": 250,
+      "pic_ion_stride": 8,
+      "pic_phases": 64,
+      "pic_blocking": false,
+      "pic_secondary_energy": 2.0,
+      "pic_tolerance": 0.03,
+      "electron_energy_bins": 20000,
+      "electron_max_ev": 200.0,
+      "random_seed": 237,
+      "ne_initial": 1200000000000000.0
+    },
+    "comparison": {
+      "PIC-ITAP": {
+        "relative_l2": 0.04807020909771849,
+        "peak_error": -0.0408030364800146,
+        "integral_error": -0.04734722367755462
+      },
+      "PIC-INP": {
+        "relative_l2": 0.05776971305309943,
+        "peak_error": -0.047189017451888304,
+        "integral_error": -0.05837620267758015
+      },
+      "Fluid-DDAn": {
+        "relative_l2": 0.28258609375297694,
+        "peak_error": 0.09485124935424083,
+        "integral_error": 0.27632544539558346
+      },
+      "Fluid-DDA53": {
+        "relative_l2": 0.40402295912534164,
+        "peak_error": 0.35558279162192963,
+        "integral_error": 0.3671687762470417
+      }
+    },
+    "pic_average": {
+      "relative_l2": 0.05285744113832552,
+      "peak_error": -0.04391369183982241,
+      "integral_error": -0.05289381999329723
+    },
+    "peak_1e15": 2.480622431222393,
+    "reference_peak_1e15": 2.5945590999999997,
+    "table_6": {
+      "pic_current_density_peak": {
+        "reference": 10.9,
+        "computed": 10.954485013113432,
+        "relative_error": 0.004998625056278128
+      },
+      "pic_ni_max": {
+        "reference": 2590000000000000.0,
+        "computed": 2484954949428892.0,
+        "relative_error": -0.04055793458343937
+      },
+      "pic_ion_flux": {
+        "reference": 7.1e+17,
+        "computed": 6.981674181818182e+17,
+        "relative_error": -0.01666560819462215
+      }
+    }
+  }
+]

@@ -1,0 +1,120 @@
+{
+  "template": "kang_2011",
+  "probe_m": [
+    0.0,
+    0.025
+  ],
+  "parameters": {},
+  "all": {
+    "conditions": 31,
+    "converged": 30,
+    "Te_eV": {
+      "n": 28,
+      "median_relative_absolute": 0.1960721911457225,
+      "maximum_relative_absolute": 1.5916601354686226,
+      "within_3pct": 1
+    },
+    "ne_m3": {
+      "n": 28,
+      "median_relative_absolute": 0.5288022165841563,
+      "maximum_relative_absolute": 0.8531607689048346,
+      "within_3pct": 0
+    },
+    "N_m3": {
+      "n": 24,
+      "median_relative_absolute": 0.5475107907625658,
+      "maximum_relative_absolute": 1.51278432263836,
+      "within_3pct": 3
+    },
+    "N_over_N2": {
+      "n": 24,
+      "median_relative_absolute": 0.5588497069391156,
+      "maximum_relative_absolute": 2.6215890039141643,
+      "within_3pct": 1
+    }
+  },
+  "20 mTorr": {
+    "conditions": 11,
+    "converged": 11,
+    "Te_eV": {
+      "n": 10,
+      "median_relative_absolute": 0.1154818565214979,
+      "maximum_relative_absolute": 0.20608821105054664,
+      "within_3pct": 0
+    },
+    "ne_m3": {
+      "n": 10,
+      "median_relative_absolute": 0.3933224219451939,
+      "maximum_relative_absolute": 0.5390154024055704,
+      "within_3pct": 0
+    },
+    "N_m3": {
+      "n": 9,
+      "median_relative_absolute": 0.43808993701644017,
+      "maximum_relative_absolute": 1.51278432263836,
+      "within_3pct": 1
+    },
+    "N_over_N2": {
+      "n": 9,
+      "median_relative_absolute": 1.0916482131093481,
+      "maximum_relative_absolute": 2.6215890039141643,
+      "within_3pct": 0
+    }
+  },
+  "50 mTorr": {
+    "conditions": 10,
+    "converged": 9,
+    "Te_eV": {
+      "n": 9,
+      "median_relative_absolute": 0.39152175370412445,
+      "maximum_relative_absolute": 0.6117493500588991,
+      "within_3pct": 1
+    },
+    "ne_m3": {
+      "n": 9,
+      "median_relative_absolute": 0.597279878349714,
+      "maximum_relative_absolute": 0.6071300223977064,
+      "within_3pct": 0
+    },
+    "N_m3": {
+      "n": 7,
+      "median_relative_absolute": 0.32356002747766777,
+      "maximum_relative_absolute": 0.806782818164141,
+      "within_3pct": 1
+    },
+    "N_over_N2": {
+      "n": 7,
+      "median_relative_absolute": 0.48118010401095723,
+      "maximum_relative_absolute": 0.8383168679248474,
+      "within_3pct": 0
+    }
+  },
+  "200 mTorr": {
+    "conditions": 10,
+    "converged": 10,
+    "Te_eV": {
+      "n": 9,
+      "median_relative_absolute": 0.6694527294411106,
+      "maximum_relative_absolute": 1.5916601354686226,
+      "within_3pct": 0
+    },
+    "ne_m3": {
+      "n": 9,
+      "median_relative_absolute": 0.6698079693915111,
+      "maximum_relative_absolute": 0.8531607689048346,
+      "within_3pct": 0
+    },
+    "N_m3": {
+      "n": 8,
+      "median_relative_absolute": 0.6028142394791052,
+      "maximum_relative_absolute": 0.8001400382451331,
+      "within_3pct": 1
+    },
+    "N_over_N2": {
+      "n": 8,
+      "median_relative_absolute": 0.4261733359880093,
+      "maximum_relative_absolute": 0.7240310793926916,
+      "within_3pct": 1
+    }
+  }
+}

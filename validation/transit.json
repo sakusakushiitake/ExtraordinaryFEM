@@ -1,0 +1,96 @@
+{
+  "source": "https://www.jspf.or.jp/Journal/PDF_JSPF/jspf2004_02/8002SPall.pdf#page=13",
+  "equations": [
+    6,
+    7,
+    8
+  ],
+  "normalization": "velocity divided by e E0 tau / m_e at zero phase",
+  "rows": [
+    {
+      "omega_tau": 0.02,
+      "lower_density_integral": 6.158769902237923,
+      "higher_density_integral": 1.3322676295501878e-15,
+      "exact_lower_density": 6.158769902237928,
+      "error": 5.329070518200751e-15
+    },
+    {
+      "omega_tau": 0.05,
+      "lower_density_integral": 5.976750743779772,
+      "higher_density_integral": -3.552713678800501e-15,
+      "exact_lower_density": 5.97675074377978,
+      "error": 7.993605777301127e-15
+    },
+    {
+      "omega_tau": 0.1,
+      "lower_density_integral": 5.685261170389856,
+      "higher_density_integral": 2.6645352591003757e-15,
+      "exact_lower_density": 5.685261170389854,
+      "error": 2.6645352591003757e-15
+    },
+    {
+      "omega_tau": 0.25,
+      "lower_density_integral": 4.893349637414204,
+      "higher_density_integral": 2.220446049250313e-15,
+      "exact_lower_density": 4.893349637414207,
+      "error": 3.552713678800501e-15
+    },
+    {
+      "omega_tau": 0.5,
+      "lower_density_integral": 3.8109445294603574,
+      "higher_density_integral": 1.5543122344752192e-15,
+      "exact_lower_density": 3.8109445294603597,
+      "error": 2.220446049250313e-15
+    },
+    {
+      "omega_tau": 1.0,
+      "lower_density_integral": 2.3114546995818435,
+      "higher_density_integral": 2.220446049250313e-15,
+      "exact_lower_density": 2.3114546995818435,
+      "error": 2.220446049250313e-15
+    },
+    {
+      "omega_tau": 2.0,
+      "lower_density_integral": 0.85033666317527,
+      "higher_density_integral": -2.4980018054066022e-15,
+      "exact_lower_density": 0.8503366631752727,
+      "error": 2.6645352591003757e-15
+    },
+    {
+      "omega_tau": 3.0,
+      "lower_density_integral": 0.3128213764565089,
+      "higher_density_integral": -3.552713678800501e-15,
+      "exact_lower_density": 0.31282137645650826,
+      "error": 3.552713678800501e-15
+    },
+    {
+      "omega_tau": 5.0,
+      "lower_density_integral": 0.04233576958521218,
+      "higher_density_integral": 2.9698465908722937e-15,
+      "exact_lower_density": 0.04233576958520859,
+      "error": 3.587408148320037e-15
+    },
+    {
+      "omega_tau": 8.0,
+      "lower_density_integral": 0.002107773854747315,
+      "higher_density_integral": 6.173447170132462e-16,
+      "exact_lower_density": 0.0021077738547449153,
+      "error": 2.3995562481449184e-15
+    },
+    {
+      "omega_tau": 10.0,
+      "lower_density_integral": 0.00028525617162025914,
+      "higher_density_integral": -1.1020101931685788e-15,
+      "exact_lower_density": 0.00028525617163063,
+      "error": 1.0370881670801468e-14
+    },
+    {
+      "omega_tau": 15.0,
+      "lower_density_integral": 1.922040963761659e-06,
+      "higher_density_integral": -2.9774014894870917e-15,
+      "exact_lower_density": 1.9220409656092126e-06,
+      "error": 2.9774014894870917e-15
+    }
+  ],
+  "max_absolute_error": 1.0370881670801468e-14
+}

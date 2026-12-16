@@ -1,0 +1,632 @@
+"""Strict, versioned project schema. Bare values use SI, apart from explicitly named units."""
+from __future__ import annotations
+from typing import Annotated, Literal
+from .network import Mechanism
+from .chemistry import KEY_PATTERN
+import math
+import re
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Positive = Annotated[float, Field(gt=0)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Nonnegative = Annotated[float, Field(ge=0)]
+Pair = tuple[float, float]
+BoundaryName = Literal["axis", "wafer", "ground", "inlet", "exhaust", "interface", "inner", "outer", "insulator", "terminal", "floating"]
+BOUNDARIES = ("", "axis", "wafer", "ground", "inlet", "exhaust", "interface", "inner", "outer", "insulator", "terminal", "floating")
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
+
+class Material(Strict):
+    name: str = Field(min_length=1, max_length=60)
+    epsilon_r: Positive = 1.
+    loss_tangent: Nonnegative = 0.
+    conductivity: Nonnegative = 0.
+    mu_r: Positive = 1.
+    source: float = 0.   # azimuthal current density or electrostatic space charge
+
+    def numeric(self):
+        return [self.epsilon_r, self.loss_tangent, self.conductivity, self.mu_r, self.source]
+
+class Region(Strict):
+    name: str = Field(min_length=1, max_length=60)
+    material: int = Field(ge=-1, le=255, description="-1 subtracts a PEC obstacle, 0 is gas")
+    points: list[Pair] = Field(min_length=3, max_length=4096)
+    operation: Literal["paint","subtract","intersect","union"]="paint"
+
+class Boundary(Strict):
+    kind: BoundaryName
+    start: Pair
+    end: Pair
+
+class Shape(Strict):
+    template: Literal["swp_300mm","icp_300mm","ccp_300mm","parallel_plate","coax","circular","custom"]="swp_300mm"
+    radius: Positive = .235
+    wafer_radius: Positive = .15
+    powered_ring_width: Nonnegative=0.
+    gap: Positive = .13
+    window: Positive = .02
+    slot_radii: Pair = (.062,.163)
+    slot_width: Positive = .012
+    coil_width: Positive = .008
+    coil_height: Positive = .008
+    coil_standoff: Positive = .005
+    shield_height: Positive = .085
+    rings: list[Positive] = Field(default_factory=list,max_length=64)
+    feed_layout: Literal["split","coaxial"] = "split"
+    inner_cavity_height: Positive = .010
+    separator: Positive = .002
+    window_standoff: Nonnegative = 0.
+    stage_height: Nonnegative = 0.
+    sheath_height: Nonnegative = 0.
+    sheath_material: int = Field(default=2,ge=1,le=255)
+    plate: Positive = .003
+    cavity_height: Positive = .019
+    feed_length: Positive = .04
+    feed_width: Positive = .01
+    outer_feed_width: float = Field(default=0.,ge=0.,description='Outer TEM aperture width in metres, zero follows feed_width')
+    feed_radii: Pair = (.015,.126)
+    divider: Positive = .11
+    guard: Positive = .006
+    outlet_width: Positive = .032
+    inlet_height: Positive = .009
+    regions: list[Region] = Field(default_factory=list,max_length=128)
+    boundaries: list[Boundary] = Field(default_factory=list,max_length=512)
+
+    @property
+    def powered_radius(self):return self.wafer_radius+self.powered_ring_width
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.powered_ring_width and self.template not in ("swp_300mm","icp_300mm","ccp_300mm"):
+            raise ValueError("The powered ring requires a plasma chamber template")
+        if self.template in ("swp_300mm","icp_300mm","ccp_300mm"):
+            if self.powered_radius+self.guard+self.outlet_width >= self.radius or self.inlet_height>=self.gap:
+                raise ValueError("Leave room for the guard ring, inlet and exhaust")
+        if self.template=="swp_300mm":
+            rings=self.rings or list(self.slot_radii)
+            w=self.slot_width
+            if not (w/2 < min(rings) < self.divider < max(rings) < self.radius-w/2):
+                raise ValueError("Place at least one slot in each cavity")
+            if any(b-a<=w for a,b in zip(rings,rings[1:])) or any(abs(x-self.divider)<=(w+self.separator)/2 for x in rings):
+                raise ValueError("Slots must be ordered, distinct and clear of the separator")
+            lo,hi=self.feed_radii
+            w=self.feed_width
+            wo=self.outer_feed_width or w
+            if not (0<lo-w/2<lo+w/2<self.divider-self.separator/2 and lo+w/2<hi-wo/2<hi+wo/2<self.radius):
+                raise ValueError("Annular feed apertures must fit inside the enclosure")
+            if self.feed_layout=="coaxial":
+                if hi+wo/2>=self.divider-self.separator/2 or self.inner_cavity_height+self.separator>=self.cavity_height:
+                    raise ValueError("Invalid nested coaxial feeds or vertical divider")
+            elif hi-wo/2<=self.divider+self.separator/2:
+                raise ValueError("Separate feeds must lie above their respective cavities")
+        if self.template=="icp_300mm":
+            turns=self.rings or self.slot_radii
+            if (self.coil_width>=2*min(turns) or max(turns)+self.coil_width/2>=self.radius or
+                any(b-a<=self.coil_width for a,b in zip(turns,turns[1:])) or
+                self.coil_standoff+self.coil_height>=self.shield_height):
+                raise ValueError("Nonoverlapping coil turns must fit between the window and shield")
+        if self.template=="coax" and self.feed_radii[0]<=0:
+            raise ValueError("Inner conductor radius must be positive")
+        if self.template=="custom" and not self.regions:
+            raise ValueError("Custom geometry requires a closed region")
+        return self
+
+class MeshControl(Strict):
+    generator: Literal["auto","gmsh","mapped"] = "auto"
+    size: float = Field(default=.006, ge=1e-6, le=.5)
+    wafer_spacing: float = Field(default=0.,ge=0.,le=.1)
+    interface_spacing: float = Field(default=0.,ge=0.,le=.1)
+    wall_factor: float = Field(default=.45,ge=.03,le=1.)
+    max_nodes: int = Field(default=120000,ge=100,le=500000)
+    refine: list[tuple[float,float,Positive,Positive]] = Field(default_factory=list,max_length=500)
+    radial_bands: list[tuple[Nonnegative,Nonnegative,Positive]] = Field(default_factory=list,max_length=128)
+    axial_bands: list[tuple[float,Nonnegative,Positive]] = Field(default_factory=list,max_length=128)
+    @model_validator(mode="after")
+    def size_limits(self):
+        for spacing in [self.wafer_spacing,self.interface_spacing,*[p[-1] for p in self.refine+self.radial_bands+self.axial_bands]]:
+            if 0<spacing<1e-6:raise ValueError("Requested mesh spacing below 1 µm")
+        if self.generator=="gmsh" and (self.radial_bands or self.axial_bands):
+            raise ValueError("Directional refinement bands require the mapped generator")
+        return self
+
+class Controls(Strict):
+    mode: Literal["swp","microwave","edge","icp","ccp","dc_glow","pic","rf_fluid","magnetic","electrostatic","conduction","cavity_tm","cavity_te","surface_mode"]="swp"
+    microwave_frequency: float = Field(default=915e6,gt=0,le=1e11)
+    microwave_power: Nonnegative = 500
+    microwave_reference: Literal["incident","net","absorbed"]="incident"
+    inner_power_fraction: Fraction = .5
+    coherent: bool = False
+    port_model: Literal["tem","modal"]="modal"
+    inner_mode: int = Field(default=0,ge=0,le=511)
+    outer_mode: int = Field(default=0,ge=0,le=511)
+    matching: Literal["off","automatic","fixed"]="automatic"
+    matching_limit: float = Field(default=.995,ge=0,lt=1)
+    matching_inner: Pair=(0.,0.)
+    matching_outer: Pair=(0.,0.)
+    rf_bulk_model: Literal["distributed","lumped"]="distributed"
+    rf_field_tolerance: float=Field(default=0.,ge=0.,le=.1)
+    sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
+    sheath_domain: Literal["fixed","mean","maximum"]="fixed"
+    sheath_iterations:int=Field(default=10,ge=2,le=40)
+    sheath_tolerance:float=Field(default=.01,gt=0,le=.2)
+    sheath_cells:int=Field(default=128,ge=32,le=1024)
+    ion_transport: Literal["drift_diffusion","momentum"]="drift_diffusion"
+    momentum_relaxation: float=Field(default=.45,gt=0,le=1)
+    ion_cx_cross_section: Positive=5e-19
+    rf_cells: int = Field(default=90,ge=16,le=2048)
+    rf_electron_model: Literal["project","ddan","dda53"]="project"
+    rf_wall: Literal["thermal","drift_thermal"]="thermal"
+    rf_drag: Literal["constant","frost"]="constant"
+    rf_current_density: Positive=10.1
+    rf_background_pairs: Nonnegative=0.
+    rf_background_energy: Positive=3.88
+    rf_closure_density: Nonnegative=0.
+    rf_closure_energy: Positive=3.88
+    rf_energy_floor: Nonnegative=0.
+    rf_absolute_tolerance: Nonnegative=0.
+    rf_step_refinement: int = Field(default=0,ge=0,le=12)
+    rf_max_newton: int = Field(default=35,ge=2,le=300)
+    rf_seed: Literal["peaked","uniform"]="peaked"
+    rf_stretch: float = Field(default=.75,ge=0,le=.98)
+    rf_discretization: Literal["sg","fem"]="sg"
+    rf_order: Literal[1,2]=2
+    rf_blocking: bool=True
+    rf_ground_emission: float|None=Field(default=None,ge=0,le=.8)
+    rf_secondary_energy: Nonnegative=1.
+    rf_ion_mobility: Positive=.144409938
+    rf_ion_diffusion: Positive=.006428571
+    pic_splitting: Literal["centered","end"]="centered"
+    pic_ion_fit: Literal["becker_figure","phelps_1994"]="becker_figure"
+    pic_cross_sections: Literal["becker","project"]="becker"
+    pic_particles: int = Field(default=20000,ge=100,le=10000000)
+    pic_limit: int = Field(default=500000,ge=1000,le=10000000)
+    pic_steps: int = Field(default=1024,ge=64,le=65536)
+    pic_cells: int = Field(default=128,ge=16,le=4096)
+    pic_cycles: int = Field(default=1000,ge=2,le=50000)
+    pic_average: int = Field(default=100,ge=2,le=50000)
+    pic_ion_stride: int = Field(default=16,ge=1,le=128)
+    pic_phases: int = Field(default=64,ge=4,le=512)
+    pic_blocking: bool = False
+    pic_secondary_energy: Nonnegative=2.
+    pic_tolerance: float=Field(default=.03,gt=0,le=.2)
+    hybrid_iterations: int = Field(default=0,ge=0,le=40)
+    hybrid_weight: float = Field(default=.35,gt=0,le=1)
+    hybrid_damping: float = Field(default=.55,gt=0,le=1)
+    hybrid_limit: float = Field(default=3.,ge=1.,le=20)
+    hybrid_tolerance: float = Field(default=.03,gt=0,le=.5)
+    electron_field: Literal["continuous","cell","edge"]="cell"
+    electron_samples: int = Field(default=0,ge=0,le=2000000)
+    electron_wave_refinements: int=Field(default=0,ge=0,le=8)
+    electron_time: float = Field(default=2.e-7,gt=0,le=.001)
+    electron_max_dt: float = Field(default=2.e-10,gt=0,le=1.e-7)
+    electron_steps_per_cycle: int = Field(default=24,ge=8,le=512)
+    electron_energy_bins: int = Field(default=4800,ge=100,le=50000)
+    electron_max_ev: float = Field(default=240.,ge=30,le=4000)
+    electron_burn_fraction: float = Field(default=.2,ge=0,le=.9)
+    electron_smoothing: float = Field(default=.008,ge=0,le=.3)
+    electron_branch_limit: int = Field(default=32,ge=1,le=512)
+    ion_samples: int = Field(default=0,ge=0,le=500000)
+    random_seed: int = Field(default=237,ge=0,le=4294967295)
+    ion_phase_steps: int = Field(default=48,ge=8,le=1024)
+    ion_max_steps: int = Field(default=50000,ge=80,le=1000000)
+    ion_elastic_cross_section: Nonnegative = 1.e-19
+    ion_collisions: Literal["phelps","constant","off"]="phelps"
+    stochastic_factor: float = Field(default=.5,ge=0,le=2.)
+    anderson: int = Field(default=6,ge=0,le=16)
+    rf_harmonics: int = Field(default=1,ge=1,le=32)
+    rf_series_resistance: Nonnegative = 0.
+    rf_series_inductance: Nonnegative = 0.
+    rf_samples: int = Field(default=128,ge=32,le=8192)
+    phase_deg: float = 0.
+    wall_conductivity: Nonnegative = 3.5e7
+    bias_frequency: Positive = 13.56e6
+    bias_mode: Literal["power","voltage","off","current"]="power"
+    bias_power: Nonnegative = 50.
+    bias_voltage: Nonnegative = 100.
+    blocking_capacitance: Positive = 1e-8
+    voltage: float = 100.
+    dc_model: Literal["local_field","bulk"] = "local_field"
+    dc_transport_floor_td: float = Field(default=0.,ge=0.,le=500.)
+    dc_ionization: Literal["swarm","townsend"] = "swarm"
+    ballast_resistance: Nonnegative = 1000.
+    dielectric_charging: bool = True
+    contact_resistivity: Nonnegative = 0.
+    float_charge: float = 0.
+    magnetic_frequency: Nonnegative = 0.
+    pressure: Positive = 10.
+    flow_sccm: Nonnegative = 100.
+    gas: dict[Literal["Ar","N2"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
+    rate_model: Literal["inlet","local"]="inlet"
+    rate_tg_grid: list[Annotated[float,Field(ge=100,le=6000)]]=Field(default_factory=list,max_length=10)
+    rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
+    rate_dissociation_grid: list[Fraction]=Field(default_factory=list,max_length=10)
+    vibration_model: Literal["off","transport"]="off"
+    vibration_grid: list[Annotated[float,Field(ge=40,le=100000)]]=Field(default_factory=list,max_length=24)
+    vibration_wafer: Fraction=.01
+    vibration_wall: Fraction=.01
+    vibration_window: Fraction=.0011
+    vibration_charge_transfer: Literal["constant","level"]="level"
+    vt_atoms: float=Field(default=1.,ge=0,le=1e6)
+    vt_molecules: float=Field(default=1.,ge=0,le=1e6)
+    gas_model: Literal["reservoir","mixture"]="reservoir"
+    binary_diffusion: float = Field(default=2.e-5,gt=0,le=.1,description="Ar/N2 interdiffusion in m2/s at 300 K and 101325 Pa")
+    gas_temperature: float = Field(default=300,ge=100,le=5000)
+    wall_temperature: float = Field(default=350,ge=100,le=5000)
+    wall_n_recombination: Fraction = .05
+    secondary_emission: float = Field(default=.03,ge=0,le=.8)
+    edge_exclusion: Nonnegative = .003
+    ne_initial: Nonnegative = 1e17
+    te_initial: float = Field(default=3.,ge=.1,le=50)
+    collision_frequency: Nonnegative = 0.
+    transport_model: Literal["ambipolar","poisson"] = "poisson"
+    electron_transport: Literal["einstein","eedf"] = "einstein"
+    charge_solver: Literal["krylov","direct","mixed"]="krylov"
+    charge_iterations: int = Field(default=5,ge=1,le=30)
+    conductivity_model: Literal["eedf","drude"] = "eedf"
+    subcell: bool = True
+    tm_basis: Literal["auto","tem","radial"]="auto"
+    wave_refinements: int = Field(default=0,ge=0,le=8,description="Nested electromagnetic meshes per stationary plasma solve")
+    wave_fraction: float = Field(default=.7,gt=0,le=1.,description="Fraction of the wave marking indicator to refine at each level")
+    pressure_solver: Literal["direct","schur"]="schur"
+    pressure_poles: Literal[0,4,6,8,10] = Field(default=0,description="Passive approximation to the Maxwellian longitudinal response. Requires wave_pressure=3.")
+    wave_pressure: float = Field(default=0.,ge=0.,le=3.,description="Longitudinal electron pressure factor. 0 local, 1 isothermal, 3 one-dimensional adiabatic")
+    nonlocal_broadening: float = Field(default=0.,ge=0,le=1.)
+    energy_cells: int = Field(default=1200,ge=600,le=6000)
+    coulomb: Literal["off","ee","ee_ei"]="off"
+    eedf: Literal["maxwellian","two_term"]="two_term"
+    gas_heat: bool = True
+    max_iterations: int = Field(default=360,ge=1,le=3000)
+    tolerance: float = Field(default=1e-3, ge=1e-10, le=.1)
+    relaxation: float = Field(default=.16,ge=.005,le=1)
+    linear_solver: Literal["direct","amg"]="direct"
+
+    @model_validator(mode="after")
+    def composition(self):
+        if self.pressure_poles and self.wave_pressure!=3.:
+            raise ValueError("Use wave_pressure=3 for the kinetic pressure closure")
+        if self.wave_refinements and self.mode not in ("swp","microwave"):
+            raise ValueError("Separate electromagnetic meshes require SWP or microwave mode")
+        if self.wave_pressure and self.mode not in ("swp","microwave"):
+            raise ValueError("Longitudinal pressure is defined only for SWP and TM waves")
+        if self.microwave_reference!="incident" and self.mode not in ("microwave","swp"):
+            raise ValueError("Net or plasma microwave power requires the axisymmetric TM solver")
+        if self.rf_samples<4*self.rf_harmonics:
+            raise ValueError("At least four phase samples per highest RF harmonic required")
+        if self.ion_transport=="momentum" and (self.transport_model!="poisson" or self.mode not in ("swp","icp","ccp","rf_fluid")):
+            raise ValueError("Ion momentum requires coupled Poisson transport")
+        if self.vibration_model=="transport":
+            if self.mode not in ("swp","icp","ccp") or self.gas.get("N2",0.)<=0:
+                raise ValueError("N2 vibration transport requires N2 in a SWP, ICP or CCP discharge")
+            if self.hybrid_iterations:
+                raise ValueError("Electron MCC feedback currently uses v=0 targets. Disable feedback for vibrational transport.")
+            if len(self.vibration_grid)==1:raise ValueError("Need at least two vibrational temperatures")
+        if (self.rate_model=="local" or self.gas_model=="mixture") and self.mode not in ("swp","icp","ccp"):
+            raise ValueError("Local gas tables and element transport require a SWP, ICP or CCP discharge")
+        for grid in (self.vibration_grid,self.rate_tg_grid,self.rate_fraction_grid,self.rate_dissociation_grid):
+            if any(a>=b for a,b in zip(grid,grid[1:])):raise ValueError("Rate grids must be strictly increasing")
+        if self.coulomb!="off" and (self.eedf!="two_term" or self.mode not in ("swp","icp","ccp")):
+            raise ValueError("Coulomb collisions require a two-term SWP, ICP or CCP model")
+        if max(math.hypot(*self.matching_inner),math.hypot(*self.matching_outer))>=1:
+            raise ValueError("Matching network must be passive")
+        if abs(sum(self.gas.values())-1)>1e-9:
+            raise ValueError("Ar and N2 mole fractions must sum to 1")
+        if self.mode in ("swp","icp","ccp","dc_glow") and self.ne_initial==0:
+            raise ValueError("A positive electron seed is required for a discharge")
+        if self.bias_mode=="current" and self.mode!="rf_fluid":
+            raise ValueError("Current density control requires rf_fluid")
+        if self.mode=="rf_fluid":
+            if self.rf_electron_model=="project" and self.rf_closure_density:
+                raise ValueError("Tail continuation requires a pressure-moment transport model")
+            if self.rf_discretization!="sg" and self.rf_energy_floor:
+                raise ValueError("Mean energy regularization requires finite volumes")
+            if self.rf_electron_model!="project" and self.gas_temperature!=300.:
+                raise ValueError("Becker electron tables require 300 K Ar")
+            if self.rf_discretization!="sg" and (self.rf_electron_model!="project" or self.ion_transport=="momentum"):
+                raise ValueError("Becker coefficients and ion inertia require finite volumes")
+            if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
+                raise ValueError("Planar RF fluid requires pure argon and a positive seed")
+            if self.bias_mode=="off" or self.bias_voltage<=0 or (self.bias_mode=="power" and self.bias_power<=0):
+                raise ValueError("RF fluid needs a positive RF voltage or power with a voltage estimate")
+            if self.rf_samples*(self.rf_cells+1)>2200000:
+                raise ValueError("Too many space-time samples")
+            if self.rf_series_inductance or self.rf_series_resistance:
+                raise ValueError("The planar RF solver supports a series capacitor only")
+        if self.mode=="pic":
+            if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
+                raise ValueError("Planar PIC requires pure argon and a positive seed")
+            if self.bias_mode!="voltage":
+                raise ValueError("PIC requires voltage drive")
+            if self.pic_particles>self.pic_limit or self.pic_average>self.pic_cycles:
+                raise ValueError("Check PIC particle and sampling limits")
+            if self.pic_steps%self.pic_ion_stride or self.pic_steps%self.pic_phases:
+                raise ValueError("PIC steps must be multiples of stride and phase bins")
+        if self.electron_wave_refinements and (self.mode!="swp" or self.wave_refinements+self.electron_wave_refinements>8):
+            raise ValueError("Trajectory-only wave refinement requires SWP and at most eight combined levels")
+        if self.electron_samples and self.electron_field=="edge" and self.mode!="swp":
+            raise ValueError("Edge recovery requires a TM chamber in SWP mode")
+        if self.hybrid_iterations and (self.electron_samples<256 or self.mode not in ("swp","icp","ccp")):
+            raise ValueError("Hybrid feedback requires at least 256 electron samples and an RF discharge")
+        if self.mode=="ccp" and self.bias_mode=="off":
+            raise ValueError("CCP requires an active RF source")
+        if (self.port_model=="tem" or self.mode=="edge") and (self.inner_mode or self.outer_mode):
+            raise ValueError("Higher orders require a modal microwave port")
+        if self.mode=="edge" and self.inner_power_fraction not in (0,1):
+            raise ValueError("Use one incident TEM port in the edge-element reference solve")
+        return self
+
+def default_materials():
+    return [Material(name="Plasma"),Material(name="Quartz",epsilon_r=3.78,loss_tangent=.0002),
+            Material(name="Vacuum"),Material(name="Coil",source=1e6)]
+
+class Model(Strict):
+    schema_version: Literal[1] = 1
+    name: str = Field(default="SWP · 300 mm",min_length=1,max_length=100)
+    geometry: Shape = Field(default_factory=Shape)
+    mesh: MeshControl = Field(default_factory=MeshControl)
+    parameters: Controls = Field(default_factory=Controls)
+    materials: list[Material] = Field(default_factory=default_materials,min_length=1,max_length=256)
+    mechanism: Mechanism = Field(default_factory=Mechanism)
+    chemistry: str = Field(default="iaa-2023",pattern=KEY_PATTERN)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        g,p=self.geometry,self.parameters
+        if g.template=="circular" and (p.port_model!="modal" or p.mode!="microwave"):
+            raise ValueError("Circular waveguide needs the modal microwave solver")
+        if p.mode in ("pic","rf_fluid") and (g.template!="parallel_plate" or g.regions or g.boundaries):
+            raise ValueError("PIC and RF fluid use the unmodified plane-parallel slab geometry")
+        if g.powered_ring_width and p.mode=="dc_glow":raise ValueError("The powered ring model is for RF electrodes")
+        if g.sheath_height>0 or p.sheath_domain!="fixed":
+            if (p.mode not in ("swp","icp","ccp") and not (p.mode=="microwave" and p.sheath_domain=="fixed" and g.template=="swp_300mm")) or g.template not in ("swp_300mm","icp_300mm","ccp_300mm"):
+                raise ValueError("A displaced sheath requires a SWP, ICP or CCP chamber")
+            if g.sheath_height>=g.gap or 0<g.sheath_height<1.e-7:
+                raise ValueError("The displaced wafer sheath does not fit in this gap")
+            if g.sheath_material>=len(self.materials):
+                raise ValueError("Missing depleted sheath material")
+            layer=self.materials[g.sheath_material]
+            if layer.epsilon_r!=1 or layer.loss_tangent or layer.conductivity or layer.source or layer.mu_r!=1:
+                raise ValueError("A charge-depleted layer requires a passive vacuum material")
+        if p.edge_exclusion>=g.wafer_radius:
+            raise ValueError("Edge exclusion removes the entire wafer")
+        if any(x.material>=len(self.materials) for x in g.regions):
+            raise ValueError("Unknown material index")
+        if g.template in ("icp_300mm","swp_300mm") and len(self.materials)<(4 if g.template=="icp_300mm" else 3):
+            raise ValueError("Missing template materials")
+        return self
+
+    @classmethod
+    def template(cls,name="swp_300mm"):
+        obj=cls().model_dump()
+        g=obj["geometry"]
+        p=obj["parameters"]
+        if name in ("swp_300mm","swp_nested","swp_50ohm","swp_2ghz","swp_915_ring","ccp_300mm","icp_300mm"):p["rf_harmonics"]=9
+        if name in ("icp_300mm","kang_2011","shin_2022"):
+            p.update(mode="icp",microwave_frequency=13.56e6)
+            if name=="kang_2011":
+                g.update(radius=.100,wafer_radius=.080,guard=.004,outlet_width=.012,inlet_height=.006,
+                    gap=.050,window=.010,rings=[.025,.050,.075],shield_height=.055)
+                p.update(microwave_power=160.,bias_mode="off",pressure=50*.133322368421,
+                    gas_temperature=400.,wall_temperature=400.,gas_heat=False,flow_sccm=50.,
+                    ne_initial=1.e17,te_initial=2.4,wall_n_recombination=.02,secondary_emission=0.)
+                obj["mesh"].update(size=.003,interface_spacing=.0004,wafer_spacing=.0004)
+            if name=="shin_2022":
+                g.update(radius=.225,gap=.100,window=.015,rings=[.080,.160])
+                p.update(microwave_power=600.,bias_mode="off",pressure=20*.133322368421,
+                         gas={"N2":1.},flow_sccm=100.,ne_initial=5.e16,te_initial=2.5)
+                obj["materials"][1].update(name="Ceramic (assumed)",epsilon_r=9.5,loss_tangent=.0004)
+                obj["mesh"].update(size=.005,interface_spacing=.00065,wafer_spacing=.00065)
+        elif name=="ccp_300mm":
+            p.update(mode="ccp",ne_initial=5e15,microwave_power=0,bias_power=150,pressure=30)
+            g.update(gap=.045)
+        elif name in ("rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa"):
+            g.update(gap=.0254,radius=.15,wafer_radius=.15)
+            p.update(mode="rf_fluid",microwave_power=0.,bias_mode="voltage",bias_voltage=100.,voltage=0.,
+                     gas={"Ar":1.},pressure=133.322,gas_heat=False,flow_sccm=0.,secondary_emission=.01,
+                     ne_initial=4.e15,te_initial=3.,rf_samples=96,max_iterations=480,tolerance=2.e-7,
+                     anderson=12,rf_blocking=True)
+            if name.startswith("rf_becker_"):
+                pressure=int(name.split("_")[-1][:-2])
+                g.update(gap=.025)
+                p.update(pressure=pressure,bias_mode="current",bias_voltage={20:90.,40:70.,80:60.}[pressure],
+                         rf_current_density=10.9 if pressure==80 else 10.1,rf_blocking=False,
+                         rf_seed="uniform",ne_initial={20:4.e14,40:6.e14,80:1.5e15}[pressure],
+                         te_initial=3.88/1.5,rf_electron_model="dda53",rf_wall="drift_thermal",
+                         rf_drag="frost",ion_transport="momentum",secondary_emission=0.,rf_stretch=.5)
+        elif name in ("pic_ar_20pa","pic_ar_40pa","pic_ar_80pa"):
+            pressure=int(name.split("_")[-1][:-2])
+            g.update(gap=.025,radius=.15,wafer_radius=.15)
+            p.update(mode="pic",bias_mode="voltage",bias_voltage={20:90,40:70,80:60}[pressure],voltage=0.,
+                     pressure=pressure,gas={"Ar":1.},gas_temperature=300,te_initial=3.88/1.5,
+                     microwave_power=0.,secondary_emission=0.,ne_initial=4.e15,flow_sccm=0.,gas_heat=False,
+                     pic_steps=1024 if pressure==20 else 2048,pic_cycles={20:1000,40:1800,80:3000}[pressure],
+                     electron_energy_bins=20000,electron_max_ev=200.,pic_ion_stride=8)
+        elif name=="dc_glow":
+            p.update(mode="dc_glow",dc_transport_floor_td=5.,transport_model="ambipolar",ne_initial=1e15,gas={"Ar":1.},microwave_power=0,bias_mode="off",voltage=-300,pressure=100)
+            g.update(gap=.035)
+            obj["mesh"].update(size=.003,wafer_spacing=1.e-4,wall_factor=.3)
+        elif name=="parallel_plate":
+            p.update(mode="electrostatic",bias_mode="off")
+        elif name in ("swp_nested","swp_50ohm","swp_2ghz","swp_915_ring","yasaka_2013","nagatsu_1999"):
+            g.update(feed_layout="coaxial",feed_radii=(.010,.026),cavity_height=.027,
+                     inner_cavity_height=.010,window_standoff=.010,stage_height=.020)
+            if name in ("swp_50ohm","swp_2ghz","swp_915_ring","nagatsu_1999"):
+                # Air coax Z0 = eta0/(2*pi) ln(b/a). Slot and cavity dimensions
+                # are from the 915 MHz design search, not measured apparatus.
+                ratio=math.exp(50./59.9584916)
+                a1=.01875
+                a2=a1*ratio+.00225
+                g.update(slot_radii=(.02925,.177),slot_width=.021,inner_cavity_height=.00325,
+                         window_standoff=0.,cavity_height=.02525,divider=.12825,feed_length=.086,
+                         feed_width=a1*(ratio-1),outer_feed_width=a2*(ratio-1),
+                         feed_radii=(a1*(ratio+1)/2,a2*(ratio+1)/2))
+                p.update(matching="off",sheath_model="periodic_ions",max_iterations=360,
+                         tolerance=.0002,charge_solver="krylov")
+                obj["mesh"].update(size=.005)
+            if name=="swp_915_ring":
+                g.update(powered_ring_width=.008)
+                p.update(gas_model="mixture",rate_model="local",sheath_domain="mean",
+                         sheath_tolerance=.004,tolerance=.00015)
+            if name=="swp_2ghz":
+                # Three-slot design from validation.tuning, finalist 3
+                # (zero based). The powered extension is a design variable.
+                g.update(powered_ring_width=.008,slot_radii=(.0785,.21275),
+                    rings=[.0785,.0955,.21275],slot_width=.0155,divider=.15,
+                    inner_cavity_height=.00775,cavity_height=.01425,
+                    feed_width=.013348613107891379,outer_feed_width=.03561620052825842,
+                    feed_radii=(.016924306553945688,.04515671337202059))
+                p.update(microwave_frequency=2.e9,gas_model="mixture",rate_model="local",
+                    sheath_domain="mean",ion_transport="momentum",anderson=9,
+                    relaxation=.12,max_iterations=500)
+                obj["mesh"].update(size=.0035)
+            if name=="nagatsu_1999":
+                # The abstract reports a 40 cm class source, 80 mTorr Ar,
+                # net power and z=23 cm. Other dimensions and feeds assumed.
+                g.update(radius=.200,gap=.270,stage_height=0.,outlet_width=.025)
+                p.update(gas={"Ar":1.},pressure=80*.133322368421,bias_mode="off",
+                         flow_sccm=0.,microwave_reference="net",microwave_power=500.,
+                         ne_initial=1.e17,te_initial=2.,matching="automatic",relaxation=.14)
+                obj["mesh"].update(size=.005,interface_spacing=.0006)
+            if name=="yasaka_2013":
+                g.update(radius=.250,guard=.018,window=.032,plate=.004,slot_width=.008,
+                         divider=.155,rings=[.105,.125,.145,.165,.185,.205,.225,.245])
+                p.update(microwave_frequency=2.45e9,pressure=31*.133322368421,gas={"Ar":1.},
+                         microwave_power=470,inner_power_fraction=290/470,bias_mode="off",
+                         flow_sccm=66,ne_initial=2e17,te_initial=2.,relaxation=.12)
+                obj["mesh"].update(size=.004,interface_spacing=.0006)
+        elif name=="cavity":
+            p.update(mode="cavity_tm",microwave_frequency=1.2e9,wall_conductivity=0,microwave_power=0,bias_mode="off",ne_initial=0)
+            g.update(radius=.1,wafer_radius=.1,gap=.08)
+            obj["mesh"].update(size=.003)
+        elif name=="circular":
+            p.update(mode="microwave",inner_power_fraction=1.,wall_conductivity=0.,matching="off",ne_initial=0,bias_mode="off")
+            g.update(radius=.15,wafer_radius=.15,gap=.09)
+            obj["mesh"].update(size=.0015,wall_factor=1.)
+        elif name=="coax":
+            p.update(mode="microwave",inner_power_fraction=1.,wall_conductivity=0.,matching="off",ne_initial=0,bias_mode="off")
+            g.update(gap=.10,feed_radii=(.02,.126),feed_width=.02)
+            obj["mesh"].update(size=.002)
+        elif name=="magnetic":
+            p.update(mode="magnetic",bias_mode="off")
+        elif name!="swp_300mm":
+            raise ValueError("Unknown template")
+        g["template"]="parallel_plate" if name.startswith(("pic_ar_","rf_becker_")) or name=="rf_argon_1torr" else {"kang_2011":"icp_300mm","shin_2022":"icp_300mm","magnetic":"icp_300mm","dc_glow":"ccp_300mm","cavity":"parallel_plate","swp_nested":"swp_300mm","swp_50ohm":"swp_300mm","swp_2ghz":"swp_300mm","swp_915_ring":"swp_300mm","yasaka_2013":"swp_300mm","nagatsu_1999":"swp_300mm"}.get(name,name)
+        obj["name"]=name.replace("_"," ").upper()
+        return cls.model_validate(obj)
+
+    @property
+    def discharge(self):
+        return self.parameters.mode in ("swp","icp","ccp","dc_glow","pic","rf_fluid")
+
+    def native(self):
+        p=self.parameters
+        vals={k:float(v) for k,v in p.model_dump().items() if isinstance(v,(float,int))}
+        vals.update(frequency=p.magnetic_frequency if p.mode=="magnetic" else p.microwave_frequency,
+                    power=0 if p.mode=="magnetic" else p.microwave_power,phase=math.radians(p.phase_deg),
+                    wall_sigma=p.wall_conductivity,dc=float(p.mode=="conduction"),
+                    drive=int(p.inner_power_fraction==0),amg=float(p.linear_solver=="amg"),
+                    fraction_n2=p.gas.get("N2",0.),bias_type={"off":0,"power":1,"voltage":2,"current":3}[p.bias_mode],
+                    discharge={"swp":1,"icp":2,"ccp":3,"dc_glow":4}.get(p.mode,0),
+                    wafer_radius=self.geometry.wafer_radius,gap=self.geometry.gap,sheath_height=self.geometry.sheath_height)
+        vals["pressure_schur"]=float(p.pressure_solver=="schur")
+        vals["wave_max_nodes"]=self.mesh.max_nodes
+        vals["radial_basis"]=float(p.tm_basis=="radial" or p.tm_basis=="auto" and p.wave_pressure>0.)
+        vals["power_reference"]={"incident":0,"net":1,"absorbed":2}[p.microwave_reference]
+        vals["pic_symmetric"]=float(p.pic_splitting=="centered")
+        vals["continuous_e"]=float(p.electron_field=="continuous")
+        vals["edge_e"]=float(p.electron_field=="edge")
+        vals["gas_mu"]=self.materials[0].mu_r
+        vals["rf_field"]=float(p.rf_bulk_model=="distributed")
+        vals["collisional_sheath"]=float(p.sheath_model!="collisionless")
+        vals["periodic_ions"]=float(p.sheath_model=="periodic_ions")
+        vals["glow_lfa"]=float(p.mode=="dc_glow" and p.dc_model=="local_field")
+        vals["townsend_fit"]=float(p.dc_ionization=="townsend")
+        vals["surface_eigen"]=float(p.mode=="surface_mode")
+        vals["charge_reuse"]=float(p.charge_solver!="direct")
+        vals["charge_mixed"]=float(p.charge_solver=="mixed")
+        vals["ion_momentum"]=float(p.ion_transport=="momentum")
+        vals["space_charge"]=float(p.transport_model=="poisson")
+        vals["swarm_transport"]=float(p.electron_transport=="eedf" and p.collision_frequency==0)
+        vals["eedf_conductivity"]=float(p.conductivity_model=="eedf" and p.collision_frequency==0)
+        vals["vibration"]=float(p.vibration_model=="transport")
+        vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
+        vals["reactive_mixture"]=float(p.gas_model=="mixture")
+        vals["modal_port"]=float(p.port_model=="modal")
+        vals.update(matching={"off":0,"automatic":1,"fixed":2}[p.matching],
+                    rho1r=p.matching_inner[0],rho1i=p.matching_inner[1],
+                    rho2r=p.matching_outer[0],rho2i=p.matching_outer[1])
+        vals.update(self.mechanism.controls(p))
+        return vals
+
+UNITS = {
+    "frequency":{"Hz":1,"kHz":1e3,"MHz":1e6,"GHz":1e9},
+    "power":{"W":1,"kW":1e3,"mW":1e-3},
+    "voltage":{"V":1,"kV":1e3},
+    "length":{"m":1,"cm":1e-2,"mm":1e-3,"um":1e-6,"µm":1e-6},
+    "inductance":{"H":1,"mH":1e-3,"uH":1e-6,"µH":1e-6,"nH":1e-9},
+    "capacitance":{"F":1,"nF":1e-9,"pF":1e-12,"uF":1e-6,"µF":1e-6},
+    "resistance":{"ohm":1,"Ω":1,"kΩ":1e3,"kohm":1e3},
+    "pressure":{"Pa":1,"kPa":1e3,"Torr":133.322368421,"mTorr":.133322368421},
+    "temperature":{"K":1},
+    "sccm":{"sccm":1,"slm":1000},
+    "deg":{"deg":1,"°":1},
+    "te_initial":{"eV":1},"rf_secondary_energy":{"eV":1},"electron_max_ev":{"eV":1},
+    "time":{"s":1.,"ms":.001,"us":1e-6,"µs":1e-6,"ns":1e-9,"ps":1e-12},
+    "rf_current_density":{"A/m^2":1,"A/m²":1,"mA/cm^2":10},
+    "rf_background_energy":{"eV":1},
+    "rf_closure_energy":{"eV":1},
+    "rf_closure_density":{"m^-3":1,"m⁻³":1,"1/m3":1},
+    "rf_absolute_tolerance":{"A/m2":1,"A/m²":1},
+    "ne_initial":{"m^-3":1,"cm^-3":1e6}
+}
+
+def quantity(key,value):
+    if not isinstance(value,str):return value
+    m=re.fullmatch(r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*?)\s*",value)
+    if not m:return value
+    num,unit=m.groups()
+    if not unit:return float(num)
+    dim="length" if key in Shape.model_fields or key in ("size","edge_exclusion","wafer_spacing","interface_spacing") else key
+    if key=="electron_max_dt":dim="time"
+    if key=="electron_smoothing":dim="length"
+    if dim not in UNITS:dim=key.split("_")[-1]
+    if unit not in UNITS.get(dim,{}):
+        raise ValueError(f"Unexpected unit {unit!r} for {key}")
+    return float(num)*UNITS[dim][unit]
+
+def changed(model: Model, params):
+    data=model.model_dump()
+    for key,value in params.items():
+        if key in ("gas.N2","gas.Ar"):
+            species=key.split(".")[1]
+            x=quantity("mole_fraction",value)
+            if not isinstance(x,(float,int)):raise ValueError("Invalid mole fraction")
+            data["parameters"]["gas"]={species:x,"N2" if species=="Ar" else "Ar":1.-x}
+            continue
+        if key.startswith("mechanism."):
+            path=key.split(".")[1:]
+            dest=data["mechanism"]
+            for member in path[:-1]:
+                if not isinstance(dest,dict) or member not in dest:raise ValueError("Unknown parameter: "+key)
+                dest=dest[member]
+            if not isinstance(dest,dict) or not path[-1]:raise ValueError("Unknown parameter: "+key)
+            dest[path[-1]]=quantity(path[-1],value)
+            continue
+        if "." in key and key.split(".")[0] in ("rings","slot_radii","feed_radii"):
+            name,index=key.split(".",1)
+            seq=list(data["geometry"][name])
+            if not index.isdecimal() or int(index)>=len(seq):raise ValueError("Unknown ring index")
+            seq[int(index)]=quantity(name,value)
+            data["geometry"][name]=seq
+            continue
+        if key in ('chemistry','mechanism','materials'):
+            data[key]=value.model_dump() if isinstance(value,BaseModel) else value
+            continue
+        if key in Controls.model_fields: section="parameters"
+        elif key in Shape.model_fields: section="geometry"
+        elif key in MeshControl.model_fields: section="mesh"
+        else: raise ValueError(f"Unknown parameter: {key}")
+        if key in ("feed_radii","slot_radii","rings"):
+            value=[quantity(key,v) for v in value]
+        data[section][key]=quantity(key,value)
+    return Model.model_validate(data)

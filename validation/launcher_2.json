@@ -1,0 +1,4467 @@
+{
+  "frozen_load": true,
+  "calibrated": false,
+  "objective": "0.55 mean absorption deficit + 0.45 worst port deficit + cross coupling + optional radial penalty",
+  "study": {
+    "model": {
+      "schema_version": 1,
+      "name": "SWP 50OHM",
+      "geometry": {
+        "template": "swp_300mm",
+        "radius": 0.235,
+        "wafer_radius": 0.15,
+        "gap": 0.13,
+        "window": 0.02,
+        "slot_radii": [
+          0.05825,
+          0.20650000000000002
+        ],
+        "slot_width": 0.011,
+        "coil_width": 0.008,
+        "coil_height": 0.008,
+        "coil_standoff": 0.005,
+        "shield_height": 0.085,
+        "rings": [],
+        "feed_layout": "coaxial",
+        "inner_cavity_height": 0.01025,
+        "separator": 0.002,
+        "window_standoff": 0.0,
+        "stage_height": 0.02,
+        "sheath_height": 0.0,
+        "sheath_material": 2,
+        "plate": 0.003,
+        "cavity_height": 0.0175,
+        "feed_length": 0.086,
+        "feed_width": 0.014325340893483586,
+        "outer_feed_width": 0.03623704488877651,
+        "feed_radii": [
+          0.01816267044674179,
+          0.04594386333787184
+        ],
+        "divider": 0.1515,
+        "guard": 0.006,
+        "outlet_width": 0.032,
+        "inlet_height": 0.009,
+        "regions": [],
+        "boundaries": []
+      },
+      "mesh": {
+        "generator": "auto",
+        "size": 0.002,
+        "wafer_spacing": 0.0,
+        "interface_spacing": 0.0,
+        "wall_factor": 0.45,
+        "max_nodes": 120000,
+        "refine": [],
+        "radial_bands": [],
+        "axial_bands": []
+      },
+      "parameters": {
+        "mode": "swp",
+        "microwave_frequency": 2000000000.0,
+        "microwave_power": 500.0,
+        "microwave_reference": "incident",
+        "inner_power_fraction": 0.5,
+        "coherent": false,
+        "port_model": "modal",
+        "inner_mode": 0,
+        "outer_mode": 0,
+        "matching": "off",
+        "matching_limit": 0.995,
+        "matching_inner": [
+          0.0,
+          0.0
+        ],
+        "matching_outer": [
+          0.0,
+          0.0
+        ],
+        "rf_bulk_model": "distributed",
+        "sheath_model": "periodic_ions",
+        "sheath_domain": "fixed",
+        "sheath_iterations": 10,
+        "sheath_tolerance": 0.01,
+        "sheath_cells": 128,
+        "ion_transport": "drift_diffusion",
+        "momentum_relaxation": 0.45,
+        "ion_cx_cross_section": 5e-19,
+        "rf_cells": 90,
+        "rf_electron_model": "project",
+        "rf_wall": "thermal",
+        "rf_drag": "constant",
+        "rf_current_density": 10.1,
+        "rf_background_pairs": 0.0,
+        "rf_background_energy": 3.88,
+        "rf_closure_density": 0.0,
+        "rf_closure_energy": 3.88,
+        "rf_energy_floor": 0.0,
+        "rf_absolute_tolerance": 0.0,
+        "rf_step_refinement": 0,
+        "rf_max_newton": 35,
+        "rf_seed": "peaked",
+        "rf_stretch": 0.75,
+        "rf_discretization": "sg",
+        "rf_order": 2,
+        "rf_blocking": true,
+        "rf_ground_emission": null,
+        "rf_secondary_energy": 1.0,
+        "rf_ion_mobility": 0.144409938,
+        "rf_ion_diffusion": 0.006428571,
+        "pic_splitting": "centered",
+        "pic_ion_fit": "becker_figure",
+        "pic_cross_sections": "becker",
+        "pic_particles": 20000,
+        "pic_limit": 500000,
+        "pic_steps": 1024,
+        "pic_cells": 128,
+        "pic_cycles": 1000,
+        "pic_average": 100,
+        "pic_ion_stride": 16,
+        "pic_phases": 64,
+        "pic_blocking": false,
+        "pic_secondary_energy": 2.0,
+        "pic_tolerance": 0.03,
+        "hybrid_iterations": 0,
+        "hybrid_weight": 0.35,
+        "hybrid_damping": 0.55,
+        "hybrid_limit": 3.0,
+        "hybrid_tolerance": 0.03,
+        "electron_field": "cell",
+        "electron_samples": 0,
+        "electron_time": 2e-07,
+        "electron_max_dt": 2e-10,
+        "electron_steps_per_cycle": 24,
+        "electron_energy_bins": 4800,
+        "electron_max_ev": 240.0,
+        "electron_burn_fraction": 0.2,
+        "electron_smoothing": 0.008,
+        "electron_branch_limit": 32,
+        "ion_samples": 0,
+        "random_seed": 237,
+        "ion_phase_steps": 48,
+        "ion_max_steps": 50000,
+        "ion_elastic_cross_section": 1e-19,
+        "ion_collisions": "phelps",
+        "stochastic_factor": 0.5,
+        "anderson": 9,
+        "rf_harmonics": 9,
+        "rf_series_resistance": 0.0,
+        "rf_series_inductance": 0.0,
+        "rf_samples": 128,
+        "phase_deg": 0.0,
+        "wall_conductivity": 35000000.0,
+        "bias_frequency": 13560000.0,
+        "bias_mode": "power",
+        "bias_power": 50.0,
+        "bias_voltage": 100.0,
+        "blocking_capacitance": 1e-08,
+        "voltage": 100.0,
+        "dc_model": "local_field",
+        "dc_transport_floor_td": 0.0,
+        "dc_ionization": "swarm",
+        "ballast_resistance": 1000.0,
+        "dielectric_charging": true,
+        "contact_resistivity": 0.0,
+        "float_charge": 0.0,
+        "magnetic_frequency": 0.0,
+        "pressure": 10.0,
+        "flow_sccm": 100.0,
+        "gas": {
+          "Ar": 0.9,
+          "N2": 0.1
+        },
+        "rate_model": "inlet",
+        "rate_tg_grid": [],
+        "rate_fraction_grid": [],
+        "rate_dissociation_grid": [],
+        "vibration_model": "off",
+        "vibration_grid": [],
+        "vibration_wafer": 0.01,
+        "vibration_wall": 0.01,
+        "vibration_window": 0.0011,
+        "vibration_charge_transfer": "level",
+        "vt_atoms": 1.0,
+        "vt_molecules": 1.0,
+        "gas_model": "reservoir",
+        "binary_diffusion": 2e-05,
+        "gas_temperature": 300.0,
+        "wall_temperature": 350.0,
+        "wall_n_recombination": 0.05,
+        "secondary_emission": 0.03,
+        "edge_exclusion": 0.003,
+        "ne_initial": 1e+17,
+        "te_initial": 3.0,
+        "collision_frequency": 0.0,
+        "transport_model": "poisson",
+        "electron_transport": "einstein",
+        "charge_solver": "krylov",
+        "charge_iterations": 5,
+        "conductivity_model": "eedf",
+        "subcell": true,
+        "nonlocal_broadening": 0.0,
+        "energy_cells": 1200,
+        "coulomb": "off",
+        "eedf": "two_term",
+        "gas_heat": true,
+        "max_iterations": 450,
+        "tolerance": 0.0002,
+        "relaxation": 0.12,
+        "linear_solver": "direct"
+      },
+      "materials": [
+        {
+          "name": "Plasma",
+          "epsilon_r": 1.0,
+          "loss_tangent": 0.0,
+          "conductivity": 0.0,
+          "mu_r": 1.0,
+          "source": 0.0
+        },
+        {
+          "name": "Quartz",
+          "epsilon_r": 3.78,
+          "loss_tangent": 0.0002,
+          "conductivity": 0.0,
+          "mu_r": 1.0,
+          "source": 0.0
+        },
+        {
+          "name": "Vacuum",
+          "epsilon_r": 1.0,
+          "loss_tangent": 0.0,
+          "conductivity": 0.0,
+          "mu_r": 1.0,
+          "source": 0.0
+        },
+        {
+          "name": "Coil",
+          "epsilon_r": 1.0,
+          "loss_tangent": 0.0,
+          "conductivity": 0.0,
+          "mu_r": 1.0,
+          "source": 1000000.0
+        }
+      ],
+      "mechanism": {
+        "enabled": true,
+        "tracers": [],
+        "reactions": [],
+        "multipliers": {},
+        "surfaces": {
+          "wafer": {
+            "temperature": null,
+            "accommodation": 0.8,
+            "n2_ion_dissociation": 0.0,
+            "n_ion_return": 1.0,
+            "loss_probability": {}
+          },
+          "wall": {
+            "temperature": null,
+            "accommodation": 0.8,
+            "n2_ion_dissociation": 0.0,
+            "n_ion_return": 1.0,
+            "loss_probability": {}
+          },
+          "window": {
+            "temperature": null,
+            "accommodation": 0.8,
+            "n2_ion_dissociation": 0.0,
+            "n_ion_return": 1.0,
+            "loss_probability": {}
+          },
+          "neutral_law": "thermal"
+        },
+        "include_rate_fields": false,
+        "ar_charge_transfer": 7e-17,
+        "n_charge_transfer": 1e-16,
+        "n2_dissociative_recombination": 1e-13,
+        "ar_stepwise": 6.8e-15
+      },
+      "chemistry": "iaa-2023"
+    },
+    "space": {
+      "slots_mm": [
+        [
+          35.0,
+          83.0
+        ],
+        [
+          90.0,
+          124.0
+        ],
+        [
+          160.0,
+          217.0
+        ]
+      ],
+      "divider_mm": [
+        126.0,
+        161.0
+      ],
+      "width_mm": [
+        7.0,
+        24.0
+      ],
+      "lower_height_mm": [
+        4.0,
+        20.0
+      ],
+      "upper_height_mm": [
+        4.0,
+        20.0
+      ],
+      "standoff_mm": [
+        0.0,
+        0.0
+      ],
+      "center_mm": [
+        8.0,
+        19.0
+      ],
+      "conductor_mm": [
+        2.0,
+        7.0
+      ],
+      "impedance": 50.0,
+      "step_mm": 0.25
+    },
+    "generations": 84,
+    "population": 8,
+    "seed": 999,
+    "start_mm": null,
+    "coarse_mm": 3.5,
+    "fine_mm": 2.0,
+    "finalists": 54,
+    "robustness": 0.55,
+    "crosstalk": 0.3,
+    "target_inner_absorption": 0.28,
+    "target_radius_mm": 137.0
+  },
+  "loads": [
+    {
+      "mesh_hash": "95fe33061f738c9d846c0885ec1baf52d5862f22f4a05dfb44a84f7b0beb63d6",
+      "ne_avg": 3.1498206700884092e+16,
+      "ne_peak": 9.11611504460331e+16,
+      "absorbed_W": 237.74077535408955,
+      "frequency_Hz": 2000000000.0
+    },
+    {
+      "mesh_hash": "2cae7a2e8ae678687d8c01db0b6ae3a1cc865f23fdb242dff20ec2f364de2e04",
+      "ne_avg": 4.8619526541377784e+16,
+      "ne_peak": 3.825545566811486e+17,
+      "absorbed_W": 412.5945319142261,
+      "frequency_Hz": 2000000000.0
+    }
+  ],
+  "candidates": [
+    {
+      "cost": 0.2156463213215558,
+      "dimensions_mm": [
+        77.0,
+        97.75,
+        208.5,
+        150.0,
+        13.75,
+        8.25,
+        4.25,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.077,
+          0.2085
+        ],
+        "slot_width": 0.01375,
+        "rings": [
+          0.077,
+          0.09775,
+          0.2085
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12992,
+      "loads": [
+        {
+          "absorption": 0.9778582535970866,
+          "worst_absorption": 0.9756237030880176,
+          "reflected": 0.0047591179878543124,
+          "coupling": 0.004401155026917334,
+          "radial_fraction": 0.2781240106262841,
+          "objective": 0.02634363001378559
+        },
+        {
+          "absorption": 0.9513551922700693,
+          "worst_absorption": 0.9504654670261448,
+          "reflected": 0.03270628742855744,
+          "coupling": 0.0007843277052760082,
+          "radial_fraction": 0.5013246847838224,
+          "objective": 0.27060516718510197
+        }
+      ],
+      "coarse_cost": 0.2090203094376411,
+      "coarse_loads": [
+        {
+          "absorption": 0.9334983790953038,
+          "worst_absorption": 0.913863920895394,
+          "reflected": 0.04937876023843858,
+          "coupling": 0.0045908133308865525,
+          "radial_fraction": 0.27071031086936614,
+          "objective": 0.08600406022455546
+        },
+        {
+          "absorption": 0.979568719875445,
+          "worst_absorption": 0.9780857013143446,
+          "reflected": 0.004370446093243377,
+          "coupling": 0.000811969968893966,
+          "radial_fraction": 0.5033924749027541,
+          "objective": 0.2447347043704724
+        }
+      ]
+    },
+    {
+      "cost": 0.21687491098523867,
+      "dimensions_mm": [
+        79.75,
+        97.5,
+        211.0,
+        150.5,
+        16.0,
+        7.5,
+        4.5,
+        0.0,
+        10.25,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1505,
+        "slot_radii": [
+          0.07975,
+          0.211
+        ],
+        "slot_width": 0.016,
+        "rings": [
+          0.07975,
+          0.0975,
+          0.211
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.014,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03496504866933688,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04433113744255982
+        ]
+      },
+      "nodes": 12680,
+      "loads": [
+        {
+          "absorption": 0.9429312718980478,
+          "worst_absorption": 0.9159582101626421,
+          "reflected": 0.043030879576726924,
+          "coupling": 0.004138830455710561,
+          "radial_fraction": 0.26297664611631427,
+          "objective": 0.08747160890328366
+        },
+        {
+          "absorption": 0.9659072928262908,
+          "worst_absorption": 0.9656911119057437,
+          "reflected": 0.019541780581473225,
+          "coupling": 0.0010218172753487921,
+          "radial_fraction": 0.49994707781911724,
+          "objective": 0.2544436115896772
+        }
+      ],
+      "coarse_cost": 0.2028284595305167,
+      "coarse_loads": [
+        {
+          "absorption": 0.9552326027563882,
+          "worst_absorption": 0.9377265255579255,
+          "reflected": 0.03022440881122189,
+          "coupling": 0.00480695983311847,
+          "radial_fraction": 0.27647656080478167,
+          "objective": 0.05761065912807393
+        },
+        {
+          "absorption": 0.9777667384339248,
+          "worst_absorption": 0.9769305386094266,
+          "reflected": 0.007693110203128079,
+          "coupling": 0.0010115920154699636,
+          "radial_fraction": 0.5020754370072275,
+          "objective": 0.24498846609896782
+        }
+      ]
+    },
+    {
+      "cost": 0.21815425887937456,
+      "dimensions_mm": [
+        77.75,
+        95.5,
+        211.5,
+        150.0,
+        15.5,
+        8.5,
+        4.25,
+        0.0,
+        10.5,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.07775,
+          0.2115
+        ],
+        "slot_width": 0.0155,
+        "rings": [
+          0.07775,
+          0.0955,
+          0.2115
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03636577520109615,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04610707663790022
+        ]
+      },
+      "nodes": 13038,
+      "loads": [
+        {
+          "absorption": 0.9679113057715716,
+          "worst_absorption": 0.9673888837714958,
+          "reflected": 0.017304094170742905,
+          "coupling": 0.004136463076485474,
+          "radial_fraction": 0.27929799764403607,
+          "objective": 0.03426672540737213
+        },
+        {
+          "absorption": 0.9505197016424365,
+          "worst_absorption": 0.9304912698578922,
+          "reflected": 0.035030185335578334,
+          "coupling": 0.0009628966960725992,
+          "radial_fraction": 0.49275900047600957,
+          "objective": 0.27154096214543977
+        }
+      ],
+      "coarse_cost": 0.20737504097189055,
+      "coarse_loads": [
+        {
+          "absorption": 0.9433534852404839,
+          "worst_absorption": 0.9303179265081403,
+          "reflected": 0.041903437876774974,
+          "coupling": 0.004314408320507926,
+          "radial_fraction": 0.28255413277119534,
+          "objective": 0.06636097145641844
+        },
+        {
+          "absorption": 0.9759834150744083,
+          "worst_absorption": 0.9752458223024828,
+          "reflected": 0.00950505861983061,
+          "coupling": 0.0009925714381999397,
+          "radial_fraction": 0.5036683364364805,
+          "objective": 0.24831460954089857
+        }
+      ]
+    },
+    {
+      "cost": 0.21870939245085735,
+      "dimensions_mm": [
+        78.5,
+        95.5,
+        212.75,
+        150.0,
+        15.5,
+        7.75,
+        4.5,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.0785,
+          0.21275
+        ],
+        "slot_width": 0.0155,
+        "rings": [
+          0.0785,
+          0.0955,
+          0.21275
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.01425,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12780,
+      "loads": [
+        {
+          "absorption": 0.9655668787885687,
+          "worst_absorption": 0.9584088452992418,
+          "reflected": 0.02053499553116325,
+          "coupling": 0.004198236111796026,
+          "radial_fraction": 0.2745729859006423,
+          "objective": 0.04434072121452497
+        },
+        {
+          "absorption": 0.9633886890005998,
+          "worst_absorption": 0.952109245750327,
+          "reflected": 0.022548742078505123,
+          "coupling": 0.0010877995699567348,
+          "radial_fraction": 0.5073191547348471,
+          "objective": 0.2693325550678571
+        }
+      ],
+      "coarse_cost": 0.2018321741709554,
+      "coarse_loads": [
+        {
+          "absorption": 0.9521136896820108,
+          "worst_absorption": 0.9463798200958518,
+          "reflected": 0.03390122469619168,
+          "coupling": 0.004455707354259375,
+          "radial_fraction": 0.2743100272208288,
+          "objective": 0.057493236617209786
+        },
+        {
+          "absorption": 0.980608535380036,
+          "worst_absorption": 0.9796534758651281,
+          "reflected": 0.005213630789748059,
+          "coupling": 0.001105572440523142,
+          "radial_fraction": 0.5035841138753101,
+          "objective": 0.24373702700913957
+        }
+      ]
+    },
+    {
+      "cost": 0.2196470174665401,
+      "dimensions_mm": [
+        77.25,
+        93.25,
+        211.25,
+        149.75,
+        14.0,
+        8.0,
+        4.5,
+        0.0,
+        10.0,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.21125
+        ],
+        "slot_width": 0.014,
+        "rings": [
+          0.07725,
+          0.09325,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.035843353643802985,
+        "feed_radii": [
+          0.016511518589215308,
+          0.045444714000332107
+        ]
+      },
+      "nodes": 12777,
+      "loads": [
+        {
+          "absorption": 0.958102914724168,
+          "worst_absorption": 0.9413068105558751,
+          "reflected": 0.02780954713089789,
+          "coupling": 0.0038628144870338057,
+          "radial_fraction": 0.27649619162495387,
+          "objective": 0.05411798487272013
+        },
+        {
+          "absorption": 0.954410194820863,
+          "worst_absorption": 0.9395351343764702,
+          "reflected": 0.031221914932628332,
+          "coupling": 0.0010610334027872507,
+          "radial_fraction": 0.495101940980925,
+          "objective": 0.26770383338087494
+        }
+      ],
+      "coarse_cost": 0.20903726178430476,
+      "coarse_loads": [
+        {
+          "absorption": 0.928400577183248,
+          "worst_absorption": 0.9159675682954295,
+          "reflected": 0.057702886000034925,
+          "coupling": 0.003845674326804576,
+          "radial_fraction": 0.27115428944365416,
+          "objective": 0.0871936896706576
+        },
+        {
+          "absorption": 0.9813669229825441,
+          "worst_absorption": 0.9779553939431445,
+          "reflected": 0.004201117495075972,
+          "coupling": 0.0010946977332691417,
+          "radial_fraction": 0.5039145276701972,
+          "objective": 0.24441120207536363
+        }
+      ]
+    },
+    {
+      "cost": 0.21977601700813465,
+      "dimensions_mm": [
+        77.75,
+        91.75,
+        211.25,
+        148.5,
+        11.25,
+        7.5,
+        4.5,
+        0.0,
+        10.0,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1485,
+        "slot_radii": [
+          0.07775,
+          0.21125
+        ],
+        "slot_width": 0.01125,
+        "rings": [
+          0.07775,
+          0.09175,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.014,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.035843353643802985,
+        "feed_radii": [
+          0.016511518589215308,
+          0.045444714000332107
+        ]
+      },
+      "nodes": 12868,
+      "loads": [
+        {
+          "absorption": 0.9653767510224681,
+          "worst_absorption": 0.9538636409896922,
+          "reflected": 0.019886515308383507,
+          "coupling": 0.004201468746145787,
+          "radial_fraction": 0.27335349033262657,
+          "objective": 0.047711098783498225
+        },
+        {
+          "absorption": 0.9595120389382306,
+          "worst_absorption": 0.9521988758282525,
+          "reflected": 0.024703109759113943,
+          "coupling": 0.0011842122133661238,
+          "radial_fraction": 0.5055961999803403,
+          "objective": 0.26973034810560975
+        }
+      ],
+      "coarse_cost": 0.20740666513205852,
+      "coarse_loads": [
+        {
+          "absorption": 0.9523560172234642,
+          "worst_absorption": 0.9443487094036956,
+          "reflected": 0.033091640538670114,
+          "coupling": 0.0042640681583607795,
+          "radial_fraction": 0.27533766107029733,
+          "objective": 0.05718883067264259
+        },
+        {
+          "absorption": 0.9739068390127714,
+          "worst_absorption": 0.9714104050772637,
+          "reflected": 0.010270415678765441,
+          "coupling": 0.0012171665632211097,
+          "radial_fraction": 0.5034365882640705,
+          "objective": 0.2510182944912438
+        }
+      ]
+    },
+    {
+      "cost": 0.21978138280626724,
+      "dimensions_mm": [
+        77.0,
+        93.0,
+        212.75,
+        148.75,
+        12.0,
+        7.75,
+        4.75,
+        0.0,
+        9.5,
+        5.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14875,
+        "slot_radii": [
+          0.077,
+          0.21275
+        ],
+        "slot_width": 0.012,
+        "rings": [
+          0.077,
+          0.093,
+          0.21275
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.0145,
+        "feed_width": 0.012371885319509082,
+        "outer_feed_width": 0.035972083945431346,
+        "feed_radii": [
+          0.01568594265975454,
+          0.04560792729222475
+        ]
+      },
+      "nodes": 12690,
+      "loads": [
+        {
+          "absorption": 0.958067346836533,
+          "worst_absorption": 0.9379076218471089,
+          "reflected": 0.027642093251890456,
+          "coupling": 0.003963748045855364,
+          "radial_fraction": 0.27550794810878765,
+          "objective": 0.05668570571367683
+        },
+        {
+          "absorption": 0.9565617027894247,
+          "worst_absorption": 0.9509804234841195,
+          "reflected": 0.028666253396201144,
+          "coupling": 0.0011146970368254914,
+          "radial_fraction": 0.5008474586628477,
+          "objective": 0.267131740671858
+        }
+      ],
+      "coarse_cost": 0.2087592359719021,
+      "coarse_loads": [
+        {
+          "absorption": 0.9391944066238641,
+          "worst_absorption": 0.9220576246622308,
+          "reflected": 0.04667759903537298,
+          "coupling": 0.004043366676659888,
+          "radial_fraction": 0.2735825914551096,
+          "objective": 0.07614756380675926
+        },
+        {
+          "absorption": 0.9816147403501458,
+          "worst_absorption": 0.9778480625595182,
+          "reflected": 0.0034678774176300766,
+          "coupling": 0.0011668190856135802,
+          "radial_fraction": 0.5068290884772358,
+          "objective": 0.2472593988585565
+        }
+      ]
+    },
+    {
+      "cost": 0.22066482918884112,
+      "dimensions_mm": [
+        77.5,
+        93.0,
+        213.75,
+        149.75,
+        14.75,
+        8.5,
+        4.5,
+        0.0,
+        10.75,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.0775,
+          0.21375
+        ],
+        "slot_width": 0.014750000000000001,
+        "rings": [
+          0.0775,
+          0.093,
+          0.21375
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03646419801501235,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04623186397431909
+        ]
+      },
+      "nodes": 13128,
+      "loads": [
+        {
+          "absorption": 0.9722009870562094,
+          "worst_absorption": 0.9688044226060357,
+          "reflected": 0.014193895306820215,
+          "coupling": 0.004163961207950614,
+          "radial_fraction": 0.2789421608485416,
+          "objective": 0.03163449446021235
+        },
+        {
+          "absorption": 0.9471876916564494,
+          "worst_absorption": 0.9368021455502362,
+          "reflected": 0.039161123782109106,
+          "coupling": 0.0011245665762471858,
+          "radial_fraction": 0.49772142972325467,
+          "objective": 0.2755446037874753
+        }
+      ],
+      "coarse_cost": 0.20115444292206824,
+      "coarse_loads": [
+        {
+          "absorption": 0.9539157089432044,
+          "worst_absorption": 0.9532322575515688,
+          "reflected": 0.03250725259338488,
+          "coupling": 0.004236490476103388,
+          "radial_fraction": 0.27026959702464903,
+          "objective": 0.057393194301213604
+        },
+        {
+          "absorption": 0.9783076463171398,
+          "worst_absorption": 0.9752581221949799,
+          "reflected": 0.007843413191279607,
+          "coupling": 0.001172393262733569,
+          "radial_fraction": 0.4994752221017932,
+          "objective": 0.24289157961844537
+        }
+      ]
+    },
+    {
+      "cost": 0.22088480894440038,
+      "dimensions_mm": [
+        77.75,
+        92.5,
+        210.0,
+        149.75,
+        12.75,
+        7.75,
+        4.0,
+        0.0,
+        10.25,
+        4.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07775,
+          0.21
+        ],
+        "slot_width": 0.012750000000000001,
+        "rings": [
+          0.07775,
+          0.0925,
+          0.21
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.01375,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.035941776457719184,
+        "feed_radii": [
+          0.016924306553945688,
+          0.045569501336750966
+        ]
+      },
+      "nodes": 12758,
+      "loads": [
+        {
+          "absorption": 0.9506080302947384,
+          "worst_absorption": 0.9330923262353933,
+          "reflected": 0.034902273425001816,
+          "coupling": 0.003954076214451659,
+          "radial_fraction": 0.27492582964004453,
+          "objective": 0.0635344297562579
+        },
+        {
+          "absorption": 0.9547332414586858,
+          "worst_absorption": 0.9454135232197121,
+          "reflected": 0.029822978821597495,
+          "coupling": 0.0011354520617441828,
+          "radial_fraction": 0.49676590972842094,
+          "objective": 0.2665671770957966
+        }
+      ],
+      "coarse_cost": 0.2056038267404648,
+      "coarse_loads": [
+        {
+          "absorption": 0.941816224393914,
+          "worst_absorption": 0.9352902353603649,
+          "reflected": 0.043877940775098066,
+          "coupling": 0.004261514137586643,
+          "radial_fraction": 0.27451494786922176,
+          "objective": 0.06788397704323734
+        },
+        {
+          "absorption": 0.9781012069183956,
+          "worst_absorption": 0.9753726175084306,
+          "reflected": 0.0064071619271998115,
+          "coupling": 0.0011895539042648489,
+          "radial_fraction": 0.5021034844232596,
+          "objective": 0.24558700891062762
+        }
+      ]
+    },
+    {
+      "cost": 0.22095676585109478,
+      "dimensions_mm": [
+        77.25,
+        95.75,
+        211.25,
+        149.25,
+        12.5,
+        8.25,
+        4.5,
+        0.0,
+        10.25,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.07725,
+          0.21125
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.07725,
+          0.09575,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03626735238717995,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04598228930148135
+        ]
+      },
+      "nodes": 13211,
+      "loads": [
+        {
+          "absorption": 0.9688766834784216,
+          "worst_absorption": 0.9628636580309533,
+          "reflected": 0.015762353931529468,
+          "coupling": 0.004273628178942785,
+          "radial_fraction": 0.27703406181635415,
+          "objective": 0.03807720461026785
+        },
+        {
+          "absorption": 0.9484081633250785,
+          "worst_absorption": 0.9288110921965442,
+          "reflected": 0.03632289043106078,
+          "coupling": 0.0009958619748320098,
+          "radial_fraction": 0.49334155474257496,
+          "objective": 0.27405083201778646
+        }
+      ],
+      "coarse_cost": 0.20746117333809314,
+      "coarse_loads": [
+        {
+          "absorption": 0.9502805501368985,
+          "worst_absorption": 0.9379439661025474,
+          "reflected": 0.03435638052327352,
+          "coupling": 0.004406139994093069,
+          "radial_fraction": 0.2753670611720053,
+          "objective": 0.06122569350478214
+        },
+        {
+          "absorption": 0.9741412231781373,
+          "worst_absorption": 0.9738576212858644,
+          "reflected": 0.010541406849406597,
+          "coupling": 0.0010209821343604502,
+          "radial_fraction": 0.5036239429114898,
+          "objective": 0.24991663522518343
+        }
+      ]
+    },
+    {
+      "cost": 0.2209943677081975,
+      "dimensions_mm": [
+        79.0,
+        93.75,
+        209.25,
+        149.75,
+        12.5,
+        7.25,
+        4.25,
+        0.0,
+        10.25,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.079,
+          0.20925
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.079,
+          0.09375,
+          0.20925
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00725,
+        "cavity_height": 0.0135,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03529062459879765,
+        "feed_radii": [
+          0.016924306553945688,
+          0.044743925407290205
+        ]
+      },
+      "nodes": 13044,
+      "loads": [
+        {
+          "absorption": 0.9390886829591047,
+          "worst_absorption": 0.9063386484410026,
+          "reflected": 0.04660122283486219,
+          "coupling": 0.004176565691811418,
+          "radial_fraction": 0.2651078362123322,
+          "objective": 0.09179396606925246
+        },
+        {
+          "absorption": 0.9614106463231065,
+          "worst_absorption": 0.9537626009568634,
+          "reflected": 0.0226573911750141,
+          "coupling": 0.0012356097058403718,
+          "radial_fraction": 0.49610250472895234,
+          "objective": 0.25850416173240737
+        }
+      ],
+      "coarse_cost": 0.20827779431791568,
+      "coarse_loads": [
+        {
+          "absorption": 0.9396531491998226,
+          "worst_absorption": 0.9300921549707797,
+          "reflected": 0.04616104964147712,
+          "coupling": 0.004459424620701834,
+          "radial_fraction": 0.2684113609424482,
+          "objective": 0.0775757646470091
+        },
+        {
+          "absorption": 0.974503342350231,
+          "worst_absorption": 0.9739903557055702,
+          "reflected": 0.0096622052989099,
+          "coupling": 0.001246909905107883,
+          "radial_fraction": 0.500121970256135,
+          "objective": 0.24622354486753373
+        }
+      ]
+    },
+    {
+      "cost": 0.22240300824422365,
+      "dimensions_mm": [
+        77.0,
+        95.25,
+        213.0,
+        149.75,
+        13.5,
+        8.5,
+        4.5,
+        0.0,
+        10.5,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.077,
+          0.213
+        ],
+        "slot_width": 0.0135,
+        "rings": [
+          0.077,
+          0.09525,
+          0.213
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03636577520109615,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04610707663790022
+        ]
+      },
+      "nodes": 13035,
+      "loads": [
+        {
+          "absorption": 0.9745992793395042,
+          "worst_absorption": 0.9730907339575793,
+          "reflected": 0.01095358788110833,
+          "coupling": 0.0042834696690284895,
+          "radial_fraction": 0.27912609458494286,
+          "objective": 0.028238512398127733
+        },
+        {
+          "absorption": 0.9442600413710716,
+          "worst_absorption": 0.9290350588290957,
+          "reflected": 0.04168797515335901,
+          "coupling": 0.0010330772602788966,
+          "radial_fraction": 0.49587222179702767,
+          "objective": 0.2787733457479289
+        }
+      ],
+      "coarse_cost": 0.20266901904183712,
+      "coarse_loads": [
+        {
+          "absorption": 0.9515241446160141,
+          "worst_absorption": 0.949984949596618,
+          "reflected": 0.034005901908451944,
+          "coupling": 0.004445254663192625,
+          "radial_fraction": 0.274117045405442,
+          "objective": 0.05638502413622998
+        },
+        {
+          "absorption": 0.978029347743536,
+          "worst_absorption": 0.9748744438435525,
+          "reflected": 0.007696011675894598,
+          "coupling": 0.0010780012122810984,
+          "radial_fraction": 0.5014248065747757,
+          "objective": 0.24513856594991662
+        }
+      ]
+    },
+    {
+      "cost": 0.22325808985323325,
+      "dimensions_mm": [
+        76.0,
+        94.5,
+        210.75,
+        149.75,
+        10.75,
+        8.0,
+        4.75,
+        0.0,
+        10.0,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.076,
+          0.21075
+        ],
+        "slot_width": 0.010750000000000001,
+        "rings": [
+          0.076,
+          0.0945,
+          0.21075
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03551777771434222,
+        "feed_radii": [
+          0.016511518589215308,
+          0.04503192603560172
+        ]
+      },
+      "nodes": 12963,
+      "loads": [
+        {
+          "absorption": 0.9702530590177645,
+          "worst_absorption": 0.9627895582074134,
+          "reflected": 0.014835843554704579,
+          "coupling": 0.0041256836770855,
+          "radial_fraction": 0.2788059257428046,
+          "objective": 0.035537295707214575
+        },
+        {
+          "absorption": 0.9449384053965054,
+          "worst_absorption": 0.9347474198464236,
+          "reflected": 0.040262182449348434,
+          "coupling": 0.0010364973972283775,
+          "radial_fraction": 0.49779918793026456,
+          "objective": 0.27775767525046446
+        }
+      ],
+      "coarse_cost": 0.2044075391772642,
+      "coarse_loads": [
+        {
+          "absorption": 0.9502404087330605,
+          "worst_absorption": 0.9396406815376055,
+          "reflected": 0.034972556388999994,
+          "coupling": 0.004294607584600144,
+          "radial_fraction": 0.27118844007138093,
+          "objective": 0.0646294107088934
+        },
+        {
+          "absorption": 0.9783709595056411,
+          "worst_absorption": 0.9781671332342038,
+          "reflected": 0.006593715906771411,
+          "coupling": 0.00111458389884988,
+          "radial_fraction": 0.5029331486657919,
+          "objective": 0.24498828615195248
+        }
+      ]
+    },
+    {
+      "cost": 0.22399943533546401,
+      "dimensions_mm": [
+        77.25,
+        91.25,
+        209.75,
+        149.5,
+        12.75,
+        8.0,
+        4.25,
+        0.0,
+        10.25,
+        4.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.07725,
+          0.20975
+        ],
+        "slot_width": 0.012750000000000001,
+        "rings": [
+          0.07725,
+          0.09125,
+          0.20975
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.01425,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.035941776457719184,
+        "feed_radii": [
+          0.016924306553945688,
+          0.045569501336750966
+        ]
+      },
+      "nodes": 12966,
+      "loads": [
+        {
+          "absorption": 0.9598182245944625,
+          "worst_absorption": 0.9435883252402714,
+          "reflected": 0.0253884209855816,
+          "coupling": 0.0038094245629519304,
+          "radial_fraction": 0.2773936299650829,
+          "objective": 0.05123442751872623
+        },
+        {
+          "absorption": 0.947380521084888,
+          "worst_absorption": 0.9331163242047898,
+          "reflected": 0.03730549898244489,
+          "coupling": 0.001062399904996144,
+          "radial_fraction": 0.4947999307673458,
+          "objective": 0.2741570182500008
+        }
+      ],
+      "coarse_cost": 0.20371379569860087,
+      "coarse_loads": [
+        {
+          "absorption": 0.9454388124868327,
+          "worst_absorption": 0.9452036146720947,
+          "reflected": 0.03998596394345047,
+          "coupling": 0.004017357933030774,
+          "radial_fraction": 0.27386154326553924,
+          "objective": 0.06201069064416942
+        },
+        {
+          "absorption": 0.9771997399640246,
+          "worst_absorption": 0.9770894241855936,
+          "reflected": 0.0073484821302798545,
+          "coupling": 0.001131100987283229,
+          "radial_fraction": 0.5016641744109815,
+          "objective": 0.2448534068434358
+        }
+      ]
+    },
+    {
+      "cost": 0.22554485475929548,
+      "dimensions_mm": [
+        76.0,
+        94.25,
+        211.75,
+        149.75,
+        11.0,
+        8.0,
+        4.75,
+        0.0,
+        10.0,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.076,
+          0.21175
+        ],
+        "slot_width": 0.011,
+        "rings": [
+          0.076,
+          0.09425,
+          0.21175
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03551777771434222,
+        "feed_radii": [
+          0.016511518589215308,
+          0.04503192603560172
+        ]
+      },
+      "nodes": 12863,
+      "loads": [
+        {
+          "absorption": 0.9700057905182428,
+          "worst_absorption": 0.9622055855468423,
+          "reflected": 0.015541662620806125,
+          "coupling": 0.004142259886143033,
+          "radial_fraction": 0.2786737393230084,
+          "objective": 0.036073240361722
+        },
+        {
+          "absorption": 0.9425501766320326,
+          "worst_absorption": 0.9409417803806486,
+          "reflected": 0.04315451543458711,
+          "coupling": 0.0010543420220071335,
+          "radial_fraction": 0.5020628385225115,
+          "objective": 0.2805527428102039
+        }
+      ],
+      "coarse_cost": 0.20570229880268381,
+      "coarse_loads": [
+        {
+          "absorption": 0.9502032279685779,
+          "worst_absorption": 0.9305182114864096,
+          "reflected": 0.035458179030196754,
+          "coupling": 0.004237034049674027,
+          "radial_fraction": 0.26899269966139133,
+          "objective": 0.07093344000190874
+        },
+        {
+          "absorption": 0.9796792043474504,
+          "worst_absorption": 0.9783051236615853,
+          "reflected": 0.005721603850998505,
+          "coupling": 0.001134135671452205,
+          "radial_fraction": 0.5035493690177036,
+          "objective": 0.2448287416803282
+        }
+      ]
+    },
+    {
+      "cost": 0.22589896337319548,
+      "dimensions_mm": [
+        77.75,
+        94.75,
+        215.0,
+        150.0,
+        15.25,
+        8.5,
+        4.5,
+        0.0,
+        10.75,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.07775,
+          0.215
+        ],
+        "slot_width": 0.01525,
+        "rings": [
+          0.07775,
+          0.09475,
+          0.215
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03646419801501235,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04623186397431909
+        ]
+      },
+      "nodes": 13139,
+      "loads": [
+        {
+          "absorption": 0.9711115131639859,
+          "worst_absorption": 0.9710363829751434,
+          "reflected": 0.015249609729150144,
+          "coupling": 0.004269579516376672,
+          "radial_fraction": 0.2738136246227373,
+          "objective": 0.036389544653168966
+        },
+        {
+          "absorption": 0.9407137615665864,
+          "worst_absorption": 0.939189939580985,
+          "reflected": 0.045985642427634435,
+          "coupling": 0.001098326377289142,
+          "radial_fraction": 0.500616370632437,
+          "objective": 0.280917826872558
+        }
+      ],
+      "coarse_cost": 0.20205509024710433,
+      "coarse_loads": [
+        {
+          "absorption": 0.9600216057729409,
+          "worst_absorption": 0.9580957265033319,
+          "reflected": 0.026189924911431274,
+          "coupling": 0.004569204672611631,
+          "radial_fraction": 0.2751375883506199,
+          "objective": 0.047078212949546755
+        },
+        {
+          "absorption": 0.9765528404257021,
+          "worst_absorption": 0.9751055159087888,
+          "reflected": 0.009840424585711383,
+          "coupling": 0.0011545664762523857,
+          "radial_fraction": 0.5026035516546752,
+          "objective": 0.24704837720445974
+        }
+      ]
+    },
+    {
+      "cost": 0.22695001602085757,
+      "dimensions_mm": [
+        76.75,
+        93.0,
+        209.75,
+        150.25,
+        12.25,
+        7.75,
+        4.25,
+        0.0,
+        10.25,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15025,
+        "slot_radii": [
+          0.07675,
+          0.20975
+        ],
+        "slot_width": 0.01225,
+        "rings": [
+          0.07675,
+          0.093,
+          0.20975
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.014,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03529062459879765,
+        "feed_radii": [
+          0.016924306553945688,
+          0.044743925407290205
+        ]
+      },
+      "nodes": 13144,
+      "loads": [
+        {
+          "absorption": 0.961001693705913,
+          "worst_absorption": 0.9492142050937408,
+          "reflected": 0.024513531062582805,
+          "coupling": 0.003997951887272586,
+          "radial_fraction": 0.27576467886477085,
+          "objective": 0.049737382870975434
+        },
+        {
+          "absorption": 0.9513779624512142,
+          "worst_absorption": 0.9424749019757382,
+          "reflected": 0.033841622901433444,
+          "coupling": 0.0010819686482233738,
+          "radial_fraction": 0.5054458396426387,
+          "objective": 0.2783988449998556
+        }
+      ],
+      "coarse_cost": 0.20739311666811575,
+      "coarse_loads": [
+        {
+          "absorption": 0.9384053423883572,
+          "worst_absorption": 0.918530351949609,
+          "reflected": 0.04732508133298485,
+          "coupling": 0.004121805905574307,
+          "radial_fraction": 0.27489270245757763,
+          "objective": 0.07688224262317422
+        },
+        {
+          "absorption": 0.9817953836442592,
+          "worst_absorption": 0.9773863213272694,
+          "reflected": 0.0031965234435730088,
+          "coupling": 0.001149579830478851,
+          "radial_fraction": 0.504749802075569,
+          "objective": 0.24528337042309878
+        }
+      ]
+    },
+    {
+      "cost": 0.22878445017148508,
+      "dimensions_mm": [
+        77.0,
+        91.25,
+        208.0,
+        149.5,
+        12.25,
+        7.75,
+        4.0,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.077,
+          0.20800000000000002
+        ],
+        "slot_width": 0.01225,
+        "rings": [
+          0.077,
+          0.09125,
+          0.20800000000000002
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.01375,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12747,
+      "loads": [
+        {
+          "absorption": 0.9630432304830201,
+          "worst_absorption": 0.9533106660051186,
+          "reflected": 0.020708842812076883,
+          "coupling": 0.003758101553037407,
+          "radial_fraction": 0.27960966941013154,
+          "objective": 0.042854184587815286
+        },
+        {
+          "absorption": 0.9531462681786387,
+          "worst_absorption": 0.9375897529062922,
+          "reflected": 0.030310160539552045,
+          "coupling": 0.0010044436158132446,
+          "radial_fraction": 0.5086087079171151,
+          "objective": 0.2827642046957763
+        }
+      ],
+      "coarse_cost": 0.2093117425198035,
+      "coarse_loads": [
+        {
+          "absorption": 0.9411539859072505,
+          "worst_absorption": 0.9188643795134,
+          "reflected": 0.042930182905720427,
+          "coupling": 0.003863666835765102,
+          "radial_fraction": 0.2689346430685465,
+          "objective": 0.08110079395216527
+        },
+        {
+          "absorption": 0.9797570928042918,
+          "worst_absorption": 0.9748865036616028,
+          "reflected": 0.003503406266592282,
+          "coupling": 0.0010736222887652133,
+          "radial_fraction": 0.5037775169783765,
+          "objective": 0.24653427597492428
+        }
+      ]
+    },
+    {
+      "cost": 0.2289136097201982,
+      "dimensions_mm": [
+        77.25,
+        92.75,
+        208.5,
+        149.75,
+        14.0,
+        8.25,
+        4.5,
+        0.0,
+        10.5,
+        3.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.2085
+        ],
+        "slot_width": 0.014,
+        "rings": [
+          0.07725,
+          0.09275,
+          0.2085
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.035389047412713856,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04486871274370907
+        ]
+      },
+      "nodes": 12902,
+      "loads": [
+        {
+          "absorption": 0.9681877311813709,
+          "worst_absorption": 0.9635014609045679,
+          "reflected": 0.01643180569035538,
+          "coupling": 0.00376689116342907,
+          "radial_fraction": 0.2797891992904202,
+          "objective": 0.035261958501799015
+        },
+        {
+          "absorption": 0.9405562950659461,
+          "worst_absorption": 0.9356828538056698,
+          "reflected": 0.04425327323205147,
+          "coupling": 0.0009371139860883023,
+          "radial_fraction": 0.5032171691511158,
+          "objective": 0.2851350568481205
+        }
+      ],
+      "coarse_cost": 0.20643465445759457,
+      "coarse_loads": [
+        {
+          "absorption": 0.9503059209138897,
+          "worst_absorption": 0.9366900626907808,
+          "reflected": 0.034447380781082206,
+          "coupling": 0.003927967619940151,
+          "radial_fraction": 0.2712546247961798,
+          "objective": 0.0657449807763116
+        },
+        {
+          "absorption": 0.9778943026028624,
+          "worst_absorption": 0.9737138481849423,
+          "reflected": 0.006624537528757061,
+          "coupling": 0.0010113211663001598,
+          "radial_fraction": 0.5029897453557786,
+          "objective": 0.24728004359087025
+        }
+      ]
+    },
+    {
+      "cost": 0.23061287952653386,
+      "dimensions_mm": [
+        78.25,
+        93.75,
+        208.0,
+        150.5,
+        13.25,
+        7.5,
+        4.0,
+        0.0,
+        10.25,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1505,
+        "slot_radii": [
+          0.07825,
+          0.20800000000000002
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.07825,
+          0.09375,
+          0.20800000000000002
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.0135,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03496504866933688,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04433113744255982
+        ]
+      },
+      "nodes": 12835,
+      "loads": [
+        {
+          "absorption": 0.9364536268578092,
+          "worst_absorption": 0.9023732781296225,
+          "reflected": 0.048787835612022726,
+          "coupling": 0.0038010687451882504,
+          "radial_fraction": 0.26688233619737806,
+          "objective": 0.09314051449605325
+        },
+        {
+          "absorption": 0.9487785247341727,
+          "worst_absorption": 0.9424740732327245,
+          "reflected": 0.035539053273047766,
+          "coupling": 0.0010936718232465081,
+          "radial_fraction": 0.49613763132112365,
+          "objective": 0.2705242113095766
+        }
+      ],
+      "coarse_cost": 0.2057524914699149,
+      "coarse_loads": [
+        {
+          "absorption": 0.9390038320177653,
+          "worst_absorption": 0.938268263005671,
+          "reflected": 0.046398863786500245,
+          "coupling": 0.004172570843520037,
+          "radial_fraction": 0.28162202498910693,
+          "objective": 0.06420097027984006
+        },
+        {
+          "absorption": 0.9792764090397152,
+          "worst_absorption": 0.9751800210276188,
+          "reflected": 0.00492669836252426,
+          "coupling": 0.0011620003070216907,
+          "radial_fraction": 0.503932528738231,
+          "objective": 0.24684809439606564
+        }
+      ]
+    },
+    {
+      "cost": 0.23137959080169013,
+      "dimensions_mm": [
+        76.75,
+        92.5,
+        211.0,
+        149.5,
+        12.5,
+        8.25,
+        4.5,
+        0.0,
+        10.25,
+        4.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.07675,
+          0.211
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.07675,
+          0.0925,
+          0.211
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.035941776457719184,
+        "feed_radii": [
+          0.016924306553945688,
+          0.045569501336750966
+        ]
+      },
+      "nodes": 12991,
+      "loads": [
+        {
+          "absorption": 0.9669728413920968,
+          "worst_absorption": 0.9564718432460704,
+          "reflected": 0.01849188553018263,
+          "coupling": 0.004002353254771592,
+          "radial_fraction": 0.27780162544690185,
+          "objective": 0.041151688303144744
+        },
+        {
+          "absorption": 0.9350496976817995,
+          "worst_absorption": 0.923626754420386,
+          "reflected": 0.05042898208019142,
+          "coupling": 0.001038023829960631,
+          "radial_fraction": 0.49620501243095916,
+          "objective": 0.28660704636578394
+        }
+      ],
+      "coarse_cost": 0.20287262085225335,
+      "coarse_loads": [
+        {
+          "absorption": 0.9510653683734059,
+          "worst_absorption": 0.9393392776336636,
+          "reflected": 0.03448497192237491,
+          "coupling": 0.0040344832038864634,
+          "radial_fraction": 0.27192018967667414,
+          "objective": 0.06350152774396992
+        },
+        {
+          "absorption": 0.9786583777038346,
+          "worst_absorption": 0.9782328080179874,
+          "reflected": 0.0064927512778330315,
+          "coupling": 0.0011182795000559073,
+          "radial_fraction": 0.5014665837659739,
+          "objective": 0.24333519627078726
+        }
+      ]
+    },
+    {
+      "cost": 0.23182681267240668,
+      "dimensions_mm": [
+        77.75,
+        93.5,
+        213.5,
+        150.25,
+        13.25,
+        8.25,
+        5.0,
+        0.0,
+        10.75,
+        2.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15025,
+        "slot_radii": [
+          0.07775,
+          0.2135
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.07775,
+          0.0935,
+          0.2135
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.015250000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03581304615609082,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04540628804485832
+        ]
+      },
+      "nodes": 12991,
+      "loads": [
+        {
+          "absorption": 0.951683517200187,
+          "worst_absorption": 0.9304372716374442,
+          "reflected": 0.03573910171240534,
+          "coupling": 0.004204162090621904,
+          "radial_fraction": 0.2670529783827521,
+          "objective": 0.0720855635474818
+        },
+        {
+          "absorption": 0.9415939155907502,
+          "worst_absorption": 0.9063120792397252,
+          "reflected": 0.045229882193473236,
+          "coupling": 0.001204183057669508,
+          "radial_fraction": 0.4835591386693246,
+          "objective": 0.27820330435383644
+        }
+      ],
+      "coarse_cost": 0.20928474554497983,
+      "coarse_loads": [
+        {
+          "absorption": 0.9539933337919024,
+          "worst_absorption": 0.9395308490601786,
+          "reflected": 0.033359451590489295,
+          "coupling": 0.004485295206909856,
+          "radial_fraction": 0.2817870800518261,
+          "objective": 0.05564745295127236
+        },
+        {
+          "absorption": 0.9694431437123592,
+          "worst_absorption": 0.9601905048902765,
+          "reflected": 0.01725271438506098,
+          "coupling": 0.0012615917477486057,
+          "radial_fraction": 0.4987900995322181,
+          "objective": 0.2538891208141207
+        }
+      ]
+    },
+    {
+      "cost": 0.23209600210776687,
+      "dimensions_mm": [
+        78.5,
+        94.25,
+        208.75,
+        149.25,
+        11.25,
+        7.0,
+        4.25,
+        0.0,
+        9.75,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.0785,
+          0.20875
+        ],
+        "slot_width": 0.01125,
+        "rings": [
+          0.0785,
+          0.09425,
+          0.20875
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.007,
+        "cavity_height": 0.01325,
+        "feed_width": 0.012697461248969847,
+        "outer_feed_width": 0.03509377897096525,
+        "feed_radii": [
+          0.016098730624484924,
+          0.04449435073445247
+        ]
+      },
+      "nodes": 13052,
+      "loads": [
+        {
+          "absorption": 0.9445622504299273,
+          "worst_absorption": 0.9143521738885417,
+          "reflected": 0.039961659858769115,
+          "coupling": 0.0041928881163960765,
+          "radial_fraction": 0.26741670929192307,
+          "objective": 0.08287344115669201
+        },
+        {
+          "absorption": 0.9556614458462149,
+          "worst_absorption": 0.9440629285974743,
+          "reflected": 0.027540872177529468,
+          "coupling": 0.0011629435390413737,
+          "radial_fraction": 0.505511911116132,
+          "objective": 0.27541868109356277
+        }
+      ],
+      "coarse_cost": 0.2058258131913377,
+      "coarse_loads": [
+        {
+          "absorption": 0.949693137410718,
+          "worst_absorption": 0.941882715823763,
+          "reflected": 0.03488179278508392,
+          "coupling": 0.004545615906927323,
+          "radial_fraction": 0.277368969212371,
+          "objective": 0.05781626786311896
+        },
+        {
+          "absorption": 0.9757029667038959,
+          "worst_absorption": 0.9741707729312749,
+          "reflected": 0.007380456758380505,
+          "coupling": 0.00120280792171633,
+          "radial_fraction": 0.5034489634808447,
+          "objective": 0.24879632635114313
+        }
+      ]
+    },
+    {
+      "cost": 0.23248923648870218,
+      "dimensions_mm": [
+        77.5,
+        93.5,
+        212.5,
+        149.75,
+        14.75,
+        8.75,
+        4.5,
+        0.0,
+        10.75,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.0775,
+          0.2125
+        ],
+        "slot_width": 0.014750000000000001,
+        "rings": [
+          0.0775,
+          0.0935,
+          0.2125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00875,
+        "cavity_height": 0.015250000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03646419801501235,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04623186397431909
+        ]
+      },
+      "nodes": 13139,
+      "loads": [
+        {
+          "absorption": 0.9691285598981532,
+          "worst_absorption": 0.9608482710200885,
+          "reflected": 0.016862180192136967,
+          "coupling": 0.004068253460792267,
+          "radial_fraction": 0.2790881747898628,
+          "objective": 0.03672987134535083
+        },
+        {
+          "absorption": 0.9322673776514359,
+          "worst_absorption": 0.9044193904255401,
+          "reflected": 0.053887115406527145,
+          "coupling": 0.001036568124667619,
+          "radial_fraction": 0.48874741352496087,
+          "objective": 0.28932260056257836
+        }
+      ],
+      "coarse_cost": 0.20530345757645646,
+      "coarse_loads": [
+        {
+          "absorption": 0.9624260788172277,
+          "worst_absorption": 0.9542438379990992,
+          "reflected": 0.023474266852878914,
+          "coupling": 0.00431382112904062,
+          "radial_fraction": 0.27409284839452325,
+          "objective": 0.048457227495119076
+        },
+        {
+          "absorption": 0.9703268249724966,
+          "worst_absorption": 0.9599362330439405,
+          "reflected": 0.015560606602948128,
+          "coupling": 0.0011038310043214167,
+          "radial_fraction": 0.49615936916148495,
+          "objective": 0.25083945985813505
+        }
+      ]
+    },
+    {
+      "cost": 0.23302176955561676,
+      "dimensions_mm": [
+        77.25,
+        91.75,
+        212.75,
+        150.0,
+        13.5,
+        8.25,
+        4.25,
+        0.0,
+        10.75,
+        3.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.07725,
+          0.21275
+        ],
+        "slot_width": 0.0135,
+        "rings": [
+          0.07725,
+          0.09175,
+          0.21275
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03613862208555159,
+        "feed_radii": [
+          0.017749882483406455,
+          0.045819076009588705
+        ]
+      },
+      "nodes": 13125,
+      "loads": [
+        {
+          "absorption": 0.9626304935056449,
+          "worst_absorption": 0.9591390174054034,
+          "reflected": 0.023994925355442214,
+          "coupling": 0.004079554058084135,
+          "radial_fraction": 0.27426815888604905,
+          "objective": 0.045896378070839995
+        },
+        {
+          "absorption": 0.934172137482902,
+          "worst_absorption": 0.9336671137377669,
+          "reflected": 0.052201243072578035,
+          "coupling": 0.001132898955742025,
+          "radial_fraction": 0.5009535032265818,
+          "objective": 0.2873484961157132
+        }
+      ],
+      "coarse_cost": 0.20447308752741022,
+      "coarse_loads": [
+        {
+          "absorption": 0.9517281099465218,
+          "worst_absorption": 0.9479284063540514,
+          "reflected": 0.03488820002290942,
+          "coupling": 0.004191806318232682,
+          "radial_fraction": 0.2753791938087281,
+          "objective": 0.05586010475683161
+        },
+        {
+          "absorption": 0.9759451563255228,
+          "worst_absorption": 0.9748623470872844,
+          "reflected": 0.01008241544689966,
+          "coupling": 0.0012092273187592243,
+          "radial_fraction": 0.5027139161754273,
+          "objective": 0.2476187922027395
+        }
+      ]
+    },
+    {
+      "cost": 0.23340272175456947,
+      "dimensions_mm": [
+        79.0,
+        92.25,
+        208.75,
+        149.5,
+        13.0,
+        7.5,
+        4.0,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.079,
+          0.20875
+        ],
+        "slot_width": 0.013000000000000001,
+        "rings": [
+          0.079,
+          0.09225,
+          0.20875
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.0135,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12847,
+      "loads": [
+        {
+          "absorption": 0.9341149615119664,
+          "worst_absorption": 0.8944722620005501,
+          "reflected": 0.051064402760234225,
+          "coupling": 0.0039638076450398815,
+          "radial_fraction": 0.26444312508276224,
+          "objective": 0.10047027047892071
+        },
+        {
+          "absorption": 0.9468637076488435,
+          "worst_absorption": 0.9350476780459865,
+          "reflected": 0.03689706056006892,
+          "coupling": 0.0011731359521512325,
+          "radial_fraction": 0.4931905676023155,
+          "objective": 0.27199601406040297
+        }
+      ],
+      "coarse_cost": 0.20398232577544606,
+      "coarse_loads": [
+        {
+          "absorption": 0.9425722989846141,
+          "worst_absorption": 0.9410281035647222,
+          "reflected": 0.04272670638260004,
+          "coupling": 0.0043450716017303425,
+          "radial_fraction": 0.2674610108102229,
+          "objective": 0.07196509962463346
+        },
+        {
+          "absorption": 0.9767786914537275,
+          "worst_absorption": 0.9766002185864323,
+          "reflected": 0.0068775533244732935,
+          "coupling": 0.001236691543080288,
+          "radial_fraction": 0.49863727876168645,
+          "objective": 0.24230990756116583
+        }
+      ]
+    },
+    {
+      "cost": 0.23459434234736756,
+      "dimensions_mm": [
+        77.5,
+        96.0,
+        212.5,
+        149.25,
+        12.5,
+        8.25,
+        4.5,
+        0.0,
+        10.25,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.0775,
+          0.2125
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.0775,
+          0.096,
+          0.2125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03626735238717995,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04598228930148135
+        ]
+      },
+      "nodes": 13222,
+      "loads": [
+        {
+          "absorption": 0.9630414615968768,
+          "worst_absorption": 0.9480826922972289,
+          "reflected": 0.022042130184330513,
+          "coupling": 0.0042967228387089315,
+          "radial_fraction": 0.27461584430683267,
+          "objective": 0.05036315713274484
+        },
+        {
+          "absorption": 0.9351132319770734,
+          "worst_absorption": 0.9168934653326691,
+          "reflected": 0.0501357676279492,
+          "coupling": 0.0010102899115832175,
+          "radial_fraction": 0.4946920654878101,
+          "objective": 0.2880808154741935
+        }
+      ],
+      "coarse_cost": 0.20340293438374293,
+      "coarse_loads": [
+        {
+          "absorption": 0.9686440288352294,
+          "worst_absorption": 0.9594785315341053,
+          "reflected": 0.016123858733857025,
+          "coupling": 0.004758624691124556,
+          "radial_fraction": 0.27374806551140374,
+          "objective": 0.043159966846210096
+        },
+        {
+          "absorption": 0.9740103794753556,
+          "worst_absorption": 0.967599977445332,
+          "reflected": 0.010926977904150712,
+          "coupling": 0.001069107342008494,
+          "radial_fraction": 0.5007300526087207,
+          "objective": 0.24992508624947826
+        }
+      ]
+    },
+    {
+      "cost": 0.2350528177504443,
+      "dimensions_mm": [
+        76.75,
+        97.25,
+        214.75,
+        149.25,
+        11.75,
+        8.25,
+        4.5,
+        0.0,
+        10.0,
+        5.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.07675,
+          0.21475
+        ],
+        "slot_width": 0.01175,
+        "rings": [
+          0.07675,
+          0.09725,
+          0.21475
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03649450550272452,
+        "feed_radii": [
+          0.016511518589215308,
+          0.046270289929792874
+        ]
+      },
+      "nodes": 13032,
+      "loads": [
+        {
+          "absorption": 0.9697413040150613,
+          "worst_absorption": 0.963411248714527,
+          "reflected": 0.015022781813910157,
+          "coupling": 0.004299817248333581,
+          "radial_fraction": 0.2805006317226314,
+          "objective": 0.034897797767310584
+        },
+        {
+          "absorption": 0.9320253972509851,
+          "worst_absorption": 0.9139572487900455,
+          "reflected": 0.05360186666037775,
+          "coupling": 0.0009753181355141118,
+          "radial_fraction": 0.4967644746839395,
+          "objective": 0.29316233968103145
+        }
+      ],
+      "coarse_cost": 0.20473739734213328,
+      "coarse_loads": [
+        {
+          "absorption": 0.9608622318651089,
+          "worst_absorption": 0.9607489240329559,
+          "reflected": 0.023614206327359433,
+          "coupling": 0.004521987236134179,
+          "radial_fraction": 0.2826478775670154,
+          "objective": 0.04319323039721563
+        },
+        {
+          "absorption": 0.9766666202705021,
+          "worst_absorption": 0.9724157101094907,
+          "reflected": 0.008590915888498597,
+          "coupling": 0.0010380161674067598,
+          "radial_fraction": 0.5060796226255795,
+          "objective": 0.2516373167777545
+        }
+      ]
+    },
+    {
+      "cost": 0.23574618823253318,
+      "dimensions_mm": [
+        78.5,
+        93.0,
+        214.25,
+        148.25,
+        12.5,
+        7.75,
+        4.25,
+        0.0,
+        10.0,
+        5.0
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14825,
+        "slot_radii": [
+          0.0785,
+          0.21425
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.0785,
+          0.093,
+          0.21425
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.014,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03649450550272452,
+        "feed_radii": [
+          0.016511518589215308,
+          0.046270289929792874
+        ]
+      },
+      "nodes": 12926,
+      "loads": [
+        {
+          "absorption": 0.957484275632793,
+          "worst_absorption": 0.941098403698053,
+          "reflected": 0.02819472939904925,
+          "coupling": 0.0043401360294465785,
+          "radial_fraction": 0.2648908752934494,
+          "objective": 0.0663005322532246
+        },
+        {
+          "absorption": 0.943507106254897,
+          "worst_absorption": 0.935466375216589,
+          "reflected": 0.041192026455216746,
+          "coupling": 0.00120407654429577,
+          "radial_fraction": 0.5044676426799279,
+          "objective": 0.28494008835555823
+        }
+      ],
+      "coarse_cost": 0.20455892231792566,
+      "coarse_loads": [
+        {
+          "absorption": 0.9671283597211912,
+          "worst_absorption": 0.9648634191556379,
+          "reflected": 0.01836362856395098,
+          "coupling": 0.004532626537317198,
+          "radial_fraction": 0.28441031443239556,
+          "objective": 0.03966096592689851
+        },
+        {
+          "absorption": 0.9744321124827964,
+          "worst_absorption": 0.9732182452758764,
+          "reflected": 0.009952011170838855,
+          "coupling": 0.00125854160745764,
+          "radial_fraction": 0.5059408323179271,
+          "objective": 0.25243252256048193
+        }
+      ]
+    },
+    {
+      "cost": 0.23590086865641688,
+      "dimensions_mm": [
+        77.5,
+        93.0,
+        211.5,
+        149.25,
+        12.75,
+        8.0,
+        4.25,
+        0.0,
+        10.0,
+        4.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.0775,
+          0.2115
+        ],
+        "slot_width": 0.012750000000000001,
+        "rings": [
+          0.0775,
+          0.093,
+          0.2115
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.01425,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03616892957326375,
+        "feed_radii": [
+          0.016511518589215308,
+          0.04585750196506249
+        ]
+      },
+      "nodes": 13099,
+      "loads": [
+        {
+          "absorption": 0.9528766832174662,
+          "worst_absorption": 0.9298812108854703,
+          "reflected": 0.03270404347394609,
+          "coupling": 0.00401799398250277,
+          "radial_fraction": 0.27207233409234566,
+          "objective": 0.06660434343433716
+        },
+        {
+          "absorption": 0.9360846519947061,
+          "worst_absorption": 0.9214211039609836,
+          "reflected": 0.049036951618041016,
+          "coupling": 0.0010770643605678824,
+          "radial_fraction": 0.49421440882451034,
+          "objective": 0.2850514727531497
+        }
+      ],
+      "coarse_cost": 0.20360709363775836,
+      "coarse_loads": [
+        {
+          "absorption": 0.9550873090645093,
+          "worst_absorption": 0.953481102761107,
+          "reflected": 0.030451483630945853,
+          "coupling": 0.004183723345443753,
+          "radial_fraction": 0.28229805807729047,
+          "objective": 0.0491886588529453
+        },
+        {
+          "absorption": 0.9771598796194807,
+          "worst_absorption": 0.9746118700399705,
+          "reflected": 0.00762361664402427,
+          "coupling": 0.0011630599180940445,
+          "radial_fraction": 0.5041026094569447,
+          "objective": 0.24843825212367182
+        }
+      ]
+    },
+    {
+      "cost": 0.2387385159374732,
+      "dimensions_mm": [
+        77.25,
+        93.75,
+        213.0,
+        150.0,
+        13.75,
+        8.5,
+        4.5,
+        0.0,
+        10.5,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.07725,
+          0.213
+        ],
+        "slot_width": 0.01375,
+        "rings": [
+          0.07725,
+          0.09375,
+          0.213
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03636577520109615,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04610707663790022
+        ]
+      },
+      "nodes": 13125,
+      "loads": [
+        {
+          "absorption": 0.956335170520628,
+          "worst_absorption": 0.9401783993801571,
+          "reflected": 0.03016507570827465,
+          "coupling": 0.0040993444896019835,
+          "radial_fraction": 0.2709442052969467,
+          "objective": 0.061220974542517834
+        },
+        {
+          "absorption": 0.9296407509040783,
+          "worst_absorption": 0.8906427470321973,
+          "reflected": 0.056759301327597066,
+          "coupling": 0.0010788748015721343,
+          "radial_fraction": 0.48204385338630107,
+          "objective": 0.29027586666504085
+        }
+      ],
+      "coarse_cost": 0.20883108661543087,
+      "coarse_loads": [
+        {
+          "absorption": 0.9521740867284956,
+          "worst_absorption": 0.9387324809936373,
+          "reflected": 0.03420035054174767,
+          "coupling": 0.004342807892444016,
+          "radial_fraction": 0.27594365792131664,
+          "objective": 0.059233820298607257
+        },
+        {
+          "absorption": 0.9693418842408417,
+          "worst_absorption": 0.9600226664641376,
+          "reflected": 0.016833100790718734,
+          "coupling": 0.0011442005322441617,
+          "radial_fraction": 0.49706752711164415,
+          "objective": 0.25226255102999257
+        }
+      ]
+    },
+    {
+      "cost": 0.23900206830784365,
+      "dimensions_mm": [
+        77.25,
+        91.5,
+        211.25,
+        149.75,
+        12.75,
+        7.75,
+        4.25,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.21125
+        ],
+        "slot_width": 0.012750000000000001,
+        "rings": [
+          0.07725,
+          0.0915,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.014,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12866,
+      "loads": [
+        {
+          "absorption": 0.9567861710062946,
+          "worst_absorption": 0.9448751860543205,
+          "reflected": 0.029366122264298106,
+          "coupling": 0.003949236047016719,
+          "radial_fraction": 0.27651139140280606,
+          "objective": 0.05324715163339271
+        },
+        {
+          "absorption": 0.9437640719591248,
+          "worst_absorption": 0.9280778352553085,
+          "reflected": 0.04191304408129548,
+          "coupling": 0.001117625759385388,
+          "radial_fraction": 0.509300892798889,
+          "objective": 0.29293091508429714
+        }
+      ],
+      "coarse_cost": 0.20903518851815844,
+      "coarse_loads": [
+        {
+          "absorption": 0.9462411902554375,
+          "worst_absorption": 0.9278448951274755,
+          "reflected": 0.039953971648329416,
+          "coupling": 0.004055934690406372,
+          "radial_fraction": 0.26835506286835326,
+          "objective": 0.07489886009091408
+        },
+        {
+          "absorption": 0.979302690694118,
+          "worst_absorption": 0.9728999533533861,
+          "reflected": 0.006046378624626434,
+          "coupling": 0.0011992249619928147,
+          "radial_fraction": 0.5040396849476138,
+          "objective": 0.24797799354542294
+        }
+      ]
+    },
+    {
+      "cost": 0.23901822444683823,
+      "dimensions_mm": [
+        77.0,
+        91.5,
+        214.25,
+        149.5,
+        12.5,
+        8.5,
+        4.5,
+        0.0,
+        10.75,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.077,
+          0.21425
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.077,
+          0.0915,
+          0.21425
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03646419801501235,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04623186397431909
+        ]
+      },
+      "nodes": 13226,
+      "loads": [
+        {
+          "absorption": 0.9680727706965924,
+          "worst_absorption": 0.9619700006752149,
+          "reflected": 0.01852389083033969,
+          "coupling": 0.00416125152767833,
+          "radial_fraction": 0.2789524099221529,
+          "objective": 0.03696944134917811
+        },
+        {
+          "absorption": 0.9251024954619594,
+          "worst_absorption": 0.9120149071836725,
+          "reflected": 0.06136708850869516,
+          "coupling": 0.0011444631689712693,
+          "radial_fraction": 0.49654729035800427,
+          "objective": 0.2976775485719653
+        }
+      ],
+      "coarse_cost": 0.2048238036180296,
+      "coarse_loads": [
+        {
+          "absorption": 0.9662481355506791,
+          "worst_absorption": 0.9658597271274425,
+          "reflected": 0.020235264803144953,
+          "coupling": 0.00428397587946761,
+          "radial_fraction": 0.27360949400602486,
+          "objective": 0.04160234699759281
+        },
+        {
+          "absorption": 0.9712118371964636,
+          "worst_absorption": 0.9642279419564156,
+          "reflected": 0.01485101266661686,
+          "coupling": 0.001232884266636906,
+          "radial_fraction": 0.49990989717918805,
+          "objective": 0.25221067812073705
+        }
+      ]
+    },
+    {
+      "cost": 0.2395860747025167,
+      "dimensions_mm": [
+        79.0,
+        94.5,
+        208.75,
+        148.75,
+        13.0,
+        7.5,
+        4.25,
+        0.0,
+        10.0,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14875,
+        "slot_radii": [
+          0.079,
+          0.20875
+        ],
+        "slot_width": 0.013000000000000001,
+        "rings": [
+          0.079,
+          0.0945,
+          0.20875
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.01375,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.03551777771434222,
+        "feed_radii": [
+          0.016511518589215308,
+          0.04503192603560172
+        ]
+      },
+      "nodes": 12972,
+      "loads": [
+        {
+          "absorption": 0.9517083172228468,
+          "worst_absorption": 0.9328627807747198,
+          "reflected": 0.03226238568844535,
+          "coupling": 0.004115221597867408,
+          "radial_fraction": 0.27143970625634173,
+          "objective": 0.06656703440182887
+        },
+        {
+          "absorption": 0.9444885179008682,
+          "worst_absorption": 0.9306552085240885,
+          "reflected": 0.03869413960653327,
+          "coupling": 0.0010279093967225253,
+          "radial_fraction": 0.5077725648456621,
+          "objective": 0.28981740898336156
+        }
+      ],
+      "coarse_cost": 0.20472399898838062,
+      "coarse_loads": [
+        {
+          "absorption": 0.9654718601160601,
+          "worst_absorption": 0.9641654054816897,
+          "reflected": 0.01828959378928333,
+          "coupling": 0.004537206390536146,
+          "radial_fraction": 0.2784613567870627,
+          "objective": 0.03801584959950475
+        },
+        {
+          "absorption": 0.9712495987226148,
+          "worst_absorption": 0.9700658786796892,
+          "reflected": 0.011711323478495808,
+          "coupling": 0.0010681144126046516,
+          "radial_fraction": 0.5035196295130551,
+          "objective": 0.2531231391335381
+        }
+      ]
+    },
+    {
+      "cost": 0.23964832120513832,
+      "dimensions_mm": [
+        77.75,
+        96.75,
+        212.25,
+        150.25,
+        13.75,
+        8.25,
+        4.5,
+        0.0,
+        10.5,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15025,
+        "slot_radii": [
+          0.07775,
+          0.21225
+        ],
+        "slot_width": 0.01375,
+        "rings": [
+          0.07775,
+          0.09675,
+          0.21225
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.035714623342174616,
+        "feed_radii": [
+          0.01733709451867607,
+          0.045281500708439455
+        ]
+      },
+      "nodes": 12901,
+      "loads": [
+        {
+          "absorption": 0.9576367088941458,
+          "worst_absorption": 0.9432797681814761,
+          "reflected": 0.0282005833917202,
+          "coupling": 0.004323573871889188,
+          "radial_fraction": 0.26912940423104054,
+          "objective": 0.060991582357081846
+        },
+        {
+          "absorption": 0.9294678904014795,
+          "worst_absorption": 0.918919388229803,
+          "reflected": 0.056724467466899985,
+          "coupling": 0.000998293559926839,
+          "radial_fraction": 0.49593798303340175,
+          "objective": 0.2915164066771547
+        }
+      ],
+      "coarse_cost": 0.20269211258072034,
+      "coarse_loads": [
+        {
+          "absorption": 0.9700522624660427,
+          "worst_absorption": 0.9624605504794135,
+          "reflected": 0.015347345236880696,
+          "coupling": 0.004803130233343801,
+          "radial_fraction": 0.28157976973946325,
+          "objective": 0.03638471673740681
+        },
+        {
+          "absorption": 0.973604330145645,
+          "worst_absorption": 0.9697849232236244,
+          "reflected": 0.012206208916945738,
+          "coupling": 0.0010635343712932714,
+          "radial_fraction": 0.5025414416416752,
+          "objective": 0.2509749049223275
+        }
+      ]
+    },
+    {
+      "cost": 0.23993319087092085,
+      "dimensions_mm": [
+        77.25,
+        90.75,
+        210.0,
+        148.5,
+        11.5,
+        8.25,
+        4.0,
+        0.0,
+        10.25,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1485,
+        "slot_radii": [
+          0.07725,
+          0.21
+        ],
+        "slot_width": 0.0115,
+        "rings": [
+          0.07725,
+          0.09075,
+          0.21
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.01425,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03659292831664072,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04639507726621173
+        ]
+      },
+      "nodes": 12916,
+      "loads": [
+        {
+          "absorption": 0.9615663791790949,
+          "worst_absorption": 0.9499274989884775,
+          "reflected": 0.022324053037618176,
+          "coupling": 0.003968109086604073,
+          "radial_fraction": 0.27471265160472336,
+          "objective": 0.05014889802794081
+        },
+        {
+          "absorption": 0.9265768271866177,
+          "worst_absorption": 0.9133935456285467,
+          "reflected": 0.05691703095702447,
+          "coupling": 0.001026580117356559,
+          "radial_fraction": 0.49536823298529065,
+          "objective": 0.29503185653501185
+        }
+      ],
+      "coarse_cost": 0.205374896496548,
+      "coarse_loads": [
+        {
+          "absorption": 0.9627847837478121,
+          "worst_absorption": 0.9608832285943362,
+          "reflected": 0.021171914670117514,
+          "coupling": 0.004083571412067049,
+          "radial_fraction": 0.2797702732716439,
+          "objective": 0.03952571422322834
+        },
+        {
+          "absorption": 0.9710504307746758,
+          "worst_absorption": 0.9682507905733766,
+          "reflected": 0.012076328666338074,
+          "coupling": 0.0011235870264496843,
+          "radial_fraction": 0.5029781756681841,
+          "objective": 0.25352465909202787
+        }
+      ]
+    },
+    {
+      "cost": 0.24011830984278282,
+      "dimensions_mm": [
+        77.25,
+        92.5,
+        209.25,
+        150.0,
+        11.5,
+        7.5,
+        4.5,
+        0.0,
+        9.75,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.07725,
+          0.20925
+        ],
+        "slot_width": 0.0115,
+        "rings": [
+          0.07725,
+          0.0925,
+          0.20925
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.014,
+        "feed_width": 0.012697461248969847,
+        "outer_feed_width": 0.03509377897096525,
+        "feed_radii": [
+          0.016098730624484924,
+          0.04449435073445247
+        ]
+      },
+      "nodes": 12863,
+      "loads": [
+        {
+          "absorption": 0.9355902324917083,
+          "worst_absorption": 0.8943302353319649,
+          "reflected": 0.05002315276234853,
+          "coupling": 0.003842595644631156,
+          "radial_fraction": 0.26332563739779036,
+          "objective": 0.1008039075257753
+        },
+        {
+          "absorption": 0.9385148343078302,
+          "worst_absorption": 0.9160948382624493,
+          "reflected": 0.04633733344069517,
+          "coupling": 0.0010942209869017174,
+          "radial_fraction": 0.48866199643583297,
+          "objective": 0.28056442664449466
+        }
+      ],
+      "coarse_cost": 0.20837479046775717,
+      "coarse_loads": [
+        {
+          "absorption": 0.9371637341289925,
+          "worst_absorption": 0.9240355189756266,
+          "reflected": 0.048527918321523644,
+          "coupling": 0.004248599484202585,
+          "radial_fraction": 0.270906708468872,
+          "objective": 0.07911183406641098
+        },
+        {
+          "absorption": 0.9753003142847789,
+          "worst_absorption": 0.9721297179642887,
+          "reflected": 0.009342224666536104,
+          "coupling": 0.0011828634129721577,
+          "radial_fraction": 0.49942143246868564,
+          "objective": 0.24590274555201894
+        }
+      ]
+    },
+    {
+      "cost": 0.2409921737725444,
+      "dimensions_mm": [
+        77.5,
+        94.0,
+        211.5,
+        149.25,
+        11.0,
+        8.0,
+        4.25,
+        0.0,
+        10.5,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.0775,
+          0.2115
+        ],
+        "slot_width": 0.011,
+        "rings": [
+          0.0775,
+          0.094,
+          0.2115
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.01425,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03604019927163538,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04569428867316984
+        ]
+      },
+      "nodes": 12996,
+      "loads": [
+        {
+          "absorption": 0.9616372409084428,
+          "worst_absorption": 0.9527332171558224,
+          "reflected": 0.023682583422885692,
+          "coupling": 0.00434520040058949,
+          "radial_fraction": 0.2731385270493002,
+          "objective": 0.05053460285111307
+        },
+        {
+          "absorption": 0.9253327174787587,
+          "worst_absorption": 0.9249317282544431,
+          "reflected": 0.05956911798228673,
+          "coupling": 0.0011023198095025382,
+          "radial_fraction": 0.5011078836508291,
+          "objective": 0.2962863072658632
+        }
+      ],
+      "coarse_cost": 0.20736159546425442,
+      "coarse_loads": [
+        {
+          "absorption": 0.9730592184743785,
+          "worst_absorption": 0.969896626131306,
+          "reflected": 0.01208498096359149,
+          "coupling": 0.0046692260396024796,
+          "radial_fraction": 0.28141410223514995,
+          "objective": 0.031178818127034803
+        },
+        {
+          "absorption": 0.9671227389111157,
+          "worst_absorption": 0.9606621526328829,
+          "reflected": 0.017343757996409605,
+          "coupling": 0.0011963305823042148,
+          "radial_fraction": 0.5023680099572475,
+          "objective": 0.25851143404602783
+        }
+      ]
+    },
+    {
+      "cost": 0.2410636907716172,
+      "dimensions_mm": [
+        77.0,
+        97.75,
+        213.0,
+        150.25,
+        13.25,
+        8.5,
+        4.5,
+        0.0,
+        10.5,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15025,
+        "slot_radii": [
+          0.077,
+          0.213
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.077,
+          0.09775,
+          0.213
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03604019927163538,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04569428867316984
+        ]
+      },
+      "nodes": 13125,
+      "loads": [
+        {
+          "absorption": 0.9655558756387738,
+          "worst_absorption": 0.959291237869793,
+          "reflected": 0.019667905583196733,
+          "coupling": 0.0044578654952592235,
+          "radial_fraction": 0.27463464340379057,
+          "objective": 0.04396592760205482
+        },
+        {
+          "absorption": 0.9240563694096302,
+          "worst_absorption": 0.9050611093058823,
+          "reflected": 0.062254643568020296,
+          "coupling": 0.0009318975347270461,
+          "radial_fraction": 0.493514555116919,
+          "objective": 0.2982856220143934
+        }
+      ],
+      "coarse_cost": 0.20491942695189455,
+      "coarse_loads": [
+        {
+          "absorption": 0.9604562039570956,
+          "worst_absorption": 0.9593280299334299,
+          "reflected": 0.02431496647736618,
+          "coupling": 0.004912029148676761,
+          "radial_fraction": 0.27487348626961244,
+          "objective": 0.04665159682854455
+        },
+        {
+          "absorption": 0.9731346103732987,
+          "worst_absorption": 0.9674079901130713,
+          "reflected": 0.01276145441303586,
+          "coupling": 0.000995349954098536,
+          "radial_fraction": 0.5011271780963824,
+          "objective": 0.25086815182641553
+        }
+      ]
+    },
+    {
+      "cost": 0.2422862294533951,
+      "dimensions_mm": [
+        77.75,
+        94.0,
+        211.75,
+        149.25,
+        12.5,
+        8.25,
+        4.5,
+        0.0,
+        10.5,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14925,
+        "slot_radii": [
+          0.07775,
+          0.21175
+        ],
+        "slot_width": 0.0125,
+        "rings": [
+          0.07775,
+          0.094,
+          0.21175
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03604019927163538,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04569428867316984
+        ]
+      },
+      "nodes": 13136,
+      "loads": [
+        {
+          "absorption": 0.959881269607378,
+          "worst_absorption": 0.9452264199454214,
+          "reflected": 0.02574056190303237,
+          "coupling": 0.0042244247333678665,
+          "radial_fraction": 0.2743435839374361,
+          "objective": 0.053637156223076785
+        },
+        {
+          "absorption": 0.9253966216141678,
+          "worst_absorption": 0.9174446627032076,
+          "reflected": 0.06002001795815942,
+          "coupling": 0.001066479347621794,
+          "radial_fraction": 0.4985536115298883,
+          "objective": 0.2970553152299391
+        }
+      ],
+      "coarse_cost": 0.20573977133544308,
+      "coarse_loads": [
+        {
+          "absorption": 0.9735525515815809,
+          "worst_absorption": 0.9704153804282101,
+          "reflected": 0.011791883690784842,
+          "coupling": 0.004572083138844183,
+          "radial_fraction": 0.28343202832862047,
+          "objective": 0.032662828707709646
+        },
+        {
+          "absorption": 0.9700722651405611,
+          "worst_absorption": 0.963994244981938,
+          "reflected": 0.014907561813145544,
+          "coupling": 0.001151654917308227,
+          "radial_fraction": 0.5029795755632894,
+          "objective": 0.25598791596930115
+        }
+      ]
+    },
+    {
+      "cost": 0.24234900916852145,
+      "dimensions_mm": [
+        78.0,
+        91.75,
+        210.5,
+        147.75,
+        12.0,
+        8.0,
+        4.25,
+        0.0,
+        9.75,
+        5.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14775,
+        "slot_radii": [
+          0.078,
+          0.2105
+        ],
+        "slot_width": 0.012,
+        "rings": [
+          0.078,
+          0.09175,
+          0.2105
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.01425,
+        "feed_width": 0.012697461248969847,
+        "outer_feed_width": 0.03639608268880831,
+        "feed_radii": [
+          0.016098730624484924,
+          0.046145502593374
+        ]
+      },
+      "nodes": 12734,
+      "loads": [
+        {
+          "absorption": 0.9499638947684343,
+          "worst_absorption": 0.9317411917564832,
+          "reflected": 0.0340603431877778,
+          "coupling": 0.0038862318993563255,
+          "radial_fraction": 0.272241558218695,
+          "objective": 0.0671606329380556
+        },
+        {
+          "absorption": 0.9288156302944979,
+          "worst_absorption": 0.9284944930895436,
+          "reflected": 0.05453814322594867,
+          "coupling": 0.0010316132584760086,
+          "radial_fraction": 0.5015717852295114,
+          "objective": 0.29321015065478573
+        }
+      ],
+      "coarse_cost": 0.20926193727380624,
+      "coarse_loads": [
+        {
+          "absorption": 0.9621577281996676,
+          "worst_absorption": 0.961080738165252,
+          "reflected": 0.021738965954925665,
+          "coupling": 0.004315752275842953,
+          "radial_fraction": 0.2808710521802509,
+          "objective": 0.04049269517882317
+        },
+        {
+          "absorption": 0.9703273438315402,
+          "worst_absorption": 0.9658840309240069,
+          "reflected": 0.012602820680473255,
+          "coupling": 0.001129428649171521,
+          "radial_fraction": 0.5062484836007485,
+          "objective": 0.2582594591723497
+        }
+      ]
+    },
+    {
+      "cost": 0.242560092485895,
+      "dimensions_mm": [
+        76.5,
+        91.0,
+        209.5,
+        149.5,
+        10.0,
+        8.0,
+        4.5,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.0765,
+          0.2095
+        ],
+        "slot_width": 0.01,
+        "rings": [
+          0.0765,
+          0.091,
+          0.2095
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12860,
+      "loads": [
+        {
+          "absorption": 0.9600111149381085,
+          "worst_absorption": 0.9486247276899227,
+          "reflected": 0.024727712990932474,
+          "coupling": 0.003937276654291017,
+          "radial_fraction": 0.27878350651893613,
+          "objective": 0.04751043580092631
+        },
+        {
+          "absorption": 0.9229996084156018,
+          "worst_absorption": 0.9110311255008694,
+          "reflected": 0.06157035959107389,
+          "coupling": 0.0010327654493605463,
+          "radial_fraction": 0.4964913736377919,
+          "objective": 0.2991874121686278
+        }
+      ],
+      "coarse_cost": 0.20897275518505998,
+      "coarse_loads": [
+        {
+          "absorption": 0.9619093547073344,
+          "worst_absorption": 0.9591762859936036,
+          "reflected": 0.022892431011897883,
+          "coupling": 0.004124572966715476,
+          "radial_fraction": 0.2863646409603451,
+          "objective": 0.04692253906420415
+        },
+        {
+          "absorption": 0.9702266603121977,
+          "worst_absorption": 0.9670294036231515,
+          "reflected": 0.013947042390608448,
+          "coupling": 0.0011455705923893568,
+          "radial_fraction": 0.5044638157477831,
+          "objective": 0.25601959212337294
+        }
+      ]
+    },
+    {
+      "cost": 0.2444990112433436,
+      "dimensions_mm": [
+        79.0,
+        94.75,
+        209.25,
+        148.0,
+        11.5,
+        7.5,
+        4.0,
+        0.0,
+        9.75,
+        5.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.148,
+        "slot_radii": [
+          0.079,
+          0.20925
+        ],
+        "slot_width": 0.0115,
+        "rings": [
+          0.079,
+          0.09475,
+          0.20925
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.0135,
+        "feed_width": 0.012697461248969847,
+        "outer_feed_width": 0.03607050675934755,
+        "feed_radii": [
+          0.016098730624484924,
+          0.045732714628643624
+        ]
+      },
+      "nodes": 12793,
+      "loads": [
+        {
+          "absorption": 0.9403361043260157,
+          "worst_absorption": 0.9115787657602703,
+          "reflected": 0.04271316040067275,
+          "coupling": 0.004115955089624185,
+          "radial_fraction": 0.26199807320606355,
+          "objective": 0.09184141134939348
+        },
+        {
+          "absorption": 0.9336380053241626,
+          "worst_absorption": 0.9311439648525196,
+          "reflected": 0.04835758633388493,
+          "coupling": 0.0010318956494643587,
+          "radial_fraction": 0.5010250780167357,
+          "objective": 0.2888189595996517
+        }
+      ],
+      "coarse_cost": 0.2075987227696664,
+      "coarse_loads": [
+        {
+          "absorption": 0.9661597004761113,
+          "worst_absorption": 0.9642113826902513,
+          "reflected": 0.01659808789250978,
+          "coupling": 0.004671637517555972,
+          "radial_fraction": 0.27520685043090454,
+          "objective": 0.04091168335188797
+        },
+        {
+          "absorption": 0.967996861628201,
+          "worst_absorption": 0.9662072675025631,
+          "reflected": 0.013682444269695369,
+          "coupling": 0.0010947457543857007,
+          "radial_fraction": 0.5028548547588858,
+          "objective": 0.25599173421353755
+        }
+      ]
+    },
+    {
+      "cost": 0.24472348080874434,
+      "dimensions_mm": [
+        76.75,
+        90.0,
+        208.0,
+        150.5,
+        13.0,
+        8.25,
+        4.25,
+        0.0,
+        10.75,
+        2.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1505,
+        "slot_radii": [
+          0.07675,
+          0.20800000000000002
+        ],
+        "slot_width": 0.013000000000000001,
+        "rings": [
+          0.07675,
+          0.09,
+          0.20800000000000002
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03516189429716929,
+        "feed_radii": [
+          0.017749882483406455,
+          0.044580712115397554
+        ]
+      },
+      "nodes": 13171,
+      "loads": [
+        {
+          "absorption": 0.9613507736895888,
+          "worst_absorption": 0.950970318039859,
+          "reflected": 0.02357980898171266,
+          "coupling": 0.003498656597302147,
+          "radial_fraction": 0.2792881065173098,
+          "objective": 0.04508192181467052
+        },
+        {
+          "absorption": 0.917777994553718,
+          "worst_absorption": 0.9065763230896564,
+          "reflected": 0.06742077979164307,
+          "coupling": 0.0009304755239587299,
+          "radial_fraction": 0.4951420331576297,
+          "objective": 0.30268393341992705
+        }
+      ],
+      "coarse_cost": 0.2090295833041163,
+      "coarse_loads": [
+        {
+          "absorption": 0.956554093060738,
+          "worst_absorption": 0.9461931126919414,
+          "reflected": 0.028531374014562298,
+          "coupling": 0.0037406760749843383,
+          "radial_fraction": 0.2848019895519284,
+          "objective": 0.05403254047964417
+        },
+        {
+          "absorption": 0.9691066259511101,
+          "worst_absorption": 0.9626581688131368,
+          "reflected": 0.015654636560993106,
+          "coupling": 0.0010477686319225411,
+          "radial_fraction": 0.499919214418731,
+          "objective": 0.2540287247692856
+        }
+      ]
+    },
+    {
+      "cost": 0.2450859429434298,
+      "dimensions_mm": [
+        78.0,
+        93.0,
+        210.75,
+        149.5,
+        12.75,
+        8.25,
+        4.5,
+        0.0,
+        10.75,
+        2.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.078,
+          0.21075
+        ],
+        "slot_width": 0.012750000000000001,
+        "rings": [
+          0.078,
+          0.093,
+          0.21075
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013999764966812909,
+        "outer_feed_width": 0.03581304615609082,
+        "feed_radii": [
+          0.017749882483406455,
+          0.04540628804485832
+        ]
+      },
+      "nodes": 13081,
+      "loads": [
+        {
+          "absorption": 0.9567619646066682,
+          "worst_absorption": 0.9395716515013502,
+          "reflected": 0.029045164566296168,
+          "coupling": 0.004176561994911615,
+          "radial_fraction": 0.27300413910531834,
+          "objective": 0.05922250578388006
+        },
+        {
+          "absorption": 0.921866143641474,
+          "worst_absorption": 0.9117932886092311,
+          "reflected": 0.06357041731861363,
+          "coupling": 0.0010846017026499772,
+          "radial_fraction": 0.4960542740333398,
+          "objective": 0.29904629566717006
+        }
+      ],
+      "coarse_cost": 0.20501923258902738,
+      "coarse_loads": [
+        {
+          "absorption": 0.9728361911205059,
+          "worst_absorption": 0.9700794258550012,
+          "reflected": 0.012764902661821963,
+          "coupling": 0.0045525978915822015,
+          "radial_fraction": 0.2719661776950182,
+          "objective": 0.037803954921427727
+        },
+        {
+          "absorption": 0.9674309403292014,
+          "worst_absorption": 0.959105789200111,
+          "reflected": 0.01758056854083014,
+          "coupling": 0.0011792235579673634,
+          "radial_fraction": 0.49689645877850264,
+          "objective": 0.2535656035247821
+        }
+      ]
+    },
+    {
+      "cost": 0.24549600737379548,
+      "dimensions_mm": [
+        77.25,
+        95.5,
+        213.75,
+        149.75,
+        13.5,
+        8.5,
+        4.75,
+        0.0,
+        10.25,
+        4.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.21375
+        ],
+        "slot_width": 0.0135,
+        "rings": [
+          0.07725,
+          0.0955,
+          0.21375
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015250000000000001,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03626735238717995,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04598228930148135
+        ]
+      },
+      "nodes": 13211,
+      "loads": [
+        {
+          "absorption": 0.9573490135053604,
+          "worst_absorption": 0.9359402255620128,
+          "reflected": 0.028741244639986646,
+          "coupling": 0.0041356528549001915,
+          "radial_fraction": 0.2737355972714477,
+          "objective": 0.059790039654168396
+        },
+        {
+          "absorption": 0.9225433445942113,
+          "worst_absorption": 0.8835133366321459,
+          "reflected": 0.0639170683649243,
+          "coupling": 0.0010144326484110176,
+          "radial_fraction": 0.48408615438012326,
+          "objective": 0.29941064316336463
+        }
+      ],
+      "coarse_cost": 0.20557527316437085,
+      "coarse_loads": [
+        {
+          "absorption": 0.9640539913777708,
+          "worst_absorption": 0.9561373832336123,
+          "reflected": 0.021630429399723594,
+          "coupling": 0.004594920560632444,
+          "radial_fraction": 0.27620651215776226,
+          "objective": 0.04468044629752802
+        },
+        {
+          "absorption": 0.9708347043249688,
+          "worst_absorption": 0.959860631180781,
+          "reflected": 0.015252522010854268,
+          "coupling": 0.0010903344416103645,
+          "radial_fraction": 0.49785594559041024,
+          "objective": 0.25228667451280906
+        }
+      ]
+    },
+    {
+      "cost": 0.2467024662205318,
+      "dimensions_mm": [
+        77.0,
+        92.0,
+        212.0,
+        149.0,
+        10.75,
+        8.0,
+        4.75,
+        0.0,
+        10.0,
+        4.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.149,
+        "slot_radii": [
+          0.077,
+          0.212
+        ],
+        "slot_width": 0.010750000000000001,
+        "rings": [
+          0.077,
+          0.092,
+          0.212
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.008,
+        "cavity_height": 0.014750000000000001,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.035843353643802985,
+        "feed_radii": [
+          0.016511518589215308,
+          0.045444714000332107
+        ]
+      },
+      "nodes": 12868,
+      "loads": [
+        {
+          "absorption": 0.952783873844324,
+          "worst_absorption": 0.9288263349359022,
+          "reflected": 0.033126731578145246,
+          "coupling": 0.004111517644974136,
+          "radial_fraction": 0.27363006592164135,
+          "objective": 0.06560040803631678
+        },
+        {
+          "absorption": 0.923191640043864,
+          "worst_absorption": 0.9025211219398719,
+          "reflected": 0.06227372926487214,
+          "coupling": 0.0010979381383517464,
+          "radial_fraction": 0.49284100856828533,
+          "objective": 0.29928048311272326
+        }
+      ],
+      "coarse_cost": 0.20850972263075668,
+      "coarse_loads": [
+        {
+          "absorption": 0.9632293686013363,
+          "worst_absorption": 0.9590874870701437,
+          "reflected": 0.022553284123458903,
+          "coupling": 0.0043607976681675365,
+          "radial_fraction": 0.28233096640690064,
+          "objective": 0.042273683795051226
+        },
+        {
+          "absorption": 0.9693777982899607,
+          "worst_absorption": 0.9630866904399787,
+          "reflected": 0.01567724638734822,
+          "coupling": 0.0012090515872066649,
+          "radial_fraction": 0.5029558827030748,
+          "objective": 0.2567717984217679
+        }
+      ]
+    },
+    {
+      "cost": 0.24761484847059984,
+      "dimensions_mm": [
+        77.0,
+        96.25,
+        207.5,
+        150.0,
+        13.25,
+        8.25,
+        4.25,
+        0.0,
+        10.25,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.15,
+        "slot_radii": [
+          0.077,
+          0.20750000000000002
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.077,
+          0.09625,
+          0.20750000000000002
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03529062459879765,
+        "feed_radii": [
+          0.016924306553945688,
+          0.044743925407290205
+        ]
+      },
+      "nodes": 13093,
+      "loads": [
+        {
+          "absorption": 0.9648371236278792,
+          "worst_absorption": 0.9626325038830825,
+          "reflected": 0.018094929560797036,
+          "coupling": 0.004072445074645524,
+          "radial_fraction": 0.27868904274311956,
+          "objective": 0.03868764603655342
+        },
+        {
+          "absorption": 0.9212405766605134,
+          "worst_absorption": 0.9120003260850538,
+          "reflected": 0.06280721342571136,
+          "coupling": 0.000799601218414743,
+          "radial_fraction": 0.5051137165842584,
+          "objective": 0.30827113304822623
+        }
+      ],
+      "coarse_cost": 0.206429094469391,
+      "coarse_loads": [
+        {
+          "absorption": 0.9612903489841325,
+          "worst_absorption": 0.9529536191959924,
+          "reflected": 0.021498709969116788,
+          "coupling": 0.0045513250587479554,
+          "radial_fraction": 0.27837985029210394,
+          "objective": 0.04544672664605103
+        },
+        {
+          "absorption": 0.9738784015587725,
+          "worst_absorption": 0.9692087010565466,
+          "reflected": 0.00957978235547264,
+          "coupling": 0.0008823628179024948,
+          "radial_fraction": 0.5046782384216317,
+          "objective": 0.25316591093423163
+        }
+      ]
+    },
+    {
+      "cost": 0.2503858239481951,
+      "dimensions_mm": [
+        77.5,
+        92.25,
+        211.25,
+        149.0,
+        9.75,
+        7.5,
+        4.0,
+        0.0,
+        9.75,
+        5.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.149,
+        "slot_radii": [
+          0.0775,
+          0.21125
+        ],
+        "slot_width": 0.00975,
+        "rings": [
+          0.0775,
+          0.09225,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0075,
+        "cavity_height": 0.0135,
+        "feed_width": 0.012697461248969847,
+        "outer_feed_width": 0.03607050675934755,
+        "feed_radii": [
+          0.016098730624484924,
+          0.045732714628643624
+        ]
+      },
+      "nodes": 12702,
+      "loads": [
+        {
+          "absorption": 0.9358471542497329,
+          "worst_absorption": 0.899070526256829,
+          "reflected": 0.04945042835488042,
+          "coupling": 0.004135125265921777,
+          "radial_fraction": 0.2698450036570413,
+          "objective": 0.09209786226980914
+        },
+        {
+          "absorption": 0.926127098603391,
+          "worst_absorption": 0.9077261040481857,
+          "reflected": 0.05805265373051634,
+          "coupling": 0.0011529136883006046,
+          "radial_fraction": 0.493841170414785,
+          "objective": 0.2963403934677265
+        }
+      ],
+      "coarse_cost": 0.20761930142436333,
+      "coarse_loads": [
+        {
+          "absorption": 0.9511005140637849,
+          "worst_absorption": 0.9456185494578683,
+          "reflected": 0.03412077315346157,
+          "coupling": 0.00448934620681913,
+          "radial_fraction": 0.2796229153440261,
+          "objective": 0.05309025852689722
+        },
+        {
+          "absorption": 0.973101173439769,
+          "worst_absorption": 0.9695060088179412,
+          "reflected": 0.01065827361050098,
+          "coupling": 0.0012663307219665614,
+          "radial_fraction": 0.5035860220863391,
+          "objective": 0.2524825719429825
+        }
+      ]
+    },
+    {
+      "cost": 0.2516782003093644,
+      "dimensions_mm": [
+        77.25,
+        96.5,
+        211.25,
+        149.75,
+        14.0,
+        8.75,
+        4.5,
+        0.0,
+        10.5,
+        3.5
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.21125
+        ],
+        "slot_width": 0.014,
+        "rings": [
+          0.07725,
+          0.0965,
+          0.21125
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00875,
+        "cavity_height": 0.015250000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03604019927163538,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04569428867316984
+        ]
+      },
+      "nodes": 13035,
+      "loads": [
+        {
+          "absorption": 0.9648421784492902,
+          "worst_absorption": 0.9589607644922172,
+          "reflected": 0.019787869371736787,
+          "coupling": 0.004184720697257463,
+          "radial_fraction": 0.27812723301981046,
+          "objective": 0.04093264102075944
+        },
+        {
+          "absorption": 0.9094196718555418,
+          "worst_absorption": 0.8964377455669545,
+          "reflected": 0.07643512157454822,
+          "coupling": 0.0008512958368791781,
+          "radial_fraction": 0.4961848112161538,
+          "objective": 0.31286239494154
+        }
+      ],
+      "coarse_cost": 0.2064121434964568,
+      "coarse_loads": [
+        {
+          "absorption": 0.9683598174193419,
+          "worst_absorption": 0.9637374859209425,
+          "reflected": 0.015744268815970654,
+          "coupling": 0.004582535651550663,
+          "radial_fraction": 0.27338999581433465,
+          "objective": 0.041704996636068414
+        },
+        {
+          "absorption": 0.9693226160222677,
+          "worst_absorption": 0.9643329332081604,
+          "reflected": 0.01595217397996429,
+          "coupling": 0.0009308453061937884,
+          "radial_fraction": 0.5010283525877276,
+          "objective": 0.25423034742366635
+        }
+      ]
+    },
+    {
+      "cost": 0.2535269496430247,
+      "dimensions_mm": [
+        77.25,
+        92.25,
+        210.0,
+        149.75,
+        9.75,
+        7.75,
+        4.25,
+        0.0,
+        10.25,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.07725,
+          0.21
+        ],
+        "slot_width": 0.00975,
+        "rings": [
+          0.07725,
+          0.09225,
+          0.21
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00775,
+        "cavity_height": 0.014,
+        "feed_width": 0.013348613107891379,
+        "outer_feed_width": 0.03561620052825842,
+        "feed_radii": [
+          0.016924306553945688,
+          0.04515671337202059
+        ]
+      },
+      "nodes": 12771,
+      "loads": [
+        {
+          "absorption": 0.9442521593142245,
+          "worst_absorption": 0.9142080620561521,
+          "reflected": 0.041082318812500754,
+          "coupling": 0.004121651271707226,
+          "radial_fraction": 0.2709731061440716,
+          "objective": 0.07953107368934868
+        },
+        {
+          "absorption": 0.9168775332306172,
+          "worst_absorption": 0.8946182977339594,
+          "reflected": 0.06779682739400132,
+          "coupling": 0.0011187276731764704,
+          "radial_fraction": 0.49056714032667953,
+          "objective": 0.3040418813715113
+        }
+      ],
+      "coarse_cost": 0.20801470458174545,
+      "coarse_loads": [
+        {
+          "absorption": 0.9602857047667936,
+          "worst_absorption": 0.9575781927813365,
+          "reflected": 0.024976089358085117,
+          "coupling": 0.004565720605763695,
+          "radial_fraction": 0.26756448362190843,
+          "objective": 0.05473790818648278
+        },
+        {
+          "absorption": 0.9676260398245143,
+          "worst_absorption": 0.9578481997309021,
+          "reflected": 0.016608651944967714,
+          "coupling": 0.0012401656135357713,
+          "radial_fraction": 0.49536838176256914,
+          "objective": 0.25251441966424104
+        }
+      ]
+    },
+    {
+      "cost": 0.25704087288946975,
+      "dimensions_mm": [
+        77.5,
+        93.0,
+        210.0,
+        149.75,
+        13.75,
+        8.5,
+        4.5,
+        0.0,
+        10.5,
+        3.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.14975,
+        "slot_radii": [
+          0.0775,
+          0.21
+        ],
+        "slot_width": 0.01375,
+        "rings": [
+          0.0775,
+          0.093,
+          0.21
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.0085,
+        "cavity_height": 0.015000000000000001,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.035714623342174616,
+        "feed_radii": [
+          0.01733709451867607,
+          0.045281500708439455
+        ]
+      },
+      "nodes": 12901,
+      "loads": [
+        {
+          "absorption": 0.9531933621420223,
+          "worst_absorption": 0.9341244089361581,
+          "reflected": 0.03234136453748094,
+          "coupling": 0.003808110777434438,
+          "radial_fraction": 0.2750418613522053,
+          "objective": 0.06148823868164161
+        },
+        {
+          "absorption": 0.9066321232850204,
+          "worst_absorption": 0.8864569702554196,
+          "reflected": 0.07910296746617454,
+          "coupling": 0.0009523921783743124,
+          "radial_fraction": 0.49108180507283344,
+          "objective": 0.3138142183046457
+        }
+      ],
+      "coarse_cost": 0.2086847183887916,
+      "coarse_loads": [
+        {
+          "absorption": 0.9700226885046273,
+          "worst_absorption": 0.9681492121464336,
+          "reflected": 0.015216886705249363,
+          "coupling": 0.004286052974325422,
+          "radial_fraction": 0.27301067494184833,
+          "objective": 0.03909551680700923
+        },
+        {
+          "absorption": 0.9633974731074253,
+          "worst_absorption": 0.9529139442002765,
+          "reflected": 0.021774997748519917,
+          "coupling": 0.00106207817773043,
+          "radial_fraction": 0.4962815546874563,
+          "objective": 0.2579202930415671
+        }
+      ]
+    },
+    {
+      "cost": 0.25723526583689904,
+      "dimensions_mm": [
+        77.0,
+        95.25,
+        215.0,
+        149.5,
+        13.25,
+        8.75,
+        4.75,
+        0.0,
+        10.5,
+        3.75
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1495,
+        "slot_radii": [
+          0.077,
+          0.215
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.077,
+          0.09525,
+          0.215
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00875,
+        "cavity_height": 0.015500000000000002,
+        "feed_width": 0.013674189037352144,
+        "outer_feed_width": 0.03636577520109615,
+        "feed_radii": [
+          0.01733709451867607,
+          0.04610707663790022
+        ]
+      },
+      "nodes": 13125,
+      "loads": [
+        {
+          "absorption": 0.9634110247979375,
+          "worst_absorption": 0.95838745961576,
+          "reflected": 0.02260574190775832,
+          "coupling": 0.0042551382029265405,
+          "radial_fraction": 0.2797336181768108,
+          "objective": 0.04039250281810956
+        },
+        {
+          "absorption": 0.9033397769013778,
+          "worst_absorption": 0.8922042974331948,
+          "reflected": 0.0835027970404586,
+          "coupling": 0.0009895007592461487,
+          "radial_fraction": 0.4982215773036628,
+          "objective": 0.32018961639074117
+        }
+      ],
+      "coarse_cost": 0.20905300984866948,
+      "coarse_loads": [
+        {
+          "absorption": 0.9737989176489636,
+          "worst_absorption": 0.9700627070964346,
+          "reflected": 0.011683651249877252,
+          "coupling": 0.0046090708179572564,
+          "radial_fraction": 0.27194124481871645,
+          "objective": 0.037323853526345166
+        },
+        {
+          "absorption": 0.964123945854405,
+          "worst_absorption": 0.9594741822171455,
+          "reflected": 0.02211454305057428,
+          "coupling": 0.0010864859062827308,
+          "radial_fraction": 0.5006154681299364,
+          "objective": 0.25890986168418295
+        }
+      ]
+    },
+    {
+      "cost": 0.2601987331138935,
+      "dimensions_mm": [
+        78.0,
+        92.75,
+        215.5,
+        148.5,
+        13.25,
+        8.25,
+        4.25,
+        0.0,
+        10.0,
+        5.25
+      ],
+      "parameters": {
+        "feed_layout": "coaxial",
+        "divider": 0.1485,
+        "slot_radii": [
+          0.078,
+          0.2155
+        ],
+        "slot_width": 0.01325,
+        "rings": [
+          0.078,
+          0.09275,
+          0.2155
+        ],
+        "window_standoff": 0.0,
+        "inner_cavity_height": 0.00825,
+        "cavity_height": 0.0145,
+        "feed_width": 0.013023037178430612,
+        "outer_feed_width": 0.036820081432185285,
+        "feed_radii": [
+          0.016511518589215308,
+          0.04668307789452326
+        ]
+      },
+      "nodes": 13041,
+      "loads": [
+        {
+          "absorption": 0.9442901868161407,
+          "worst_absorption": 0.922184737653708,
+          "reflected": 0.041708776653982524,
+          "coupling": 0.00410587820390763,
+          "radial_fraction": 0.27156479074751805,
+          "objective": 0.07532423802060825
+        },
+        {
+          "absorption": 0.909159319556153,
+          "worst_absorption": 0.9042276350000592,
+          "reflected": 0.0765543375413974,
+          "coupling": 0.0011020511483944655,
+          "radial_fraction": 0.5004814197862398,
+          "objective": 0.3138719736248473
+        }
+      ],
+      "coarse_cost": 0.206531261317479,
+      "coarse_loads": [
+        {
+          "absorption": 0.9691202780834405,
+          "worst_absorption": 0.9647652582242974,
+          "reflected": 0.016421629695462275,
+          "coupling": 0.00440651987436391,
+          "radial_fraction": 0.2792192835314334,
+          "objective": 0.03494215328404974
+        },
+        {
+          "absorption": 0.969926344232948,
+          "worst_absorption": 0.9696170241587025,
+          "reflected": 0.015130997303012017,
+          "coupling": 0.001213972895693387,
+          "radial_fraction": 0.5057704123031751,
+          "objective": 0.25634745397234554
+        }
+      ]
+    }
+  ],
+  "generations": 84,
+  "unique_evaluations": 6173,
+  "invalid": 610,
+  "elapsed_s": 625.0483295000013,
+  "limitations": "Delaunay interpolation of frozen Drude data, equal independent incident powers, no tuner. Verify selected candidates with the fully coupled nonlinear model."
+}

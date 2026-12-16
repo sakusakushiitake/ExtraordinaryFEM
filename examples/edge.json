@@ -1,0 +1,19 @@
+{
+  "boundary": "dielectric",
+  "permittivity": 3.8,
+  "thickness": "2 mm",
+  "backing_fraction": 0,
+  "ions": [
+    "N2_plus"
+  ],
+  "samples": 100000,
+  "launch_extension": "12 mm",
+  "phases": 32,
+  "axial_cells": 64,
+  "radial_cells": 64,
+  "guard_cells": 8,
+  "tracks": 16,
+  "bins": 75,
+  "max_steps": 200000,
+  "seed": 237
+}

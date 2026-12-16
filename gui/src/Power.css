@@ -1,0 +1,15 @@
+.ledger{overflow:auto;flex:1;padding:0 14px 10px;min-height:0}
+.auditTools,.auditTools button{display:flex;align-items:center;gap:10px}
+.auditTools{background:var(--panel,#fff);position:sticky;top:0;z-index:2;padding:7px 0;min-width:450px;border-bottom:1px solid #e0e8f1;font-variant-numeric:tabular-nums;font-size:12px}
+.auditTools select{width:125px}
+.auditTools button{font-size:11px;gap:4px;color:#2463ab}
+.auditColumns{display:grid;grid-template-columns:minmax(236px,1fr) minmax(262px,1.2fr);gap:26px}
+.flowSide header{display:flex;justify-content:space-between;padding:9px 0;color:#526883;font-size:12px;border:0;background:none;height:auto}
+.flowSide b{color:#223856;font-variant-numeric:tabular-nums;white-space:nowrap}
+.powerTerm{display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.75}
+.powerTerm span{width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.powerTerm b{font-weight:500;min-width:72px;text-align:right}
+.powerTerm i{flex:1;background:#f0f4f9;border-radius:4px;overflow:hidden}
+.powerTerm em{display:block;height:6px;border-radius:4px}
+.auditAlert{color:#a5540a}
+.ledger p,.auditTools small{font-size:11px;color:#62778d}
