@@ -9,6 +9,7 @@
 #include "coulomb.hpp"
 #include "rate_moments.hpp"
 #include "moment_cache.hpp"
+#include "electronegative.hpp"
 #include "harmonics.hpp"
 #include "transport.hpp"
 #include "kinetic.hpp"
@@ -49,7 +50,42 @@ Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table)
 }
 PYBIND11_MODULE(_core, m){
     using ef::chem::Network;
+    m.def("charged_face",[](int z,double a,double b,double g,double dv,double u,double v,double mu){
+        require(z!=0 && u>0 && v>0 && mu>0 && g>0,"Invalid SG data");
+        auto f=charged::Layout({-1,z}).face(1,a,b,g,dv,u,v,mu);
+        return Vec{f.value(a,b),f.to,-f.from,f.derivative};
+    });
+    m.def("incident",[](const std::string& kind,const std::string& name,double n,double mass,
+                        double T,double drop,double supplied,double reflection){
+        using K=charged::BoundaryKind;
+        using I=charged::IncidentLaw;
+        static const std::map<std::string,K> boundaries={{"grounded",K::grounded},
+            {"floating_conductor",K::floating_conductor},{"dielectric",K::dielectric},{"rf_electrode",K::rf_electrode}};
+        static const std::map<std::string,I> laws={{"neutral_thermal",I::neutral_thermal},
+            {"positive_ion_bohm",I::positive_ion_bohm},{"negative_ion_barrier",I::negative_ion_barrier},
+            {"resolved_transport",I::resolved_transport},{"electron_barrier",I::electron_barrier}};
+        require(boundaries.contains(kind) && laws.contains(name),"Unknown boundary or incident law");
+        return charged::Boundary::incident(laws.at(name),n,mass,T,drop,supplied,reflection);
+    });
+    m.def("sheath_reference",&ef::charged::sheath_reference,py::call_guard<py::gil_scoped_release>());
+    m.def("matched_1d",&ef::charged::matched,py::call_guard<py::gil_scoped_release>());
+    m.def("matched_wall",[](const Vec& mass,const Vec& z,const Vec& n,const Vec& ratio,const Values& p){
+        using namespace ef::charged;
+        double ne=p.at("ne"),neg=p.at("negative"),T=p.at("Te"),Tm=p.at("Tminus"),M=p.at("negative_mass");
+        auto speeds=ef::charged::Boundary::bohm(mass,z,n,ne,T,neg/Tm,ratio);
+        ef::charged::Boundary wall{p.contains("drop")?BoundaryKind::grounded:BoundaryKind::floating_conductor,
+                      get(p,"drop"),get(p,"reflection"),get(p,"emission")};
+        double pos=0.;
+        for(size_t i=0;i<n.size();++i)pos+=z[i]*n[i]*speeds[i];
+        double v=wall.drop(pos,ne,neg,T,Tm,M);
+        double e=ef::charged::Boundary::incident(IncidentLaw::electron_barrier,ne,me,T,v);
+        double b=ef::charged::Boundary::incident(IncidentLaw::negative_ion_barrier,neg,M,Tm,v,0.,wall.reflection);
+        Fields out{{"velocity",speeds},{"drop",{v}},{"positive",{pos}},{"negative",{b}},
+                   {"electrons",{e}},{"current",{wall.current(pos,e,b)}}};
+        return out;
+    });
     py::class_<Network>(m,"CompiledNetwork")
+        .def("context",&Network::context,py::call_guard<py::gil_scoped_release>())
         .def("evaluate",&Network::bulk,py::call_guard<py::gil_scoped_release>())
         .def("wall",&Network::wall,py::call_guard<py::gil_scoped_release>())
         .def("reactor",&ef::chem::reactor,py::call_guard<py::gil_scoped_release>())
@@ -66,7 +102,10 @@ PYBIND11_MODULE(_core, m){
         for(auto row:data["events"]){
             auto e=py::cast<py::dict>(row);
             s.add(e["left"].cast<ef::Int>(),e["right"].cast<ef::Int>(),e["orders"].cast<ef::Vec>(),
-                  e["third"].cast<ef::Vec>(),e["params"].cast<ef::Vec>(),e["flags"].cast<ef::Int>());
+                  e["third"].cast<ef::Vec>(),e["params"].cast<ef::Vec>(),e["flags"].cast<ef::Int>(),
+                  e.contains("moment")?e["moment"].cast<std::string>():"",
+                  e.contains("electrode")?e["electrode"].cast<int>():0,
+                  e.contains("external") && e["external"].cast<bool>());
         }
         return s;
     });
@@ -257,6 +296,7 @@ PYBIND11_MODULE(_core, m){
             return std::make_shared<mc::FrozenRateView>(axes,std::move(rows),keys,linear,branch);
         }))
         .def("evaluate",&mc::FrozenRateView::evaluate)
+        .def("expand",&mc::FrozenRateView::expand,py::call_guard<py::gil_scoped_release>())
         .def_readonly("bytes",&mc::FrozenRateView::bytes)
         .def("weights",[](const mc::FrozenRateView& view,const Vec& q,double t){
             auto pos=view.locate(q);

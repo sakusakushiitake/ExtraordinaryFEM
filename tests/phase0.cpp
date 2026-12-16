@@ -1,6 +1,7 @@
 // Exercise internal solver state without exporting test hooks in the Python module.
 #include "../core/plasma.cpp"
 #include "../core/boltzmann.hpp"
+#include "../core/charged_transport.hpp"
 #include "../core/spacecharge.cpp"
 #include "../core/flight.cpp"
 #include "../core/rf_fluid.cpp"
@@ -436,6 +437,88 @@ void signed_swarm_test(){
     std::cout<<"multiplicity "<<worst<<" pivot "<<defect<<"\n";
 }
 
+template<int N>
+void ion_blocks(const Pattern& p){
+    using System=Blocks<N>;
+    System a(p);
+    a.clear();a.plan_solve();
+    assert(a.split);
+    typename System::Vector exact(p.n);
+    for(int i=0,k=0;i<p.n;++i){
+        auto& d=a.diagonal[i];
+        d.diagonal().setConstant(6.);
+        for(int j=0;j<N;++j){
+            exact[i][j]=1.+((i+j*3)%23)*.01;
+            d(j,(j+1)%N)=.12;
+        }
+        for(int e=p.addr[i];e<p.addr[i+1];++e,++k)if(p.addr[e]!=i){
+            a.above[k].diagonal().setConstant(-.79);
+            a.below[k].diagonal().setConstant(-1.11);
+        }
+    }
+    omp_set_num_threads(1);
+    auto rhs=a.apply(exact);
+    double fp,mixed,repeat;
+    auto x=a.checked_solve(rhs,false,1.e-11,fp);
+    auto y=a.checked_solve(rhs,true,1.e-11,mixed);
+    assert(!a.precision_fallback && !a.reduced.L.empty());
+    omp_set_num_threads(6);
+    auto b=a.apply(exact);
+    auto z=a.checked_solve(b,true,1.e-11,repeat);
+    double error=0;
+    for(int i=0;i<p.n;++i){
+        assert(!std::memcmp(y[i].data(),z[i].data(),sizeof(double)*N));
+        assert(!std::memcmp(rhs[i].data(),b[i].data(),sizeof(double)*N));
+        error=std::max(error,(x[i]-y[i]).norm()/x[i].norm());
+    }
+    assert(error<1.e-10 && fp<1.e-11 && mixed<1.e-11);
+    Pattern two(2,{{0,1}});
+    System big(two);
+    big.clear();
+    for(auto& d:big.diagonal)d.setIdentity();
+    // Triangular and nonsingular in FP64; one off-node factor exceeds FP32.
+    big.above.entries[0](0,0)=1.e42;
+    big.factor(true);
+    assert(big.precision_fallback && big.reduced.L.empty() && !big.full.L.empty());
+    std::cout<<"block "<<N<<" "<<fp<<" "<<mixed<<" "<<error<<" "<<big.precision_fallback<<"\n";
+}
+void charge_blocks(){
+    std::vector<std::pair<int,int>> edges;
+    std::vector<Point> sites;
+    for(int i=0;i<4096;++i){
+        if(i%64)edges.emplace_back(i-1,i);
+        if(i>=64)edges.emplace_back(i-64,i);
+        sites.push_back({double(i%64),double(i/64)});
+    }
+    Pattern grid(4096,edges,nd_order(sites,edges),true,true);
+    ion_blocks<6>(grid);ion_blocks<7>(grid);ion_blocks<8>(grid);
+}
+
+void charge_rows(){
+    charged::Layout layout{{-1,1,1,-1}};
+    // Pair-balanced manufactured source. Volumes are not normalized away.
+    chem::Rates rates(4,0);
+    rates.source={3.,5.,2.,4.};
+    Vec n{7.,3.,6.,2.},old{8.,2.,5.,1.};
+    auto trial=layout.local(rates,n,old,4,.25,2.);
+    auto steady=layout.local(rates,n,old,4,.25,0.);
+    Eigen::VectorXd r(5);
+    Eigen::MatrixXd J=Eigen::MatrixXd::Zero(5,5);
+    r[0]=0.;
+    for(int i=0;i<4;++i){
+        r[i+1]=trial.residual[i];
+        for(int k=0;k<4;++k)J(i+1,k+1)=trial.jac[i*4+k];
+    }
+    layout.current_row(r);layout.current_row(J);
+    assert(r[1]==1. && r[1]==trial.accumulation);
+    for(int i=0;i<4;++i)assert(J(1,i+1)==.5*layout.charge[i]);
+    assert(steady.accumulation==0. && steady.charge==0.);
+    assert(charged::Layout::positive_step(0.,1.,1.)==1.);
+    assert(charged::Layout::positive_step(0.,-1.,1.)==0.);
+    assert(charged::Layout::positive_step(1.,-4.,1.)<.25);
+    std::cout<<"storage "<<r[1]<<" "<<steady.accumulation<<" "<<steady.charge<<"\n";
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -457,5 +540,7 @@ int main(int argc,char** argv){
     else if(test=="swarm_kernel")swarm_kernel_test();
     else if(test=="saved_state")saved_state_test();
     else if(test=="signed_swarm")signed_swarm_test();
+    else if(test=="charge_blocks")charge_blocks();
+    else if(test=="charge_rows")charge_rows();
     else return 2;
 }

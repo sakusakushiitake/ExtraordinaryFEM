@@ -259,6 +259,8 @@ class _Store:
         self.generation=0
         self.snapshots=weakref.WeakValueDictionary()
         self.witness=set()
+        self.topology={}
+        self.surface_generation=0
         self.publications=sha256(self.model_key.encode())
         self.stats={k:0 for k in ("moment_cache_bytes","moment_cache_peak_bytes","transport_scratch_peak_bytes",
                     "direct_solves","interpolation_hits","refinement_requests","rejected_steps","evictions",
@@ -308,12 +310,15 @@ class _Store:
         for offset in range(0,len(jobs),self.workers):
             batch=jobs[offset:offset+self.workers]
             built=self._jobs(batch,self.build,offset)
-            for (key,*_), (curve,solves) in zip(batch,built):
+            for (key,*_), item in zip(batch,built):
+                curve,solves=item[:2]
+                if len(item)>2:self.topology[key]=item[2]
                 self.stats["direct_solves"]+=solves
                 while used+curve.bytes>self.budget["records"] and oldest:
                     victim=oldest.pop(0)
                     used-=self.records.pop(victim).bytes
                     del self.age[victim]
+                    self.topology.pop(victim,None)
                     self.stats["evictions"]+=1
                 if used+curve.bytes>self.budget["records"]:raise MemoryError("Moment record budget exceeded")
                 self.stats["moment_cache_peak_bytes"]=max(self.stats["moment_cache_peak_bytes"],used+curve.bytes)
@@ -322,7 +327,9 @@ class _Store:
                 self.records[key]=curve
                 self.age[key]=self.generation+1
                 used+=curve.bytes
-        if jobs:self.witness.clear()
+        if jobs:
+            self.witness.clear()
+            self.surface_generation+=1
         self.generation+=1
         for key in ids:self.publications.update(repr(key).encode()+b"\0")
         self.age.update(dict.fromkeys(ids,self.generation))
@@ -514,7 +521,7 @@ class PlasmaCache(_Store):
             oracle=_ArNOracle(self,point)
             direct,_=oracle.solve(t[i])
             self.stats["reconstruction_solves"]+=1
-            restored=oracle.integrate(spotF[i],0. if not oracle.ei else
+            restored=oracle.integrate(spotF[i],0. if not (oracle.ei and oracle.x) else
                 np.pi*(EV/(4*np.pi*EPS0))**2*math.log(math.hypot(1.,12*math.pi*EPS0*t[i]*
                 math.sqrt(EPS0*t[i]/(EV*oracle.N*oracle.x))/EV))*oracle.x,used["field_td"])
             keys=("mobility_N","diffusion_N","Ar_ion","N2_ion","N2_diss","N_ion","Ar_meta","N2_A","N2_vibration_loss")
@@ -645,7 +652,7 @@ class AdaptiveMomentCache(_Store):
     The continuation interval and channel catalogue are part of model identity.
     """
     def __init__(self,targets,fields,*,bins=1200,max_ev=120.,coulomb="off",reversible=False,
-                 mechanism_hash="",budget=None,level=0,blocks=None,source_hash=None,masses=None,vibration=False):
+                 mechanism_hash="",budget=None,level=0,blocks=None,source_hash=None,masses=None,vibration=False,recoil=False):
         from .collision_data import builtin
         self.targets=tuple(sorted(targets))
         if not self.targets or len(set(self.targets))!=len(self.targets):raise ValueError("Invalid target catalogue")
@@ -660,6 +667,7 @@ class AdaptiveMomentCache(_Store):
         self.level=level
         self.mass=masses
         self.vibration=vibration
+        self.recoil=recoil
         if vibration and ("N2" not in targets or blocks is not None):
             raise ValueError("Vibrational closure requires the built-in N2 ladder")
         if blocks is not None and not source_hash:raise ValueError("Specify the collision source SHA-256")
@@ -675,9 +683,10 @@ class AdaptiveMomentCache(_Store):
         keys=("field_td","mean_energy","branch_id","closure_valid","row_error","ionization_N","attachment_N","attachment_energy_N","mobility_N","diffusion_N",
               "mobility_ac_real_N","mobility_ac_imag_N","momentum_N","ei","ei_momentum_N",
               "ac_collision_N","ac_inertia",*("k/"+k for k in channels),*("loss/"+k for k in channels))
+        if recoil:keys+=("recoil_energy_N",)
         self.channels=channels
         model_key=_identity(chemistry.BUILTIN,keys,mechanism_hash,[bins,max_ev],
-                           [self.targets,coulomb,reversible,self.fields,level,source_hash,masses,vibration])
+                           [self.targets,coulomb,reversible,self.fields,level,source_hash,masses,vibration,recoil])
         super().__init__(model_key,keys,_scratch(bins,len(channels)+(100 if vibration else 0),reversible or vibration),budget)
 
     def _gas(self,state):
@@ -700,18 +709,26 @@ class AdaptiveMomentCache(_Store):
                     ion_z2_density=state.N*state.nz2_N if mode=="ee_ei" else None)
 
     def _record(self,gas,td,opts,retain=False):
-        a=gas.direct(td,**opts,retain=retain or opts["coulomb"]=="ee_ei")
+        a=gas.direct(td,**opts,retain=retain or self.recoil or opts["coulomb"]=="ee_ei")
         if a["status"]!="ok" or not a["closure_valid"]:raise ValueError(a["status"])
         if a["ei"]:
             f=a["F"]
             a["ei_momentum_N"]=2./3.*GAMMA*a["ei"]*max(0.,1.5*f[0]-.5*f[1])
-            if not retain:del a["F"]
         else:a["ei_momentum_N"]=0.
         if self.vibration:
             for values in (a["rates"],a["costs"]):
                 for name in ("N2/vibration","N2/superelastic"):
                     values[name]=math.fsum(values.pop(k) for k in list(values) if k.startswith(name+"/"))
-        return _summary(_transport(a,gas.omega_N)),a
+        record=_summary(_transport(a,gas.omega_N))
+        if self.recoil:
+            f=a["F"]
+            u=gas.u[1:]-.5*gas.du
+            # Two-term elastic recoil and neutral thermal diffusion at faces.
+            weight=u*u*(gas.recoil[1:]+gas.recoil[:-1])
+            record["recoil_energy_N"]=float(GAMMA*gas.du*np.sum(weight*(
+                .5*(f[1:]+f[:-1])+(KB*gas.temperature/EV)*np.diff(f)/gas.du)))
+        if not retain:a.pop("F",None)
+        return record,a
 
     def direct(self,state,*,retain=False,monitor=False):
         """Independent reference at the unquantized state, no cache read/write."""
@@ -796,9 +813,17 @@ class AdaptiveMomentCache(_Store):
         knots=sorted(rows)
         for a,b in zip(knots,knots[1:]):
             if b>lo and a<hi:refine(a,b,0)
-        return _curve(rows,self.keys),calls
+        signs=tuple(1 if a[-1][1]>a[0][1] else -1 for a in curve.arcs)
+        topology=(signs,len(curve.folds),arc[0][0],arc[-1][0])
+        return _curve(rows,self.keys),calls,topology
 
-    def prepare(self,states,*,halo=.012,level=None):
+    @staticmethod
+    def check_branches(signatures,lo,hi):
+        if not signatures or len({s[:2] for s in signatures})!=1 or any(
+                not (a<=lo and hi<=b) for _,_,a,b in signatures):
+            raise ValueError("branch_conflict: incompatible folds or reachable temperatures")
+
+    def prepare(self,states,*,halo=.012,level=None,front=(),fixed_coordinates=False):
         unique={self.state_key(s):s for s in states}
         if len(unique)*1024>self.budget["temporary"]:raise MemoryError("Moment request budget exceeded")
         states=[unique[k] for k in sorted(unique)]
@@ -826,6 +851,9 @@ class AdaptiveMomentCache(_Store):
         axes=[sorted(cuts)]*(len(self.targets)-1)
         for values in zip(*(q[-6:] for q in points)):
             axes.append(_axis(values,step))
+        if fixed_coordinates:
+            if any(q!=points[0] for q in points):raise ValueError("Fixed coordinates require a uniform reservoir")
+            axes=[[x] for x in points[0]]
         requests=[(*q,s.Te*(1-halo),s.Te*(1+halo)) for s,q in zip(states,points)]
         bounds=_limits(axes,requests)
         native=self._publish(axes,bounds,branch)
@@ -842,8 +870,32 @@ class AdaptiveMomentCache(_Store):
         # A disjoint interior witness checks non-temperature curvature. Do
         # not inspect the requested state's direct answer or store it as a knot.
         from dataclasses import replace
+        regions={}
+        front=set(front)
+        knots={key:c.knots for key,c in zip(vertices,view.curves)}
         for s in states:
-            identifier=(self.state_key(s),level,halo)
+            support=[]
+            for key,_,_ in native.weights(s.point(),s.Te):
+                vertex=tuple(key)
+                if not support or vertex!=support[-1]:support.append(vertex)
+            try:self.check_branches([self.topology[branch,x] for x in support],s.Te*(1-halo),s.Te*(1+halo))
+            except ValueError:
+                self.stats["branch_conflicts"]+=1
+                raise
+            segment=tuple((q,bisect_left(knots[q],s.Te)) for q in support)
+            identifier=(self.model_key,branch,level,segment,self.surface_generation)
+            approx=native.evaluate(s.point(),s.Te,branch,False)
+            ratio=approx["net_N"]/(approx["ionization_N"]+approx["attachment_N"]+1.e-21)
+            tags=["cell"]
+            if abs(ratio)<.05:tags.append("crossover")
+            if any(0<x<1.e-4 for x in s.x):tags.append("trace")
+            if self.state_key(s) in front:tags.append("front")
+            for tag in tags:
+                rank=abs(ratio) if tag=="crossover" else min(x for x in s.x if x>0) if tag=="trace" else -s.Te if tag=="front" else s.Te
+                ident=identifier+(tag,)
+                if ident not in regions or rank<regions[ident][0]:regions[ident]=(rank,s)
+        self.stats["witness_regions"]=len(regions)
+        for identifier,(_,s) in regions.items():
             if identifier in self.witness:continue
             probe=replace(s,Te=s.Te*(1+.375*halo))
             approx=view.evaluate(probe)
@@ -858,7 +910,7 @@ class AdaptiveMomentCache(_Store):
                 self.stats["rejected_steps"]+=1
                 if level>=7:raise ValueError("needs_refinement: exhausted simplex depth")
                 del view,native
-                return self.prepare(states,halo=halo,level=level+1)
+                return self.prepare(states,halo=halo,level=level+1,front=front,fixed_coordinates=fixed_coordinates)
             if len(self.witness)>=self.budget["index"]//4096:self.witness.clear()
             self.witness.add(identifier)
         self.snapshots[self.generation]=view

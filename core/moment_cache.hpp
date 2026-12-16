@@ -106,6 +106,19 @@ struct Sample {
     }
 };
 
+struct LocalMoments {
+    Vec value,derivative;
+    LocalMoments(const Position& pos,double T,const Int& selection,const Int& linear){
+        Sample sample(pos,T);
+        value.reserve(selection.size());derivative.reserve(selection.size());
+        for(int column:selection){
+            bool logarithmic=!linear.at(column);
+            value.push_back(sample.get(column,false,logarithmic));
+            derivative.push_back(sample.get(column,true,logarithmic));
+        }
+    }
+};
+
 struct FrozenRateView {
     Axes axes;
     Curves curves;
@@ -133,6 +146,17 @@ struct FrozenRateView {
             pos.push_back({it->second.get(),w});
         });
         return pos;
+    }
+    std::vector<Vec> expand(const std::vector<Vec>& points,const Vec& T,const Int& selection,int id)const{
+        require(id==branch && T.size()==points.size(),"Mismatched branch or query length");
+        std::vector<Vec> rows;
+        rows.reserve(T.size());
+        for(size_t i=0;i<T.size();++i){
+            LocalMoments m(locate(points[i]),T[i],selection,linear);
+            m.value.insert(m.value.end(),m.derivative.begin(),m.derivative.end());
+            rows.push_back(std::move(m.value));
+        }
+        return rows;
     }
     Values evaluate(const Vec& point,double T,int id,bool derivative)const{
         require(id==branch,"needs_refinement: branch conflict");

@@ -103,14 +103,21 @@ template<int N> struct Blocks {
     // Only off-node factors are eligible for reduced storage. Pivots,
     // Schur updates, matrix assembly, triangular substitution and the
     // residual of the unmodified Newton system use double throughout.
+    bool precision_fallback=false;
     void factor(bool mixed=false){
+        precision_fallback=false;
         if(!tree)tree=s.dependencies();
         inverse.resize(s.n);
-        if constexpr(N==5){
+        if constexpr(N>=5 && N<=8){
             if(mixed){
                 full.release();
-                factor_impl(reduced);
-                return;
+                if constexpr(N==5){
+                    factor_impl(reduced);
+                    return;
+                }else{
+                    try{factor_impl(reduced);return;}
+                    catch(const std::runtime_error&){precision_fallback=true;}
+                }
             }
         }
         reduced.release();
@@ -140,6 +147,10 @@ template<int N> struct Blocks {
                 M lower=y[i]*inverse[i];
                 L[end]=(lower).template cast<T>();
                 U[end]=(inverse[i]*x[i]).template cast<T>();
+                if constexpr(N>5 && std::is_same_v<T,float>){
+                    if(!L[end].allFinite() || !U[end].allFinite())
+                        throw std::runtime_error("Nonfinite reduced LDU factor");
+                }
                 d.noalias()-=lower*x[i];
                 x[i].setZero();y[i].setZero();
             }
@@ -147,8 +158,32 @@ template<int N> struct Blocks {
             if(!inverse[k].allFinite())throw std::runtime_error("Singular block in the transport Jacobian");
         }
     }
+    // The original operator and all correction vectors remain FP64.
+    Vector checked_solve(const Vector& rhs,bool mixed,double tol,double& defect){
+        factor(mixed);
+        auto x=solve(rhs);
+        for(int step=0;;++step){
+            auto r=apply(x);
+            double scale=0.,error=0.;
+            for(int i=0;i<s.n;++i){
+                r[i]=rhs[i]-r[i];
+                if(!r[i].allFinite())error=INFINITY;
+                error=std::max(error,r[i].cwiseAbs().maxCoeff());
+                scale=std::max(scale,rhs[i].cwiseAbs().maxCoeff());
+            }
+            defect=error/std::max(1.e-100,scale);
+            if(defect<=tol)return x;
+            if(reduced.L.empty())throw std::runtime_error("FP64 true block residual failed");
+            if(step>=3 || !std::isfinite(defect)){
+                factor(false);precision_fallback=true;x=solve(rhs);
+            }else{
+                auto dx=solve(r);
+                for(int i=0;i<s.n;++i)x[i]+=dx[i];
+            }
+        }
+    }
     Vector solve(const Vector&rhs)const {
-        if constexpr(N==5)if(!reduced.L.empty())return solve_impl(rhs,reduced);
+        if constexpr(N>=5 && N<=8)if(!reduced.L.empty())return solve_impl(rhs,reduced);
         return solve_impl(rhs,full);
     }
     template<class T> Vector split_solve(const Vector& rhs,const Factors<T>& store)const{
@@ -190,7 +225,7 @@ template<int N> struct Blocks {
         return out;
     }
     template<class T> Vector solve_impl(const Vector&rhs,const Factors<T>& store)const {
-        if constexpr(N==5)if(split)return split_solve(rhs,store);
+        if constexpr(N>=5 && N<=8)if(split)return split_solve(rhs,store);
         auto& [L,U]=store;
         Vector y(s.n),out(s.n);
         for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];
@@ -207,7 +242,7 @@ template<int N> struct Blocks {
     }
     Vector apply(const Vector&x)const {
         Vector f(s.n);
-        if constexpr(N==5){
+        if constexpr(N>=5 && N<=8){
             #pragma omp parallel for schedule(static) if(s.n>=4096)
             for(int i=0;i<s.n;++i){
                 V v=diagonal[i]*x[i];

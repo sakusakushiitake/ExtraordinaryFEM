@@ -56,7 +56,7 @@ class Channels(Strict):
 class Reaction(Strict):
     id: Name
     reactants: dict[Name,Count] = Field(min_length=1)
-    products: dict[Name,Count] = Field(min_length=1)
+    products: dict[Name,Count]
     orders: dict[Name,Nonnegative] | None = None
     third_body: dict[Name,Nonnegative] = Field(default_factory=dict)
     prefactor: Nonnegative
@@ -68,6 +68,11 @@ class Reaction(Strict):
     materials: tuple[Name,...] = ()
     incident: Name | None = None
     desorption: bool = False
+    moment: str | None = None
+    external_flux: bool = False
+    electrode: int = Field(default=0,strict=True,ge=-10000,le=10000)
+    original_units: str | None = None
+    applicability: str | None = None
     energy: Channels = Field(default_factory=Channels)
     source: str = Field(min_length=1)
 
@@ -75,7 +80,13 @@ class Reaction(Strict):
     def check(self):
         if (self.materials or self.incident or self.desorption) and self.location!="surface":
             raise ValueError("Incident laws and material selection require a surface")
-        if self.incident and (self.reactants.get(self.incident)!=1 or self.prefactor>1
+        if not self.products and not self.electrode:raise ValueError("Missing products")
+        if self.electrode and self.location!="surface":raise ValueError("Electrode charge is a wall transfer")
+        if self.external_flux and not self.incident:raise ValueError("External flux requires an incident species")
+        if self.moment and (self.location!="volume" or self.temperature!="electron"):
+            raise ValueError("Expected electron impact volume process")
+        if self.incident and (self.incident not in self.reactants or self.prefactor>1
+                              or (not self.external_flux and self.reactants[self.incident]!=1)
                               or (self.orders or self.reactants).get(self.incident)!=1):
             raise ValueError("Specify a single incident particle and sticking probability")
         return self
@@ -119,6 +130,7 @@ class Compiled:
         names = self.elements+["charge"]+self.sites
         self.reactions = []
         self.minus,self.plus = [],[]
+        self.electrode=[]
         events = []
         if len({r.id for r in model.reactions})!=len(model.reactions):raise ValueError("Duplicate reaction")
         for r in model.reactions:
@@ -135,8 +147,10 @@ class Compiled:
             left,right = ([side.get(k,0) for k in self.names] for side in (r.reactants,r.products))
             for key,row in zip(names,rows):
                 imbalance = sum(a*(b-c) for a,b,c in zip(row,right,left))
+                if key=="charge":imbalance+=r.electrode
                 if imbalance:raise ValueError(f"{r.id} violates {key} conservation by {imbalance:+d}")
             if r.materials and material not in r.materials:continue
+            self.electrode.append(r.electrode)
             self.minus.append(left)
             self.plus.append(right)
             self.reactions.append(r.id)
@@ -147,6 +161,8 @@ class Compiled:
                                        r.activation_ev,*r.energy.model_dump().values()],
                                flags=[int(r.location=="surface"),int(electron),
                                       self.names.index(r.incident) if r.incident else -1,int(r.desorption)]))
+            if r.moment or r.external_flux or r.electrode:
+                events[-1].update(moment=r.moment or "",electrode=r.electrode,external=r.external_flux)
         self.thermo_complete = all(s.formation_ev is not None for s in species)
         self.diffusivities = [s.diffusion if s.transport!="immobile" else None for s in species if s.phase=="gas"]
         data = dict(gas=len(self.gas),surface=len(self.surface),elements=len(self.elements),
@@ -164,6 +180,11 @@ class Compiled:
 
     def evaluate(self, densities, Tg=300., Te=1.):
         return self.native.evaluate(self.vector(densities,self.gas),Tg,Te)
+
+    def context(self,densities,*,Tg,Te,moments=None,derivatives=None,incident=None):
+        """External wall flux in particles/m²/s, or gas kinetics with frozen C2 values."""
+        return self.native.context(self.vector(densities,self.gas),Tg,Te,moments or {},derivatives or {},
+            [] if incident is None else self.vector(incident,self.gas))
 
     def wall(self, densities, coverage=None, dt=0., Tg=300., Te=1.):
         """dt=0 solves stationary sites. Positive dt is backward Euler.
