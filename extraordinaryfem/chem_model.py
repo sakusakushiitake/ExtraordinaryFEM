@@ -102,7 +102,7 @@ class Reaction(Strict):
         if self.moment and self.temperature!="electron":
             raise ValueError("Expected electron impact volume process")
         if self.incident and (self.incident not in self.reactants or (self.prefactor>1 and self.event!="impact_assisted")
-                              or (not self.external_flux and self.reactants[self.incident]!=1)
+                              or (not self.external_flux and self.reactants[self.incident]!=1 and not (self.event=='capture' and self.reactants[self.incident]==2 and self.prefactor<=.5 and self.orders))
                               or (self.orders or self.reactants).get(self.incident)!=1):
             raise ValueError("Specify a single incident particle and sticking probability")
         return self

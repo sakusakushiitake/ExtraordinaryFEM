@@ -130,6 +130,9 @@ WARNINGS={
     "powered_ring":"周辺リングはウェハと面一の同電位導体として電極に含めています。リングの絶縁膜、隙間、段差と端部でのイオン軌道の曲がりはモデル外です。",
     "high_frequency_ccp":"バイアスに対する集中定数近似を要確認。",
     "synthetic_plasma":"合成断面積・縮約機構を含む数値検証用の解です。設計・実験予測には使用できません。",
+    "r1_extrapolation":"R1 の温度・圧力が出典条件から外れています。",
+    "higher_silane_outflow":"ジシラン流出または未解像の高次シラン反応が有意です。",
+    "h2_plus_transport":"H₂⁺ の反応長が無視できず明示輸送が必要です。",
     "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
     "silicon_budget":"定常シリコン利用率を認証できません。",
     "outlet_backflow":"圧力出口で逆流が発生しました。",
@@ -154,6 +157,7 @@ WARNING_GROUPS = {
         mcc_empty mcc_truncation mcc_dc_step mcc_timestep rf_profile
     """.split()),
     "model_applicability": frozenset("""
+        r1_extrapolation higher_silane_outflow h2_plus_transport
         knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
         synthetic_plasma electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
@@ -262,6 +266,10 @@ def update_metadata(path, updates, study=None):
     return summary
 
 def units(name):
+    if name=="H2_plus_source":return "m⁻³ s⁻¹"
+    if name=="H2_plus_qssa":return "m⁻³"
+    if name.startswith("growth_"):return "m⁻² s⁻¹"
+    if name.startswith("port_") and name[5:].isdigit() or name=="inlet_flow":return "kg/s"
     if name=="mixture_conductivity":return "W/(m K)"
     if name=="mixture_viscosity":return "Pa s"
     if name.startswith("D") and name[1:].isdigit():return "m²/s"

@@ -80,12 +80,15 @@ def mechanism(*,deposition=1.,sites=True,dissociation=1.):
     return Chemistry(elements={"Ar":39.948,"Si":28.,"H":1.008},species=species,reactions=reactions,sites={"s":6.e18})
 
 
-def synthetic_dataset(distinct=False):
+def synthetic_dataset(distinct=False,*,qssa=False):
     channels=[];blocks=[]
     for target in NEUTRALS[1:]:
         rows=[(0.,1,None)]+(EVENTS if target=="SiH4" else [])
         if distinct and target in ("H2","SiH3","Si2H6"):
             rows.append(({"H2":.5,"SiH3":2.5,"Si2H6":1.}[target],1,None))
+        if qssa and target=="H2":
+            # Analytic CI fixture, not a measured ionization cross section.
+            rows.append((15.43,2,dict(e=2,H2_plus=1)))
         for j,(eth,m,prod) in enumerate(rows):
             kind="ELASTIC" if not j else {2:"IONIZATION",1:"EXCITATION",0:"ATTACHMENT"}[m]
             u=np.arange(0.,241.)
@@ -96,7 +99,7 @@ def synthetic_dataset(distinct=False):
                     sigma=sigma*(.78+.05*index+.07*np.exp(-u/(index+1)))
             elif target!="SiH4":
                 t=np.maximum(u/eth-1.,0.)
-                sigma=2.e-22*t/(1.+t)**2
+                sigma=(2.e-22 if m==1 else 2.e-20)*t/(1.+t)**2
             else:
                 t=np.maximum(u/eth-1.,0.)
                 sigma=1.e-20*[0.,1.6,.6,.38,.14,.018][j]*t/(1+t)**2
@@ -113,12 +116,12 @@ def synthetic_dataset(distinct=False):
             samples="\n".join(f"{x:g} {y:.16e}" for x,y in zip(u,sigma))
             blocks.append(f"{kind}\n{target}\n{eth}\nPARAM.: Eth={eth} eV\n-----\n{samples}\n-----\n")
     raw="".join(blocks).encode()
-    return CollisionDataset(dataset_id="R1-distinct" if distinct else "R1-synthetic",version="1",source=SOURCE,license="project numerical fixture",
+    return CollisionDataset(dataset_id="R1-QSSA-CI" if qssa else "R1-distinct" if distinct else "R1-synthetic",version="1",source=SOURCE,license="project numerical fixture",
         origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),channels=channels),raw
 
 
-def collision_library(net,local,distinct=False):
-    manifest,raw=synthetic_dataset(distinct)
+def collision_library(net,local,distinct=False,*,physical=False):
+    manifest,raw=synthetic_dataset(distinct,qssa=physical)
     if local is None:
         digest,rows=manifest.compile(net).verify(raw,with_levels=True)
     else:
@@ -299,6 +302,16 @@ class SilaneCache(AdaptiveMomentCache):
             raise ValueError(f"closure_invalid: requested {lo}..{hi}, valid hot arc {min(table)}..{max(table)}")
         info=(signs,len(branch.folds),min(table),max(table),arc[0][0],arc[-1][0],
               tuple((v["field_td"],v["value"]) for v in branch.folds),len(branch.invalid))
+        # Large fixed-trace gradients can require thousands of vertices.
+        # Retain the complete branch signature, but only the exact knots
+        # bracketing the requested Newton interval and a guard band. Any
+        # later interval expansion goes through _publish, never extrapolation.
+        if self.p.chemistry_profile=="r1_physical" and self.p.inlet_bc=="fixed_mole_fraction" and self.stats["rejected_steps"]:
+            ts=sorted(table)
+            margin=.20 if self.stats["rejected_steps"]>=2 else .8
+            start=max(0,int(np.searchsorted(ts,lo-margin))-1)
+            stop=min(len(ts),int(np.searchsorted(ts,hi+margin))+2)
+            table={v:table[v] for v in ts[start:stop]}
         return _curve(table,self.keys),calls,info
 
     def prepare_icp(self,requests):
@@ -463,6 +476,7 @@ class SilaneCache(AdaptiveMomentCache):
         self.stats.update(witness_checks=0,witness_regions=len(query),witness_simplexes=len(regions))
         self.worst=None
         self.failures=[]
+        self.failure_channels=set()
         errors=dict(mobility=0.,diffusion=0.,conductivity=0.,major=0.,trace=0.,loss=0.,growth=0.)
         pairs=("interpolation","reduction","total")
         peaks={k:dict.fromkeys(errors,0.) for k in pairs}
@@ -488,6 +502,7 @@ class SilaneCache(AdaptiveMomentCache):
                     if err>limit:
                         if pair=="reduction":bad_reduction=True
                         self.failures.append(x)
+                        self.failure_channels.add(key)
                     if not self.worst or err>self.worst["error"]:
                         def actual(a):return [a.real,a.imag] if isinstance(a,complex) else float(a)
                         self.worst=dict(category=group,channel=key,error=float(err),node=int(ids[i]),pair=pair,
@@ -516,7 +531,12 @@ class SilaneCache(AdaptiveMomentCache):
                 j=np.searchsorted(axis,x[dim])
                 if j and j<len(axis) and axis[j]!=x[dim]:cuts.add(.5*(axis[j]+axis[j-1]))
             if cuts:self.axes[dim]=np.unique(np.r_[axis,sorted(cuts)])
-        if self.stats["rejected_steps"] and self.depth<2:
+        # Sparse high-dimensional traces: first refine the simplex alone
+        # when recoil is the only failing quantity. Do not quadruple every
+        # curve for a composition error. Full three-way tests still apply.
+        trace_recoil=(self.p.chemistry_profile=="r1_physical" and self.p.inlet_bc=="fixed_mole_fraction"
+                      and self.failure_channels=={"recoil_energy_N"} and self.stats["rejected_steps"]<3)
+        if self.stats["rejected_steps"] and self.depth<2 and not trace_recoil:
             self.depth+=1
             self.active=None
             self.records.clear();self.age.clear();self.topology.clear()
@@ -552,16 +572,33 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
                attachment=1.,promoted=int(cache.promoted),inlet_kg_s=feed.particles_s*sum(weights),
                film_density=p.film_density,recomb_index=0,fraction_n2=x,reactive_mixture=0.,driver_tol=4.e-7)
     cfg.update(options or {})
+    cfg.update(fixed_feed=float(p.inlet_bc=="fixed_mole_fraction"),
+               wafer_only=float(p.deposition_wall=="wafer_only"),
+               audit_ports=1.,inert_return=float(port_audit(p)))
     data=dict(feed=weights/sum(weights),K0=[1.55e-4,1.7e-4,1.8e-4,5.e-4,1.7e-4],
               thresholds=[0.,0.,0.,*(a if m else 0. for a,m,_ in EVENTS)])
     if cache.general:
         cfg.update(analytic_sheath=1.)
         data.update(active_targets=[net.gas.index(k) for k in cache.extra],
                     collision_targets=cache.kernel_targets,thresholds=cache.threshold)
+    if p.chemistry_profile=="r1_physical":
+        from .silane_physics import KH,KS
+        cfg.update(qssa_index=cache.qssa,qssa_h2=KH,qssa_si=KS)
+        data["K0"]=cache.K0.ravel()
+        for k in ("thresholds","collision_targets"):
+            v=list(data[k])
+            v.insert(cache.qssa+1,v[cache.qssa])
+            data[k]=v
     if p.neutral_transport=="chapman_enskog":
         from .transport_data import r1_properties
         data["transport_table"]=r1_properties(net).table
         cfg["analytic_sheath"]=1.
+    if init is None and p.chemistry_profile=="r1_physical":
+        # Initial iterate only: place dissociated hydrogen in the H2 pool.
+        # The actual inlet always retains the requested feed composition.
+        guess=np.array(net.vector(dict(Ar=1-x,SiH4=.1*x,H2=1.8*x),net.gas))*net.masses[:len(net.gas)]
+        data.update({"Y"+str(k):np.full(len(mesh.kernel.gas_nodes),a/guess.sum())
+                     for k,a in enumerate(guess) if k>=6})
     if init is not None:
         data.update(init)
         cfg["warm"]=1.
@@ -599,6 +636,17 @@ def deposition(surface,p):
                 edge_excluded=uniformity(pts,amount,volume,p.edge_exclusion))
 
 
+def inlet_silicon(series):
+    net=mechanism().compile()
+    atoms=net.A[net.elements.index("Si")]
+    return -math.fsum(atoms[k]*math.fsum(series[f"port_{k}"])/net.masses[k]
+                      for k in range(6,len(net.gas)) if atoms[k])
+
+
+def port_audit(p):
+    return p.chemistry_profile!="reference" or p.inlet_bc!="total_species_flux" or p.deposition_wall!="wafer_and_chamber"
+
+
 def assemble_result(model,mesh,raw):
     p=model.parameters
     s=raw["stats"];f=raw["surface"];series=raw["series"]
@@ -612,16 +660,38 @@ def assemble_result(model,mesh,raw):
     if rates["full"]["cv"] is not None:s["deposition_cv"]=rates["full"]["cv"]
     feed=Feed(composition=p.gas,sccm=p.flow_sccm)
     si=feed.particles_s*p.gas["SiH4"]
-    s["Si_feed_error"]=abs(s["Si_in_s"]-si)/max(1.,si)
+    actual=inlet_silicon(series)
+    if not port_audit(p):
+        # Preserve legacy solution IDs. Keep the independent integral in
+        # metadata, without adding port or growth arrays to legacy fields.
+        for k in list(series):
+            if k.startswith(("inlet_","port_")):del series[k]
+        for k in list(f):
+            if k.startswith("growth_"):del f[k]
+    s["Si_integration_error"]=abs(s["Si_in_s"]-actual)/max(1.,abs(actual))
+    mismatch=abs(actual-si)/max(1.,si)
+    fixed=p.inlet_bc=="fixed_mole_fraction"
+    s["Si_nominal_deviation"]=mismatch
+    s["Si_feed_error"]=s["Si_integration_error"] if fixed else mismatch
+    s["feed_flux_mismatch"]=float(fixed and (mismatch>1.e-3 or s["Si_wafer_s"]>si))
+    if s["feed_flux_mismatch"]:raw["warnings"].append("feed_flux_mismatch")
     s["Si_ledger_error"]=abs(rates["full"]["integral_atoms_s"]-s["Si_wafer_s"])/max(1.,s["Si_wafer_s"])
     ledger={}
     for k in ("Ar","Si","H"):
         ledger[k]=dict(inlet=s[k+"_in_s"],exhaust=s[k+"_exhaust_s"],wafer=s[k+"_wafer_s"],
                        chamber=s[k+"_chamber_s"],storage=0.,residual=s[k+"_balance"])
+    if port_audit(p):
+        for name,line in ledger.items():
+            line.update(gross_inlet=s[name+"_gross_in_s"],backflow=s[name+"_backflow_s"])
+        if s["backflow_kg_s"]>1.e-8*s["inlet_kg_s"]:raw["warnings"].append("outlet_backflow")
     ledger["Si"].update(nominal=si,nominal_limit_A_min=si*28.*AMU*60.e10/(rates["full"]["area_m2"]*p.film_density))
     fractions=None
-    if si:
-        fractions={k:ledger["Si"][k]/si for k in ("wafer","chamber","exhaust","storage")}
+    ledger["Si"].update(actual=actual,diffusion_excess=actual-si,
+        actual_limit_A_min=actual*28.*AMU*60.e10/(rates["full"]["area_m2"]*p.film_density),
+        eta_nominal=s["Si_wafer_s"]/si if si else None,
+        eta_actual=s["Si_wafer_s"]/actual if actual>0 else None)
+    if actual>0:
+        fractions={k:ledger["Si"][k]/actual for k in ("wafer","chamber","exhaust","storage")}
         s["Si_utilization"]=fractions["wafer"]
     ledger["Si"]["fractions"]=fractions
     return ledger,rates
@@ -629,11 +699,19 @@ def assemble_result(model,mesh,raw):
 
 def solve(model,mesh,initial,progress,local=None):
     p=model.parameters
-    net=mechanism().compile()
-    blocks,library=collision_library(net,local,p.collision_profile=="distinct")
+    physical=p.chemistry_profile=="r1_physical"
+    from . import silane_physics as phys
+    net=phys.verification_network(mechanism()) if physical else mechanism().compile()
+    blocks,library=collision_library(net,local,p.collision_profile=="distinct",physical=physical)
     catalogue=library.pop("products",None)
-    if catalogue is not None:net=compile_catalogue(mechanism(),library|{"products":catalogue})
+    if physical:
+        if not catalogue:raise ValueError("r1_physical requires H2 ionization")
+        net,event_sources,qssa=phys.compile_physical(mechanism(),catalogue,p,library)
+    elif catalogue is not None:net=compile_catalogue(mechanism(),library|{"products":catalogue})
     cache=SilaneCache(p,net,blocks,library["manifest_digest"],catalogue)
+    if physical:
+        cache.K0,ion_data=phys.mobility(net)
+        cache.qssa=qssa
     stages=[]
     init=None
     if initial is not None:
@@ -652,9 +730,15 @@ def solve(model,mesh,initial,progress,local=None):
                 init["Y8"]=x*init["Y6"];init["Y6"]*=1.-x
             init["ne"]=sum(init[k] for k in IONS[:4])-init["SiH3_minus"]
         for k in ("ne",*IONS):init[k]=init[k]*(p.microwave_power/old.microwave_power)
-        if len(initial.metadata.get("active_collision_partners",[]))>3:cache.promote()
+        previous=initial.metadata.get("active_collision_partners",[])
+        if len(previous)>3:
+            if physical:cache.promote_next=[k for k in NEUTRALS if k in previous and k not in cache.active_partners]
+            cache.promote()
     kind="cold" if init is None else "continuation"
     start=start_id(mesh,init,p)
+    if physical and init is None:
+        kind="dissociated_seed"
+        start=_digest([start,kind,.9,p.chemistry_profile])
     remaining=p.max_iterations
     powers=[p.microwave_power]
     if initial is None and p.gas["SiH4"]>.5 and p.microwave_power>120 and remaining>=100:
@@ -724,19 +808,41 @@ def solve(model,mesh,initial,progress,local=None):
     # Gross electronic loss not resolved into chemical states/partitions.
     # Unknown neutral, surface and solid formation terms remain unknown.
     s["unassigned_energy_W"]=s["cost_inelastic_W"]+s["cost_attachment_W"]+s["cost_recombination_W"]
-    return raw,dict(electron_collision_fidelity="synthetic",heavy_chemistry_fidelity="synthetic",
-        surface_kinetics_fidelity="synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
+    audit=phys.energy_audit(net,rates,s["unassigned_energy_W"])
+    diagnostics={}
+    if physical:
+        diagnostics=phys.diagnostics(model,mesh,raw,net,event_sources,ion_data,ledger,rates)
+        s["unassigned_energy_W"]=audit["unassigned_energy_W"]
+    else:
+        record=phys.provenance("synthetic",phys.FIXTURE,"Historical numerical verification profile")
+        diagnostics.update(reactions={k:record for k in net.reactions},surface_policy=record,
+            fixed_ion_mobility=record|dict(K0_m2_Vs=[1.55e-4,1.7e-4,1.8e-4,5.e-4,1.7e-4]))
+    for r in provenance.values():
+        r.update(phys.provenance("theoretical_estimate",r["LJ"],"Wilke, WMS/Eucken; explicit Cp approximations",r["valid_K"]))
+    synthetic=library["origin"]=="synthetic_ci" or library["sha256"] in {
+        synthetic_dataset(False)[0].sha256,synthetic_dataset(True)[0].sha256,synthetic_dataset(True,qssa=True)[0].sha256}
+    if physical and not synthetic:
+        diagnostics["comparison"]="blocked_unverified_external_coverage"
+    return raw,dict(electron_collision_fidelity="synthetic" if synthetic else "user_local_unvalidated",
+        heavy_chemistry_fidelity="literature_with_synthetic_remainders" if physical else "synthetic",
+        chemistry_profile=p.chemistry_profile,inlet_bc=p.inlet_bc,deposition_wall=p.deposition_wall,
+        geometry_fidelity="mapped_axisymmetric_surrogate",validation_level="L0",
+        design_eligible=False,recommendation_eligible=False,
+        feed_flux_mismatch=bool(s["feed_flux_mismatch"]),unassigned_energy_W=s["unassigned_energy_W"],
+        thickness_basis="pure Si equivalent; 28 u per Si, specified film_density; not a-Si:H",
+        r1_audit=diagnostics,formation_audit=audit,
+        surface_kinetics_fidelity="measured_s_beta_with_model_branches" if physical else "synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
         transport_records=provenance,thermochemistry_audit=thermal,extent_mol_s=rates,
-        unassigned_energy_scope="electronic losses; incomplete formation and wall terms excluded",
+        unassigned_energy_scope="electronic losses less known 298 K chemical storage; unknown thermal and wall terms separate" if physical else "electronic losses; incomplete formation and wall terms excluded",
         plasma_model="CoupledDriver",data_fidelity="synthetic",experimentally_validated=False,
         collision_manifest_sha256=library["sha256"],collision_library=library,chemistry_digest=net.digest,
-        ledger=ledger,wafer_deposition=deposition_report,requested_initial=dict(kind=kind,parent_solution_id=initial.solution_id() if initial is not None else None),
+        ledger=ledger,wafer_deposition=deposition_report,requested_initial=dict(kind="cold" if initial is None else "continuation",parent_solution_id=initial.solution_id() if initial is not None else None),
         effective_initial=kind,parent_discarded=False,effective_initial_hash=start,branch_independent=True,
         moment_witness_worst=getattr(cache,"worst",None),witness_nodes=getattr(cache,"witness_nodes",{}),
         witness_comparisons=cache.history,active_collision_partners=cache.active_partners,thermochemistry_complete=thermal["thermochemistry_complete"],
-        excluded_reactions=EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
-        ports="neutral Danckwerts inflow, pressure outlet; charged particle screens",
-        ion_closure="Synthetic low-field K0, impact energy = local drop plus species Bohm kinetic energy",
+        excluded_reactions=["H+, SiH+, SiH2- and explicit H2+ transport excluded; H2+ in local QSSA",*EXCLUDED[1:3]] if physical else EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
+        ports=(p.inlet_bc+"; pressure outlet, Ar reverse reservoir; charged particle screens") if port_audit(p) else "neutral Danckwerts inflow, pressure outlet; charged particle screens",
+        ion_closure="Blanc, Ar+ resonant mobility plus polarization estimates" if physical else "Synthetic low-field K0, impact energy = local drop plus species Bohm kinetic energy",
         thermal_closure=("Chapman-Enskog, Wilke, WMS/Eucken, sensible enthalpy with formation audit" if properties else
                          "Common neutral mass diffusivity, sensible enthalpy, elastic recoil and ion work"))
 
@@ -768,21 +874,46 @@ def certification(r):
         ok["manifest"]=r.metadata["collision_manifest_sha256"]==r.metadata["collision_library"]["sha256"]
         ok["witness_extrema"]=set(("omitted_min","omitted_max","ionization","attachment","deposition",
                                    "gradient_a","gradient_b","front"))<=r.metadata["witness_nodes"].keys()
+        if p.chemistry_profile=="r1_physical":
+            qssa=r.metadata["r1_audit"]["h2_plus_qssa"]
+            ok["qssa"]=(qssa["relative_balance"]<1.e-10 and
+                abs(qssa["production_s"]-qssa["H3_s"]-qssa["SiH3_plus_s"])<1.e-10*max(1.,qssa["production_s"]))
+            audit=r.metadata["formation_audit"]
+            ok["formation_audit"]=(not r.metadata["thermochemistry_complete"] and
+                abs(audit["gross_electronic_loss_W"]-audit["chemical_storage_W"]-s["unassigned_energy_W"])
+                <1.e-10*max(1.,audit["gross_electronic_loss_W"]) and
+                set(audit["qssa"])=={"qssa_H2","qssa_SiH4"} and
+                all(abs(x["residual_J_mol"])<1.e-9 for x in audit["qssa"].values()))
+            solids=sum(f["growth_"+str(i)] for i in (9,10,11))
+            ok["growth"]=np.allclose(solids,f["Si_atoms_m2_s"],rtol=1.e-12,atol=0.)
+            active=f["patch"]==2 if p.deposition_wall=="wafer_only" else np.ones(len(solids),bool)
+            ok["scope"]=not np.any(solids[~active])
+            ok["effective_sticking"]=np.allclose(f["growth_9"][active],
+                p.silyl_sticking*f["SiH3_flux"][active],rtol=1.e-12,atol=0.)
         ok["site"]=float(np.max(abs(f["theta_vacant"]+f["theta_H_ads"]-1)))<1.e-10
         ok["surface"]=bool((f["area"]>0).all() and (f["Si_atoms_m2_s"]>=0.).all() and
             np.allclose(f["deposition_rate"],f["Si_atoms_m2_s"]*28.*AMU/p.film_density,rtol=1.e-12,atol=0.))
         ok["wafer"]=abs(a["full"]["integral_atoms_s"]-si["wafer"])<1.e-8*max(si["wafer"],1.)
-        ok["feed"]=abs(si["inlet"]-nominal)<1.e-8*max(1.,nominal)
-        ok["utilization"]=(0<=si["wafer"]<=nominal and
-            abs(sum(si[k] for k in ("wafer","chamber","exhaust","storage"))-nominal)<1.e-5*max(1.,nominal))
+        actual=inlet_silicon(r.series) if port_audit(p) else nominal
+        ok["feed"]=abs(si["inlet"]-actual)<1.e-8*max(1.,actual)
+        if port_audit(p):
+            discrepancy=abs(actual-nominal)/max(1.,nominal)
+            mismatch=discrepancy>1.e-3 or si["wafer"]>nominal
+            if p.inlet_bc=="total_species_flux":ok["feed"] &= discrepancy<1.e-8
+            elif mismatch:ok["feed"] &= "feed_flux_mismatch" in r.warnings and bool(s.get("feed_flux_mismatch"))
+            ok["raw_feed"]=si["actual"]==actual and si["nominal"]==nominal and (
+                not nominal or abs(si["eta_nominal"]-si["wafer"]/nominal)<1.e-10) and (
+                not actual or abs(si["eta_actual"]-si["wafer"]/actual)<1.e-10)
+        ok["utilization"]=(0<=si["wafer"]<=actual and
+            abs(sum(si[k] for k in ("wafer","chamber","exhaust","storage"))-actual)<1.e-5*max(1.,actual))
         for k in ("Ar","H","Si"):
             l=r.metadata["ledger"][k]
-            ok["balance_"+k]=abs(l["inlet"]-l["wafer"]-l["chamber"]-l["storage"]-l["exhaust"])<1.e-5*max(1.,l["inlet"])
+            ok["balance_"+k]=abs(l["inlet"]-l["wafer"]-l["chamber"]-l["storage"]-l["exhaust"])<1.e-5*max(1.,l.get("gross_inlet",l["inlet"]))
         ok["Si_surface_chamber"]=abs(float(f["area"][f["patch"]!=2]@f["Si_atoms_m2_s"][f["patch"]!=2])-si["chamber"])<1.e-8*max(1.,si["chamber"])
         ok["wafer_area"]=abs(a["full"]["area_m2"]/(math.pi*r.model.geometry.wafer_radius**2)-1)<1.e-12
         ok["stored_deposition"]=abs(a["full"]["mean_A_min"]-r.metadata["wafer_deposition"]["full"]["mean_A_min"])<1.e-9
-        if nominal:
-            ok["stored_utilization"]=abs(s["Si_utilization"]-si["wafer"]/nominal)<1.e-10 and abs(sum(si["fractions"].values())-1)<1.e-5
+        if actual>0:
+            ok["stored_utilization"]=abs(s["Si_utilization"]-si["wafer"]/actual)<1.e-10 and abs(sum(si["fractions"].values())-1)<1.e-5
         ids=r.mesh.kernel.gas_nodes
         volumes=np.asarray(r.mesh.kernel.volumes)
         for k,weights in (("eedf",volumes),("eedf_density",volumes*r.nodes["ne"][ids])):
@@ -797,7 +928,8 @@ def certification(r):
 def certify(r,loading=False):
     from .power import ledger
     s=r.stats
-    r.metadata.update(data_fidelity="synthetic",experimentally_validated=False)
+    r.metadata.update(data_fidelity="synthetic",experimentally_validated=False,
+                      design_eligible=False,recommendation_eligible=False)
     checks=certification(r)
     checks["solver"]=s.get("converged")==1.
     checks["power"]=bool(ledger(s)) and all(abs(row["residual_W"])/max(1.,abs(row["incoming_W"]),abs(row["outgoing_W"]))<.01

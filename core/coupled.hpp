@@ -53,7 +53,8 @@ struct ReactingGas {
     const chem::Network& net;
     const chem::DomainGeometry grid;
     const chem::SpeciesLayout layout;
-    std::vector<Vec> Y,faces;
+    std::vector<Vec> Y,faces,port;
+    bool fixed_feed=false,wafer_only=false;
     Vec Tg,rho,total_rho,wind,volume_flow,exhaust,pressure,ur,uz;
     Vec feed,temperature,loss,wall_mass,wall_heat,inlet,heat;
     std::vector<Vec> flux,absorption;

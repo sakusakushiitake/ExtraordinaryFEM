@@ -436,7 +436,7 @@ struct SiteResponse {
 // Exact two-state elimination at frozen incident rates. Supported events
 // are linear in vacancy or occupancy, including catalytic triggers.
 inline SiteResponse linear_wall(const Network& net,const Int& events,const double* c,const double* incoming,
-        const double* energy,double te,double tg,double tw,double* integrated=nullptr){
+        const double* energy,double te,double tg,double tw,double* integrated=nullptr,bool grow=true){
     SiteResponse out;
     if(!net.linear_pair || net.n!=18 || net.vacancies[0]!=15 || net.capacity[0]!=net.capacity[1])
         throw std::invalid_argument("Expected R1 two-state surface");
@@ -444,6 +444,10 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
     for(int pass=0;pass<2;++pass){
         for(int id:events){
             auto& e=net.events[id];auto& p=e.params;
+            if(!grow && e.kind==WallEvent::incorporation){
+                if(integrated)integrated[id]=0.;
+                continue;
+            }
             double t=e.wall_temperature?tw:e.electron?te:tg;
             double k=p[0]*std::pow(t/p[2],p[1])*std::exp(-p[3]*(e.electron?1.:q/kb)/t);
             int site=-1;

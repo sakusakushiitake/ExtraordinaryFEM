@@ -58,6 +58,9 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
         surface[name].reserve(batch.order.size());
     int workers=get(p,"serial_neutral")?1:std::min(3,omp_get_max_threads());
     for(int j=0;j<workers;++j)operators.push_back(std::make_unique<Operator>(g));
+    fixed_feed=get(p,"fixed_feed")!=0.;
+    wafer_only=get(p,"wafer_only")!=0.;
+    port.assign(net.gas,Vec(n));
     flow=p.at("inlet_kg_s");
     for(int i=0;i<n;++i){
         inlet[i]=flow*g.inlet[i]/sum(g.inlet);
@@ -71,6 +74,10 @@ void ReactingGas::freeze(std::vector<Cell>& cells){
     Vec X(layout.neutral.size()),D(X),cp(X),h(X);
     for(int i=0;i<n;++i){
         auto& c=cells[i];
+        if(fixed_feed && inlet[i]>0.){
+            for(int k:layout.neutral)Y[k][i]=feed[k];
+            Tg[i]=p.at("gas_temperature");
+        }
         double volume=0.;
         for(int k:layout.neutral)volume+=Y[k][i]/net.mass[k];
         rho[i]=p.at("pressure")/(kb*Tg[i]*volume);
@@ -284,6 +291,27 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
                 l.weight*2.*D[l.i]*D[l.j]/(D[l.i]+D[l.j]);
         }
         face.apply(left,right,coeff,wind[e],charge[e],log_mass);
+        if(fixed_feed && properties){
+            // A zero Dirichlet trace can make a post-SG central correction
+            // non-monotone. Solve for one common correction velocity inside
+            // the exponential fit, including it in the preconditioner.
+            double target=drift[e],speed=target-face.imbalance;
+            double scale=std::abs(target)+*std::max_element(coeff.begin(),coeff.end());
+            for(int it=0;it<20;++it){
+                double sumF=0.,slope=0.;
+                for(int j=0;j<ns;++j){
+                    double a=coeff[j],v=speed+a*log_mass,t=std::abs(v)/a,b=bernoulli(t);
+                    double d=t<1.e-3?-.5+t*(1./6.-t*t/180.):b*((1.-b)/t-1.);
+                    double up=v>=0.?left[j]:right[j],jump=left[j]-right[j];
+                    sumF+=face.total[j]=v*up+a*b*jump;
+                    slope+=up+(v>=0?d:-d)*jump;
+                }
+                if(std::abs(sumF-target)<1.e-15*scale)break;
+                if(it==19 || !(slope>0.))throw std::domain_error("SG correction velocity failed");
+                speed-=(sumF-target)/slope;
+            }
+            drift[e]=speed;
+        }
         closure+=std::abs(sum(face.total)+charge[e]-wind[e]);
         // Defer constant enthalpy offsets and SG excess conductivity so
         // the true residual uses the same flux as the species equations.
@@ -305,6 +333,10 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
         }
     }
     Vec inlet_heat(n),exhaust_heat(n),sumY(n),err(net.gas);
+    // An open pump is not a second silane feed. Declare the comparison
+    // reservoir as inert Ar, and report its reverse flux separately.
+    const bool inert=get(p,"inert_return")!=0.;
+    auto backY=[&](int k){return inert?double(k==6):feed[k];};
     int workers=int(operators.size());
     std::vector<std::exception_ptr> failures(net.gas);
     #pragma omp parallel for schedule(static) num_threads(workers)
@@ -320,7 +352,7 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             double out=std::max(0.,exhaust[i]),in=inlet[i]+std::max(0.,-exhaust[i]);
             double L=(g.vol[i]*c.rates.loss[k]+absorption[k][i])*mass;
             double P=(g.vol[i]*c.rates.production[k]+absorption[k][i]-flux[k][i])*mass;
-            rhs[i]=P+in*feed[k];
+            rhs[i]=P+(inert?inlet[i]*feed[k]+std::max(0.,-exhaust[i])*backY(k):in*feed[k]);
             diagonal[i]=out+(Y[k][i]>0.?L/Y[k][i]:0.);
             balance[i]=L+out*Y[k][i]-rhs[i];
             prod+=rhs[i];loss+=L+out*Y[k][i];
@@ -328,15 +360,44 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
         for(size_t e=0;e<wind.size();++e){
             auto& l=g.links[e];balance[l.i]+=edge[k][e];balance[l.j]-=edge[k][e];
         }
+        // Outward, lumped boundary face integrals [kg/s]. At a
+        // Dirichlet trace recover the missing normal flux by reaction
+        // of the eliminated row, including its volume and corner sources.
+        for(int i=0;i<n;++i)if(inlet[i]>0.){
+            port[k][i]=-inlet[i]*feed[k];
+            if(fixed_feed){
+                port[k][i]-=balance[i];
+                balance[i]=0.;
+            }
+        }
         for(double v:balance)defect+=std::abs(v);
         err[k]=defect/std::max(1.e-12*flow,prod+loss);
-        if(prod>0.){
-            if(properties){
+        if(prod>0. || fixed_feed){
+            if(properties || fixed_feed){
                 // Matrix-free defect correction: the RHS is minus the
                 // complete projected face residual. The scalar SG operator
                 // preconditions it; no second transport law enters the RHS.
-                for(int i=0;i<n;++i)rhs[i]=-balance[i];
-                worker.assemble(rhoD[k],diagonal,&logM,false,&drift);
+                for(int i=0;i<n;++i){
+                    rhs[i]=-balance[i];
+                    // Positive pseudo-capacitance in the preconditioner only.
+                    // The certified stationary residual remains unmodified.
+                    if(get(p,"qssa_h2")){
+                        double rate=get(p,"neutral_ptc",4000.)*std::exp(-.18*get(s,"iterations"));
+                        diagonal[i]+=rho[i]*g.vol[i]*rate;
+                    }
+                }
+                worker.assemble(properties?rhoD[k]:D,diagonal,properties?&logM:nullptr,false,&drift);
+                if(fixed_feed){
+                    for(size_t e=0;e<g.links.size();++e){
+                        auto l=g.links[e];
+                        if(inlet[l.i]>0. || inlet[l.j]>0.){
+                            if(!inlet[l.i])worker.a.a[l.diag_i]+=worker.adv[e];
+                            if(!inlet[l.j])worker.a.a[l.diag_j]-=worker.adv[e];
+                            worker.a.a[l.slot]=worker.adv[e]=0.;
+                        }
+                    }
+                    for(int i=0;i<n;++i)if(inlet[i]>0.)worker.a(i,i)=1.;
+                }
                 auto step=worker.solve(rhs,1.e-22);
                 double alpha=1.;
                 for(int i=0;i<n;++i)if(step[i]<0.)
@@ -347,22 +408,30 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
                 next[k]=worker.solve(rhs,1.e-22);
             }
         }
-      }catch(...){failures[k]=std::current_exception();}
+      }catch(const std::exception& exc){
+          failures[k]=std::make_exception_ptr(std::runtime_error("Neutral "+std::to_string(k)+": "+exc.what()));
+      }
     }
     for(int k:layout.neutral){
         if(failures[k])std::rethrow_exception(failures[k]);
         residual=std::max(residual,err[k]);
+        if(inert)s["neutral_residual_"+std::to_string(k)]=err[k];
         double cp=kb*(1.+net.cv[k]),mass=net.mass[k];
         for(int i=0;i<n;++i){
             double out=std::max(0.,exhaust[i]),in=inlet[i]+std::max(0.,-exhaust[i]);
+            double incoming=inert?inlet[i]*feed[k]+std::max(0.,-exhaust[i])*backY(k):in*feed[k];
+            if(fixed_feed && inlet[i]>0.){
+                double excess=-port[k][i]-inlet[i]*feed[k];
+                inlet_heat[i]+=excess*(properties?h_in[k]:cp/mass);
+            }
             if(properties){
                 double c=out*Y[k][i]+mass*flux[k][i];
                 double derivative=specific[k][i];
-                inlet_heat[i]+=in*feed[k]*h_in[k];
+                inlet_heat[i]+=incoming*h_in[k];
                 exhaust_heat[i]+=c*derivative;
                 enthalpy[i]+=c*(h_field[k][i]-derivative*Tg[i]);
             }else{
-                inlet_heat[i]+=in*feed[k]*cp/mass;
+                inlet_heat[i]+=incoming*cp/mass;
                 exhaust_heat[i]+=out*Y[k][i]*cp/mass;
                 enthalpy[i]+=flux[k][i]*cp;
             }
@@ -383,20 +452,28 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     // Project the original aperture and Gauss integrals, never the plotted values.
     double element=0.;
     for(int a=0;a<net.nel;++a){
-        double in=0.,out=0.,wafer=0.,chamber=0.;
+        double in=0.,out=0.,wafer=0.,chamber=0.,gross_in=0.;
         for(int k:layout.neutral){
             double factor=net.invariants[a][k]/net.mass[k];
-            in+=flow*feed[k]*factor;
-            for(int i=0;i<n;++i)out+=factor*(std::max(0.,exhaust[i])*Y[k][i]+std::min(0.,exhaust[i])*feed[k]);
+            if(fixed_feed){
+                in-=sum(port[k])*factor;
+                for(double f:port[k])gross_in+=std::abs(f)*factor;
+            }
+            else in+=flow*feed[k]*factor;
+            for(int i=0;i<n;++i)out+=factor*(std::max(0.,exhaust[i])*Y[k][i]+std::min(0.,exhaust[i])*backY(k));
         }
         for(size_t i=0;i<surface["area"].size();++i){
             double atoms=net.invariants[a].back()*surface["Si_atoms_m2_s"][i]*surface["area"][i];
             (surface["patch"][i]==double(Wafer)?wafer:chamber)+=atoms;
         }
         std::string key=std::array<std::string,3>{"Ar","H","Si"}.at(a);
+        if(inert)s[key+"_backflow_s"]=net.invariants[a][6]*back/net.mass[6];
         s[key+"_in_s"]=in;s[key+"_exhaust_s"]=out;
         s[key+"_wafer_s"]=wafer;s[key+"_chamber_s"]=chamber;
-        double error=std::abs(in-out-wafer-chamber)/std::max(1.,in);
+        // For a fixed trace the net H flux can vanish even with large
+        // opposing H2 and SiH4 streams. Normalize by the gross exchange.
+        s[key+"_gross_in_s"]=fixed_feed?gross_in:in;
+        double error=std::abs(in-out-wafer-chamber)/std::max(1.,fixed_feed?gross_in:std::abs(in));
         s[key+"_balance"]=error;
         element=std::max(element,error);
     }
@@ -433,7 +510,33 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
         op.assemble(D,sink,nullptr,false,&heatflow);
         auto defect=op.flux(Tg);
         double e=0.;
-        for(int i=0;i<n;++i)e+=std::abs(defect[i]-source[i]);
+        double reaction_in=0.;
+        for(int i=0;i<n;++i){
+            if(fixed_feed && inlet[i]>0.)reaction_in+=defect[i]-source[i];
+            else e+=std::abs(defect[i]-source[i]);
+        }
+        if(fixed_feed){
+            // Reservoir fixes both composition and temperature. Recover
+            // conductive inlet power separately from species enthalpy.
+            s["inlet_reaction_W"]=reaction_in;
+            ports-=reaction_in;
+            for(size_t j=0;j<g.links.size();++j){
+                auto l=g.links[j];
+                if((inlet[l.i]>0.)==(inlet[l.j]>0.))continue;
+                int k=inlet[l.i]?l.j:l.i;
+                double adv=inlet[l.i]?-op.adv[j]:op.adv[j];
+                source[k]-=(op.a.a[l.slot]+adv)*p.at("gas_temperature");
+                op.a(k,k)+=adv;
+                op.a.a[l.slot]=op.adv[j]=0.;
+            }
+            for(int i=0;i<n;++i)if(inlet[i]>0.){
+                op.a(i,i)=1.;source[i]=p.at("gas_temperature");
+            }
+            for(size_t j=0;j<g.links.size();++j){
+                auto l=g.links[j];
+                if(inlet[l.i] && inlet[l.j])op.a.a[l.slot]=op.adv[j]=0.;
+            }
+        }
         s["gas_energy_error"]=e/std::max(1.,std::abs(input));
         s["gas_walls_W"]=walls;s["gas_exhaust_W"]=ports;
         next.push_back(op.solve(source,1.e-24));
@@ -443,6 +546,25 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
 
 void ReactingGas::finish(Output& o)const{
     auto& m=g.m;
+    if(get(p,"audit_ports")){
+        for(int i=0;i<n;++i)if(inlet[i]>0.){
+            o.series["inlet_node"].push_back(m.node[i]);
+            o.series["inlet_flow"].push_back(inlet[i]);
+            for(int k:layout.neutral)o.series["port_"+std::to_string(k)].push_back(port[k][i]);
+        }
+        for(int k:layout.neutral){
+            double rate=0.;
+            for(int i=0;i<n;++i)rate+=std::max(0.,exhaust[i])*Y[k][i]/net.mass[k];
+            o.stats["exhaust_particles_"+std::to_string(k)]=rate;
+        }
+        for(size_t j=0;j<net.events.size();++j){
+            auto& ev=net.events[j];
+            if(ev.kind!=chem::WallEvent::incorporation)continue;
+            auto& v=o.series["surface_growth_"+std::to_string(ev.incident)];
+            if(v.empty())v.resize(batch.order.size());
+            for(size_t i=0;i<batch.order.size();++i)v[i]+=batch.site_events[i*net.events.size()+j];
+        }
+    }
     o.nodes["velocity_r"]=m.extend(ur);o.nodes["velocity_z"]=m.extend(uz);
     o.nodes["pressure_delta"]=m.extend(pressure);
     o.nodes["rho"]=m.extend(rho);

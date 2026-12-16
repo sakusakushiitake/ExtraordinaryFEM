@@ -251,6 +251,12 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
+    chemistry_profile: Literal["reference","r1_physical"]=Field(default="reference",exclude_if=lambda x:x=="reference")
+    abstraction_rate: Literal["arthur_miles","de_bleecker"]=Field(default="arthur_miles",exclude_if=lambda x:x=="arthur_miles")
+    silyl_sticking: Fraction=Field(default=.09,exclude_if=lambda x:x==.09)
+    silyl_loss: Fraction=Field(default=.26,exclude_if=lambda x:x==.26)
+    inlet_bc: Literal["total_species_flux","fixed_mole_fraction"]=Field(default="total_species_flux",exclude_if=lambda x:x=="total_species_flux")
+    deposition_wall: Literal["wafer_and_chamber","wafer_only"]=Field(default="wafer_and_chamber",exclude_if=lambda x:x=="wafer_and_chamber")
     collision_profile: Literal["reference","distinct"]=Field(default="reference",exclude_if=lambda x:x=="reference")
     neutral_transport: Literal["common","chapman_enskog"]=Field(default="common",exclude_if=lambda x:x=="common")
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
@@ -304,6 +310,14 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if self.silyl_sticking>self.silyl_loss:raise ValueError("Require 0 <= s <= beta <= 1")
+        if self.chemistry_profile=="reference" and (self.abstraction_rate!="arthur_miles" or self.silyl_sticking!=.09 or self.silyl_loss!=.26):
+            raise ValueError("Silyl and abstraction parameters require r1_physical")
+        if "SiH4" not in self.gas and (self.chemistry_profile!="reference" or self.inlet_bc!="total_species_flux" or self.deposition_wall!="wafer_and_chamber"):
+            raise ValueError("R1 parameters require a silane project")
+        if self.chemistry_profile=="r1_physical":
+            self.neutral_transport="chapman_enskog"
+            self.collision_profile="distinct"
         if (self.neutral_transport!="common" or self.collision_profile!="reference") and "SiH4" not in self.gas:raise ValueError("CE transport requires R1")
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")

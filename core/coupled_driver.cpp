@@ -20,6 +20,8 @@ template<int Cn> struct CoupledDriver {
     Vec thresholds;
     Int active_targets,collision_targets,loss_targets;
     bool catalogue=false;
+    int qssa=-1;
+    double h2_rate=0.,si_rate=0.;
     const std::vector<std::string> names=silane?
         std::vector<std::string>{"ne","Ar_plus","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus",
             "Ar","Ar_meta","SiH4","SiH3","SiH2","SiH","H2","H","Si2H6"}:
@@ -90,6 +92,16 @@ template<int Cn> struct CoupledDriver {
             if(r.moment==(silane?"k/SiH4/5":"k/O2/52"))attachment_slot=slot;
         }
         catalogue=init.contains("active_targets");
+        if constexpr(silane){
+            require(K0.size()==5 || K0.size()==45,"Expected R1 or Blanc mobility table");
+            qssa=int(get(p,"qssa_index",-1.));
+            if(qssa>=0){
+                require(catalogue && qssa+1<int(channels.size()) && channels[qssa]==channels[qssa+1],
+                        "QSSA requires paired branches of one ionization channel");
+                h2_rate=p.at("qssa_h2");si_rate=p.at("qssa_si");
+                require(h2_rate>0 && si_rate>0,"Invalid QSSA reaction rate");
+            }
+        }
         if(catalogue){
             auto ids=[&](const std::string& key){
                 Int ids;
@@ -155,6 +167,7 @@ template<int Cn> struct CoupledDriver {
         if constexpr(silane){
             for(int i=0;i<n;++i)for(int j=0;j<Cn;++j)cells[i].n[j]=scale*state[i][j+1];
             gas->freeze(cells);
+            if(gas->fixed_feed)Tg=gas->Tg;
         }
         for(int i=0;i<n;++i){
             auto& c=cells[i];auto& x=state[i];
@@ -163,7 +176,15 @@ template<int Cn> struct CoupledDriver {
             auto& a=c.n;
             for(int j=0;j<Cn;++j)a[j]=scale*x[j+1];
             if constexpr(silane){
-                for(int j=0;j<Cn-1;++j)c.mobility[j]=nstp*K0.at(j)/c.N;
+                for(int j=0;j<Cn-1;++j){
+                    if(K0.size()==5)c.mobility[j]=nstp*K0.at(j)/c.N;
+                    else{
+                        double resistance=0.;
+                        for(int k=Cn;k<net.gas;++k)resistance+=a[k]/K0[9*j+k-Cn];
+                        require(resistance>0.,"Invalid Blanc mixture");
+                        c.mobility[j]=nstp/resistance;
+                    }
+                }
                 double ar=a[6],si=a[8],rest=0.,inverse=0.;
                 for(int k=6;k<net.gas;++k)if(k!=6 && k!=8){
                     rest+=a[k];inverse+=a[k]*amu/net.mass[k];
@@ -237,6 +258,13 @@ template<int Cn> struct CoupledDriver {
         if constexpr(silane){
             c.elastic=w[2]*c.N;
             if(catalogue){
+                // H2+ is eliminated locally. Both slots refer to the same
+                // EEDF integral. Split its derivative and threshold cost once.
+                if(qssa>=0){
+                    int j=9+qssa;
+                    double r=h2_rate*a[12],s=si_rate*a[8],f=(r+s)>0.?r/(r+s):0.;
+                    w[j]*=f;d[j]*=f;w[j+1]*=1.-f;d[j+1]*=1.-f;
+                }
                 c.cost=c.elastic;c.dcost=d[2]*c.N;c.att=0.;
                 for(size_t k=0;k<channels.size();++k){
                     double weight=a[collision_targets[k]]*thresholds[k];
@@ -403,7 +431,7 @@ template<int Cn> struct CoupledDriver {
             }
             v.alpha=densities[5]/densities[0];
             v.result=chem::linear_wall(net,events.surface,densities,arrivals,energy,x[temp],a*Tg[i]+b*Tg[j],tw,
-                    batch.site_events.data()+slot*net.events.size());
+                    batch.site_events.data()+slot*net.events.size(),!gas->wafer_only || pt.patch==Wafer);
             for(int k=0;k<Cn;++k)if(std::abs(v.result.flux[k]-arrivals[k])>1.e-12*std::max(1.,arrivals[k]))
                 throw std::domain_error("Missing wall neutralization");
         }catch(...){batch.failure[slot]=std::current_exception();}
@@ -873,6 +901,14 @@ template<int Cn> struct CoupledDriver {
         }
         if constexpr(silane){
             gas->finish(o);
+            if(qssa>=0){
+                Vec source(n);
+                for(int i=0;i<n;++i){
+                    auto& c=cells[i];
+                    source[i]=c.n[0]*c.n[12]*(c.moments[9+qssa]+c.moments[10+qssa]);
+                }
+                o.nodes["H2_plus_source"]=m.extend(source);
+            }
             for(auto& row:events.bulk){
                 double rate=0.;
                 for(int i=0;i<n;++i)rate+=cells[i].rates.rates[row.id]*g.vol[i];
