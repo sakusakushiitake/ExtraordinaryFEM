@@ -20,6 +20,7 @@
 
 namespace py=pybind11;
 namespace ef {
+Output general_plasma(const Mesh&,const Values&,const Media&,const chem::Network&,const Fields&,moment::Provider&,Progress);
 // Keep immutable quadrature channels at the binding, not per query. No
 // EEPF crosses the Python boundary unless explicitly requested.
 struct MomentChannels {
@@ -359,6 +360,21 @@ PYBIND11_MODULE(_core, m){
         .def("prescribed_ions",[](const Mesh& mesh,const Values& p,const Fields& values){
             Output out;
             {py::gil_scoped_release unlock;out=prescribed_ions(mesh,p,values);}
+            return result(out);
+        })
+        .def("general_plasma",[](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
+                                   const chem::Network& net,const Fields& init,py::object prepare,py::object cb){
+            moment::Provider provider;
+            provider.prepare=[&](const std::vector<Vec>& rows){
+                py::gil_scoped_acquire lock;
+                return prepare(rows).cast<moment::View>();
+            };
+            Output out;
+            Progress progress;
+            if(!cb.is_none())progress=[&](int i,const Values& v,const Fields*){
+                py::gil_scoped_acquire lock;cb(i,v);
+            };
+            {py::gil_scoped_release unlock;out=general_plasma(mesh,p,materials(mesh,mt),net,init,provider,progress);}
             return result(out);
         })
         .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,

@@ -12,7 +12,7 @@ from .config import Model, changed
 from .geometry import topology,partition
 from .mesh import build
 from .result import Result,WARNINGS
-TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
+TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","icp_ar_o2","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
 VERSION="0.1.0"
 
 def capabilities():
@@ -121,6 +121,26 @@ class Project:
         if p.mode=="icp":
             meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
                         icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
+        if "O2" in p.gas:
+            from . import oxygen,power
+            if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
+                raise ValueError("Use an Ar/O2 result for continuation")
+            raw,details=oxygen.icp(model,mesh,initial,progress)
+            raw["warnings"].extend(warnings)
+            meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
+            result=Result(model,mesh,raw,meta)
+            power.audit(result)
+            s=result.stats
+            limits=dict(element_error=1.e-5,element_local_error=1.e-5,charge_error=1.e-6,
+                        current_error=1.e-6,species_error=1.e-5,electron_residual=1.e-5,
+                        energy_local_residual=2.e-6,em_error=1.e-6,combined_energy_error=1.e-3)
+            if s["converged"] and (any(abs(s.get(k,np.inf))>=limit for k,limit in limits.items())
+                                   or s["eta"]!=1. or s["pseudo_inverse_dt"]!=0.):
+                s.update(converged=0.,post_finish_check_failed=1.)
+                result.metadata["discharge_state"]="not_converged"
+                result.warnings.append("post_finish_check_failed")
+            record_execution(result)
+            return result
         if model.discharge:
             if p.mode=="pic":
                 meta.update(plasma_model="1D3V electrostatic PIC/MCC, Ar, absorbing plane electrodes",

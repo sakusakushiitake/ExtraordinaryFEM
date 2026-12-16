@@ -52,6 +52,7 @@ def ledger(s):
     # claiming to track every electronic level or the solid products.
     destinations=outside|group("bias_external_loss")|losses
     destinations.update(barrier)
+    destinations.update(group("sheath_current_work_W"))
     destinations["secondary_recovery_W"]=-q("bias_secondary")
     feeds=em|delivered
     if vibr:

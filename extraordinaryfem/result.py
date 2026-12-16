@@ -32,6 +32,8 @@ UNITS = {
 }
 UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
+UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a")})
+UNITS.update(alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
 UNITS.update(drude_physical_Te="eV",wave_power_W="W")
 WARNINGS={
     "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
@@ -40,6 +42,9 @@ WARNINGS={
     "rf_profile":"周期シースの電荷分布が収束しませんでした。",
     "resonance_thin":"臨界密度面で推定した共鳴層幅を3分割できていない領域があります。通過加熱の指標と電磁場の細分化結果を確認してください。",
     "transit_kick":"臨界密度面で線形近似による電子の速度変化が熱速度の20%を超える領域があります。固定場の電子軌道と比較してください。", 
+    "inverse_sheath":"逆シースのため電子減速障壁条件が成立しません。",
+    "electronegative_edge":"シース端の負イオン比が1以上です。複数の音速遷移を局所Bohm条件では判別できません。",
+    "oxygen_transport":"低電界分極移動度と縮約酸素反応系による推定です。高電界輸送・準安定種反応の適用性を要確認。",
     "power_ledger":"電力収支に1%を超える残差があります。制御領域ごとの入出力と反復残差を確認してください。",
     "vibration_thermal":"N₂(X)の振動準位分布をボルツマン分布で近似しました。高準位の断面積、電荷移行および壁面緩和への感度を確認してください。",
     "vibration_tail":"最高振動準位の割合が1%を超えました。振動準位の打ち切りと解離率への影響に注意してください。",
@@ -128,7 +133,7 @@ WARNINGS={
 # experimental evidence remain independent, and are never inferred from exit 0.
 WARNING_GROUPS = {
     "numerical_invalid": frozenset("""
-        not_converged post_finish_check_failed mesh_unconverged power_ledger em_balance
+        not_converged inverse_sheath post_finish_check_failed mesh_unconverged power_ledger em_balance
         charge_residual rate_range rate_grid rate_cache_accuracy ionization_range mesh_transmissibility
         mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
         weak_ionization hybrid_invalid hybrid_iteration ion_missing longitudinal_resolution
@@ -138,7 +143,7 @@ WARNING_GROUPS = {
     """.split()),
     "model_applicability": frozenset("""
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
-        strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
+        electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
         underresolved vibration_thermal vibration_tail hybrid_clipped mcc_power mcc_noise
         mcc_recovery mcc_sparse mcc_transient ion_sampling ion_return ion_mix port_non_tem
         sheath_collapse dc_floor rf_ion_time rf_harmonics broadening sealed outside_range
@@ -451,6 +456,9 @@ class Result:
         if not self.convergence["converged"] or self.model.parameters.mode not in ("swp","icp","ccp"):
             raise ValueError("A converged RF or microwave discharge is required")
         cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
+        if "O2" in self.model.parameters.gas:
+            cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
+                                 "O","Ar_meta","O2_a","O_D","O2_equivalent")}
         if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
         if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
         cols.update({x.name:x.name for x in self.model.mechanism.states if x.name in self.nodes})
@@ -576,6 +584,9 @@ class Result:
         p=self.model.parameters
         if p.mode not in ("swp","icp","ccp") or "Te" not in self.nodes:
             raise ValueError("A sustained microwave or RF fluid discharge is required")
+        if "O2" in p.gas:
+            from .oxygen import local_eedf
+            return local_eedf(self,r,z)
         vibr="Tv" in self.nodes
         data=self.sample([[r,z]],fields=["Te","ne","Ar","N2","N","Tg"]+(["Tv"] if vibr else []),material=0)
         if data["cell"][0]<0:raise ValueError("Specify a point in the plasma")
@@ -609,6 +620,10 @@ class Result:
                     mean_energy_ev=float((y@xs.u)*xs.du),
                     rates_m3_s={k:float(v[0]) for k,v in rates.items() if not k.endswith("_loss")},
                     losses_ev_m3_s={k:float(v[0]) for k,v in rates.items() if k.endswith("_loss")})
+
+    def save(self,file):
+        """Save through the same atomic HDF5 path used by export()."""
+        return self.export(file)
 
     def export(self,file):
         path=Path(file)

@@ -97,7 +97,7 @@ VARIABLE_GROUPS = {
     "operating": """
         microwave_frequency microwave_power inner_power_fraction coherent matching matching_limit
         matching_inner matching_outer rf_current_density phase_deg bias_frequency bias_mode bias_power
-        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2
+        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2 gas.O2
         gas_temperature wall_temperature
     """,
     "uncertainty": """
@@ -111,7 +111,7 @@ VARIABLE_GROUPS = {
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
         rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
         stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer
-        vt_atoms vt_molecules binary_diffusion wall_n_recombination secondary_emission collision_frequency
+        vt_atoms vt_molecules binary_diffusion gamma_O negative_ion_temperature wall_n_recombination secondary_emission collision_frequency
         wave_pressure nonlocal_broadening
     """,
     "evaluation": "edge_exclusion microwave_reference icp_power_plane",
