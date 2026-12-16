@@ -134,6 +134,26 @@ void anderson_test(){
     assert(a.history.size()==2);
 }
 
+void qr_test(){
+    Anderson a;
+    Vec b(3);Int skip(3);
+    std::vector<Vec> delta{{1,0},{0,10},{2,0}};
+    assert(a.filtered_qr(delta,{4,5},b,skip));
+    assert(skip[0] && !skip[1] && !skip[2]);
+    assert(b[0]==0 && b[1]==.5 && b[2]==2);
+    // The old, tiny secant would violate the coefficient bound. Retry
+    // with just the most recent one and reject even that if necessary.
+    delta={{0,1.e-6},{1,0}};skip=Int(2);b=Vec(2);
+    assert(a.filtered_qr(delta,{1,1},b,skip));
+    assert(skip[0] && !skip[1] && b[1]==1 && a.norm_retries==1);
+    delta={{1,0}};skip=Int(1);b=Vec(1);
+    assert(!a.filtered_qr(delta,{10,0},b,skip));
+    assert(skip[0] && a.rejected_norm==1);
+    delta={{0,0}};skip=Int(1);b=Vec(1);
+    assert(!a.filtered_qr(delta,{1,1},b,skip));
+    assert(a.rejected_rank==1);
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -146,5 +166,6 @@ int main(int argc,char** argv){
     else if(test=="mixture")mixture_test(gas);
     else if(test=="jacobian")jacobian_test();
     else if(test=="anderson")anderson_test();
+    else if(test=="qr")qr_test();
     else return 2;
 }

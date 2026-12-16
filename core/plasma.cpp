@@ -217,12 +217,65 @@ struct Anderson {
         history.clear();
         last=1e90;
     }
-    void mix(State &u,const Vec&x,double err,int depth){
+    int dropped=0,rejected_norm=0,rejected_rank=0,norm_retries=0;
+    // Newest-first normalized MGS with reorthogonalization. Retain a prefix
+    // of the independent columns when the unscaled coefficients grow too large.
+    bool filtered_qr(std::vector<Vec>& delta,const Vec& f,Vec& b,Int& skip){
+        int m=(int)delta.size(),N=(int)f.size();
+        Vec R(m*m),rhs(m),norm(m);
+        Int active;
+        for(int j=m-1;j>=0;--j){
+            auto& col=delta[j];
+            double length=std::sqrt(dot(col,col));
+            if(!(length>1.e-14 && std::isfinite(length))){skip[j]=1;continue;}
+            for(double& x:col)x/=length;
+            int k=(int)active.size();
+            for(int pass=0;pass<2;++pass)for(int i=0;i<k;++i){
+                const auto& q=delta[active[i]];
+                double r=dot(q,col);
+                R[i*m+k]+=r;
+                for(int l=0;l<N;++l)col[l]-=r*q[l];
+            }
+            double d=std::sqrt(dot(col,col));
+            if(!(d>.01)){
+                for(int i=0;i<k;++i)R[i*m+k]=0.;
+                skip[j]=1;continue;
+            }
+            for(double& x:col)x/=d;
+            R[k*m+k]=d;
+            norm[k]=length;
+            rhs[k]=dot(col,f);
+            active.push_back(j);
+        }
+        if(active.empty()){++rejected_rank;return false;}
+        while(!active.empty()){
+            Vec c=rhs;
+            for(int i=(int)active.size()-1;i>=0;--i){
+                for(int j=i+1;j<(int)active.size();++j)c[i]-=R[i*m+j]*c[j];
+                c[i]/=R[i*m+i];
+                b[active[i]]=c[i]/norm[i];
+            }
+            if(dot(b,b)<80.)return true;
+            int j=active.back();
+            b[j]=0.;skip[j]=1;active.pop_back();
+            ++norm_retries;
+        }
+        ++rejected_norm;
+        return false;
+    }
+    void mix(State &u,const Vec&x,double err,int depth,bool qr=false,
+             const std::vector<Vec*>& profiles={},double beta=1.){
         ++calls;
+        if(err>last)beta=1.;
         if(err>last*2.5 || err>2.)reset();
         last=err;
         if(!depth || err>2.)return;
         auto y=u.packed();
+        // The periodic sheath profiles are part of the fixed point, too.
+        // Leaving them one Picard step behind invalidates extrapolated fields.
+        int fields=(int)y.size();
+        for(auto profile:profiles)y.insert(y.end(),profile->begin(),profile->end());
+        if(x.size()!=y.size() || (!history.empty() && history.back().y.size()!=y.size())){reset();return;}
         int m=(int)history.size();
         int n=u.n, N=(int)x.size();
         Vec f(N);
@@ -231,50 +284,74 @@ struct Anderson {
         if(!m)return;
         auto parts=u.parts();
         Vec scale(N);
-        for(int i=0;i<N;i+=n){
+        for(int i=0;i<fields;i+=n){
             double peak=*std::max_element(y.begin()+i,y.begin()+i+n);
             for(int k=0;k<n;++k)scale[i+k]=parts[i/n]==&u.phi?.1:1./std::max(1e-10,y[i+k]+.05*peak);
+        }
+        int offset=fields;
+        for(auto profile:profiles){
+            double w=std::sqrt(double(n)/profile->size())/profile->back();
+            for(size_t j=0;j<profile->size();++j)scale[offset++]=w;
         }
         std::vector<Vec> delta(m,Vec(N));
         for(int j=0;j<m;++j)
             for(int k=0;k<N;++k)delta[j][k]=(history[j+1].f[k]-history[j].f[k])*scale[k];
         for(int k=0;k<N;++k)f[k]*=scale[k];
-        Vec H(m*m),b(m);
-        double trace=0;
-        for(int j=0;j<m;++j){
-            b[j]=dot(f,delta[j]);
-            for(int k=0;k<=j;++k)H[j*m+k]=H[k*m+j]=dot(delta[j],delta[k]);
-            trace+=H[j*m+j];
-        }
-        // Regularized small dense normal equations.
-        for(int j=0;j<m;++j)H[j*m+j]+=1.e-7*trace+1.e-26;
-        for(int j=0;j<m;++j){
-            int pivot=j;
-            for(int k=j+1;k<m;++k)
-                if(std::abs(H[k*m+j])>std::abs(H[pivot*m+j]))pivot=k;
-            if(!std::isfinite(H[pivot*m+j]) || H[pivot*m+j]==0.){
-                ++rejected;
-                reset();
-                return;
+        Vec b(m);
+        Int skip(m);
+        bool accept;
+        if(qr)accept=filtered_qr(delta,f,b,skip);
+        else {
+            Vec H(m*m);
+            double trace=0;
+            for(int j=0;j<m;++j){
+                b[j]=dot(f,delta[j]);
+                for(int k=0;k<=j;++k)H[j*m+k]=H[k*m+j]=dot(delta[j],delta[k]);
+                trace+=H[j*m+j];
             }
-            if(pivot!=j){
-                for(int l=j;l<m;++l)std::swap(H[j*m+l],H[pivot*m+l]);
-                std::swap(b[j],b[pivot]);
+            // Regularized small dense normal equations.
+            for(int j=0;j<m;++j)H[j*m+j]+=1.e-7*trace+1.e-26;
+            for(int j=0;j<m;++j){
+                int pivot=j;
+                for(int k=j+1;k<m;++k)
+                    if(std::abs(H[k*m+j])>std::abs(H[pivot*m+j]))pivot=k;
+                if(!std::isfinite(H[pivot*m+j]) || H[pivot*m+j]==0.){
+                    ++rejected;++rejected_rank;
+                    reset();
+                    return;
+                }
+                if(pivot!=j){
+                    for(int l=j;l<m;++l)std::swap(H[j*m+l],H[pivot*m+l]);
+                    std::swap(b[j],b[pivot]);
+                }
+                for(int k=j+1;k<m;++k){
+                    double r=H[k*m+j]/H[j*m+j];
+                    for(int l=j+1;l<m;++l)H[k*m+l]-=r*H[j*m+l];
+                    b[k]-=r*b[j];
+                }
             }
-            for(int k=j+1;k<m;++k){
-                double r=H[k*m+j]/H[j*m+j];
-                for(int l=j+1;l<m;++l)H[k*m+l]-=r*H[j*m+l];
-                b[k]-=r*b[j];
+            for(int j=m-1;j>=0;--j){
+                for(int k=j+1;k<m;++k)b[j]-=H[j*m+k]*b[k];
+                b[j]/=H[j*m+j];
             }
+            accept=dot(b,b)<80.;
+            if(!accept)++rejected_norm;
         }
-        for(int j=m-1;j>=0;--j){
-            for(int k=j+1;k<m;++k)b[j]-=H[j*m+k]*b[k];
-            b[j]/=H[j*m+j];
-        }
-        if(dot(b,b)<80){
+        if(accept){
             for(int i=0;i<N;++i){
                 double step=0;
                 for(int j=0;j<m;++j)step-=b[j]*(history[j+1].y[i]-history[j].y[i]);
+                // Damped Anderson: only extend the component orthogonal to the
+                // retained secants. Preserve Picard damping on residual growth.
+                if(beta!=1. && i<fields){
+                    double correction=history.back().f[i];
+                    for(int j=0;j<m;++j)correction-=b[j]*(history[j+1].f[i]-history[j].f[i]);
+                    step+=(beta-1.)*correction;
+                }
+                if(i>=fields){
+                    y[i]=std::clamp(y[i]+step,.35*y[i],2.5*y[i]);
+                    continue;
+                }
                 double z=parts[i/n]==&u.phi?y[i]+std::clamp(step,-5.,5.):std::clamp(y[i]+step,.35*y[i],2.5*y[i]);
                 if(parts[i/n]==&u.Te)z=std::clamp(z,.06,24.);
                 if(parts[i/n]==&u.Tg)z=std::clamp(z,100.,5000.);
@@ -282,8 +359,19 @@ struct Anderson {
                 if(parts[i/n]==&u.mix)z=std::clamp(z,0.,1.);
                 (*parts[i/n])[i%n]=z;
             }
+            offset=fields;
+            for(auto profile:profiles){
+                std::copy_n(y.begin()+offset,profile->size(),profile->begin());
+                std::sort(profile->begin(),profile->end());
+                offset+=(int)profile->size();
+            }
         }else ++rejected;
-        if(m>=depth)history.pop_front();
+        // Remove the older endpoint after using the original secant pairs.
+        for(int j=m-1;j>=0;--j)if(skip[j]){
+            history.erase(history.begin()+j);
+            ++dropped;
+        }
+        if((int)history.size()>depth)history.pop_front();
     }
 };
 struct Plasma {
@@ -329,7 +417,7 @@ struct Plasma {
     int mode;
     double fraction,pressure,Tin,emit,flow,per_area,ac_freq,cex,exchange,recomb_rate;
     RFState rf;
-    bool full_rf=true,rf_reused=false;
+    bool full_rf=true,rf_reused=false,energy_inexact=false,strict_inner=false;
     Vec wafer_history,ground_history;
     Output result;
     Values v;
@@ -497,7 +585,9 @@ struct Plasma {
         std::vector<Vec> harmonics(H-1);
         double w=2*pi*get(p,"bias_frequency");
         double tol=get(p,"rf_field_tolerance");
-        if(full || get(v,"residual",1.)<1.6*get(p,"tolerance",.001))tol=0.;
+        double residual=get(v,"residual",1.);
+        if(get(p,"rf_field_adaptive"))tol=std::min({tol,.06*std::sqrt(residual),2.*residual});
+        if(full || strict_inner || residual<1.6*get(p,"tolerance",.001))tol=0.;
         int old_reuses=bias?bias->reused:0;
         for(int h=H-1;h>=0;--h){
             if(bias){
@@ -600,7 +690,13 @@ struct Plasma {
         v["ion_pressure_work"]=q*sum(ion_work);
     }
     // Frozen-density energy balance with a positive-Jacobian Picard-Newton step.
-    Vec energy(){
+    Vec energy(bool final=false){
+        energy_inexact=false;
+        double residual=get(v,"residual",1.);
+        double eta=2.e-6;
+        if(!final && !strict_inner && get(p,"energy_adaptive") && residual>=1.6*get(p,"tolerance",.001))
+            eta=std::clamp(.05*residual,2.e-6,.01);
+        bool check=false;
         Vec T=u.Te;
         double power=dot(Q,g.vol)+rf.heat+get(v,"electron_pressure_work");
         double inelastic=0,wall=0;
@@ -611,7 +707,6 @@ struct Plasma {
         v["electron_input"]=power;v["electron_volume_loss"]=inelastic;v["electron_wall_loss"]=wall;
         v["energy_error"]=(power-inelastic-wall)/std::max(1e-15,power);
         for(int it=0;it<14;++it){
-            ++v["energy_inner_iters"];
             Stopwatch clock;
             for(int i=0;i<n;++i){
                 double t=T[i],dh=t*.002;
@@ -625,6 +720,22 @@ struct Plasma {
                 if(charge)source[i]+=electric_work[i];
             }
             op.assemble(D,sink,nullptr,false,charge?&enthalpy:nullptr);
+            // Re-evaluate the nonlinear balance at the candidate T. The
+            // artificial Jacobian sink cancels against the matching RHS term.
+            if(check){
+                Vec lhs=op.flux(T);
+                double imbalance=0.;
+                for(int i=0;i<n;++i)imbalance+=std::abs(lhs[i]-source[i]);
+                double relative=q*imbalance/std::max(1.e-15,std::abs(power));
+                if(relative<eta){
+                    v["seconds_energy_assemble"]+=clock.lap();
+                    v["energy_early_exits"]+=1.;
+                    v["energy_early_residual_max"]=std::max(v["energy_early_residual_max"],relative);
+                    energy_inexact=true;
+                    break;
+                }
+            }
+            ++v["energy_inner_iters"];
             v["seconds_energy_assemble"]+=clock.lap();
             // Keep the zero-source shortcut of Operator::solve.
             Vec next;
@@ -641,6 +752,8 @@ struct Plasma {
                 err=std::max(err,std::abs(t/T[i]-1));T[i]=t;
             }
             if(err<2e-6)break;
+            if(it==13 && eta>2.e-6)energy_inexact=true;
+            check=err<eta;
         }
         return T;
     }
@@ -1147,7 +1260,7 @@ struct Plasma {
         heat();
         v["seconds_neutral_heat_eq"]+=std::chrono::duration<double>(Steady::now()-last_tick).count();
         timer("seconds_neutral_heat");
-        energy();
+        energy(true);
         timer("seconds_electron_energy");
         rx.diagnostics(result,g);
         account();
@@ -1260,6 +1373,9 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     Fields trace;
     Anderson accel;
     int depth=(int)get(p,"anderson");
+    bool qr=get(p,"anderson_qr")!=0 && depth>0;
+    double best=1.e90;
+    int improved=0;
     for(;it<limit && !extinct;){
         ++it;
         if(get(p,"space_charge") && !a.charge && (it>32 || (it>=4 && a.v["residual"]<.06))){
@@ -1271,9 +1387,30 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
             a.full_rf=true;accel.reset();
             a.v["rf_harmonic_start"]=it;
         }
-        auto before=a.u.packed();
+        auto before=depth?a.u.packed():Vec{};
+        std::vector<Vec*> profiles;
+        if(qr && !a.wafer_history.empty()){
+            profiles={&a.wafer_history,&a.ground_history};
+            for(auto profile:profiles)before.insert(before.end(),profile->begin(),profile->end());
+        }
         double e=a.iterate(relax);
-        if(e>=get(p,"tolerance",1e-3) && it<limit && it>=6 && depth>0)accel.mix(a.u,before,e,depth);
+        // If several full windows fail to produce a meaningful decrease,
+        // discard the stale subspace and use damped Picard with exact
+        // inner solves. Never reset the iteration budget.
+        if(qr && a.full_rf){
+            if(e<.8*best){best=e;improved=it;}
+            else if(best<.03 && it-improved>=std::max(24,4*depth)){
+                qr=false;
+                depth=0;
+                a.strict_inner=true;
+                accel.reset();
+                a.v["anderson_fallback_iteration"]=it;
+            }
+        }
+        if(e>=get(p,"tolerance",1e-3) && it<limit && it>=6 && depth>0){
+            double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
+            accel.mix(a.u,before,e,depth,qr,profiles,beta);
+        }
         for(auto key:{"residual","ne_avg","absorbed","dc_bias","Te_max","energy_error","particle_error","density_ratio","rf_orders_solved","rf_profile_residual"})
             trace[std::string("history_")+key].push_back(a.v[key]);
         if(get(p,"ion_momentum"))trace["history_ion_momentum_residual"].push_back(get(a.v,"ion_momentum_residual",1.));
@@ -1282,7 +1419,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         a.v["elapsed"]=std::chrono::duration<double>(Clock::now()-t).count();
         ok=e<get(p,"tolerance",1.e-3);
         extinct=a.v["ne_avg"]<1.e10 || get(a.v,"extinct")>0.;
-        ok=ok && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
+        ok=ok && !a.energy_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
         bool refined=false;
         if(a.nested){
             trace["history_wave_nodes"].push_back(a.v["wave_nodes"]);
@@ -1290,7 +1427,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 ok=false;
                 if(it<limit){
                     a.refine_wave();
-                    refined=true;accel.reset();
+                    refined=true;accel.reset();best=1.e90;
                 }
             }
         }
@@ -1303,11 +1440,17 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         }
         if(ok || extinct)break;
     }
+    a.v["energy_exact_at_exit"]=!a.energy_inexact;
+    a.v["rf_exact_at_exit"]=a.full_rf && !a.rf_reused;
     auto o=extinct?a.vacuum(it,a.unpowered()):a.finish(it,ok,false);
     o.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-t).count();
     o.stats["anderson_calls"]=accel.calls;
     o.stats["anderson_resets"]=accel.resets;
     o.stats["anderson_rejected"]=accel.rejected;
+    o.stats["anderson_dropped_cols"]=accel.dropped;
+    o.stats["anderson_rejected_norm"]=accel.rejected_norm;
+    o.stats["anderson_rejected_rank"]=accel.rejected_rank;
+    o.stats["anderson_norm_retries"]=accel.norm_retries;
     o.stats["seconds_bias_assemble"]=a.bias?a.bias->assemble_seconds:0.;
     o.stats["seconds_bias_factor"]=a.bias?a.bias->factor_seconds:0.;
     o.stats["seconds_bias_solve"]=a.bias?a.bias->solve_seconds:0.;

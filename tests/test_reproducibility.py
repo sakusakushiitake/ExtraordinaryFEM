@@ -28,7 +28,9 @@ def launcher_load():
                 "energy_assemble", "energy_factor", "energy_solve",
                 "neutral_heavy", "neutral_heat_eq", "neutral_mixture", "neutral_vibration"):
         assert stats["seconds_"+key] > 0, key
-    assert stats["seconds_bias_lift"] == 0
+    assert stats["seconds_bias_lift"] > 0 and stats["bias_field_reuse"] > 0
+    assert stats["rf_exact_at_exit"] == stats["bias_field_exact"] == stats["energy_exact_at_exit"] == 1
+    assert stats["anderson_rejected"] == stats["anderson_rejected_rank"] + stats["anderson_rejected_norm"]
     assert stats["iterations"] <= stats["energy_inner_iters"] <= 14*(stats["iterations"]+1)
     assert 0 <= stats["anderson_rejected"] <= stats["anderson_calls"] <= stats["iterations"]
     assert 0 <= stats["anderson_resets"] <= stats["anderson_calls"]

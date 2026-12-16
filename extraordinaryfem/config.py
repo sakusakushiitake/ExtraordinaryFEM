@@ -145,7 +145,11 @@ class Controls(Strict):
     matching_inner: Pair=(0.,0.)
     matching_outer: Pair=(0.,0.)
     rf_bulk_model: Literal["distributed","lumped"]="distributed"
-    rf_field_tolerance: float=Field(default=0.,ge=0.,le=.1)
+    rf_field_mode: Literal["exact","fixed","adaptive"]="adaptive"
+    rf_field_tolerance: float=Field(default=.03,ge=0.,le=.1)
+    energy_adaptive: bool=True
+    sheath_inexact: bool=True
+    anderson_qr: bool=True
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
     sheath_domain: Literal["fixed","mean","maximum"]="fixed"
     sheath_iterations:int=Field(default=10,ge=2,le=40)
@@ -536,6 +540,8 @@ class Model(Strict):
         vals["continuous_e"]=float(p.electron_field=="continuous")
         vals["edge_e"]=float(p.electron_field=="edge")
         vals["gas_mu"]=self.materials[0].mu_r
+        vals["rf_field_adaptive"]=float(p.rf_field_mode=="adaptive")
+        if p.rf_field_mode=="exact":vals["rf_field_tolerance"]=0.
         vals["rf_field"]=float(p.rf_bulk_model=="distributed")
         vals["collisional_sheath"]=float(p.sheath_model!="collisionless")
         vals["periodic_ions"]=float(p.sheath_model=="periodic_ions")

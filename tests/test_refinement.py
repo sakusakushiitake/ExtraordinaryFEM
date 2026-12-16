@@ -86,8 +86,8 @@ def test_mixed_factor_has_double_checked_residual():
 
 def test_harmonic_lift_is_bounded_and_never_final():
     p=Project.from_template("swp_300mm")
-    a=p.solve()
-    b=p.set_parameters(rf_field_tolerance=.02).solve()
+    a=p.set_parameters(rf_field_mode="exact").solve()
+    b=p.set_parameters(rf_field_mode="fixed",rf_field_tolerance=.02).solve()
     assert b.convergence["converged"]
     assert a.stats["bias_field_reuse"]==0
     assert b.stats["bias_field_reuse"]>0
@@ -99,3 +99,23 @@ def test_harmonic_lift_is_bounded_and_never_final():
         assert b.stats[k]==pytest.approx(a.stats[k],rel=5.e-4)
     for k in ["ion_flux","N_flux"]:
         assert profile_change(a,b,k)<5.e-4
+
+    c=Project.from_template("swp_300mm").solve()
+    assert a.convergence["converged"] and c.convergence["converged"]
+    assert c.stats["bias_field_reuse"]>0
+    assert 0<c.stats["bias_field_bound_max"]<=.03
+    assert c.stats["bias_kirchhoff_error"]<1.e-8
+    assert c.stats["bias_field_exact"]==c.stats["rf_exact_at_exit"]==1
+    assert c.stats["energy_exact_at_exit"]==1
+    assert c.stats["energy_early_exits"]>0
+    assert 0<=c.stats["energy_early_residual_max"]<.01
+    for k in ["ne_avg","dc_bias","absorbed"]:
+        assert c.stats[k]==pytest.approx(a.stats[k],rel=5.e-4)
+    for k in ["ion_flux","N_flux"]:
+        assert profile_change(a,c,k)<5.e-4
+
+
+def test_explicit_zero_disables_lift():
+    r=Project.from_template().set_parameters(rf_field_tolerance=0.).solve()
+    assert r.convergence["converged"]
+    assert r.stats["bias_field_reuse"]==r.stats["seconds_bias_lift"]==0.

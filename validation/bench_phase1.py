@@ -1,4 +1,8 @@
-"""Cold Phase 1 benchmarks. Run with --output PATH (one child per sample)."""
+"""Cold Phase 1 benchmarks. --output PATH runs the integrated and ablation plan.
+
+Each sample uses a fresh process. --only CASE ... selects diagnostic subsets.
+The frozen baseline is read-only. No previous output is replaced.
+"""
 import argparse
 from hashlib import sha256
 import json
@@ -20,8 +24,20 @@ CASES = {
     "B2": ("swp_915_ring", dict(RING, size=.0011)),
     "S2": ("swp_50ohm", dict(size=.007, gas_model="mixture", vibration_model="transport")),
 }
-PLAN = [(case, n, 3) for case in ("B0", "B1") for n in (1, 6)] + [
-    ("B1-mixed", 1, 1), ("S2", 1, 1), ("B2", 1, 1)]
+BASELINE = Path(__file__).with_name("phase1_baseline.json")
+OFF = dict(anderson_qr=False, sheath_inexact=False, rf_field_mode="exact", energy_adaptive=False)
+ABLATIONS = {"B1-qr": dict(anderson_qr=True), "B1-sheath": dict(sheath_inexact=True),
+             "B1-rf": dict(rf_field_mode="adaptive"), "B1-energy": dict(energy_adaptive=True)}
+for name, switch in ABLATIONS.items():
+    template, options = CASES["B1"]
+    CASES[name] = (template, options | OFF | switch)
+PLAN = ([(case, 1, 1) for case in ABLATIONS] +
+        [(case, n, 3) for case in ("B0", "B1") for n in (1, 6)] +
+        [("B2", 1, 1), ("S2", 1, 1)])
+RELATIVE = dict(absorbed=.001, reflected=.001, ne_avg=.002, Te_volume_average=.002,
+                dc_bias=.002, ion_flux_mean=.002, N_flux_mean=.002)
+ABSOLUTE = dict(ion_flux_cv=.001, N_flux_cv=.001)
+BALANCES = ("element_error", "element_local_error", "energy_error", "gas_energy_error", "particle_error")
 TIMERS = ["seconds_" + k for k in """
     maxwell continuity electron_energy neutral_heat circuit projection
     bias_assemble bias_factor bias_solve bias_lift rf_circuit
@@ -29,6 +45,7 @@ TIMERS = ["seconds_" + k for k in """
     neutral_heavy neutral_heat_eq neutral_mixture neutral_vibration""".split()]
 COUNTS = """iterations charge_factorizations charge_krylov_steps newton_steps
     energy_inner_iters anderson_calls anderson_resets anderson_rejected
+    anderson_dropped_cols anderson_rejected_norm anderson_rejected_rank anderson_norm_retries
     bias_field_solves bias_field_reuse""".split()
 CHECKS = """absorbed reflected ne_avg Te_volume_average dc_bias element_error
     element_local_error energy_error gas_energy_error particle_error residual""".split()
@@ -67,6 +84,7 @@ def profile(template, settings):
         metrics[key] = sum(m[key] for _, m, _ in steps)
     for key in TIMERS + COUNTS:
         metrics[key] = sum(s[key] for _, _, s in steps)
+    metrics["energy_early_exits"] = sum(s.get("energy_early_exits", 0) for _, _, s in steps)
     metrics["charge_double_fallbacks"] = sum(s.get("charge_double_fallbacks", 0) for _, _, s in steps)
     metrics["solve_ms_per_iter"] = 1000*metrics["solve_seconds"]/metrics["iterations"]
     rates = chemistry.for_model(project.model)[0]
@@ -74,7 +92,15 @@ def profile(template, settings):
     for key in sorted(rates):
         digest.update(key.encode())
         digest.update(np.asarray(rates[key], dtype="<f8").tobytes())
+    exact = ("bias_field_exact", "rf_exact_at_exit", "energy_exact_at_exit")
+    params = project.model.parameters
     return dict(metrics=metrics, physics=physics, convergence=r.convergence,
+                switches={name: getattr(params, name) for name in OFF},
+                final_tolerance=r.model.parameters.tolerance, tolerance=params.tolerance,
+                bias_field_exact=stats["bias_field_exact"],
+                fallback_iterations=[s.get("anderson_fallback_iteration") for _, _, s in steps],
+                exact_steps=[{k: s[k] for k in exact} for _, _, s in steps],
+                sheath_history=r.metadata.get("sheath_domain", {}).get("history", []),
                 nodes=[n for n, _, _ in steps], iterations=[s["iterations"] for _, _, s in steps],
                 charge_solver=project.model.parameters.charge_solver,
                 factor_precision=[s["charge_factor_precision"] for _, _, s in steps],
@@ -92,15 +118,40 @@ def summarize(samples):
     return summary
 
 
-def run(output):
-    if output.exists():
+def compare(sample, reference):
+    a, b = sample["physics"], reference["physics"]
+    relative = {k: abs(a[k]-b[k])/abs(b[k]) for k in RELATIVE}
+    absolute = {k: abs(a[k]-b[k]) for k in ABSOLUTE}
+    checks = {k: relative[k] <= lim for k, lim in RELATIVE.items()}
+    checks.update({k: absolute[k] <= lim for k, lim in ABSOLUTE.items()})
+    # Apply the original physical convergence tolerance also to diagnostics
+    # recomputed at the final state, not a relative ratio of near-zero errors.
+    tol = sample["tolerance"]
+    checks.update({k: abs(a[k]) <= tol for k in BALANCES})
+    checks.update(converged=sample["convergence"]["converged"] and not sample["convergence"]["extinct"],
+                  tolerance=sample["final_tolerance"] == tol and a["residual"] < tol,
+                  exact=sample["bias_field_exact"] == 1 and
+                  all(v == 1 for step in sample["exact_steps"] for v in step.values()),
+                  rates=sample["rates_sha256"] == reference["rates_sha256"])
+    return dict(relative=relative, absolute=absolute, checks=checks, passed=all(checks.values()))
+
+
+def run(output, only=None):
+    if output.exists() or output.resolve() == BASELINE.resolve():
         raise FileExistsError(output)
+    baseline = json.loads(BASELINE.read_bytes())
     runs = {}
     report = dict(platform=platform.platform(), cpu=platform.processor(), python=platform.python_version(),
                   cases=CASES, OPENBLAS_NUM_THREADS=1, PYTHONHASHSEED=0, edge_exclusion_m=0,
                   timings="seconds, summed across sheath steps; maximum charge factor bytes",
-                  runs=runs)
+                  relative_limits=RELATIVE, absolute_limits=ABSOLUTE,
+                  balance_limits="absolute <= original case tolerance",
+                  baseline_sha256=sha256(BASELINE.read_bytes()).hexdigest(), runs=runs)
     for case, threads, count in PLAN:
+        if only and case not in only:
+            continue
+        source = "B1" if case in ABLATIONS else case
+        ref = baseline["runs"][f"{source}/{threads}"]
         samples = []
         group = runs[f"{case}/{threads}"] = dict(OMP_NUM_THREADS=threads, samples=samples)
         for i in range(count):
@@ -110,14 +161,19 @@ def run(output):
                                   env=env, stdout=subprocess.PIPE, check=True)
             sample = json.loads(proc.stdout)
             sample["exit_code"] = proc.returncode
+            sample["gate"] = compare(sample, ref["samples"][0])
             samples.append(sample)
             group["summary"] = summarize(samples)
+            group["speedup"] = ref["summary"]["total_seconds"]["median"]/group["summary"]["total_seconds"]["median"]
+            group["rss_ratio"] = group["summary"]["peak_rss_MiB"]["median"]/ref["summary"]["peak_rss_MiB"]["median"]
+            group["passed"] = all(s["gate"]["passed"] for s in samples)
             output.write_text(json.dumps(report, indent=2, allow_nan=False)+"\n", encoding="utf8")
             print(case, threads, i+1, sample["nodes"], sample["convergence"],
                   sample["metrics"]["total_seconds"], "s", sample["metrics"]["peak_rss_MiB"],
-                  "MiB exit", proc.returncode, flush=True)
-            if not sample["convergence"]["converged"] or sample["convergence"]["extinct"]:
-                raise RuntimeError(f"{case} failed to converge")
+                  "MiB exit", proc.returncode, "gate", sample["gate"]["passed"],
+                  [k for k, v in sample["gate"]["checks"].items() if not v], flush=True)
+    if not all(g["passed"] for g in runs.values()):
+        raise RuntimeError("Phase 1 precision gate failed")
 
 
 if __name__ == "__main__":
@@ -125,8 +181,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--worker", choices=CASES)
     mode.add_argument("--output", type=Path)
+    parser.add_argument("--only", nargs="+", choices=sorted({c for c, _, _ in PLAN}))
     args = parser.parse_args()
     if args.worker:
         print(json.dumps(profile(*CASES[args.worker]), allow_nan=False))
     else:
-        run(args.output)
+        run(args.output, args.only)

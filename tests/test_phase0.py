@@ -25,6 +25,6 @@ def native(tmp_path_factory):
     return target
 
 
-@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson"])
+@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr"])
 def test_native(native, case):
     subprocess.run([native, case], check=True)
