@@ -25,6 +25,9 @@ def ledger(s):
     costs={k:v for k,v in s.items() if k.startswith("cost_") and k.endswith("_W")}
     em=group("incident")
     outside=group("reflected","transmitted","conductor_loss","dielectric_loss")
+    if "generator_net_power" in s:
+        outside=group("reflected","transmitted","dielectric_loss","volume_conductor_loss",
+                      "wall_loss","coil_loss","matching_loss")
     delivered=group("bias_power")
     network=group("bias_bulk","bias_external_loss","bias_stochastic")
     barrier=group("sheath_wafer_work_W","sheath_ground_work_W")

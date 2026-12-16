@@ -92,6 +92,7 @@ PYBIND11_MODULE(_core, m){
     });
     py::class_<kinetic::ETable>(m,"ElectronTable")
         .def(py::init<double,const Int&,const Int&,const Vec&,const std::vector<Vec>&>())
+        .def(py::init<double,const Int&,const Int&,const Vec&,const std::vector<Vec>&,bool>())
         .def_readonly("max_rates",&kinetic::ETable::nu_max);
     m.def("swarm_mc",[](const Values& cfg,const kinetic::ETable& xs,const Vec& density,const Vec& energy,const Vec& cdf){
         Output out;

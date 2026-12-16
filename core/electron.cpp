@@ -1,8 +1,8 @@
 #include "electron.hpp"
 
 namespace ef::kinetic {
-ETable::ETable(double step,const Int& gases,const Int& types,const Vec& thresholds,const std::vector<Vec>& xs):
-    de(step),n(xs.empty()?0:static_cast<int>(xs[0].size())),partial(n){
+ETable::ETable(double step,const Int& gases,const Int& types,const Vec& thresholds,const std::vector<Vec>& xs,bool anisotropic):
+    forward(anisotropic),de(step),n(xs.empty()?0:static_cast<int>(xs[0].size())),partial(n){
     require(de>0 && n>=16 && n<=50000 && gases.size()==xs.size() && types.size()==xs.size() &&
             thresholds.size()==xs.size() && xs.size()<=1024,"Invalid collision data");
     std::array<Int,3> channels;
@@ -21,6 +21,9 @@ ETable::ETable(double step,const Int& gases,const Int& types,const Vec& threshol
                 double s=xs[i][j],h=thresholds[i];int kind=types[i];
                 require(s>=0 && std::isfinite(s),"Invalid electron cross section");
                 if(!s || (j+.5)*de<h)continue;
+                // Input elastic cross sections are momentum-transfer data.
+                // Convert BEFORE computing the null-collision majorant.
+                if(forward && kind==Momentum)s/=vs_transfer((j+.5)*de);
                 b.total+=s;b.loss+=s*h;
                 if(kind==Ionization)b.ion+=s;
                 if(kind==DissociativeIonization)b.di+=s;
@@ -35,7 +38,7 @@ ETable::ETable(double step,const Int& gases,const Int& types,const Vec& threshol
 }
 
 bool ETable::collide(const Densities& N,double tg,double upper,V3& v,V3& daughter,
-                     Random& rng,ElectronEvent& ev)const{
+                     Random& rng,ElectronEvent& ev,bool opb)const{
     double speed=v.norm(),energy=.5*me/q*speed*speed;
     if(!(speed>0.) || energy>=n*de)return false;
     int j=bin(energy);
@@ -51,12 +54,18 @@ bool ETable::collide(const Densities& N,double tg,double upper,V3& v,V3& daughte
         if(ev.type==Momentum){
             auto M=gas_mass[gas];
             V3 b=thermal_velocity(rng,std::sqrt(kb*tg/M));
-            v=elastic(v,b,me,M,rng);
+            v=forward?forward_elastic(v,b,M,(j+.5)*de,rng):elastic(v,b,me,M,rng);
         }else if(ev.creates_ion()){
-            // Symmetric equal sharing as in the two-term kernel.
-            double u=std::sqrt((energy-ev.loss)*q/me);
-            v=random_unit(rng)*u;
-            daughter=random_unit(rng)*u;
+            double available=energy-ev.loss;
+            if(opb && gas<2){
+                double secondary=opb_secondary(available,gas==0?10.:13.,rng.uniform());
+                v=random_unit(rng)*std::sqrt(2*(available-secondary)*q/me);
+                daughter=random_unit(rng)*std::sqrt(2*secondary*q/me);
+            }else{
+                double u=std::sqrt(available*q/me);
+                v=random_unit(rng)*u;
+                daughter=random_unit(rng)*u;
+            }
         }else v=random_unit(rng)*std::sqrt(2*(energy-ev.loss)*q/me);
         return true;
     }

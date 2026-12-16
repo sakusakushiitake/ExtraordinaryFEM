@@ -29,6 +29,9 @@ class SwarmStudy(Strict):
     max_ev: float=Field(default=240.,ge=30.,le=4000.)
     launch_temperature: float|None=Field(default=None,gt=0.,le=2000.)
     compare_two_term: bool=True
+    sharing: Literal["equal","opb"]="equal"
+    scattering: Literal["isotropic","vahedi_surendra"]="isotropic"
+    population: Literal["fixed","branching"]="fixed"
     ar_replacements: tuple[Literal["elastic","excitation","ionization"],...]=Field(default=(),max_length=3)
 
     @model_validator(mode="after")
@@ -37,6 +40,10 @@ class SwarmStudy(Strict):
             raise ValueError("Set nonnegative mole fractions of Ar, N2 and N summing to one")
         if self.ar_replacements and (not self.gas.get("Ar") or len(set(self.ar_replacements))!=len(self.ar_replacements)):
             raise ValueError("Ar substitutions require argon and distinct channels")
+        if self.sharing=="opb" and self.gas.get("N",0)>0:
+            raise ValueError("OPB widths are specified for Ar and N2 only")
+        if self.population=="branching" and self.frequency:
+            raise ValueError("Independent branching reference is DC only")
         if self.launch_temperature is None and not self.compare_two_term:
             raise ValueError("Set launch_temperature for a Maxwellian start or enable the two-term solve")
         if self.compare_two_term and self.energy_bins>12000:
@@ -81,8 +88,10 @@ class SwarmStudy(Strict):
         cdf=np.cumsum(f*np.sqrt(xs.u))
         cfg=dict(per_batch=self.per_batch,batches=self.batches,burn=self.burn_frames,frames=self.frames,
                  temperature=self.temperature,frequency=self.frequency,field_rms=N*self.field_td*1.e-21,
-                 seed=self.seed,interval=duration/self.frames)
-        table=collision_table(self.chemistry_id,self.temperature,self.energy_bins,self.max_ev,self.ar_replacements)
+                 seed=self.seed,interval=duration/self.frames,opb=float(self.sharing=="opb"),
+                 branching=float(self.population=="branching"))
+        table=collision_table(self.chemistry_id,self.temperature,self.energy_bins,self.max_ev,
+                              self.ar_replacements,self.scattering=="vahedi_surendra")
         out=_core.swarm_mc(cfg,table,[N*active.get(k,0.) for k in chemistry.TARGETS],xs.u,cdf/cdf[-1])
         a=out["stats"]
         flags=[]
@@ -90,7 +99,7 @@ class SwarmStudy(Strict):
         if a["maximum_ev"]>.85*self.max_ev:flags.append("swarm_energy_grid")
         if a["se_mobility_N"]>.05*abs(a["mobility_N"]):flags.append("swarm_drift_statistics")
         if abs(a["last_ev"]-a["first_ev"])>.025*a["mean_ev"]:flags.append("swarm_nonstationary")
-        if a["ions"]/(self.per_batch*self.batches)>.1*self.per_batch:
+        if self.population=="fixed" and a["ions"]/(self.per_batch*self.batches)>.1*self.per_batch:
             flags.append("swarm_genealogy")
         if self.frequency:
             reference.pop("flux_velocity",None)
@@ -102,4 +111,7 @@ class SwarmStudy(Strict):
                     neutral_density=N,field_rms=cfg["field_rms"],measurement_s=duration,
                     excluded_s=self.burn_frames*cfg["interval"],periods=cycles,
                     collision_data=self.chemistry_id,ensemble=self.batches*self.per_batch,
-                    definition="Homogeneous temporal swarm, isotropic scattering, equal ionization sharing, no Coulomb collisions")
+                    definition=f"Homogeneous temporal swarm, {self.scattering} elastic scattering, "
+                               f"{self.sharing} sharing, {self.population} population, no Coulomb collisions",
+                    two_term_model="isotropic momentum transfer and equal energy sharing",
+                    opb_width_eV={"Ar":10., "N2":13.} if self.sharing=="opb" else {})

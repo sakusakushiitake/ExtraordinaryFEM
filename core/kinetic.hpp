@@ -34,6 +34,33 @@ inline V3 random_unit(Random& rng){
     double z=2*rng.uniform()-1,r=std::sqrt(1-z*z),theta=2*pi*rng.uniform();
     return {r*std::cos(theta),r*std::sin(theta),z};
 }
+// Truncated Lorentzian approximation to Opal, Peterson & Beaty (1971),
+// doi:10.1063/1.1676707. Widths from https://ir.cwi.nl/pub/18913/18913D.pdf
+// (Ar 10 eV, N2 13 eV). U samples the less energetic electron.
+inline double opb_secondary(double available,double width,double u){
+    return width*std::tan(u*std::atan(.5*available/width));
+}
+// Vahedi & Surendra (1995), doi:10.1016/0010-4655(94)00171-W.
+// E in eV; the same bin centre must be used in both the rate and the CDF.
+inline double vs_cosine(double e,double u){
+    return e>0.?std::clamp(1.-2.*std::expm1(u*std::log1p(e))/e,-1.,1.):1.-2.*u;
+}
+inline double vs_transfer(double e){
+    // Integral of 1-cos(chi) over U in [0,1].
+    return e<1.e-4 ? 1.-e/6.+e*e/12. : 2.*(1./std::log1p(e)-1./e);
+}
+inline V3 forward_elastic(V3 v,V3 gas,double target,double e,Random& rng){
+    V3 g=v-gas;
+    double speed=g.norm();
+    if(speed==0.)return v;
+    V3 axis=g*(1./speed);
+    V3 a=std::abs(axis.z)<.9 ? V3{-axis.y,axis.x,0} : V3{0,-axis.z,axis.y};
+    a=a*(1./a.norm());
+    V3 b{axis.y*a.z-axis.z*a.y,axis.z*a.x-axis.x*a.z,axis.x*a.y-axis.y*a.x};
+    double mu=vs_cosine(e,rng.uniform()),phi=2*pi*rng.uniform();
+    V3 dir=axis*mu+(a*std::cos(phi)+b*std::sin(phi))*std::sqrt(1.-mu*mu);
+    return v+(dir*speed-g)*(target/(target+me));
+}
 inline V3 thermal_velocity(Random& rng,double stdv){
     V3 v;rng.gaussian2(v.x,v.y);v.z=rng.normal();return v*stdv;
 }

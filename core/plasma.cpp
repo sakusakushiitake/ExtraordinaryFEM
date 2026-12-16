@@ -641,7 +641,7 @@ struct Plasma {
             if(full)result=std::move(field);
         }else if(mode<=2){
             CVec sigma(n);
-            for(int i=0;i<n;++i)sigma[i]=ne[i]*q*q/me/C(ac_loss[i]+(mode==1?2*pi*ac_freq*get(p,"nonlocal_broadening"):0.),2*pi*ac_freq*ac_mass[i]);
+            for(int i=0;i<n;++i)sigma[i]=ne[i]*q*q/me/C(ac_loss[i]+2*pi*ac_freq*get(p,"nonlocal_broadening"),2*pi*ac_freq*ac_mass[i]);
             if(wave->thermal()){
                 if(get(p,"pressure_poles")){
                     Vec density(n),thermal(n);

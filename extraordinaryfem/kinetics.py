@@ -4,7 +4,7 @@ import numpy as np
 from . import chemistry,_core
 
 @lru_cache(maxsize=4)
-def collision_table(key=chemistry.BUILTIN,temperature=300.,bins=4800,maximum=240.,ar_replacements=()):
+def collision_table(key=chemistry.BUILTIN,temperature=300.,bins=4800,maximum=240.,ar_replacements=(),forward=False):
     """Compile raw channel cross sections into a null-collision table."""
     if not 100<=bins<=50000 or not 30<=maximum<=4000:raise ValueError("Invalid MCC grid")
     xs=chemistry.CrossSections(key,tg=temperature,n=bins,max_ev=maximum,ar_replacements=ar_replacements)
@@ -15,7 +15,7 @@ def collision_table(key=chemistry.BUILTIN,temperature=300.,bins=4800,maximum=240
     for gas,kind,label,threshold,sig in chemistry.swarm_channels(key,xs.u,temperature,ar_replacements):
         if kind in ("ELASTIC","EFFECTIVE"):continue
         channels.append((chemistry.TARGETS.index(gas),types.get(label,1),threshold,sig))
-    return _core.ElectronTable(xs.du,*zip(*channels))
+    return _core.ElectronTable(xs.du,*zip(*channels),forward)
 
 def run(result,**changes):
     """Independent finite-time histories, initialized from the local EEDF.

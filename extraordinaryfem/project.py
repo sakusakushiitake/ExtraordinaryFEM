@@ -118,6 +118,9 @@ class Project:
         tmesh=time.perf_counter()
         meta=dict(version=VERSION,mesh_hash=mesh.digest,backend="C++20 CPU FP64",os=platform.platform(),
                   machine=platform.machine(),mesh_seconds=tmesh-begin)
+        if p.mode=="icp":
+            meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
+                        icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
         if model.discharge:
             if p.mode=="pic":
                 meta.update(plasma_model="1D3V electrostatic PIC/MCC, Ar, absorbing plane electrodes",

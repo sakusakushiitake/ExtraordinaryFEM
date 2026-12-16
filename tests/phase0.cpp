@@ -305,6 +305,37 @@ void schur_test(const Gas& g){
     }
 }
 
+void swarm_kernel_test(){
+    using namespace ef::kinetic;
+    Random rng(913);
+    // Force an actual ionization on a single-channel table. The daughter
+    // is the less energetic particle; check its CDF and the pair energy.
+    for(int gas:{0,1}){
+        ETable ion(1.,{gas},{Ionization},{16.},{Vec(100,1.)});
+        Densities target{};
+        target[gas]=1.;
+        double w=gas?13.:10.;
+        int below=0;
+        for(int k=0;k<50000;++k){
+            V3 v{0.,0.,std::sqrt(2*76.*q/me)},child;
+            ElectronEvent ev;
+            assert(ion.collide(target,300.,v.norm(),v,child,rng,ev,true));
+            double a=.5*me/q*v.norm2(),b=.5*me/q*child.norm2();
+            assert(b<=30. && std::abs(a+b+ev.loss-76.)<1.e-12);
+            below+=b<=w;
+        }
+        assert(std::abs(below/50000.-std::atan(1.)/std::atan(30./w))<.009);
+    }
+    ETable elastic_xs(.1,{0},{kinetic::Momentum},{0.},{Vec(2000,2.e-20)},true);
+    for(int j:{0,100,1000,1999}){
+        double e=(j+.5)*elastic_xs.de,mean=0.;
+        for(int k=0;k<100000;++k)mean+=1.-vs_cosine(e,(k+.5)/100000.);
+        double total=elastic_xs.partial[j][0].total;
+        assert(std::abs(total*(mean/100000.)/2.e-20-1.)<2.e-9);
+        assert(total*std::sqrt(2*q*e/me)<=elastic_xs.nu_max[0]);
+    }
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -323,5 +354,6 @@ int main(int argc,char** argv){
     else if(test=="certification")certification_test();
     else if(test=="topology")topology_test();
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
+    else if(test=="swarm_kernel")swarm_kernel_test();
     else return 2;
 }

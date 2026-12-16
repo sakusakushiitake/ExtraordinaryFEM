@@ -19,6 +19,7 @@ struct ELevel {
 };
 struct ETable {
     static constexpr Densities gas_mass={39.948*amu,28.0134*amu,14.0067*amu};
+    bool forward;
     double de;
     int n;
     std::vector<std::array<ELevel,3>> partial;
@@ -27,7 +28,7 @@ struct ETable {
     std::vector<Choice> choices;
     Int start;
     Densities nu_max{};
-    ETable(double step,const Int& gases,const Int& types,const Vec& thresholds,const std::vector<Vec>& xs);
+    ETable(double step,const Int& gases,const Int& types,const Vec& thresholds,const std::vector<Vec>& xs,bool anisotropic=false);
     double bound(const Densities& density)const{
         return density[0]*nu_max[0]+density[1]*nu_max[1]+density[2]*nu_max[2];
     }
@@ -38,7 +39,7 @@ struct ETable {
     // Cross sections are constant inside a narrow energy bin. The true
     // relative electron speed determines the rate, not the bin centre.
     bool collide(const Densities& N,double tg,double upper,V3& v,V3& daughter,
-                 Random& rng,ElectronEvent& event)const;
+                 Random& rng,ElectronEvent& event,bool opb=false)const;
 };
 Output recover_tm(const Mesh&,const Values&,const Fields&,const Fields&);
 Output swarm_mc(const Values&,const ETable&,const Vec&,const Vec&,const Vec&);

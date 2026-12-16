@@ -101,7 +101,7 @@ VARIABLE_GROUPS = {
         gas_temperature wall_temperature
     """,
     "uncertainty": """
-        materials chemistry wall_conductivity contact_resistivity mode template rf_bulk_model
+        materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
@@ -114,7 +114,7 @@ VARIABLE_GROUPS = {
         vt_atoms vt_molecules binary_diffusion wall_n_recombination secondary_emission collision_frequency
         wave_pressure nonlocal_broadening
     """,
-    "evaluation": "edge_exclusion microwave_reference",
+    "evaluation": "edge_exclusion microwave_reference icp_power_plane",
     "numerical": """
         generator size wafer_spacing interface_spacing wall_factor max_nodes refine radial_bands axial_bands
         sheath_height port_model inner_mode outer_mode rf_field_mode rf_field_tolerance energy_adaptive
@@ -149,6 +149,7 @@ class Optimization(Strict):
     allow_non_design: bool=Field(default=False,strict=True)
     model:Model
     continuation:bool=False
+    branch_tolerance:float=Field(default=.03,gt=0,lt=1.)
     bounds:dict[str,tuple[float,float]]=Field(min_length=1,max_length=6)
     objective:str="wafer.ion_flux.cv"
     direction:Literal["min","max"]="min"
@@ -223,6 +224,17 @@ def _responses(case):
         except ValueError:pass
     return values
 
+def _different_starts(a,b):
+    # Use the state actually passed to solve. A failed continuation that
+    # retries cold, duplicate paths and equivalent units must not count twice.
+    return a.get("start_state",a.get("path"))!=b.get("start_state",b.get("path"))
+
+
+def _response_gap(x,y):
+    return {key:abs(v-y[key])/max(abs(v),abs(y[key]),RESPONSE[key])
+            for key,v in x.items() if key in y}
+
+
 def summarize_paths(study,records):
     """Compare repeated operating points. Cluster by complete linkage so
     the most dissimilar pair in each class stays within branch_tolerance."""
@@ -244,13 +256,13 @@ def summarize_paths(study,records):
         for a in ids:
             for b in ids:
                 if b<=a:continue
-                gap={}
-                for key,floor in RESPONSE.items():
-                    if key in outputs[a] and key in outputs[b]:
-                        x,y=outputs[a][key],outputs[b][key]
-                        gap[key]=abs(x-y)/max(abs(x),abs(y),floor)
+                gap=_response_gap(outputs[a],outputs[b])
                 gaps[a,b]=max(gap.values(),default=0.)
-                pairs.append(dict(a=a,b=b,differences=gap))
+                pairs.append(dict(a=a,b=b,differences=gap,
+                                  independent=_different_starts(records[a],records[b])))
+        comparable=[p for p in pairs if p["independent"] and p["differences"]]
+        checked=bool(comparable) and len(ids)==len(items)
+        multiple=any(gaps[p["a"],p["b"]]>study.branch_tolerance for p in comparable)
         groups=[[i] for i in ids]
         while len(groups)>1:
             distances=[(max(gaps[min(a,b),max(a,b)] for a in x for b in y),i,j)
@@ -263,9 +275,9 @@ def summarize_paths(study,records):
             for i in group:
                 records[i].update(solution=index+1,solutions=len(groups))
                 if "assessment" in records[i]:
-                    records[i]["assessment"]["branch_checked"]=len(ids)>1
+                    records[i]["assessment"].update(branch_checked=checked,multiple_solutions=multiple)
         summaries.append(dict(parameters=dict(point),groups=groups,pairs=pairs,distinct=len(groups),
-                              attempted=len(items),eligible=len(ids)))
+                              attempted=len(items),eligible=len(ids),branch_checked=checked,multiple_solutions=multiple))
     # Secants only along the same path with all other control variables
     # fixed. Do not bridge failed or excluded operating points.
     slopes=[]
@@ -287,7 +299,8 @@ def summarize_paths(study,records):
                                derivative=raw,elasticity=scaled))
     return dict(operating_points=summaries,secants=slopes,
                 branch_tolerance=study.branch_tolerance,
-                multiple_solutions=any(p["distinct"]>1 for p in summaries))
+                branch_checked=bool(points) and len(summaries)==len(points) and all(p["branch_checked"] for p in summaries),
+                multiple_solutions=any(p["multiple_solutions"] for p in summaries))
 
 def compatible(a,b):
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
@@ -320,6 +333,28 @@ def score_design(study,records,point,design):
     valid=bool(records) and all(r["eligible"] for r in records)
     entry=dict(design=design,parameters=point,indices=[r["index"] for r in records],
                eligible=valid,feasible=False)
+    if study.model.parameters.mode in ("swp","icp","ccp"):
+        # Worst-case scoring still includes every scenario. Distinct loads
+        # cannot substitute for re-solving the same load from another state.
+        verified=set()
+        multiple=set()
+        for i,a in enumerate(records):
+            for b in records[:i]:
+                if not (a["eligible"] and b["eligible"] and _different_starts(a,b)):continue
+                if a["parameters"]!=b["parameters"]:continue
+                gap=_response_gap(_responses(a),_responses(b))
+                if not gap:continue
+                verified.update([a["index"],b["index"]])
+                if max(gap.values())>study.branch_tolerance:
+                    multiple.update([a["index"],b["index"]])
+        for r in records:
+            if "assessment" in r:
+                r["assessment"].update(branch_checked=r["index"] in verified,
+                                       multiple_solutions=r["index"] in multiple)
+        checked=valid and len(verified)==len(records)
+        diagnostics=[] if checked else ["branch_unchecked"]
+        if multiple:diagnostics.append("multiple_solutions")
+        entry.update(branch_checked=checked,multiple_solutions=bool(multiple),diagnostics=diagnostics)
     if not valid:return entry
     goals=study.goals
     worst={g.metric:max(records,key=lambda r:g.score(r["objectives"][g.metric])) for g in goals}
@@ -336,8 +371,7 @@ def score_design(study,records,point,design):
         for other in records[1:]:
             if other["parameters"]!=ref["parameters"]:continue
             x,y=_responses(ref),_responses(other)
-            entry["path_variation"][other["scenario"]]={k:abs(v-y[k])/max(abs(v),abs(y[k]),RESPONSE[k])
-                for k,v in x.items() if k in y}
+            entry["path_variation"][other["scenario"]]=_response_gap(x,y)
     return entry
 
 
@@ -353,6 +387,8 @@ def study_assessment(records):
     # A study may contain both eligible and failed cases. Never promote
     # an individual candidate's validity to an entire job.
     return dict(scope="study", cases=len(records),
+                branch_checked=bool(records) and all(r.get("assessment",{}).get("branch_checked") for r in records),
+                multiple_solutions=any(r.get("assessment",{}).get("multiple_solutions") for r in records),
                 assessed=sum("assessment" in item for item in records),
                 numerical_converged_count=sum(item.get("assessment",{}).get("numerical_converged",False)
                                               for item in records),
@@ -414,6 +450,10 @@ def execute(study,notify=None,store=None):
             else:r=single(model,warm)
             if study.continuation and r.convergence["converged"]:
                 previous[number]=(r,i)
+            if model.parameters.mode in ("swp","icp","ccp"):
+                item["start_state"]=(r.metadata["continued_from"]["solution_id"]
+                                     if r.metadata.get("initialization")=="continuation"
+                                     else [model.parameters.ne_initial,model.parameters.te_initial])
             r.metadata["study"]={k:v for k,v in item.items() if k!="eligible"}
             summary=r.summary()
             if store:store(i,r)
@@ -485,6 +525,8 @@ def execute(study,notify=None,store=None):
     return dict(cases=records,assessment=study_assessment(records),solves=used,budget=study.budget,
         variable_classes={k:variable_class(k) for k in study.bounds}, allow_non_design=study.allow_non_design,
         designs=designs,rejected=rejected,pareto=pareto,
+        branch_tolerance=study.branch_tolerance,
+        diagnostics=sorted({code for d in designs for code in d.get("diagnostics",[])}),
         goals=[g.model_dump() for g in study.goals],scenarios=[s.model_dump() for s in loads],
         constraints=[c.model_dump() for c in study.constraints],aggregation="worst_per_metric",
         best_design=pick["design"] if pick else None,best_index=pick["indices"][0] if pick else None,

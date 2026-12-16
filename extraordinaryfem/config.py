@@ -231,6 +231,9 @@ class Controls(Strict):
     rf_samples: int = Field(default=128,ge=32,le=8192)
     phase_deg: float = 0.
     wall_conductivity: Nonnegative = 3.5e7
+    icp_power_plane: Literal["generator","coil","absorbed"]="generator"
+    coil_resistance: Nonnegative=0.
+    matching_resistance: Nonnegative=0.  # input network loss referred to coil RMS current
     bias_frequency: Positive = 13.56e6
     bias_mode: Literal["power","voltage","off","current"]="power"
     bias_power: Nonnegative = 50.
@@ -398,6 +401,13 @@ class Model(Strict):
             layer=self.materials[g.sheath_material]
             if layer.epsilon_r!=1 or layer.loss_tangent or layer.conductivity or layer.source or layer.mu_r!=1:
                 raise ValueError("A charge-depleted layer requires a passive vacuum material")
+        if p.coil_resistance or p.matching_resistance or p.icp_power_plane!="generator":
+            if p.mode!="icp" or g.template!="icp_300mm" or g.regions:
+                raise ValueError("ICP power planes and series resistances require the unmodified ICP coil geometry")
+            if len(self.materials)<4 or not self.materials[3].source or any(m.source for m in self.materials[:3]):
+                raise ValueError("ICP losses require one series winding with a uniform impressed current")
+            if p.coil_resistance and self.materials[3].conductivity:
+                raise ValueError("Do not double count winding resistance and distributed coil conductivity")
         if p.edge_exclusion>=g.wafer_radius:
             raise ValueError("Edge exclusion removes the entire wafer")
         if any(x.material>=len(self.materials) for x in g.regions):
@@ -413,7 +423,7 @@ class Model(Strict):
         p=obj["parameters"]
         if name in ("swp_300mm","swp_nested","swp_50ohm","swp_2ghz","swp_915_ring","ccp_300mm","icp_300mm"):p["rf_harmonics"]=9
         if name in ("icp_300mm","kang_2011","shin_2022"):
-            p.update(mode="icp",microwave_frequency=13.56e6)
+            p.update(mode="icp",microwave_frequency=13.56e6,wall_conductivity=0.)
             if name=="kang_2011":
                 g.update(radius=.100,wafer_radius=.080,guard=.004,outlet_width=.012,inlet_height=.006,
                     gap=.050,window=.010,rings=[.025,.050,.075],shield_height=.055)
@@ -543,6 +553,10 @@ class Model(Strict):
                     fraction_n2=p.gas.get("N2",0.),bias_type={"off":0,"power":1,"voltage":2,"current":3}[p.bias_mode],
                     discharge={"swp":1,"icp":2,"ccp":3,"dc_glow":4}.get(p.mode,0),
                     wafer_radius=self.geometry.wafer_radius,gap=self.geometry.gap,sheath_height=self.geometry.sheath_height)
+        if p.mode=="icp":
+            vals["icp_plane"]={"generator":0,"coil":1,"absorbed":2}[p.icp_power_plane]
+            if self.geometry.template=="icp_300mm":
+                vals["coil_area"]=self.geometry.coil_width*self.geometry.coil_height
         vals["pressure_schur"]=float(p.pressure_solver=="schur")
         vals["wave_max_nodes"]=self.mesh.max_nodes
         vals["radial_basis"]=float(p.tm_basis=="radial" or p.tm_basis=="auto" and p.wave_pressure>0.)

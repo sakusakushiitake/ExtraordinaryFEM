@@ -811,7 +811,12 @@ Output Wave::te(const Values &p,const Media &mat,const CVec &sigma,bool full){
     double w=2*pi*get(p,"frequency");
     require(w>=0,"Negative frequency");
     Int locked=fixed;
-    for(auto &b:m.bd)if(b.tag!=Interface && b.tag!=Insulator && b.tag!=PlasmaEdge && b.tag!=Skirt) locked[b.a]=locked[b.b]=1;
+    bool icp=w>0. && get(p,"discharge")==2;
+    double wall=icp?get(p,"wall_sigma"):0.;
+    auto metal=[](const Boundary& b){
+        return b.tag!=Axis && b.tag!=Interface && b.tag!=Insulator && b.tag!=PlasmaEdge && b.tag!=Skirt;
+    };
+    if(!wall)for(auto &b:m.bd)if(metal(b))locked[b.a]=locked[b.b]=1;
     size_t nt=m.tri.size();
     CVec cond(nt),rhs(m.n),gas_sigma(nt);
     Output o;
@@ -823,17 +828,48 @@ Output Wave::te(const Values &p,const Media &mat,const CVec &sigma,bool full){
         for(int j=0;j<6;++j)a.a[pos[e][j]]+=K[e][j]/d.mur+I*(w*mu0)*cond[e]*M[e][j];
         for(int i:t.v)rhs[i]+=integral(t,m,i,mu0*d.source);
     }
+    // Leontovich boundary, e^(+i wt), E_phi=-iw A_phi. The same
+    // cylindrical P1 edge mass is used below for the dissipated work.
+    C admittance{};
+    if(wall){
+        admittance=1./(C(1.,1.)*std::sqrt(w*mu0/(2*wall)));
+        C robin=I*w*mu0*admittance;
+        for(auto& b:m.bd)if(metal(b)){
+            auto [aa,ab,bb]=edge_mass(m,b);
+            a(b.a,b.a)+=robin*aa;
+            a(b.a,b.b)+=robin*ab;
+            a(b.b,b.b)+=robin*bb;
+        }
+    }
     a.dirichlet(locked,CVec(m.n),rhs);a.factor();
     auto u=a.solve(rhs);
     auto &r=o.stats;
     double drive=0;
     for(int i=0;i<m.n;++i)drive-=.5*std::real(I*(-w)*u[i]*std::conj(rhs[i]))/mu0;
-    double scale=1.;
+    // Peak impressed J is common to all series turns. The matching
+    // resistance is an equivalent loss at this same coil current.
+    double current2=icp && mat.size()>3?.5*sq(mat[3].source*get(p,"coil_area")):0.;
+    double coil=current2*get(p,"coil_resistance"),network=current2*get(p,"matching_resistance");
+    double scale=icp?0.:1.;
+    if(icp && !get(p,"power"))std::fill(u.begin(),u.end(),C{});
     if(w>0 && get(p,"power")>0){
-        require(drive>1e-18,"Power control requires a nonzero coil and dissipative load");
-        scale=std::sqrt(get(p,"power")/drive);for(auto &a:u)a*=scale;
+        double reference=drive+coil+network;
+        if(icp && get(p,"icp_plane")==1)reference=drive+coil;
+        if(icp && get(p,"icp_plane")==2){
+            reference=0.;
+            for(size_t e=0;e<nt;++e)if(!m.tri[e].mat){
+                const auto& t=m.tri[e];
+                for(auto& x:quadrature){
+                    C ax{};double radius=0.;
+                    for(int j=0;j<3;++j){ax+=u[t.v[j]]*x[j];radius+=m.x[t.v[j]][0]*x[j];}
+                    reference+=.5*w*w*std::norm(ax)*(2*pi*radius*x[3]*t.area)*gas_sigma[e].real();
+                }
+            }
+        }
+        require(reference>1e-18,"Power control requires a nonzero coil and dissipative load");
+        scale=std::sqrt(get(p,"power")/reference);for(auto &a:u)a*=scale;
     }
-    r["coil_scale"]=scale;r["incident"]=drive*scale*scale;
+    r["coil_scale"]=scale;r["incident"]=(drive+coil+network)*scale*scale;
     r["absorbed"]=r["dielectric_loss"]=r["conductor_loss"]=r["reflected"]=0;
     CVec br(nt),bz(nt);Vec field(nt),mag(nt),load(m.node.size());
     auto &qc=o.cells["q_mw"];qc.resize(nt);
@@ -877,6 +913,20 @@ Output Wave::te(const Values &p,const Media &mat,const CVec &sigma,bool full){
         }
         o.cells["B"]=std::move(mag);o.cells["E_rms"]=std::move(field);
         o.split(o.nodes,"Aphi",u);o.split(o.cells,"Br",br);o.split(o.cells,"Bz",bz);
+    }
+    if(icp){
+        double skin=0.;
+        if(wall)for(auto& b:m.bd)if(metal(b)){
+            C x=u[b.a],y=u[b.b];
+            skin+=.5*w*w*admittance.real()*std::real(mass(edge_mass(m,b),x,y,std::conj(x),std::conj(y)));
+        }
+        r["coil_current_rms"]=std::sqrt(current2)*scale;
+        r["coil_loss"]=coil*scale*scale;r["matching_loss"]=network*scale*scale;
+        r["wall_loss"]=skin;r["volume_conductor_loss"]=r["conductor_loss"];
+        r["conductor_loss"]+=skin+r["coil_loss"]+r["matching_loss"];
+        r["generator_net_power"]=r["incident"];
+        r["coil_terminal_power"]=(drive+coil)*scale*scale;
+        r["field_drive_power"]=drive*scale*scale;
     }
     if(w>0)check_balance(o);
     return o;

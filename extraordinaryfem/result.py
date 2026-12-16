@@ -185,6 +185,7 @@ def assessment(convergence, warnings, stats, metadata):
     return dict(numerical_converged=converged, conservation_passed=conserved,
                 failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
                 within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
+                multiple_solutions=metadata.get("multiple_solutions") is True,
                 experimentally_validated=metadata.get("experimentally_validated") is True,
                 design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
                 advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
@@ -348,7 +349,7 @@ class Result:
     @property
     def power_balance(self):
         return {k:self.stats[k] for k in ("power_setpoint","incident","net_power","reflected","transmitted","absorbed","dielectric_loss","conductor_loss","em_error",
-                "terminal_power","ballast_power","supply_power","ion_power","bias_power","bias_bulk","bias_external_loss","bias_secondary","bias_to_electrons","bias_to_ions","bias_stochastic","rf_balance_error","rf_harmonic_error","electron_input","electron_volume_loss",
+                "generator_net_power","coil_terminal_power","field_drive_power","coil_current_rms","coil_loss","matching_loss","wall_loss","volume_conductor_loss","terminal_power","ballast_power","supply_power","ion_power","bias_power","bias_bulk","bias_external_loss","bias_secondary","bias_to_electrons","bias_to_ions","bias_stochastic","rf_balance_error","rf_harmonic_error","electron_input","electron_volume_loss",
                 "electron_wall_loss","energy_error","combined_energy_error","combined_energy_residual_W","worst_power_error") if k in self.stats}
     @property
     def power_ledger(self):
