@@ -319,7 +319,11 @@ GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
  O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
  q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
- sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity""".split())
+ sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity
+ Kn_inlet Kn_rho Kn_T Kn_SiH4 Kn_SiH3 Re_gap flow_inertia_ratio mass_residual mixture_total_density
+ element_residual_Ar element_residual_Si element_residual_H H2_plus_qssa H2_plus_source""".split())
+# C4b-2.1 signed nodal element residuals (atoms/s per control volume): never log, never clipped at zero.
+SIGNED_FIELDS=frozenset({"element_residual_Ar","element_residual_Si","element_residual_H","mass_residual"})
 _LABELS={
     "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
     "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
@@ -338,8 +342,16 @@ _LABELS={
     "Si_atoms_m2_s":"Si 原子堆積束","theta_vacant":"空きサイト被覆率 θᵥ","theta_H_ads":"吸着 H 被覆率 θ_H",
     "stefan_velocity":"Stefan 流速（壁面法線）","ion_energy_eV":"イオン入射エネルギー","mass_flux":"壁面質量流束",
     "site_residual":"サイト収支残差","drop":"シース電圧降下","Tw":"壁温度","area":"求積点の面積",
-    "patch":"境界パッチ番号","material":"材料番号","edge":"境界辺番号","electrode":"電極区分",
-    "r":"半径位置 r","z":"軸位置 z"}
+    "patch":"境界パッチ番号","material":"材料番号","edge":"境界辺番号","electrode":"電極電荷移行束",
+    "r":"半径位置 r","z":"軸位置 z",
+    # C4b-2 / C4b-2.1 R1 gas diagnostics (CoupledDriver).
+    "H2_plus":"H₂⁺ イオン密度","H2_plus_qssa":"H₂⁺ 密度（局所 QSSA・非輸送）","H2_plus_source":"H₂⁺ 生成率",
+    "Kn_inlet":"クヌーセン数 Kn（入口高さ基準）","Kn_rho":"クヌーセン数 Kn（密度勾配）",
+    "Kn_T":"クヌーセン数 Kn（温度勾配）","Kn_SiH4":"クヌーセン数 Kn（SiH₄ モル分率勾配）",
+    "Kn_SiH3":"クヌーセン数 Kn（SiH₃ モル分率勾配）","Re_gap":"レイノルズ数 Re（ギャップ基準）",
+    "flow_inertia_ratio":"流れの慣性比（慣性 / 粘性）","mass_residual":"質量保存の局所残差（符号付き）",
+    "mixture_total_density":"混合ガス全質量密度","element_residual_Ar":"Ar 元素の局所残差（符号付き）",
+    "element_residual_Si":"Si 元素の局所残差（符号付き）","element_residual_H":"H 元素の局所残差（符号付き）"}
 _QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potential","W/m³":"power_density",
            "m/s":"velocity","Pa":"pressure","C/m³":"charge_density","1":"ratio","V/m":"electric_field",
            "A/m":"magnetic_field","T":"magnetic_flux_density","T m":"vector_potential","W/m²":"energy_flux",
@@ -351,13 +363,27 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
                    "sheath_drop":"sheath_voltage","window_drop":"sheath_voltage","ground_drop":"sheath_voltage",
                    "ne":"number_density","Kn_gap":"knudsen_number","rho":"mass_density",
                    "theta_vacant":"surface_coverage","theta_H_ads":"surface_coverage","deposition_rate":"deposition_rate",
-                   "site_residual":"residual","patch":"index","material":"index","edge":"index","electrode":"index",
-                   "drop":"sheath_voltage","ion_energy_eV":"energy"}
+                   "site_residual":"residual","patch":"index","material":"index","edge":"index",
+                   "electrode":"charge_transfer_flux","mass_flux":"mass_flux",
+                   "drop":"sheath_voltage","ion_energy_eV":"energy",
+                   "H2_plus_qssa":"number_density","H2_plus_source":"volumetric_rate",
+                   "Kn_inlet":"knudsen_number","Kn_rho":"knudsen_number","Kn_T":"knudsen_number",
+                   "Kn_SiH4":"knudsen_number","Kn_SiH3":"knudsen_number","Re_gap":"reynolds_number",
+                   "flow_inertia_ratio":"ratio","mass_residual":"mass_residual","mixture_total_density":"mass_density",
+                   "element_residual_Ar":"element_residual","element_residual_Si":"element_residual",
+                   "element_residual_H":"element_residual"}
 # Units for datasets stored without one (dimensionless ratios, coordinates).
 _UNIT_FALLBACK={"z":"m","Tw":"K","theta_vacant":"1","theta_H_ads":"1","site_residual":"1","Kn_gap":"1",
-                "rho":"kg/m³"}
+                "rho":"kg/m³","electrode":"m⁻² s⁻¹","H2_plus_qssa":"m⁻³","H2_plus_source":"m⁻³ s⁻¹",
+                "Re_gap":"1","flow_inertia_ratio":"1","mass_residual":"kg/s","mixture_total_density":"kg/m³",
+                "element_residual_Ar":"atoms/s","element_residual_Si":"atoms/s","element_residual_H":"atoms/s"}
+# Fixed (unit-independent) species of derived C4b-2 fields whose key is not a plain species name.
+_FIELD_SPECIES={"H2_plus_qssa":"H2_plus","H2_plus_source":"H2_plus"}
 _NONNEGATIVE_QUANTITY=("number_density","electron_temperature","temperature","electronegativity","surface_coverage",
-                       "knudsen_number","mass_density","mass_fraction","area","thermal_conductivity","viscosity","diffusivity")
+                       "knudsen_number","reynolds_number","mass_density","mass_fraction","area","thermal_conductivity",
+                       "viscosity","diffusivity")
+_NONNEGATIVE_NAMES=("E_rms","H_rms","B","Poynting","mfp","lambda_D","nu_m","nu_ei","ionization_fraction",
+                    "flow_inertia_ratio","H2_plus_source")
 
 
 def _fallback_unit(name):
@@ -365,12 +391,16 @@ def _fallback_unit(name):
 # Wafer series that are not particle fluxes (C4 deposition, etch, coverage ...).
 _WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
 _WAFER_PREFIX=("theta_",)
-_WAFER_SKIP=("ring_","electrode_","history_","wave_level_","rf_","pic_","mc_","sheath_","iedf","iadf")
+# C4b-2.1 flow/port diagnostics (link_flux_*, link_mass, port_*, inlet_flow,
+# exhaust_flow, ...) are transport-graph series, never wafer profiles.
+_WAFER_SKIP=("ring_","electrode_","history_","wave_level_","rf_","pic_","mc_","sheath_","iedf","iadf",
+             "link_","port_","inlet_","exhaust_")
 
 
 def is_wafer_name(name):
     """Radial wafer series by name (fluxes, deposition_rate, Si_atoms_m2_s,
-    theta_* coverages); never r/area, ring_ copies or histories."""
+    theta_* coverages); never r/area, ring_ copies, histories or the C4b-2.1
+    link_* / port_* / inlet_* / exhaust_* flow diagnostics."""
     return name not in ("r","area") and not name.startswith(_WAFER_SKIP) and \
         (name.endswith(_WAFER_SUFFIX) or name.startswith(_WAFER_PREFIX))
 
@@ -396,18 +426,22 @@ def _describe(name,unit,location,nodes):
     internal=INTERNAL_FIELD.fullmatch(name) is not None
     internal_d=INTERNAL_DIFFUSIVITY.fullmatch(name) is not None
     unit=unit or _fallback_unit(name)
-    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else "mass_fraction" if internal else "diffusivity" if internal_d else
+    # Kn_<x>_undefined: 0/1 mask of gas nodes where a C4b-2.1 Knudsen gradient is undefined.
+    mask=name.startswith("Kn_") and name.endswith("_undefined")
+    if mask:unit=unit or "1"
+    quantity=_SPECIAL_QUANTITY.get(name) or ("indicator" if mask else "number_density" if is_species else
+              "mass_fraction" if internal else "diffusivity" if internal_d else
               "velocity" if name.endswith(("_ur","_uz")) else _QUANTITY.get(unit,"scalar"))
-    species=name if is_species or name=="ne" else None
+    species=name if is_species or name=="ne" else _FIELD_SPECIES.get(name)
     if name.endswith(("_ur","_uz")) and species_label(name[:-3]):species=name[:-3]
     gas=(name=="potential" and "ne" in nodes) or name in GAS_FIELDS or name.endswith(("_ur","_uz")) or \
-        name.startswith(("rate_","mc_","kin_","bias_")) or is_species or internal or internal_d
+        name.startswith(("rate_","mc_","kin_","bias_","Kn_")) or is_species or internal or internal_d
     boundary=location=="node" and name in BOUNDARY_NODE_FIELDS
     label=_LABELS.get(name) or (_density_label(name,formula) if is_species else f"内部質量分率 {name}" if internal else
           f"内部拡散係数 {name}" if internal_d else
+          f"{name[:-10]} 未定義フラグ（勾配評価不能な節点）" if mask else
           f"{species_label(name[:-3])} 速度 {name[-1]}" if species and quantity=="velocity" else name)
-    nonnegative=quantity in _NONNEGATIVE_QUANTITY or \
-        name in ("E_rms","H_rms","B","Poynting","mfp","lambda_D","nu_m","nu_ei","ionization_fraction")
+    nonnegative=name not in SIGNED_FIELDS and (quantity in _NONNEGATIVE_QUANTITY or name in _NONNEGATIVE_NAMES or mask)
     return dict(label=label,quantity=quantity,species=species,phase="gas" if gas else "all",
                 location="boundary_node" if boundary else location,domain="plasma_gas" if gas else "all",
                 unit=unit,nonnegative=nonnegative,
@@ -415,22 +449,31 @@ def _describe(name,unit,location,nodes):
                 is_boundary=boundary)
 
 
-def _wafer_entry(name,unit,location="wafer"):
+def _wafer_entry(name,unit,location="wafer",growth=None):
     stem=name.removesuffix("_flux")
     formula=None if stem==name else species_label(stem)
     heat=name=="ion_heat_flux"
-    if not unit:unit="W/m²" if heat else "m⁻² s⁻¹" if name.endswith(("_flux","_recombined")) else _fallback_unit(name)
-    quantity="heat_flux" if heat else "particle_flux" if name.endswith(("_flux","_recombined")) else \
-             _SPECIAL_QUANTITY.get(name) or _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar")
+    special=_SPECIAL_QUANTITY.get(name)
+    if not unit:unit="W/m²" if heat else _fallback_unit(name) or ("m⁻² s⁻¹" if name.endswith(("_flux","_recombined")) else "")
+    # Explicit quantities first: mass_flux (kg m⁻² s⁻¹) is never a particle flux.
+    quantity="heat_flux" if heat else special or ("particle_flux" if name.endswith(("_flux","_recombined")) else
+             _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar"))
+    species=stem if formula else None
     label=_LABELS.get(name) or (f"{formula} 束" if formula else name)
-    return dict(label=label,quantity=quantity,species=stem if formula else None,phase="surface",location=location,
-                domain="wafer",unit=unit,nonnegative=quantity in ("particle_flux","heat_flux",*_NONNEGATIVE_QUANTITY),
+    # Solid growth channel growth_<k> of a CoupledDriver result: species from metadata.surface_growth_species.
+    if growth and species_label(growth):
+        label=f"{species_label(growth)} 固相成長束 ({name})";species=growth
+    nonnegative=quantity in ("particle_flux","heat_flux",*_NONNEGATIVE_QUANTITY) and name not in ("electrode",)
+    # The boundary Gauss points cover every patch (wafer, side wall, window, inlet,
+    # exhaust): their domain is the whole boundary, not the wafer.
+    return dict(label=label,quantity=quantity,species=species,phase="surface",location=location,
+                domain="boundary" if location=="surface_quadrature" else "wafer",unit=unit,nonnegative=nonnegative,
                 preferred_scale="linear",is_boundary=location!="wafer")
 
 
-def _surface_entry(name,unit):
-    """Boundary Gauss-quadrature quantity (wafer, side wall and window points)."""
-    return _wafer_entry(name,unit,"surface_quadrature")
+def _surface_entry(name,unit,growth=None):
+    """Boundary Gauss-quadrature quantity (wafer, side wall, window, inlet and exhaust points)."""
+    return _wafer_entry(name,unit,"surface_quadrature",growth)
 
 
 def wafer_series_names(file):
@@ -477,8 +520,11 @@ def field_metadata(summary,wafer_names=()):
         if name in out:out[name]["locations"].append("wafer")
         else:out[name]=entry|{"locations":["wafer"]}
     surface=fields.get("surface") or {}
+    meta=summary.get("metadata") if isinstance(summary.get("metadata"),dict) else {}
+    growth=meta.get("surface_growth_species") if isinstance(meta.get("surface_growth_species"),dict) else {}
     for name in sorted(surface if isinstance(surface,dict) else ()):
-        entry=_surface_entry(name,surface[name] if isinstance(surface[name],str) else units(name))
+        species=growth.get(name) if isinstance(growth.get(name),str) else None
+        entry=_surface_entry(name,surface[name] if isinstance(surface[name],str) else units(name),species)
         if name in out:out[name]["locations"].append("surface_quadrature")
         else:out[name]=entry|{"locations":["surface_quadrature"]}
     return {k:out[k] for k in sorted(out)}

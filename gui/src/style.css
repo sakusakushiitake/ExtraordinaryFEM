@@ -318,3 +318,24 @@ button.assessWarnings:hover{filter:brightness(.97)}
 .pecvdNotice b{color:#5c3707;font-weight:600}
 .pecvdPanel h4+.powerBar{margin-top:10px}
 .pecvdPanel .values+h4{margin-top:16px}
+/* Phase 3B-3 · R1 operating contract in the PECVD panel. Own classes only: the
+   convergence tag keeps sole ownership of .green. */
+.pecvdDecision{margin-top:12px;padding:9px 10px;border-radius:6px;border:1px solid;display:grid;gap:6px;font-size:12px}
+.pecvdDecision b{font-weight:700}
+.pecvdValid{background:#eef6fb;border-color:#c5dcec;color:#24506f}
+.pecvdInvalid{background:#fdecec;border-color:#f0bcbc;color:#8f2525}
+.pecvdReasons{margin:0;padding-left:16px;display:grid;gap:3px}
+.pecvdReasons code{margin-left:6px;font-size:10.5px;color:#7c5050}
+.pecvdLimits{display:block;color:inherit;overflow-wrap:anywhere}
+.pecvdFlags{margin-top:10px}
+.pecvdPass{color:#24506f}
+.pecvdFail,.pecvdOver{color:#b23434 !important}
+.pecvdAlertRow,.pecvdAlertRow b{color:#9a3412}
+.pecvdPanel h4:not(:first-child){margin-top:16px}
+.pecvdPanel h4+.values{margin-top:10px}
+.effectiveParameters{margin-top:14px}
+.effectiveParameters h4{margin-bottom:6px}
+.effectiveParameters details summary{font-size:12px}
+.control.fixedSetting{opacity:.78}
+.control.fixedSetting>b{width:51%;max-width:144px;font-weight:600;font-size:12px;color:#5f7189;text-align:right}
+.r1Hint{color:#9a3412}

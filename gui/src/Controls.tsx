@@ -1,9 +1,9 @@
 import {useEffect,useState,ReactNode} from "react"
 import {Antenna,Atom,ChevronDown,ChevronRight,CirclePlus,FlaskConical,GitBranch,Layers,Orbit,PencilRuler,Play,Plus,Settings2,SlidersHorizontal,Trash2,Triangle,Undo2,Upload,Waypoints,Zap} from "lucide-react"
-import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh} from "./types"
+import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh,R1_OPTIONS} from "./types"
 import {Chart} from "./Chart"
 import {CrossSections} from "./CrossSections"
-type SelectProps={label:string,options:Record<string,string>,value:string,onChange:(x:string)=>void}
+type SelectProps={label:string,options:Record<string,string>,value:string,onChange:(x:string)=>void,disabled?:boolean,title?:string}
 // Gas mixture helpers. The model allows Ar with one molecular partner (N2, O2
 // or SiH4; "O2" selects the electronegative GeneralPlasma solver, "SiH4" the
 // self-consistent PECVD CoupledDriver). Editing the mixture must keep the
@@ -16,9 +16,19 @@ export function mixGas(gas:Record<string,number>,ar:number){
  const partner=partnerGas(gas)
  return {Ar:ar,[partner]:+(1-ar).toFixed(8)}
 }
-export function Select({label,options,value,onChange}:SelectProps){
- return <label className="control"><span>{label}</span><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+export function Select({label,options,value,onChange,disabled,title}:SelectProps){
+ return <label className="control" title={title}><span>{label}</span><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
 }
+// A setting the R1 (SiH₄/Ar CoupledDriver) backend fixes or rejects: shown with its
+// enforced value and the reason, never as an editable control that would be ignored.
+export function Fixed({label,value,why}:{label:string,value:string,why:string}){
+ return <div className="control fixedSetting" title={why} aria-label={label+"（R1 固定）"} data-r1-fixed={label}><span>{label}</span><b>{value}</b></div>
+}
+// Schema defaults of the R1 controls (config.py Controls): the API omits them from
+// the project JSON while they hold their default value.
+export const R1_DEFAULTS:Record<string,string|number>={chemistry_profile:"reference",abstraction_rate:"arthur_miles",silyl_sticking:.09,
+ silyl_loss:.26,inlet_bc:"total_species_flux",deposition_wall:"wafer_and_chamber",outlet_backflow_policy:"reject",
+ neutral_transport:"common",collision_profile:"reference",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329}
 export function NumberBox({label,value,onChange,unit="",factor=1,min,max}:{label:string,value:number,onChange:(x:number)=>void,unit?:string,factor?:number,min?:number,max?:number}){
  const scaled=value/factor
  const str=Math.abs(scaled)>1e7||Math.abs(scaled)>0&&Math.abs(scaled)<1e-4?
@@ -303,6 +313,14 @@ export function Controls(props:Props){
  const pic=p.mode==="pic",fluid=p.mode==="rf_fluid",planar=pic||fluid
  const gas=["swp","icp","ccp","dc_glow"].includes(p.mode),wave=["swp","microwave","edge"].includes(p.mode)
  const partner=partnerGas(p.gas),oxygen="O2" in p.gas,silane="SiH4" in p.gas
+ // R1 controls with their schema defaults (omitted from the JSON while unchanged).
+ const r1=(k:string)=>p[k]??R1_DEFAULTS[k]
+ const physical=silane&&r1("chemistry_profile")==="r1_physical"
+ const silylBad=physical&&Number(r1("silyl_sticking"))>Number(r1("silyl_loss"))
+ // r1_physical forces Chapman–Enskog and distinct cross sections (config.py);
+ // the reference profile rejects non-default silyl / abstraction parameters.
+ const chemistry=(x:string)=>update(x==="r1_physical"?{chemistry_profile:x,neutral_transport:"chapman_enskog",collision_profile:"distinct",binary_diffusion:2e-5}:
+  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26})
  return <aside className="leftPanel">
   <nav>{panels.map(([id,title,Icon])=><button key={id} aria-label={title} title={title} className={id===panel?"active":""} onClick={()=>{setPanel(id);end()}}><Icon/><span>{title}</span></button>)}</nav>
   <div className="optionPanel" key={panel}>
@@ -431,10 +449,16 @@ export function Controls(props:Props){
     {number("flow_sccm","流量","sccm")}
     {split("混合比","Ar",gasNames[partner]??partner,p.gas.Ar||0,t=>update({gas:mixGas(p.gas,t)}))}
     {number("gas_temperature","入口温度","K")}
-    {["swp","icp","ccp"].includes(p.mode)&&<>
+    {["swp","icp","ccp"].includes(p.mode)&&!silane&&<>
       {options("gas_model","元素輸送",{reservoir:"入口比率を保持",mixture:"混合・拡散"})}
       {p.gas_model==="mixture"&&number("binary_diffusion","Ar・"+(gasNames[partner]??partner)+" 拡散係数","cm²/s",1e-4)}
       {options("rate_model","電子衝突係数",{inlet:"入口条件",local:"局所温度・組成"})}
+    </>}
+    {silane&&<>
+      <Fixed label="元素輸送" value="混合・拡散" why="R1 は gas_model=mixture を要求します（変更すると検証で拒否されます）"/>
+      {r1("neutral_transport")==="common"?number("binary_diffusion","Ar・SiH₄ 拡散係数","cm²/s",1e-4):
+       <Fixed label="Ar・SiH₄ 拡散係数" value="化学種別 (CE)" why="Chapman–Enskog 輸送では binary_diffusion を使用しません（バックエンドは 2e-5 m²/s 固定を要求し、実効値は null）"/>}
+      <Fixed label="電子衝突係数" value="局所温度・組成" why="R1 は rate_model=local・適応 EEDF キャッシュを強制します"/>
     </>}
    </Group>}
    {oxygen&&<Group name="酸素・負イオン" icon={<Atom/>}>
@@ -445,6 +469,29 @@ export function Controls(props:Props){
    {silane&&<Group name="PECVD 成膜" icon={<Layers/>}>
     <NumberBox label="膜密度 (Si 基準)" unit="kg/m³" value={p.film_density??2329} min={1} max={30000} onChange={v=>update({film_density:v})}/>
     <small>堆積速度 [Å/min] と Si 供給上限の換算に使う膜の質量密度です（結晶 Si は 2329 kg/m³）。校正変数で、設計最適化の対象外です。SiH₄/Ar の反応系と断面積は合成データで、結果は設計に使用できません。</small>
+   </Group>}
+   {silane&&<Group name="R1 反応系・境界条件" icon={<FlaskConical/>}>
+    <Select label="反応系" value={String(r1("chemistry_profile"))} options={R1_OPTIONS.chemistry_profile} onChange={chemistry}
+     title="chemistry_profile · r1_physical では Chapman–Enskog 輸送と化学種別の断面積が自動で有効になります"/>
+    {physical&&<>
+     <Select label="H 引き抜き反応の速度式" value={String(r1("abstraction_rate"))} options={R1_OPTIONS.abstraction_rate} onChange={x=>update({abstraction_rate:x})} title="abstraction_rate · H + SiH₄ → SiH₃ + H₂"/>
+     <NumberBox label="SiH₃ 実効付着確率 s" value={Number(r1("silyl_sticking"))} min={0} max={1} onChange={v=>update({silyl_sticking:v})}/>
+     <NumberBox label="SiH₃ 損失確率 β" value={Number(r1("silyl_loss"))} min={0} max={1} onChange={v=>update({silyl_loss:v})}/>
+     <small className={silylBad?"r1Hint":""} role={silylBad?"alert":undefined}>{silylBad?"0 ≤ s ≤ β ≤ 1 を満たしていません（s > β）。このままでは検証で拒否されます。":"0 ≤ s ≤ β ≤ 1。s は成膜する実効付着確率、β は全損失確率（測定値 s = 0.09、β = 0.26）。不確かさ変数で、設計最適化の対象外です。"}</small>
+    </>}
+    {!physical&&<small>参照反応系では H 引き抜き速度と SiH₃ の s・β は使用しません（r1_physical のみ）。</small>}
+    <Select label="入口条件" value={String(r1("inlet_bc"))} options={R1_OPTIONS.inlet_bc} onChange={x=>update({inlet_bc:x})} title="inlet_bc"/>
+    {r1("inlet_bc")==="fixed_mole_fraction"&&<small className="r1Hint">固定モル分率は比較用の境界条件です。実 Si 流入が公称供給と一致しないため、結果は常に通常運転対象外（comparison_inlet）になります。</small>}
+    <Select label="成膜する境界" value={String(r1("deposition_wall"))} options={R1_OPTIONS.deposition_wall} onChange={x=>update({deposition_wall:x})} title="deposition_wall"/>
+    <Select label="出口逆流の扱い" value={String(r1("outlet_backflow_policy"))} options={R1_OPTIONS.outlet_backflow_policy} onChange={x=>update({outlet_backflow_policy:x})} title="outlet_backflow_policy"/>
+    {r1("outlet_backflow_policy")==="inert_reservoir"&&<small className="r1Hint">不活性リザーバは比較用の出口条件です。結果は通常運転対象外（comparison_reservoir）になります。</small>}
+    <Select label="中性輸送" value={String(r1("neutral_transport"))} options={R1_OPTIONS.neutral_transport} disabled={physical}
+     onChange={x=>update(x==="chapman_enskog"?{neutral_transport:x,binary_diffusion:2e-5}:{neutral_transport:x})}
+     title={physical?"r1_physical ではバックエンドが Chapman–Enskog に固定します":"neutral_transport"}/>
+    <Select label="電子衝突断面積" value={String(r1("collision_profile"))} options={R1_OPTIONS.collision_profile} disabled={physical}
+     onChange={x=>update({collision_profile:x})} title={physical?"r1_physical ではバックエンドが化学種別（distinct）に固定します":"collision_profile"}/>
+    <NumberBox label="負イオン温度" unit="K" value={Number(r1("negative_ion_temperature"))} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
+    <small>負イオン温度 0 K は局所ガス温度に追従します。R1 は無バイアスの二項近似 ICP で、RF バイアス・電子 MCC・入射イオン MCC・二次電子放出は使用しないため、それらの設定は表示しません。</small>
    </Group>}
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
@@ -459,7 +506,7 @@ export function Controls(props:Props){
      <small>N₂(X) の振動準位を局所振動温度で近似します。高準位と壁面反応には仮定を含みます。電子 MCC は診断専用です。</small>
     </>}
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&<Group name="RF バイアス" icon={<Zap/>}>
+   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="RF バイアス" icon={<Zap/>}>
     {options("bias_mode","駆動方式",{power:"電力指定",voltage:"電圧指定",off:"オフ"})}
     {p.bias_mode!=="off"&&<>{number("bias_frequency","周波数","MHz",1e6)}
      {p.bias_mode==="power"?number("bias_power","バイアス電力","W"):number("bias_voltage","基本波振幅","V")}
@@ -472,7 +519,7 @@ export function Controls(props:Props){
      {number("rf_series_resistance","直列抵抗","Ω")}
      <small>{p.rf_harmonics>1?"正弦波電源を仮定し、各次数の電流と自己バイアスを同時に求めます。":"正弦波電流を仮定します。正弦波電圧で駆動する場合は高調波次数を増やしてください。"}</small></>}
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&<Group name="非局所電子・MCC" icon={<Waypoints/>} closed>
+   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="非局所電子・MCC" icon={<Waypoints/>} closed>
     {number("electron_samples","初期電子数","",1,0,2000000)}
     {p.electron_samples>0&&<>
      {number("electron_time","追跡期間","ns",1.e-9)}
@@ -491,7 +538,7 @@ export function Controls(props:Props){
     </>}
     <small>初期電子数 0 で無効。係数反復 0 は軌道診断のみ。有効時は電子反応を流体に戻します。</small>
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&<Group name="入射イオン・MCC" icon={<Orbit/>} closed>
+   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="入射イオン・MCC" icon={<Orbit/>} closed>
     {number("ion_samples","粒子数 / 種","",1,0,500000)}
     {p.ion_samples>0&&<>
      {options("ion_collisions","散乱モデル",{phelps:"Ar⁺ Phelps",constant:"一定断面積",off:"無衝突"})}
@@ -504,19 +551,44 @@ export function Controls(props:Props){
    </Group>}
    {gas&&<Group name="熱・壁面反応" icon={<Atom/>} closed>
     {options("gas_heat","ガス熱連成",{"true":"有効","false":"等温"})}
-    {number("wall_temperature","壁温度","K")}{!oxygen&&!silane&&number("wall_n_recombination","N 再結合確率")}{number("secondary_emission","二次電子放出率")}
+    {number("wall_temperature","壁温度","K")}{!oxygen&&!silane&&number("wall_n_recombination","N 再結合確率")}
+    {silane?<Fixed label="二次電子放出率" value="0" why="R1 は二次電子放出のない遮蔽ポートを仮定します（0 以外は検証で拒否）"/>:number("secondary_emission","二次電子放出率")}
+    {silane?<Fixed label="シース" value="局所 Bohm 整合" why="R1 のシースは局所 Bohm/障壁整合で、sheath_model・sheath_domain は既定値に固定されます"/>:<>
     {options("sheath_model","シース",{composite:"衝突補正あり",collisionless:"無衝突",periodic_ions:"周期平均イオン運動"})}
-   {p.sheath_model==="periodic_ions"&&number("sheath_cells","シース電荷分割","",1,32,1024)}
-   {["swp","icp","ccp"].includes(p.mode)&&["swp_300mm","icp_300mm","ccp_300mm"].includes(g.template)&&<>
+   {p.sheath_model==="periodic_ions"&&number("sheath_cells","シース電荷分割","",1,32,1024)}</>}
+   {!silane&&["swp","icp","ccp"].includes(p.mode)&&["swp_300mm","icp_300mm","ccp_300mm"].includes(g.template)&&<>
     {options("sheath_domain","シース端",{fixed:"指定位置",mean:"平均幅と一致",maximum:"最大幅と一致"})}
     {dim("sheath_height",p.sheath_domain==="fixed"?"端の位置":"端の初期位置")}
     {p.sheath_domain!=="fixed"&&<>{number("sheath_iterations","位置更新の上限","",1,2,40)}{number("sheath_tolerance","幅の相対許容値")}</>}
     <small>指定位置 0 mm ではシースを境界条件として扱います。自動更新時はウェハの上に電子欠乏層を設け、メッシュを作り直します。</small>
    </>}
-    {number("ion_cx_cross_section","イオン断面積","m²")}{number("stochastic_factor","確率加熱係数")}
+    {!silane&&<>{number("ion_cx_cross_section","イオン断面積","m²")}{number("stochastic_factor","確率加熱係数")}</>}
    </Group>}
    {!planar&&<Group name="数値設定" icon={<Settings2/>} closed>
-    {(gas||p.mode==="microwave")&&<>
+    {silane&&<>
+      <Fixed label="EEDF" value="二項近似" why="R1 は eedf=two_term を要求します"/>
+      <Fixed label="エネルギー分割" value="480（固定）" why="R1 の EEDF キャッシュは energy_cells=480 に固定されます（他の値は検証で拒否）"/>
+      <Fixed label="クーロン衝突" value="無効" why="R1 は coulomb=off を要求します"/>
+      <Fixed label="荷電粒子輸送" value="Poisson 連成" why="R1 は transport_model=poisson を要求します"/>
+      <Fixed label="イオン輸送" value="ドリフト拡散" why="R1 は ion_transport=drift_diffusion を要求します（運動量式は拒否）"/>
+      <Select label="連立方程式" value={p.charge_solver==="krylov"?"krylov":"mixed"} options={{mixed:"混合精度 ＋ 倍精度残差検査",krylov:"Krylov ＋ 分解再利用"}} onChange={x=>update({charge_solver:x})} title="R1 は mixed または krylov のみ使用できます"/>
+      <Fixed label="Newton 上限" value="5（固定）" why="R1 は charge_iterations=5 を要求します"/>
+      <Fixed label="電子輸送" value="EEDF 積分" why="R1 は electron_transport=eedf を強制します"/>
+      <Fixed label="高周波導電率" value="EEDF 積分" why="R1 は conductivity_model=eedf を要求します（Drude は拒否）"/>
+      <Fixed label="多重格子初期化 (FMG)" value="無効" why="R1 は fmg=false を要求します"/>
+      <Fixed label="電磁場の細分化" value="0（無効）" why="R1 は wave_refinements=0 を要求します"/>
+      {number("ne_initial","初期電子密度","m⁻³")}
+      {number("te_initial","電子温度","eV")}
+      {number("max_iterations","反復上限")}
+      <NumberBox label="収束許容値" value={p.tolerance} min={1e-10} max={4e-7} onChange={v=>update({tolerance:v})}/>
+      <small>R1 の収束許容値は 4e-7 以下です。</small>
+      {number("relaxation","緩和係数","",1,.005,1)}
+      <NumberBox label="Anderson 履歴" value={p.anderson} min={0} max={8} onChange={v=>update({anderson:v})}/>
+      <small>R1 の Anderson 加速は最大 8 列です（実効値 min(8, 設定値) を結果の effective_parameters に記録）。</small>
+      <NumberBox label="R1 線形許容値" value={Number(r1("r1_linear_tolerance"))} min={1e-10} max={1e-5} onChange={v=>update({r1_linear_tolerance:v})}/>
+      {number("edge_exclusion","端部除外","mm",.001)}
+    </>}
+    {(gas||p.mode==="microwave")&&!silane&&<>
       {options("eedf","EEDF",{two_term:"二項近似",maxwellian:"Maxwell 分布"})}
       {p.eedf==="two_term"&&number("energy_cells","エネルギー分割")}
     {p.eedf==="two_term"&&["swp","icp","ccp"].includes(p.mode)&&options("coulomb","クーロン衝突",{off:"無効",ee:"電子間",ee_ei:"電子間 ＋ イオン"})}
@@ -542,7 +614,7 @@ export function Controls(props:Props){
      {Number(p.wave_refinements)>0&&<>{number("wave_fraction","分割対象の重み","%",.01,.001,1)}
       <small>輸送格子は固定し、吸収・電場・共鳴層から分割範囲を自動選択します。各段で収束を確認するため、反復上限にも余裕を持たせてください。</small></>}
      {options("subcell","共鳴層積分",{"true":"解析積分","false":"セル平均"})}</>}
-    {gas&&<>{number("max_iterations","反復上限")}{number("tolerance","収束許容値")}{number("relaxation","緩和係数")}{number("anderson","Anderson 履歴")}{number("rf_samples","RF 位相分割")}{number("edge_exclusion","端部除外","mm",.001)}{number("nonlocal_broadening","追加衝突 / ω")}</>}
+    {gas&&!silane&&<>{number("max_iterations","反復上限")}{number("tolerance","収束許容値")}{number("relaxation","緩和係数")}{number("anderson","Anderson 履歴")}{number("rf_samples","RF 位相分割")}{number("edge_exclusion","端部除外","mm",.001)}{number("nonlocal_broadening","追加衝突 / ω")}</>}
     {["electrostatic","conduction"].includes(p.mode)&&options("linear_solver","線形解法",{direct:"直接法",amg:"AMG + CG"})}
    </Group>}</>}
    {fluid&&["mesh","geometry","material","chemistry"].includes(panel)&&<div className="sectionPad"><h3>平行平板・Ar 流体</h3><p className="note">二次電子放出、放電条件と輸送モデルは物理条件で変更できます。径方向は一様と仮定します。</p>{dim("gap","電極間距離")}{number("rf_cells","電極間分割")}{number("rf_stretch","壁際の集中度","",1,0,.98)}<button className="primary full" onClick={rebuild} disabled={busy}>分割を反映</button></div>}

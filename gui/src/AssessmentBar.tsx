@@ -36,6 +36,12 @@ export function assessmentItems(r:Props["r"]):Item[]{
   ["設計適格",yes(a.design_eligible,"適格","不適格","assessFail",a.excluded_warnings.length?"除外理由: "+a.excluded_warnings.join(", "):"設計比較に使用できるか")],
   ["推奨",recommendation(a)],
  ]
+ // PECVD (CoupledDriver): the server's operating-point contract, independent of numerical convergence.
+ if("operating_point_valid" in a){
+  const reasons=(a.blocking_reasons??[]).join(", ")
+  rows.splice(2,0,["運転点",a.operating_point_valid===true?["通常運転有効","assessPass","operating_point_valid · 阻害要因なし"]:
+   ["通常運転対象外","assessFail","operating_point_valid=false · 阻害要因: "+(reasons||"判定情報なし")]])
+ }
  return rows.map(([label,[state,tone,hint]],i)=>({id:label||"branch"+i,label,state,tone,hint}))
 }
 // recommendation_eligible requires every independent check, including the

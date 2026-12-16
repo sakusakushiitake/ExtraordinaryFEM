@@ -6,7 +6,7 @@ import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
 import type {Spectrum} from "./SpectrumPanel"
 import {Controls} from "./Controls"
-import {Diagnostics,LowerPanel} from "./Diagnostics"
+import {Diagnostics,LowerPanel,EffectiveParameters} from "./Diagnostics"
 import {Viewport} from "./Viewport"
 import {AssessmentBar} from "./AssessmentBar"
 import {loadComparison,loadResult} from "./resultStore"
@@ -228,6 +228,8 @@ function App(){
        {Object.entries({h5:"HDF5 · 全データ",xdmf:"XDMF · HDF5 と同じフォルダーに保存",vtu:"VTU · ParaView",vtk:"VTK",csv:"CSV · ウェハ分布 / 節点値",json:"JSON · 全データ"}).map(([k,v])=><button className="dialogItem" key={k} onClick={()=>download(key,k,which).then(()=>O("")).catch(report)}><ArrowDownToLine/>{v}</button>)}</>}
      {modal==="metrics"&&shown&&<><p>ソルバー {shown.metadata.backend}　{shown.metadata.version}</p>
       <p className="note">{shown.metadata.plasma_model} {shown.metadata.eedf}　実機検証・同等精度での高速化率は未確定です。</p>
+      <EffectiveParameters meta={shown.metadata}/>
+      <h4>全指標</h4>
       <div className="values">{Object.entries(shown.stats).map(([k,v])=><div className="row" key={k}><span>{k}</span><b>{fmt(v,7)}</b></div>)}</div>
       <pre>{JSON.stringify(shown.metadata,null,2)}</pre></>}
      {modal==="guide"&&<>

@@ -1,6 +1,6 @@
 import {useState,useRef,useEffect,useMemo,lazy,Suspense} from 'react'
 import {Box,Camera,Focus,Grid2x2,Maximize,Minus,Plus,Waypoints,ArrowUpRight,ScanLine} from "lucide-react"
-import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isVolumeField} from './types'
+import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isVolumeField,isSigned,fieldMeta} from './types'
 import {VectorLayer,vectorChoices,vectorData} from "./VectorLayer"
 import {createRenderer,type FieldRenderer,type View} from "./WebGLRenderer"
 import {spatialIndex} from "./SpatialIndex"
@@ -113,6 +113,8 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  const renderer=useRef<FieldRenderer|null>(null),uploaded=useRef<{mesh?:Mesh,values?:ArrayLike<number>}>({})
  const readPos=useRef<HTMLSpanElement>(null),readValue=useRef<HTMLSpanElement>(null),pointer=useRef<Point|null>(null),hoverFrame=useRef(0)
  const [wire,setWire]=useState(false),[log,setLog]=useState(false),[vec,setVec]=useState(false)
+ // Signed C4b-2.1 residuals (element_residual_*, mass_residual) are always linear.
+ const signed=isSigned(res,field)
  const [zoom,Z]=useState(1),[offset,P]=useState<Point>([0,0])
  const [mirror,M]=useState(true),[solid,S]=useState(false)
  const [vectorId,V]=useState(""),[stream,T]=useState(false)
@@ -128,7 +130,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  if(res&&where)wanted.push([where,field])
  if(res&&vec&&selected)wanted.push([selected.location,selected.r],[selected.location,selected.z])
  const {version,error:loadError}=useFields(res,wanted)
- const f=useMemo(()=>range(res,drawable?field:"",log),[res,field,log,version,drawable])
+ const f=useMemo(()=>range(res,drawable?field:"",log&&!signed),[res,field,log,version,drawable,signed])
  const vectors=useMemo(()=>res&&vec&&selected?vectorData(res,selected):undefined,[res,vec,selected,version])
  const showSketch=tool!==""
  const fit=()=>{Z(1);P([0,0])}
@@ -204,7 +206,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  return <div className="viewport" ref={frame}>
   <div className="bar viewBar">
    <div className="fieldName"><span className="rampIcon"/>{res&&keys.length?<select aria-label="表示する物理量" value={field} onChange={e=>setField(e.target.value)}>{keys.map(k=><option key={k} value={k}>{label(k,res)}</option>)}</select>:<b>断面形状</b>}</div>
-   {res&&<button className={"logButton "+(f.log?"active":"")} onClick={()=>setLog(!log)} title="対数表示">Log</button>}
+   {res&&<button className={"logButton "+(f.log?"active":"")} onClick={()=>setLog(!log)} disabled={signed} title={signed?"符号付きの量（"+(fieldMeta(res,field)?.label??field)+"）は線形表示のみ":"対数表示"}>Log</button>}
    <div className="spacer"/>
    <div className="segmented">
     <button className={!solid&&!wire?"active":""} title="断面表示" onClick={()=>{S(false);setWire(false)}}><ScanLine/>断面</button>
