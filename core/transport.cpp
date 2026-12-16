@@ -160,25 +160,40 @@ Vec Operator::edge_flux(const Vec& u)const{
     return out;
 }
 Vec Operator::solve(const Vec& b){
-    if(dot(b,b)==0.)return Vec(g.n);
-    a.factor();Vec x=a.solve(b);
+    if(std::all_of(b.begin(),b.end(),[](double x){return x==0.;}))return Vec(g.n);
+    factor();
+    return solve_factored(b);
+}
+Vec Operator::solve_factored(const Vec& b)const{
+    double norm2=dot(b,b);
+    if(norm2==0.)return Vec(g.n);
+    auto checked=[](double value,const char* name){
+        if(value==0. || !std::isfinite(value))
+            throw std::runtime_error(std::string("Transport BiCGStab breakdown: ")+name);
+        return value;
+    };
+    checked(norm2,"RHS norm");
+    Vec x=a.solve(b);
     if(!drift_max)return x;
     // Right-preconditioned BiCGStab with a symmetric SG preconditioner.
     auto r=flux(x);
     for(int i=0;i<g.n;++i)r[i]=b[i]-r[i];
-    double target=dot(b,b)*1.e-19;
+    double target=norm2*1.e-19;
     if(dot(r,r)<target)return x;
     Vec r0=r,v(g.n),p(g.n);
     double alpha=1.,omega=1.,rho=1.;
     for(int iter=0;iter<80;++iter){
-        double next=dot(r,r0);
+        double next=checked(dot(r,r0),"rho");
+        // rho and omega start at one and are checked on every assignment.
         double beta=(next/rho)*(alpha/omega);rho=next;
+        if(!std::isfinite(beta))throw std::runtime_error("Transport BiCGStab breakdown: beta");
         for(int i=0;i<g.n;++i)p[i]=r[i]+beta*(p[i]-omega*v[i]);
         auto y=a.solve(p);v=flux(y);
-        alpha=rho/dot(r0,v);
+        alpha=checked(rho/checked(dot(r0,v),"dot(r0,v)"),"alpha");
         for(int i=0;i<g.n;++i){r[i]-=alpha*v[i];x[i]+=alpha*y[i];}
         if(dot(r,r)<target)return x;
-        auto z=a.solve(r);auto t=flux(z);omega=dot(t,r)/dot(t,t);
+        auto z=a.solve(r);auto t=flux(z);
+        omega=checked(dot(t,r)/checked(dot(t,t),"dot(t,t)"),"omega");
         for(int i=0;i<g.n;++i){r[i]-=omega*t[i];x[i]+=omega*z[i];}
         if(dot(r,r)<target)return x;
     }

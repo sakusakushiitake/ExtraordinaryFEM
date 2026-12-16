@@ -1,0 +1,3021 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 165 Stepping 3, GenuineIntel",
+  "python": "3.12.16",
+  "cases": {
+    "B0": [
+      "swp_915_ring",
+      {
+        "gas_model": "mixture",
+        "rate_model": "local",
+        "sheath_domain": "mean",
+        "size": 0.005
+      }
+    ],
+    "B1": [
+      "swp_915_ring",
+      {
+        "gas_model": "mixture",
+        "rate_model": "local",
+        "sheath_domain": "mean",
+        "size": 0.00195
+      }
+    ],
+    "B1-mixed": [
+      "swp_915_ring",
+      {
+        "gas_model": "mixture",
+        "rate_model": "local",
+        "sheath_domain": "mean",
+        "size": 0.00195,
+        "charge_solver": "mixed"
+      }
+    ],
+    "B2": [
+      "swp_915_ring",
+      {
+        "gas_model": "mixture",
+        "rate_model": "local",
+        "sheath_domain": "mean",
+        "size": 0.0011
+      }
+    ],
+    "S2": [
+      "swp_50ohm",
+      {
+        "size": 0.007,
+        "gas_model": "mixture",
+        "vibration_model": "transport"
+      }
+    ]
+  },
+  "OPENBLAS_NUM_THREADS": 1,
+  "PYTHONHASHSEED": 0,
+  "edge_exclusion_m": 0,
+  "timings": "seconds, summed across sheath steps; maximum charge factor bytes",
+  "runs": {
+    "B0/1": {
+      "OMP_NUM_THREADS": 1,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 17.374835900001926,
+            "peak_rss_MiB": 143.30078125,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.12870010000187904,
+            "coefficients_seconds": 5.736968399985926,
+            "solve_seconds": 11.388643700018292,
+            "seconds_maxwell": 1.2012518000000003,
+            "seconds_continuity": 2.2549475,
+            "seconds_electron_energy": 2.4173724999999995,
+            "seconds_neutral_heat": 1.5083172999999999,
+            "seconds_circuit": 2.70582,
+            "seconds_projection": 0.5659476000000001,
+            "seconds_bias_assemble": 0.22733489999999984,
+            "seconds_bias_factor": 1.2827108999999999,
+            "seconds_bias_solve": 0.19105670000000002,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9013779000000002,
+            "seconds_charge_assemble": 0.8063881,
+            "seconds_charge_factor": 0.1513147,
+            "seconds_charge_krylov": 1.0463007999999998,
+            "seconds_energy_assemble": 1.4700354,
+            "seconds_energy_factor": 0.3921549000000001,
+            "seconds_energy_solve": 0.4811751000000001,
+            "seconds_neutral_heavy": 1.0254967999999998,
+            "seconds_neutral_heat_eq": 0.25696189999999997,
+            "seconds_neutral_mixture": 0.2254869,
+            "seconds_neutral_vibration": 0.00014640000000000003,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 48.669417521445695
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 17.525292699981946,
+            "peak_rss_MiB": 143.1640625,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.11678799998480827,
+            "coefficients_seconds": 5.781663800007664,
+            "solve_seconds": 11.503846400009934,
+            "seconds_maxwell": 1.2083487,
+            "seconds_continuity": 2.3009153,
+            "seconds_electron_energy": 2.4363943000000003,
+            "seconds_neutral_heat": 1.5173268,
+            "seconds_circuit": 2.7275891,
+            "seconds_projection": 0.5728021999999999,
+            "seconds_bias_assemble": 0.23120159999999984,
+            "seconds_bias_factor": 1.2915940999999997,
+            "seconds_bias_solve": 0.19280960000000008,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9073219,
+            "seconds_charge_assemble": 0.8176795000000004,
+            "seconds_charge_factor": 0.1508872,
+            "seconds_charge_krylov": 1.0796842,
+            "seconds_energy_assemble": 1.4829650000000005,
+            "seconds_energy_factor": 0.39513180000000003,
+            "seconds_energy_solve": 0.48397689999999993,
+            "seconds_neutral_heavy": 1.0315566999999997,
+            "seconds_neutral_heat_eq": 0.2585538,
+            "seconds_neutral_mixture": 0.2268362,
+            "seconds_neutral_vibration": 0.00014379999999999997,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 49.1617367521792
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 17.41995300000417,
+            "peak_rss_MiB": 142.93359375,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.11882460000924766,
+            "coefficients_seconds": 5.8133006999851204,
+            "solve_seconds": 11.364957099984167,
+            "seconds_maxwell": 1.2046935000000003,
+            "seconds_continuity": 2.2448224,
+            "seconds_electron_energy": 2.4164878999999995,
+            "seconds_neutral_heat": 1.5070825,
+            "seconds_circuit": 2.7067819999999996,
+            "seconds_projection": 0.5652423,
+            "seconds_bias_assemble": 0.2274992,
+            "seconds_bias_factor": 1.2828210000000002,
+            "seconds_bias_solve": 0.1909528000000001,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.902833,
+            "seconds_charge_assemble": 0.8062524000000001,
+            "seconds_charge_factor": 0.15034820000000002,
+            "seconds_charge_krylov": 1.0381336,
+            "seconds_energy_assemble": 1.4694526999999997,
+            "seconds_energy_factor": 0.39343399999999984,
+            "seconds_energy_solve": 0.4799076,
+            "seconds_neutral_heavy": 1.0237649000000002,
+            "seconds_neutral_heat_eq": 0.2568893,
+            "seconds_neutral_mixture": 0.2260706,
+            "seconds_neutral_vibration": 0.00013659999999999999,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 48.56819273497507
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 17.374835900001926,
+          "median": 17.41995300000417,
+          "max": 17.525292699981946
+        },
+        "peak_rss_MiB": {
+          "min": 142.93359375,
+          "median": 143.1640625,
+          "max": 143.30078125
+        },
+        "charge_factor_bytes": {
+          "min": 10377000.0,
+          "median": 10377000.0,
+          "max": 10377000.0
+        },
+        "mesh_seconds": {
+          "min": 0.11678799998480827,
+          "median": 0.11882460000924766,
+          "max": 0.12870010000187904
+        },
+        "coefficients_seconds": {
+          "min": 5.736968399985926,
+          "median": 5.781663800007664,
+          "max": 5.8133006999851204
+        },
+        "solve_seconds": {
+          "min": 11.364957099984167,
+          "median": 11.388643700018292,
+          "max": 11.503846400009934
+        },
+        "seconds_maxwell": {
+          "min": 1.2012518000000003,
+          "median": 1.2046935000000003,
+          "max": 1.2083487
+        },
+        "seconds_continuity": {
+          "min": 2.2448224,
+          "median": 2.2549475,
+          "max": 2.3009153
+        },
+        "seconds_electron_energy": {
+          "min": 2.4164878999999995,
+          "median": 2.4173724999999995,
+          "max": 2.4363943000000003
+        },
+        "seconds_neutral_heat": {
+          "min": 1.5070825,
+          "median": 1.5083172999999999,
+          "max": 1.5173268
+        },
+        "seconds_circuit": {
+          "min": 2.70582,
+          "median": 2.7067819999999996,
+          "max": 2.7275891
+        },
+        "seconds_projection": {
+          "min": 0.5652423,
+          "median": 0.5659476000000001,
+          "max": 0.5728021999999999
+        },
+        "seconds_bias_assemble": {
+          "min": 0.22733489999999984,
+          "median": 0.2274992,
+          "max": 0.23120159999999984
+        },
+        "seconds_bias_factor": {
+          "min": 1.2827108999999999,
+          "median": 1.2828210000000002,
+          "max": 1.2915940999999997
+        },
+        "seconds_bias_solve": {
+          "min": 0.1909528000000001,
+          "median": 0.19105670000000002,
+          "max": 0.19280960000000008
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 0.9013779000000002,
+          "median": 0.902833,
+          "max": 0.9073219
+        },
+        "seconds_charge_assemble": {
+          "min": 0.8062524000000001,
+          "median": 0.8063881,
+          "max": 0.8176795000000004
+        },
+        "seconds_charge_factor": {
+          "min": 0.15034820000000002,
+          "median": 0.1508872,
+          "max": 0.1513147
+        },
+        "seconds_charge_krylov": {
+          "min": 1.0381336,
+          "median": 1.0463007999999998,
+          "max": 1.0796842
+        },
+        "seconds_energy_assemble": {
+          "min": 1.4694526999999997,
+          "median": 1.4700354,
+          "max": 1.4829650000000005
+        },
+        "seconds_energy_factor": {
+          "min": 0.3921549000000001,
+          "median": 0.39343399999999984,
+          "max": 0.39513180000000003
+        },
+        "seconds_energy_solve": {
+          "min": 0.4799076,
+          "median": 0.4811751000000001,
+          "max": 0.48397689999999993
+        },
+        "seconds_neutral_heavy": {
+          "min": 1.0237649000000002,
+          "median": 1.0254967999999998,
+          "max": 1.0315566999999997
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 0.2568893,
+          "median": 0.25696189999999997,
+          "max": 0.2585538
+        },
+        "seconds_neutral_mixture": {
+          "min": 0.2254869,
+          "median": 0.2260706,
+          "max": 0.2268362
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.00013659999999999999,
+          "median": 0.00014379999999999997,
+          "max": 0.00014640000000000003
+        },
+        "iterations": {
+          "min": 234.0,
+          "median": 234.0,
+          "max": 234.0
+        },
+        "charge_factorizations": {
+          "min": 9.0,
+          "median": 9.0,
+          "max": 9.0
+        },
+        "charge_krylov_steps": {
+          "min": 1437.0,
+          "median": 1437.0,
+          "max": 1437.0
+        },
+        "newton_steps": {
+          "min": 612.0,
+          "median": 612.0,
+          "max": 612.0
+        },
+        "energy_inner_iters": {
+          "min": 1569.0,
+          "median": 1569.0,
+          "max": 1569.0
+        },
+        "anderson_calls": {
+          "min": 210.0,
+          "median": 210.0,
+          "max": 210.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 59.0,
+          "median": 59.0,
+          "max": 59.0
+        },
+        "bias_field_solves": {
+          "min": 1886.0,
+          "median": 1886.0,
+          "max": 1886.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 48.56819273497507,
+          "median": 48.669417521445695,
+          "max": 49.1617367521792
+        }
+      }
+    },
+    "B0/6": {
+      "OMP_NUM_THREADS": 6,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 14.511996699991869,
+            "peak_rss_MiB": 143.3046875,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.1186265999567695,
+            "coefficients_seconds": 2.6917182000470348,
+            "solve_seconds": 11.574686800013296,
+            "seconds_maxwell": 1.2265032999999999,
+            "seconds_continuity": 2.2942771000000004,
+            "seconds_electron_energy": 2.4566739,
+            "seconds_neutral_heat": 1.5235075999999999,
+            "seconds_circuit": 2.7580561999999995,
+            "seconds_projection": 0.5761924,
+            "seconds_bias_assemble": 0.23372210000000002,
+            "seconds_bias_factor": 1.3083157000000005,
+            "seconds_bias_solve": 0.19624110000000003,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9127163,
+            "seconds_charge_assemble": 0.8186358000000001,
+            "seconds_charge_factor": 0.150552,
+            "seconds_charge_krylov": 1.0711816999999997,
+            "seconds_energy_assemble": 1.4970965999999997,
+            "seconds_energy_factor": 0.3973607999999999,
+            "seconds_energy_solve": 0.4872971000000001,
+            "seconds_neutral_heavy": 1.0355199000000002,
+            "seconds_neutral_heat_eq": 0.25981579999999993,
+            "seconds_neutral_mixture": 0.2277787,
+            "seconds_neutral_vibration": 0.00014679999999999996,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 49.46447350433033
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 14.282059599994682,
+            "peak_rss_MiB": 143.0859375,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.11681120001594536,
+            "coefficients_seconds": 2.6189176999905612,
+            "solve_seconds": 11.42554920000839,
+            "seconds_maxwell": 1.2034318000000002,
+            "seconds_continuity": 2.2650368,
+            "seconds_electron_energy": 2.4284698000000002,
+            "seconds_neutral_heat": 1.5135291,
+            "seconds_circuit": 2.7078593999999994,
+            "seconds_projection": 0.5704842,
+            "seconds_bias_assemble": 0.22740449999999984,
+            "seconds_bias_factor": 1.2834234000000002,
+            "seconds_bias_solve": 0.1911733,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9026776999999999,
+            "seconds_charge_assemble": 0.8088194000000002,
+            "seconds_charge_factor": 0.14881540000000001,
+            "seconds_charge_krylov": 1.0556875,
+            "seconds_energy_assemble": 1.4766791000000001,
+            "seconds_energy_factor": 0.3950029,
+            "seconds_energy_solve": 0.48207849999999997,
+            "seconds_neutral_heavy": 1.0274790999999999,
+            "seconds_neutral_heat_eq": 0.25825790000000004,
+            "seconds_neutral_mixture": 0.22741720000000004,
+            "seconds_neutral_vibration": 0.0001492,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 48.82713333336919
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 14.561064699984854,
+            "peak_rss_MiB": 144.0859375,
+            "charge_factor_bytes": 10377000.0,
+            "mesh_seconds": 0.11741810000967234,
+            "coefficients_seconds": 2.90782299998682,
+            "solve_seconds": 11.415984099992784,
+            "seconds_maxwell": 1.2020693,
+            "seconds_continuity": 2.2626223999999997,
+            "seconds_electron_energy": 2.421306,
+            "seconds_neutral_heat": 1.5052359000000002,
+            "seconds_circuit": 2.7089901,
+            "seconds_projection": 0.5667735999999999,
+            "seconds_bias_assemble": 0.2279778999999998,
+            "seconds_bias_factor": 1.2862864999999999,
+            "seconds_bias_solve": 0.19092730000000005,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9005957,
+            "seconds_charge_assemble": 0.8082239000000001,
+            "seconds_charge_factor": 0.1516342,
+            "seconds_charge_krylov": 1.0522957000000002,
+            "seconds_energy_assemble": 1.4760495000000002,
+            "seconds_energy_factor": 0.39316640000000025,
+            "seconds_energy_solve": 0.47851500000000013,
+            "seconds_neutral_heavy": 1.0220711000000005,
+            "seconds_neutral_heat_eq": 0.2565555,
+            "seconds_neutral_mixture": 0.2262102,
+            "seconds_neutral_vibration": 0.00014119999999999996,
+            "iterations": 234.0,
+            "charge_factorizations": 9.0,
+            "charge_krylov_steps": 1437.0,
+            "newton_steps": 612.0,
+            "energy_inner_iters": 1569.0,
+            "anderson_calls": 210.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 59.0,
+            "bias_field_solves": 1886.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 48.786256837576
+          },
+          "physics": {
+            "absorbed": 463.06658301189697,
+            "reflected": 33.63055349223734,
+            "ne_avg": 5.273584474475833e+16,
+            "Te_volume_average": 0.9811106922232706,
+            "dc_bias": -919.5632915001817,
+            "element_error": 1.762479051592436e-14,
+            "element_local_error": 1.6284556633293882e-06,
+            "energy_error": -1.7398276602631338e-05,
+            "gas_energy_error": 9.036723750465686e-06,
+            "particle_error": 8.496858496488032e-06,
+            "residual": 0.00014012956152946413,
+            "ion_flux_mean": 3.5010398318478556e+18,
+            "ion_flux_cv": 0.11675441896391273,
+            "N_flux_mean": 5.281428511750719e+20,
+            "N_flux_cv": 0.19148191610692628
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 234,
+            "residual": 0.00014012956152946413
+          },
+          "nodes": [
+            2849,
+            2963,
+            2963,
+            2963
+          ],
+          "iterations": [
+            73.0,
+            56.0,
+            60.0,
+            45.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "313c9b82e778b70b4a6d8a3a392983a4e12a06e074a83d910816ec27ef8e29ff",
+          "mesh_sha256": "4640dd98f0b7a1e7032d1006690003bd55fda44e15a2707bd48dca251465be0d",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 14.282059599994682,
+          "median": 14.511996699991869,
+          "max": 14.561064699984854
+        },
+        "peak_rss_MiB": {
+          "min": 143.0859375,
+          "median": 143.3046875,
+          "max": 144.0859375
+        },
+        "charge_factor_bytes": {
+          "min": 10377000.0,
+          "median": 10377000.0,
+          "max": 10377000.0
+        },
+        "mesh_seconds": {
+          "min": 0.11681120001594536,
+          "median": 0.11741810000967234,
+          "max": 0.1186265999567695
+        },
+        "coefficients_seconds": {
+          "min": 2.6189176999905612,
+          "median": 2.6917182000470348,
+          "max": 2.90782299998682
+        },
+        "solve_seconds": {
+          "min": 11.415984099992784,
+          "median": 11.42554920000839,
+          "max": 11.574686800013296
+        },
+        "seconds_maxwell": {
+          "min": 1.2020693,
+          "median": 1.2034318000000002,
+          "max": 1.2265032999999999
+        },
+        "seconds_continuity": {
+          "min": 2.2626223999999997,
+          "median": 2.2650368,
+          "max": 2.2942771000000004
+        },
+        "seconds_electron_energy": {
+          "min": 2.421306,
+          "median": 2.4284698000000002,
+          "max": 2.4566739
+        },
+        "seconds_neutral_heat": {
+          "min": 1.5052359000000002,
+          "median": 1.5135291,
+          "max": 1.5235075999999999
+        },
+        "seconds_circuit": {
+          "min": 2.7078593999999994,
+          "median": 2.7089901,
+          "max": 2.7580561999999995
+        },
+        "seconds_projection": {
+          "min": 0.5667735999999999,
+          "median": 0.5704842,
+          "max": 0.5761924
+        },
+        "seconds_bias_assemble": {
+          "min": 0.22740449999999984,
+          "median": 0.2279778999999998,
+          "max": 0.23372210000000002
+        },
+        "seconds_bias_factor": {
+          "min": 1.2834234000000002,
+          "median": 1.2862864999999999,
+          "max": 1.3083157000000005
+        },
+        "seconds_bias_solve": {
+          "min": 0.19092730000000005,
+          "median": 0.1911733,
+          "max": 0.19624110000000003
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 0.9005957,
+          "median": 0.9026776999999999,
+          "max": 0.9127163
+        },
+        "seconds_charge_assemble": {
+          "min": 0.8082239000000001,
+          "median": 0.8088194000000002,
+          "max": 0.8186358000000001
+        },
+        "seconds_charge_factor": {
+          "min": 0.14881540000000001,
+          "median": 0.150552,
+          "max": 0.1516342
+        },
+        "seconds_charge_krylov": {
+          "min": 1.0522957000000002,
+          "median": 1.0556875,
+          "max": 1.0711816999999997
+        },
+        "seconds_energy_assemble": {
+          "min": 1.4760495000000002,
+          "median": 1.4766791000000001,
+          "max": 1.4970965999999997
+        },
+        "seconds_energy_factor": {
+          "min": 0.39316640000000025,
+          "median": 0.3950029,
+          "max": 0.3973607999999999
+        },
+        "seconds_energy_solve": {
+          "min": 0.47851500000000013,
+          "median": 0.48207849999999997,
+          "max": 0.4872971000000001
+        },
+        "seconds_neutral_heavy": {
+          "min": 1.0220711000000005,
+          "median": 1.0274790999999999,
+          "max": 1.0355199000000002
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 0.2565555,
+          "median": 0.25825790000000004,
+          "max": 0.25981579999999993
+        },
+        "seconds_neutral_mixture": {
+          "min": 0.2262102,
+          "median": 0.22741720000000004,
+          "max": 0.2277787
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.00014119999999999996,
+          "median": 0.00014679999999999996,
+          "max": 0.0001492
+        },
+        "iterations": {
+          "min": 234.0,
+          "median": 234.0,
+          "max": 234.0
+        },
+        "charge_factorizations": {
+          "min": 9.0,
+          "median": 9.0,
+          "max": 9.0
+        },
+        "charge_krylov_steps": {
+          "min": 1437.0,
+          "median": 1437.0,
+          "max": 1437.0
+        },
+        "newton_steps": {
+          "min": 612.0,
+          "median": 612.0,
+          "max": 612.0
+        },
+        "energy_inner_iters": {
+          "min": 1569.0,
+          "median": 1569.0,
+          "max": 1569.0
+        },
+        "anderson_calls": {
+          "min": 210.0,
+          "median": 210.0,
+          "max": 210.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 59.0,
+          "median": 59.0,
+          "max": 59.0
+        },
+        "bias_field_solves": {
+          "min": 1886.0,
+          "median": 1886.0,
+          "max": 1886.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 48.786256837576,
+          "median": 48.82713333336919,
+          "max": 49.46447350433033
+        }
+      }
+    },
+    "B1/1": {
+      "OMP_NUM_THREADS": 1,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 131.5864829000202,
+            "peak_rss_MiB": 322.59375,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.14627630001632497,
+            "coefficients_seconds": 5.817443700012518,
+            "solve_seconds": 125.18690319999587,
+            "seconds_maxwell": 14.422251300000001,
+            "seconds_continuity": 25.994718600000002,
+            "seconds_electron_energy": 21.4423044,
+            "seconds_neutral_heat": 18.850875500000004,
+            "seconds_circuit": 33.8424351,
+            "seconds_projection": 5.549840699999998,
+            "seconds_bias_assemble": 1.9672038999999983,
+            "seconds_bias_factor": 27.449724500000006,
+            "seconds_bias_solve": 2.203842299999999,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.3126658,
+            "seconds_charge_assemble": 6.343126500000003,
+            "seconds_charge_factor": 3.1086606000000003,
+            "seconds_charge_krylov": 14.4737853,
+            "seconds_energy_assemble": 9.531706200000011,
+            "seconds_energy_factor": 7.013347200000004,
+            "seconds_energy_solve": 4.330744799999998,
+            "seconds_neutral_heavy": 13.082214,
+            "seconds_neutral_heat_eq": 2.9681416000000005,
+            "seconds_neutral_mixture": 2.7997762000000006,
+            "seconds_neutral_vibration": 0.0003293999999999997,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 370.3754532544256
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 131.34799040001235,
+            "peak_rss_MiB": 321.03515625,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.14755489994422533,
+            "coefficients_seconds": 5.719763300032355,
+            "solve_seconds": 125.04083589999937,
+            "seconds_maxwell": 14.362997599999998,
+            "seconds_continuity": 26.053021,
+            "seconds_electron_energy": 21.376638700000004,
+            "seconds_neutral_heat": 18.8251626,
+            "seconds_circuit": 33.8204747,
+            "seconds_projection": 5.5463377000000005,
+            "seconds_bias_assemble": 1.9632205000000007,
+            "seconds_bias_factor": 27.449065299999987,
+            "seconds_bias_solve": 2.1957905999999996,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.3076347999999998,
+            "seconds_charge_assemble": 6.356289500000001,
+            "seconds_charge_factor": 3.0983859000000002,
+            "seconds_charge_krylov": 14.565029900000006,
+            "seconds_energy_assemble": 9.4958104,
+            "seconds_energy_factor": 6.9857751999999955,
+            "seconds_energy_solve": 4.330940500000001,
+            "seconds_neutral_heavy": 13.074944899999997,
+            "seconds_neutral_heat_eq": 2.9622066999999985,
+            "seconds_neutral_mixture": 2.7872001000000006,
+            "seconds_neutral_vibration": 0.00032859999999999975,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 369.94330147928804
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 131.56163179999567,
+            "peak_rss_MiB": 320.65234375,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.14674480000394396,
+            "coefficients_seconds": 5.711550800013356,
+            "solve_seconds": 125.26520520000486,
+            "seconds_maxwell": 14.3861527,
+            "seconds_continuity": 26.0541856,
+            "seconds_electron_energy": 21.451213200000005,
+            "seconds_neutral_heat": 18.845497299999998,
+            "seconds_circuit": 33.8784287,
+            "seconds_projection": 5.5425057,
+            "seconds_bias_assemble": 1.9662629999999992,
+            "seconds_bias_factor": 27.498111900000023,
+            "seconds_bias_solve": 2.1943465000000004,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.3084084000000002,
+            "seconds_charge_assemble": 6.344255100000001,
+            "seconds_charge_factor": 3.1114892999999997,
+            "seconds_charge_krylov": 14.551991099999997,
+            "seconds_energy_assemble": 9.548792199999996,
+            "seconds_energy_factor": 7.001270000000004,
+            "seconds_energy_solve": 4.335271999999999,
+            "seconds_neutral_heavy": 13.080657100000003,
+            "seconds_neutral_heat_eq": 2.9679358,
+            "seconds_neutral_mixture": 2.7961900999999996,
+            "seconds_neutral_vibration": 0.0002991999999999998,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 370.6071159763457
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 131.34799040001235,
+          "median": 131.56163179999567,
+          "max": 131.5864829000202
+        },
+        "peak_rss_MiB": {
+          "min": 320.65234375,
+          "median": 321.03515625,
+          "max": 322.59375
+        },
+        "charge_factor_bytes": {
+          "min": 84010800.0,
+          "median": 84010800.0,
+          "max": 84010800.0
+        },
+        "mesh_seconds": {
+          "min": 0.14627630001632497,
+          "median": 0.14674480000394396,
+          "max": 0.14755489994422533
+        },
+        "coefficients_seconds": {
+          "min": 5.711550800013356,
+          "median": 5.719763300032355,
+          "max": 5.817443700012518
+        },
+        "solve_seconds": {
+          "min": 125.04083589999937,
+          "median": 125.18690319999587,
+          "max": 125.26520520000486
+        },
+        "seconds_maxwell": {
+          "min": 14.362997599999998,
+          "median": 14.3861527,
+          "max": 14.422251300000001
+        },
+        "seconds_continuity": {
+          "min": 25.994718600000002,
+          "median": 26.053021,
+          "max": 26.0541856
+        },
+        "seconds_electron_energy": {
+          "min": 21.376638700000004,
+          "median": 21.4423044,
+          "max": 21.451213200000005
+        },
+        "seconds_neutral_heat": {
+          "min": 18.8251626,
+          "median": 18.845497299999998,
+          "max": 18.850875500000004
+        },
+        "seconds_circuit": {
+          "min": 33.8204747,
+          "median": 33.8424351,
+          "max": 33.8784287
+        },
+        "seconds_projection": {
+          "min": 5.5425057,
+          "median": 5.5463377000000005,
+          "max": 5.549840699999998
+        },
+        "seconds_bias_assemble": {
+          "min": 1.9632205000000007,
+          "median": 1.9662629999999992,
+          "max": 1.9672038999999983
+        },
+        "seconds_bias_factor": {
+          "min": 27.449065299999987,
+          "median": 27.449724500000006,
+          "max": 27.498111900000023
+        },
+        "seconds_bias_solve": {
+          "min": 2.1943465000000004,
+          "median": 2.1957905999999996,
+          "max": 2.203842299999999
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 1.3076347999999998,
+          "median": 1.3084084000000002,
+          "max": 1.3126658
+        },
+        "seconds_charge_assemble": {
+          "min": 6.343126500000003,
+          "median": 6.344255100000001,
+          "max": 6.356289500000001
+        },
+        "seconds_charge_factor": {
+          "min": 3.0983859000000002,
+          "median": 3.1086606000000003,
+          "max": 3.1114892999999997
+        },
+        "seconds_charge_krylov": {
+          "min": 14.4737853,
+          "median": 14.551991099999997,
+          "max": 14.565029900000006
+        },
+        "seconds_energy_assemble": {
+          "min": 9.4958104,
+          "median": 9.531706200000011,
+          "max": 9.548792199999996
+        },
+        "seconds_energy_factor": {
+          "min": 6.9857751999999955,
+          "median": 7.001270000000004,
+          "max": 7.013347200000004
+        },
+        "seconds_energy_solve": {
+          "min": 4.330744799999998,
+          "median": 4.330940500000001,
+          "max": 4.335271999999999
+        },
+        "seconds_neutral_heavy": {
+          "min": 13.074944899999997,
+          "median": 13.080657100000003,
+          "max": 13.082214
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 2.9622066999999985,
+          "median": 2.9679358,
+          "max": 2.9681416000000005
+        },
+        "seconds_neutral_mixture": {
+          "min": 2.7872001000000006,
+          "median": 2.7961900999999996,
+          "max": 2.7997762000000006
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.0002991999999999998,
+          "median": 0.00032859999999999975,
+          "max": 0.0003293999999999997
+        },
+        "iterations": {
+          "min": 338.0,
+          "median": 338.0,
+          "max": 338.0
+        },
+        "charge_factorizations": {
+          "min": 12.0,
+          "median": 12.0,
+          "max": 12.0
+        },
+        "charge_krylov_steps": {
+          "min": 2292.0,
+          "median": 2292.0,
+          "max": 2292.0
+        },
+        "newton_steps": {
+          "min": 863.0,
+          "median": 863.0,
+          "max": 863.0
+        },
+        "energy_inner_iters": {
+          "min": 1907.0,
+          "median": 1907.0,
+          "max": 1907.0
+        },
+        "anderson_calls": {
+          "min": 314.0,
+          "median": 314.0,
+          "max": 314.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 196.0,
+          "median": 196.0,
+          "max": 196.0
+        },
+        "bias_field_solves": {
+          "min": 2830.0,
+          "median": 2830.0,
+          "max": 2830.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 369.94330147928804,
+          "median": 370.3754532544256,
+          "max": 370.6071159763457
+        }
+      }
+    },
+    "B1/6": {
+      "OMP_NUM_THREADS": 6,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 128.32791720001842,
+            "peak_rss_MiB": 322.09375,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.14781959995161742,
+            "coefficients_seconds": 2.6156316000269726,
+            "solve_seconds": 125.12302819997421,
+            "seconds_maxwell": 14.375800300000002,
+            "seconds_continuity": 26.021567899999997,
+            "seconds_electron_energy": 21.438840300000003,
+            "seconds_neutral_heat": 18.798909599999995,
+            "seconds_circuit": 33.8163532,
+            "seconds_projection": 5.5481590999999995,
+            "seconds_bias_assemble": 1.9664022999999997,
+            "seconds_bias_factor": 27.428014599999987,
+            "seconds_bias_solve": 2.2040055,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.306733,
+            "seconds_charge_assemble": 6.3545457999999995,
+            "seconds_charge_factor": 3.1342896000000002,
+            "seconds_charge_krylov": 14.488235900000001,
+            "seconds_energy_assemble": 9.5058112,
+            "seconds_energy_factor": 7.042311800000004,
+            "seconds_energy_solve": 4.325412800000001,
+            "seconds_neutral_heavy": 13.048592299999996,
+            "seconds_neutral_heat_eq": 2.9600328,
+            "seconds_neutral_mixture": 2.7895191000000006,
+            "seconds_neutral_vibration": 0.0003257999999999999,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 370.18647396442077
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 128.41956989999744,
+            "peak_rss_MiB": 322.87109375,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.1470893999794498,
+            "coefficients_seconds": 2.633578299981309,
+            "solve_seconds": 125.19678159998148,
+            "seconds_maxwell": 14.3840822,
+            "seconds_continuity": 26.092181200000002,
+            "seconds_electron_energy": 21.394769900000004,
+            "seconds_neutral_heat": 18.7986115,
+            "seconds_circuit": 33.87464,
+            "seconds_projection": 5.546087100000002,
+            "seconds_bias_assemble": 1.9678852999999987,
+            "seconds_bias_factor": 27.47873549999999,
+            "seconds_bias_solve": 2.2158467,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.3080766000000006,
+            "seconds_charge_assemble": 6.371570800000001,
+            "seconds_charge_factor": 3.1150509,
+            "seconds_charge_krylov": 14.567904799999997,
+            "seconds_energy_assemble": 9.4838358,
+            "seconds_energy_factor": 7.009027899999999,
+            "seconds_energy_solve": 4.3357997,
+            "seconds_neutral_heavy": 13.037327000000005,
+            "seconds_neutral_heat_eq": 2.9636383000000004,
+            "seconds_neutral_mixture": 2.7968925000000002,
+            "seconds_neutral_vibration": 0.00032939999999999977,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 370.404679289886
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        },
+        {
+          "metrics": {
+            "total_seconds": 128.20217489998322,
+            "peak_rss_MiB": 322.48828125,
+            "charge_factor_bytes": 84010800.0,
+            "mesh_seconds": 0.14741120001417585,
+            "coefficients_seconds": 2.684809899976244,
+            "solve_seconds": 124.92772500001593,
+            "seconds_maxwell": 14.378418099999998,
+            "seconds_continuity": 25.95732900000001,
+            "seconds_electron_energy": 21.3776152,
+            "seconds_neutral_heat": 18.806560200000003,
+            "seconds_circuit": 33.802402699999995,
+            "seconds_projection": 5.556610299999999,
+            "seconds_bias_assemble": 1.9580041999999989,
+            "seconds_bias_factor": 27.43334139999999,
+            "seconds_bias_solve": 2.1925338000000005,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.3088501000000001,
+            "seconds_charge_assemble": 6.3476811,
+            "seconds_charge_factor": 3.1040227,
+            "seconds_charge_krylov": 14.480142000000008,
+            "seconds_energy_assemble": 9.4899356,
+            "seconds_energy_factor": 6.9917205,
+            "seconds_energy_solve": 4.332423699999999,
+            "seconds_neutral_heavy": 13.0533125,
+            "seconds_neutral_heat_eq": 2.9600869999999997,
+            "seconds_neutral_mixture": 2.7923951999999996,
+            "seconds_neutral_vibration": 0.00032629999999999985,
+            "iterations": 338.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2292.0,
+            "newton_steps": 863.0,
+            "energy_inner_iters": 1907.0,
+            "anderson_calls": 314.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 196.0,
+            "bias_field_solves": 2830.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 369.608653846201
+          },
+          "physics": {
+            "absorbed": 466.85864605994004,
+            "reflected": 29.792597090803568,
+            "ne_avg": 5.418468740527523e+16,
+            "Te_volume_average": 0.9698192918084714,
+            "dc_bias": -987.9283027370737,
+            "element_error": 2.478572902475662e-13,
+            "element_local_error": 7.135047532011851e-07,
+            "energy_error": -2.583938661521989e-06,
+            "gas_energy_error": 5.456743829235505e-06,
+            "particle_error": 7.182010490784327e-06,
+            "residual": 0.00014703438861047089,
+            "ion_flux_mean": 3.2692302608875146e+18,
+            "ion_flux_cv": 0.10865234426281437,
+            "N_flux_mean": 5.3837620070852e+20,
+            "N_flux_cv": 0.18512579443282146
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 338,
+            "residual": 0.00014703438861047089
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            165.0,
+            73.0,
+            69.0,
+            31.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "a840bac13f8380eab2539c5216deafd7ce66d00f5fd9f50b570b4d6cc1960f80",
+          "mesh_sha256": "4f8797774cb5504eefc705b08814e5023b078d0db9bd48ed01ef867e8b05a23a",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 128.20217489998322,
+          "median": 128.32791720001842,
+          "max": 128.41956989999744
+        },
+        "peak_rss_MiB": {
+          "min": 322.09375,
+          "median": 322.48828125,
+          "max": 322.87109375
+        },
+        "charge_factor_bytes": {
+          "min": 84010800.0,
+          "median": 84010800.0,
+          "max": 84010800.0
+        },
+        "mesh_seconds": {
+          "min": 0.1470893999794498,
+          "median": 0.14741120001417585,
+          "max": 0.14781959995161742
+        },
+        "coefficients_seconds": {
+          "min": 2.6156316000269726,
+          "median": 2.633578299981309,
+          "max": 2.684809899976244
+        },
+        "solve_seconds": {
+          "min": 124.92772500001593,
+          "median": 125.12302819997421,
+          "max": 125.19678159998148
+        },
+        "seconds_maxwell": {
+          "min": 14.375800300000002,
+          "median": 14.378418099999998,
+          "max": 14.3840822
+        },
+        "seconds_continuity": {
+          "min": 25.95732900000001,
+          "median": 26.021567899999997,
+          "max": 26.092181200000002
+        },
+        "seconds_electron_energy": {
+          "min": 21.3776152,
+          "median": 21.394769900000004,
+          "max": 21.438840300000003
+        },
+        "seconds_neutral_heat": {
+          "min": 18.7986115,
+          "median": 18.798909599999995,
+          "max": 18.806560200000003
+        },
+        "seconds_circuit": {
+          "min": 33.802402699999995,
+          "median": 33.8163532,
+          "max": 33.87464
+        },
+        "seconds_projection": {
+          "min": 5.546087100000002,
+          "median": 5.5481590999999995,
+          "max": 5.556610299999999
+        },
+        "seconds_bias_assemble": {
+          "min": 1.9580041999999989,
+          "median": 1.9664022999999997,
+          "max": 1.9678852999999987
+        },
+        "seconds_bias_factor": {
+          "min": 27.428014599999987,
+          "median": 27.43334139999999,
+          "max": 27.47873549999999
+        },
+        "seconds_bias_solve": {
+          "min": 2.1925338000000005,
+          "median": 2.2040055,
+          "max": 2.2158467
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 1.306733,
+          "median": 1.3080766000000006,
+          "max": 1.3088501000000001
+        },
+        "seconds_charge_assemble": {
+          "min": 6.3476811,
+          "median": 6.3545457999999995,
+          "max": 6.371570800000001
+        },
+        "seconds_charge_factor": {
+          "min": 3.1040227,
+          "median": 3.1150509,
+          "max": 3.1342896000000002
+        },
+        "seconds_charge_krylov": {
+          "min": 14.480142000000008,
+          "median": 14.488235900000001,
+          "max": 14.567904799999997
+        },
+        "seconds_energy_assemble": {
+          "min": 9.4838358,
+          "median": 9.4899356,
+          "max": 9.5058112
+        },
+        "seconds_energy_factor": {
+          "min": 6.9917205,
+          "median": 7.009027899999999,
+          "max": 7.042311800000004
+        },
+        "seconds_energy_solve": {
+          "min": 4.325412800000001,
+          "median": 4.332423699999999,
+          "max": 4.3357997
+        },
+        "seconds_neutral_heavy": {
+          "min": 13.037327000000005,
+          "median": 13.048592299999996,
+          "max": 13.0533125
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 2.9600328,
+          "median": 2.9600869999999997,
+          "max": 2.9636383000000004
+        },
+        "seconds_neutral_mixture": {
+          "min": 2.7895191000000006,
+          "median": 2.7923951999999996,
+          "max": 2.7968925000000002
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.0003257999999999999,
+          "median": 0.00032629999999999985,
+          "max": 0.00032939999999999977
+        },
+        "iterations": {
+          "min": 338.0,
+          "median": 338.0,
+          "max": 338.0
+        },
+        "charge_factorizations": {
+          "min": 12.0,
+          "median": 12.0,
+          "max": 12.0
+        },
+        "charge_krylov_steps": {
+          "min": 2292.0,
+          "median": 2292.0,
+          "max": 2292.0
+        },
+        "newton_steps": {
+          "min": 863.0,
+          "median": 863.0,
+          "max": 863.0
+        },
+        "energy_inner_iters": {
+          "min": 1907.0,
+          "median": 1907.0,
+          "max": 1907.0
+        },
+        "anderson_calls": {
+          "min": 314.0,
+          "median": 314.0,
+          "max": 314.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 196.0,
+          "median": 196.0,
+          "max": 196.0
+        },
+        "bias_field_solves": {
+          "min": 2830.0,
+          "median": 2830.0,
+          "max": 2830.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 369.608653846201,
+          "median": 370.18647396442077,
+          "max": 370.404679289886
+        }
+      }
+    },
+    "B1-mixed/1": {
+      "OMP_NUM_THREADS": 1,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 120.06343360000756,
+            "peak_rss_MiB": 286.75,
+            "charge_factor_bytes": 42963400.0,
+            "mesh_seconds": 0.14756459995987825,
+            "coefficients_seconds": 5.878187400026945,
+            "solve_seconds": 113.59773010000936,
+            "seconds_maxwell": 13.0651174,
+            "seconds_continuity": 22.638542300000005,
+            "seconds_electron_energy": 19.961747400000007,
+            "seconds_neutral_heat": 17.231057600000007,
+            "seconds_circuit": 30.8468814,
+            "seconds_projection": 5.089161100000001,
+            "seconds_bias_assemble": 1.7867149999999992,
+            "seconds_bias_factor": 25.037831499999985,
+            "seconds_bias_solve": 1.9936700999999997,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.2028746999999997,
+            "seconds_charge_assemble": 5.751215599999998,
+            "seconds_charge_factor": 3.1793925,
+            "seconds_charge_krylov": 11.7658285,
+            "seconds_energy_assemble": 8.866527699999999,
+            "seconds_energy_factor": 6.572958100000006,
+            "seconds_energy_solve": 4.0079635,
+            "seconds_neutral_heavy": 11.9584181,
+            "seconds_neutral_heat_eq": 2.711332500000001,
+            "seconds_neutral_mixture": 2.5606184999999995,
+            "seconds_neutral_vibration": 0.0003052999999999998,
+            "iterations": 307.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 2103.0,
+            "newton_steps": 786.0,
+            "energy_inner_iters": 1774.0,
+            "anderson_calls": 283.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 153.0,
+            "bias_field_solves": 2551.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 370.02517947885786
+          },
+          "physics": {
+            "absorbed": 466.85865474115,
+            "reflected": 29.79258796715343,
+            "ne_avg": 5.4184689296366824e+16,
+            "Te_volume_average": 0.9698193041698564,
+            "dc_bias": -987.9278859742402,
+            "element_error": 1.1518563880486e-13,
+            "element_local_error": 7.139388199997615e-07,
+            "energy_error": -2.5732997010160242e-06,
+            "gas_energy_error": 5.434161837369194e-06,
+            "particle_error": 7.174723703590192e-06,
+            "residual": 0.00014700767009783066,
+            "ion_flux_mean": 3.2692315915367316e+18,
+            "ion_flux_cv": 0.10865237602034696,
+            "N_flux_mean": 5.3837620523842214e+20,
+            "N_flux_cv": 0.18512580048869026
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 307,
+            "residual": 0.00014700767009783066
+          },
+          "nodes": [
+            15123,
+            15513,
+            15513,
+            15383
+          ],
+          "iterations": [
+            169.0,
+            46.0,
+            61.0,
+            31.0
+          ],
+          "charge_solver": "mixed",
+          "factor_precision": [
+            32.0,
+            32.0,
+            32.0,
+            32.0
+          ],
+          "model_sha256": "3b893adb7d9c67b0dd976b5108a678e57a135f81685f679c47b87cf4351e6530",
+          "mesh_sha256": "a138ef052ff808cbd034b77f3739e77e19567006b4f53ab9ab086b7988074748",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 120.06343360000756,
+          "median": 120.06343360000756,
+          "max": 120.06343360000756
+        },
+        "peak_rss_MiB": {
+          "min": 286.75,
+          "median": 286.75,
+          "max": 286.75
+        },
+        "charge_factor_bytes": {
+          "min": 42963400.0,
+          "median": 42963400.0,
+          "max": 42963400.0
+        },
+        "mesh_seconds": {
+          "min": 0.14756459995987825,
+          "median": 0.14756459995987825,
+          "max": 0.14756459995987825
+        },
+        "coefficients_seconds": {
+          "min": 5.878187400026945,
+          "median": 5.878187400026945,
+          "max": 5.878187400026945
+        },
+        "solve_seconds": {
+          "min": 113.59773010000936,
+          "median": 113.59773010000936,
+          "max": 113.59773010000936
+        },
+        "seconds_maxwell": {
+          "min": 13.0651174,
+          "median": 13.0651174,
+          "max": 13.0651174
+        },
+        "seconds_continuity": {
+          "min": 22.638542300000005,
+          "median": 22.638542300000005,
+          "max": 22.638542300000005
+        },
+        "seconds_electron_energy": {
+          "min": 19.961747400000007,
+          "median": 19.961747400000007,
+          "max": 19.961747400000007
+        },
+        "seconds_neutral_heat": {
+          "min": 17.231057600000007,
+          "median": 17.231057600000007,
+          "max": 17.231057600000007
+        },
+        "seconds_circuit": {
+          "min": 30.8468814,
+          "median": 30.8468814,
+          "max": 30.8468814
+        },
+        "seconds_projection": {
+          "min": 5.089161100000001,
+          "median": 5.089161100000001,
+          "max": 5.089161100000001
+        },
+        "seconds_bias_assemble": {
+          "min": 1.7867149999999992,
+          "median": 1.7867149999999992,
+          "max": 1.7867149999999992
+        },
+        "seconds_bias_factor": {
+          "min": 25.037831499999985,
+          "median": 25.037831499999985,
+          "max": 25.037831499999985
+        },
+        "seconds_bias_solve": {
+          "min": 1.9936700999999997,
+          "median": 1.9936700999999997,
+          "max": 1.9936700999999997
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 1.2028746999999997,
+          "median": 1.2028746999999997,
+          "max": 1.2028746999999997
+        },
+        "seconds_charge_assemble": {
+          "min": 5.751215599999998,
+          "median": 5.751215599999998,
+          "max": 5.751215599999998
+        },
+        "seconds_charge_factor": {
+          "min": 3.1793925,
+          "median": 3.1793925,
+          "max": 3.1793925
+        },
+        "seconds_charge_krylov": {
+          "min": 11.7658285,
+          "median": 11.7658285,
+          "max": 11.7658285
+        },
+        "seconds_energy_assemble": {
+          "min": 8.866527699999999,
+          "median": 8.866527699999999,
+          "max": 8.866527699999999
+        },
+        "seconds_energy_factor": {
+          "min": 6.572958100000006,
+          "median": 6.572958100000006,
+          "max": 6.572958100000006
+        },
+        "seconds_energy_solve": {
+          "min": 4.0079635,
+          "median": 4.0079635,
+          "max": 4.0079635
+        },
+        "seconds_neutral_heavy": {
+          "min": 11.9584181,
+          "median": 11.9584181,
+          "max": 11.9584181
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 2.711332500000001,
+          "median": 2.711332500000001,
+          "max": 2.711332500000001
+        },
+        "seconds_neutral_mixture": {
+          "min": 2.5606184999999995,
+          "median": 2.5606184999999995,
+          "max": 2.5606184999999995
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.0003052999999999998,
+          "median": 0.0003052999999999998,
+          "max": 0.0003052999999999998
+        },
+        "iterations": {
+          "min": 307.0,
+          "median": 307.0,
+          "max": 307.0
+        },
+        "charge_factorizations": {
+          "min": 12.0,
+          "median": 12.0,
+          "max": 12.0
+        },
+        "charge_krylov_steps": {
+          "min": 2103.0,
+          "median": 2103.0,
+          "max": 2103.0
+        },
+        "newton_steps": {
+          "min": 786.0,
+          "median": 786.0,
+          "max": 786.0
+        },
+        "energy_inner_iters": {
+          "min": 1774.0,
+          "median": 1774.0,
+          "max": 1774.0
+        },
+        "anderson_calls": {
+          "min": 283.0,
+          "median": 283.0,
+          "max": 283.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 153.0,
+          "median": 153.0,
+          "max": 153.0
+        },
+        "bias_field_solves": {
+          "min": 2551.0,
+          "median": 2551.0,
+          "max": 2551.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 370.02517947885786,
+          "median": 370.02517947885786,
+          "max": 370.02517947885786
+        }
+      }
+    },
+    "S2/1": {
+      "OMP_NUM_THREADS": 1,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 11.294759799988242,
+            "peak_rss_MiB": 126.2265625,
+            "charge_factor_bytes": 4672600.0,
+            "mesh_seconds": 0.09139189997222275,
+            "coefficients_seconds": 3.866786900005536,
+            "solve_seconds": 7.3275495000125375,
+            "seconds_maxwell": 0.7666158,
+            "seconds_continuity": 1.6224365000000007,
+            "seconds_electron_energy": 0.9740496000000005,
+            "seconds_neutral_heat": 1.0215870000000007,
+            "seconds_circuit": 2.1643224000000023,
+            "seconds_projection": 0.4207679999999998,
+            "seconds_bias_assemble": 0.1708050000000015,
+            "seconds_bias_factor": 0.7293554000000021,
+            "seconds_bias_solve": 0.12807310000000005,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 1.0575946999999997,
+            "seconds_charge_assemble": 0.6987279000000013,
+            "seconds_charge_factor": 0.17728220000000003,
+            "seconds_charge_krylov": 0.6488309999999998,
+            "seconds_energy_assemble": 0.4848084000000004,
+            "seconds_energy_factor": 0.17693139999999957,
+            "seconds_energy_solve": 0.2859377000000001,
+            "seconds_neutral_heavy": 0.5475152999999998,
+            "seconds_neutral_heat_eq": 0.1486487,
+            "seconds_neutral_mixture": 0.14911679999999994,
+            "seconds_neutral_vibration": 0.17602109999999993,
+            "iterations": 304.0,
+            "charge_factorizations": 30.0,
+            "charge_krylov_steps": 2541.0,
+            "newton_steps": 934.0,
+            "energy_inner_iters": 1690.0,
+            "anderson_calls": 298.0,
+            "anderson_resets": 8.0,
+            "anderson_rejected": 117.0,
+            "bias_field_solves": 2489.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 24.10378125004124
+          },
+          "physics": {
+            "absorbed": 445.9407800228129,
+            "reflected": 50.83700774292507,
+            "ne_avg": 4.206908264565152e+16,
+            "Te_volume_average": 1.574532272089801,
+            "dc_bias": -784.8720889371015,
+            "element_error": 9.034439862887211e-14,
+            "element_local_error": 2.000815727534208e-06,
+            "energy_error": 4.090028348423054e-06,
+            "gas_energy_error": 4.5357623836225024e-07,
+            "particle_error": -5.36317050014524e-06,
+            "residual": 0.00019948360377781187,
+            "ion_flux_mean": 4.648674482207611e+18,
+            "ion_flux_cv": 0.11702055436259887,
+            "N_flux_mean": 4.199082096823335e+20,
+            "N_flux_cv": 0.19056255904693595
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": null,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 304,
+            "residual": 0.00019948360377781187
+          },
+          "nodes": [
+            1611
+          ],
+          "iterations": [
+            304.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0
+          ],
+          "model_sha256": "54b458f48186dbc9e60c5152a13c157dfa1755667cf11c3a56be9a2e06aa9ede",
+          "mesh_sha256": "989a1b16b3a86a413a2d95373884738fc1ece29c458fe4829d6abea9f8914719",
+          "rates_sha256": "7b920e8a4da1372b37facd0d4141015889fd6fc294ce9492194811468606e8bd",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 11.294759799988242,
+          "median": 11.294759799988242,
+          "max": 11.294759799988242
+        },
+        "peak_rss_MiB": {
+          "min": 126.2265625,
+          "median": 126.2265625,
+          "max": 126.2265625
+        },
+        "charge_factor_bytes": {
+          "min": 4672600.0,
+          "median": 4672600.0,
+          "max": 4672600.0
+        },
+        "mesh_seconds": {
+          "min": 0.09139189997222275,
+          "median": 0.09139189997222275,
+          "max": 0.09139189997222275
+        },
+        "coefficients_seconds": {
+          "min": 3.866786900005536,
+          "median": 3.866786900005536,
+          "max": 3.866786900005536
+        },
+        "solve_seconds": {
+          "min": 7.3275495000125375,
+          "median": 7.3275495000125375,
+          "max": 7.3275495000125375
+        },
+        "seconds_maxwell": {
+          "min": 0.7666158,
+          "median": 0.7666158,
+          "max": 0.7666158
+        },
+        "seconds_continuity": {
+          "min": 1.6224365000000007,
+          "median": 1.6224365000000007,
+          "max": 1.6224365000000007
+        },
+        "seconds_electron_energy": {
+          "min": 0.9740496000000005,
+          "median": 0.9740496000000005,
+          "max": 0.9740496000000005
+        },
+        "seconds_neutral_heat": {
+          "min": 1.0215870000000007,
+          "median": 1.0215870000000007,
+          "max": 1.0215870000000007
+        },
+        "seconds_circuit": {
+          "min": 2.1643224000000023,
+          "median": 2.1643224000000023,
+          "max": 2.1643224000000023
+        },
+        "seconds_projection": {
+          "min": 0.4207679999999998,
+          "median": 0.4207679999999998,
+          "max": 0.4207679999999998
+        },
+        "seconds_bias_assemble": {
+          "min": 0.1708050000000015,
+          "median": 0.1708050000000015,
+          "max": 0.1708050000000015
+        },
+        "seconds_bias_factor": {
+          "min": 0.7293554000000021,
+          "median": 0.7293554000000021,
+          "max": 0.7293554000000021
+        },
+        "seconds_bias_solve": {
+          "min": 0.12807310000000005,
+          "median": 0.12807310000000005,
+          "max": 0.12807310000000005
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 1.0575946999999997,
+          "median": 1.0575946999999997,
+          "max": 1.0575946999999997
+        },
+        "seconds_charge_assemble": {
+          "min": 0.6987279000000013,
+          "median": 0.6987279000000013,
+          "max": 0.6987279000000013
+        },
+        "seconds_charge_factor": {
+          "min": 0.17728220000000003,
+          "median": 0.17728220000000003,
+          "max": 0.17728220000000003
+        },
+        "seconds_charge_krylov": {
+          "min": 0.6488309999999998,
+          "median": 0.6488309999999998,
+          "max": 0.6488309999999998
+        },
+        "seconds_energy_assemble": {
+          "min": 0.4848084000000004,
+          "median": 0.4848084000000004,
+          "max": 0.4848084000000004
+        },
+        "seconds_energy_factor": {
+          "min": 0.17693139999999957,
+          "median": 0.17693139999999957,
+          "max": 0.17693139999999957
+        },
+        "seconds_energy_solve": {
+          "min": 0.2859377000000001,
+          "median": 0.2859377000000001,
+          "max": 0.2859377000000001
+        },
+        "seconds_neutral_heavy": {
+          "min": 0.5475152999999998,
+          "median": 0.5475152999999998,
+          "max": 0.5475152999999998
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 0.1486487,
+          "median": 0.1486487,
+          "max": 0.1486487
+        },
+        "seconds_neutral_mixture": {
+          "min": 0.14911679999999994,
+          "median": 0.14911679999999994,
+          "max": 0.14911679999999994
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.17602109999999993,
+          "median": 0.17602109999999993,
+          "max": 0.17602109999999993
+        },
+        "iterations": {
+          "min": 304.0,
+          "median": 304.0,
+          "max": 304.0
+        },
+        "charge_factorizations": {
+          "min": 30.0,
+          "median": 30.0,
+          "max": 30.0
+        },
+        "charge_krylov_steps": {
+          "min": 2541.0,
+          "median": 2541.0,
+          "max": 2541.0
+        },
+        "newton_steps": {
+          "min": 934.0,
+          "median": 934.0,
+          "max": 934.0
+        },
+        "energy_inner_iters": {
+          "min": 1690.0,
+          "median": 1690.0,
+          "max": 1690.0
+        },
+        "anderson_calls": {
+          "min": 298.0,
+          "median": 298.0,
+          "max": 298.0
+        },
+        "anderson_resets": {
+          "min": 8.0,
+          "median": 8.0,
+          "max": 8.0
+        },
+        "anderson_rejected": {
+          "min": 117.0,
+          "median": 117.0,
+          "max": 117.0
+        },
+        "bias_field_solves": {
+          "min": 2489.0,
+          "median": 2489.0,
+          "max": 2489.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 24.10378125004124,
+          "median": 24.10378125004124,
+          "max": 24.10378125004124
+        }
+      }
+    },
+    "B2/1": {
+      "OMP_NUM_THREADS": 1,
+      "samples": [
+        {
+          "metrics": {
+            "total_seconds": 357.85049330000766,
+            "peak_rss_MiB": 822.1640625,
+            "charge_factor_bytes": 325304000.0,
+            "mesh_seconds": 0.21834429999580607,
+            "coefficients_seconds": 5.754981799982488,
+            "solve_seconds": 350.6441133999906,
+            "seconds_maxwell": 37.130449299999995,
+            "seconds_continuity": 85.54249580000004,
+            "seconds_electron_energy": 52.740268,
+            "seconds_neutral_heat": 49.1605582,
+            "seconds_circuit": 102.01969910000003,
+            "seconds_projection": 11.873718,
+            "seconds_bias_assemble": 4.9383642,
+            "seconds_bias_factor": 86.17101829999993,
+            "seconds_bias_solve": 7.731054699999999,
+            "seconds_bias_lift": 0.0,
+            "seconds_rf_circuit": 0.9593806000000001,
+            "seconds_charge_assemble": 14.212699000000015,
+            "seconds_charge_factor": 19.6695583,
+            "seconds_charge_krylov": 45.69272079999998,
+            "seconds_energy_assemble": 21.25197690000001,
+            "seconds_energy_factor": 16.706129500000007,
+            "seconds_energy_solve": 13.586953999999999,
+            "seconds_neutral_heavy": 34.3758633,
+            "seconds_neutral_heat_eq": 7.430097900000002,
+            "seconds_neutral_mixture": 7.3536218999999985,
+            "seconds_neutral_vibration": 0.0006333000000000007,
+            "iterations": 236.0,
+            "charge_factorizations": 12.0,
+            "charge_krylov_steps": 1832.0,
+            "newton_steps": 630.0,
+            "energy_inner_iters": 1403.0,
+            "anderson_calls": 212.0,
+            "anderson_resets": 1.0,
+            "anderson_rejected": 122.0,
+            "bias_field_solves": 1904.0,
+            "bias_field_reuse": 0.0,
+            "charge_double_fallbacks": 0,
+            "solve_ms_per_iter": 1485.780141525384
+          },
+          "physics": {
+            "absorbed": 465.17785102136145,
+            "reflected": 31.43712372623587,
+            "ne_avg": 5.443464672444043e+16,
+            "Te_volume_average": 0.9653317116024834,
+            "dc_bias": -1019.0092172322169,
+            "element_error": 5.384581669432009e-14,
+            "element_local_error": 6.159113675998804e-07,
+            "energy_error": -5.013608666274041e-06,
+            "gas_energy_error": 1.642017162570038e-05,
+            "particle_error": 1.0326192124704867e-05,
+            "residual": 0.00013197027164276292,
+            "ion_flux_mean": 3.1708587319403126e+18,
+            "ion_flux_cv": 0.10407202229520408,
+            "N_flux_mean": 5.3606763085282555e+20,
+            "N_flux_cv": 0.1816687661249148
+          },
+          "convergence": {
+            "converged": true,
+            "sheath_domain_converged": true,
+            "mesh_converged": null,
+            "fluid_converged": true,
+            "hybrid_error": null,
+            "extinct": false,
+            "unpowered": false,
+            "iterations": 236,
+            "residual": 0.00013197027164276292
+          },
+          "nodes": [
+            44771,
+            45443,
+            45443,
+            45443
+          ],
+          "iterations": [
+            156.0,
+            33.0,
+            26.0,
+            21.0
+          ],
+          "charge_solver": "krylov",
+          "factor_precision": [
+            64.0,
+            64.0,
+            64.0,
+            64.0
+          ],
+          "model_sha256": "e7897aec7807da75bde4cf16d22eb8866b894f2a5f4f3a31d72af1382950922b",
+          "mesh_sha256": "77d06068f5c4db24a6b437bdde54d785d1d29f772c8c9b25669c94154406d117",
+          "rates_sha256": "462bfbd6e6fbb78c76d3bb45c546bd1cdf49e7982504924abb071d7f19343dc1",
+          "core_sha256": "0328ef89738f068f1d6f3e4441766175f38c15956cddfcdf43130359c5e2be6d",
+          "warnings": [
+            "sheath_displaced",
+            "thick_sheath",
+            "nonlocal",
+            "powered_ring",
+            "resonance_thin",
+            "transit_kick"
+          ],
+          "numpy": "2.5.5",
+          "exit_code": 0
+        }
+      ],
+      "summary": {
+        "total_seconds": {
+          "min": 357.85049330000766,
+          "median": 357.85049330000766,
+          "max": 357.85049330000766
+        },
+        "peak_rss_MiB": {
+          "min": 822.1640625,
+          "median": 822.1640625,
+          "max": 822.1640625
+        },
+        "charge_factor_bytes": {
+          "min": 325304000.0,
+          "median": 325304000.0,
+          "max": 325304000.0
+        },
+        "mesh_seconds": {
+          "min": 0.21834429999580607,
+          "median": 0.21834429999580607,
+          "max": 0.21834429999580607
+        },
+        "coefficients_seconds": {
+          "min": 5.754981799982488,
+          "median": 5.754981799982488,
+          "max": 5.754981799982488
+        },
+        "solve_seconds": {
+          "min": 350.6441133999906,
+          "median": 350.6441133999906,
+          "max": 350.6441133999906
+        },
+        "seconds_maxwell": {
+          "min": 37.130449299999995,
+          "median": 37.130449299999995,
+          "max": 37.130449299999995
+        },
+        "seconds_continuity": {
+          "min": 85.54249580000004,
+          "median": 85.54249580000004,
+          "max": 85.54249580000004
+        },
+        "seconds_electron_energy": {
+          "min": 52.740268,
+          "median": 52.740268,
+          "max": 52.740268
+        },
+        "seconds_neutral_heat": {
+          "min": 49.1605582,
+          "median": 49.1605582,
+          "max": 49.1605582
+        },
+        "seconds_circuit": {
+          "min": 102.01969910000003,
+          "median": 102.01969910000003,
+          "max": 102.01969910000003
+        },
+        "seconds_projection": {
+          "min": 11.873718,
+          "median": 11.873718,
+          "max": 11.873718
+        },
+        "seconds_bias_assemble": {
+          "min": 4.9383642,
+          "median": 4.9383642,
+          "max": 4.9383642
+        },
+        "seconds_bias_factor": {
+          "min": 86.17101829999993,
+          "median": 86.17101829999993,
+          "max": 86.17101829999993
+        },
+        "seconds_bias_solve": {
+          "min": 7.731054699999999,
+          "median": 7.731054699999999,
+          "max": 7.731054699999999
+        },
+        "seconds_bias_lift": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "seconds_rf_circuit": {
+          "min": 0.9593806000000001,
+          "median": 0.9593806000000001,
+          "max": 0.9593806000000001
+        },
+        "seconds_charge_assemble": {
+          "min": 14.212699000000015,
+          "median": 14.212699000000015,
+          "max": 14.212699000000015
+        },
+        "seconds_charge_factor": {
+          "min": 19.6695583,
+          "median": 19.6695583,
+          "max": 19.6695583
+        },
+        "seconds_charge_krylov": {
+          "min": 45.69272079999998,
+          "median": 45.69272079999998,
+          "max": 45.69272079999998
+        },
+        "seconds_energy_assemble": {
+          "min": 21.25197690000001,
+          "median": 21.25197690000001,
+          "max": 21.25197690000001
+        },
+        "seconds_energy_factor": {
+          "min": 16.706129500000007,
+          "median": 16.706129500000007,
+          "max": 16.706129500000007
+        },
+        "seconds_energy_solve": {
+          "min": 13.586953999999999,
+          "median": 13.586953999999999,
+          "max": 13.586953999999999
+        },
+        "seconds_neutral_heavy": {
+          "min": 34.3758633,
+          "median": 34.3758633,
+          "max": 34.3758633
+        },
+        "seconds_neutral_heat_eq": {
+          "min": 7.430097900000002,
+          "median": 7.430097900000002,
+          "max": 7.430097900000002
+        },
+        "seconds_neutral_mixture": {
+          "min": 7.3536218999999985,
+          "median": 7.3536218999999985,
+          "max": 7.3536218999999985
+        },
+        "seconds_neutral_vibration": {
+          "min": 0.0006333000000000007,
+          "median": 0.0006333000000000007,
+          "max": 0.0006333000000000007
+        },
+        "iterations": {
+          "min": 236.0,
+          "median": 236.0,
+          "max": 236.0
+        },
+        "charge_factorizations": {
+          "min": 12.0,
+          "median": 12.0,
+          "max": 12.0
+        },
+        "charge_krylov_steps": {
+          "min": 1832.0,
+          "median": 1832.0,
+          "max": 1832.0
+        },
+        "newton_steps": {
+          "min": 630.0,
+          "median": 630.0,
+          "max": 630.0
+        },
+        "energy_inner_iters": {
+          "min": 1403.0,
+          "median": 1403.0,
+          "max": 1403.0
+        },
+        "anderson_calls": {
+          "min": 212.0,
+          "median": 212.0,
+          "max": 212.0
+        },
+        "anderson_resets": {
+          "min": 1.0,
+          "median": 1.0,
+          "max": 1.0
+        },
+        "anderson_rejected": {
+          "min": 122.0,
+          "median": 122.0,
+          "max": 122.0
+        },
+        "bias_field_solves": {
+          "min": 1904.0,
+          "median": 1904.0,
+          "max": 1904.0
+        },
+        "bias_field_reuse": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "charge_double_fallbacks": {
+          "min": 0,
+          "median": 0,
+          "max": 0
+        },
+        "solve_ms_per_iter": {
+          "min": 1485.780141525384,
+          "median": 1485.780141525384,
+          "max": 1485.780141525384
+        }
+      }
+    }
+  }
+}

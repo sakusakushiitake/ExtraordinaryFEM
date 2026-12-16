@@ -32,6 +32,9 @@ struct ChargeSolve {
     void fields(Output&,const BulkState&,const Continuity&);
 };
 constexpr std::array<double,3> masses={39.948*amu,28.0134*amu,14.0067*amu};
+inline double floating_ratio(double Te,double ne,double bohm,double emission){
+    return std::log(std::max(1.,ne*std::sqrt(q*Te/(2*pi*me))/((1.+emission)*bohm)));
+}
 constexpr std::array<double,3> mu_ref={1.55e-4,1.9e-4,2.1e-4};
 constexpr double nstp=101325./(kb*273.15);
 

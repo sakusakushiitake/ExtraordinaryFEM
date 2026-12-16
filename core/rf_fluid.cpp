@@ -414,7 +414,7 @@ struct Solver{
             // use a thermal absorbing wall, no ion emission.
             Jet speed_out=outward_speed.v>0.?outward_speed:Jet();
             if(speed_out.v<sound){
-                double f=1.-speed_out.v/sound;
+                Jet f=1.-speed_out/sound;
                 speed_out=speed_out+f*sound/std::sqrt(2.*pi);
             }
             ion=speed_out*exp(ni);

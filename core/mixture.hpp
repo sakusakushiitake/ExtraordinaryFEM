@@ -108,9 +108,10 @@ struct Mixture {
             // Select the null component from the volume-integrated feed.
             double pin=op.a(anchor,anchor);
             op.a(anchor,anchor)+=pin;
-            trial=op.solve(source);
+            op.factor();
+            trial=op.solve_factored(source);
             Vec unit(g.n);unit[anchor]=pin;
-            auto null=op.solve(unit);
+            auto null=op.solve_factored(unit);
             double need=0.,derivative=0.;
             for(int i=0;i<g.n;++i){
                 need+=g.vol[i]*(feed*W[i]-nitrogen_bound[i]-R[i]*trial[i]);

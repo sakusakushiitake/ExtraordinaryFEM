@@ -1,4 +1,5 @@
 #include "electron.hpp"
+#include "spacecharge.hpp"
 #include "bias.hpp"
 #include <chrono>
 
@@ -170,6 +171,10 @@ struct Flight {
         if(edge_field){turns.resize(m.tri.size());center_z.resize(m.tri.size());}
         if(interpolate)smooth.resize(m.x.size());
         double sinc=omega?std::sin(.5*omega*dt)/(.5*omega*dt):1.;
+        const auto& ar_ion=node.at("Ar_plus");
+        const auto& n2_ion=node.at("N2_plus");
+        const auto& n_ion=node.at("N_plus");
+        double emission=get(p,"secondary_emission");
         double total=0;
         using Edge=std::pair<int,int>;
         std::map<Edge,std::pair<int,int>> faces;
@@ -195,7 +200,11 @@ struct Flight {
                 }
                 f.Te=m.mean(t,node.at("Te"));f.Tg=m.mean(t,node.at("Tg"));f.ne=m.mean(t,density);
                 f.N={m.mean(t,node.at("Ar")),m.mean(t,node.at("N2")),m.mean(t,node.at("N"))};
-                f.barrier=.5*f.Te*std::log(39.948*amu/(2*pi*me));
+                double bohm=m.mean(t,ar_ion)*std::sqrt(q*f.Te/masses[0])
+                           +m.mean(t,n2_ion)*std::sqrt(q*f.Te/masses[1])
+                           +m.mean(t,n_ion)*std::sqrt(q*f.Te/masses[2]);
+                require(bohm>0.,"Missing ion flux at MCC sheath");
+                f.barrier=f.Te*floating_ratio(f.Te,f.ne,bohm,emission);
                 nu_max=std::max(nu_max,xs.bound(f.N));
                 if(tm)for(int h=0;h<2;++h){
                     const std::string port=h?"_outer":"_inner";

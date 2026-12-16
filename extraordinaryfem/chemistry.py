@@ -89,7 +89,7 @@ def _parse(text):
         raw.setflags(write=False)
         channels.append(Channel(kind,gas,name,threshold,raw[:,0],raw[:,1],level,start,deg))
     if not channels:raise ValueError("No valid Ar, N2 or N BOLSIG blocks")
-    for gas in {c.gas for c in channels}:
+    for gas in sorted({c.gas for c in channels}):
         if sum(c.kind in ("ELASTIC","EFFECTIVE") and c.gas==gas for c in channels)!=1:
             raise ValueError(f"Provide one momentum-transfer set for {gas}")
     return tuple(channels)
@@ -287,7 +287,10 @@ class CrossSections:
         for gas,thr,mul,sig in self.processes:
             if gas in subtract:self.elastic[gas]-=sig
             else:self.mt[gas]+=sig
-        for gas in self.gases:
+        # Channel order fixes the column layout of the BLAS product below.
+        # A hash-dependent layout changes rounding and the nonlinear trajectory.
+        for gas in TARGETS:
+            if gas not in self.gases:continue
             self.elastic[gas]=np.maximum(self.elastic[gas],0.)
             self.channels[gas+"_mt"]=self.mt[gas]
             self.channels[gas+"_elastic"]=self.elastic[gas]
@@ -295,7 +298,12 @@ class CrossSections:
 
     def coefficients(self,f):
         # integral v sigma(u) sqrt(u) F(u) du ; energy loss in eV m³/s
-        table=(np.asarray(f)@(self.u*np.asarray(list(self.channels.values()))).T)*(GAMMA*self.du)
+        # Keep the energy contraction independent of the BLAS thread partition.
+        weights=self.u*np.asarray(list(self.channels.values()))
+        # Sum contiguous energy rows pairwise. Avoid a rows x channels x energy
+        # temporary, especially for extended or Coulomb grids.
+        rows=np.ascontiguousarray(f)
+        table=np.stack([np.sum(rows*w,axis=-1) for w in weights],axis=-1)*(GAMMA*self.du)
         return dict(zip(self.channels,np.moveaxis(table,-1,0)))
 
     def maxwell(self,te):

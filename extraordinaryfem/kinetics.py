@@ -37,7 +37,7 @@ def run(result,**changes):
     cdf/=cdf[:,[-1]]
     def subset(arr,names):
         return {k:v for k,v in arr.items() if k in names or k.startswith(("Er_","Ez_","Hphi_","Aphi_","Br_","Bz_"))}
-    node=subset(result.nodes,("Ar","N","N2","ne","Te","Tg","potential","nu_m","vibration_energy"))
+    node=subset(result.nodes,("Ar","N","N2","Ar_plus","N2_plus","N_plus","ne","Te","Tg","potential","nu_m","vibration_energy"))
     if p.hybrid_iterations:
         from .local_rates import weights,coordinates
         interpolation=list(weights(rates,coordinates(result.nodes)))

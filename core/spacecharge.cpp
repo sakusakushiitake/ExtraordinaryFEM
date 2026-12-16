@@ -1,4 +1,5 @@
 #include "spacecharge.hpp"
+#include "timing.hpp"
 #include "momentum.hpp"
 #include "block.hpp"
 
@@ -60,7 +61,9 @@ struct ChargeSolve::Impl {
     Vector direction(double error,double goal,Values& stats){
         auto refactor=[&]{
             stats["charge_factorizations"]+=1.;
+            Stopwatch clock;
             A.factor(mixed);
+            stats["seconds_charge_factor"]+=clock.lap();
             stats["charge_factor_bytes"]=static_cast<double>(A.bytes());
             stats["charge_factor_precision"]=mixed?32.:64.;
             prepared=true;
@@ -280,13 +283,24 @@ BulkState ChargeSolve::solve(const BulkState& u,const Continuity& c,Values&r,int
     s.start(u,c);
     auto& x=s.x;
     Vector trial(g.n);
-    Norms norm=s.assemble(x,c,true,flux_e,flux_plus);
+    auto assemble=[&](const Vector& state,bool jac){
+        Stopwatch clock;
+        auto value=s.assemble(state,c,jac,flux_e,flux_plus);
+        r["seconds_charge_assemble"]+=clock.lap();
+        return value;
+    };
+    Norms norm=assemble(x,true);
     if(!steps)return u;
     int it=0;
     double goal=std::max(1.e-10,get(params,"tolerance")*.01);
     for(;it<steps && norm.error()>goal;++it){
-        if(it)norm=s.assemble(x,c,true,flux_e,flux_plus);
+        if(it)norm=assemble(x,true);
+        // Time the complete direction once, even on a recursive precision
+        // fallback. Count triangular solves and SpMV, excluding refactors.
+        double previous=r["seconds_charge_factor"];
+        Stopwatch clock;
         Vector du=s.direction(norm.error(),goal,r);
+        r["seconds_charge_krylov"]+=clock.lap()-(r["seconds_charge_factor"]-previous);
         double rate=1.;
         // Damped Newton. Clip only in the line-search trial so the complete
         // nonlinear residual tests every positivity correction.
@@ -296,7 +310,7 @@ BulkState ChargeSolve::solve(const BulkState& u,const Continuity& c,Values&r,int
                 for(int j=1;j<5;++j)trial[i][j]=std::max(0.,trial[i][j]);
                 trial[i][electron]=std::max(1.e-20,trial[i][electron]);
             }
-            auto next=s.assemble(trial,c,false,flux_e,flux_plus);
+            auto next=assemble(trial,false);
             if(next.error()<goal || next.error()<norm.error()*(1.-.001*rate)){
                 norm=next;
                 break;

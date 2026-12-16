@@ -16,6 +16,10 @@ double maximum(const Vec&x){return *std::max_element(x.begin(),x.end());}
 double minimum(const Vec&x){return *std::min_element(x.begin(),x.end());}
 constexpr std::array<const char*,3> ions={"Ar_plus","N2_plus","N_plus"};
 double thermal(double T,double mass){return std::sqrt(kb*T/(2*pi*mass));}
+// Sum incident neutral fluxes, including excited states of each species.
+double wall_heat(double T,double ar,double n2,double n){
+    return 2*kb*(ar*thermal(T,masses[0])+n2*thermal(T,masses[1])+n*thermal(T,masses[2]));
+}
 struct Coeff {
     double ion[3]{},loss[3]{},mt[3]{},elastic[3]{};
     double vibr=0.,super=0.,rot=0.,cold=0.;
@@ -207,8 +211,15 @@ struct Anderson {
     struct Step {Vec y,f;};
     std::deque<Step> history;
     double last=1e90;
+    int calls=0,resets=0,rejected=0;
+    void reset(){
+        if(!history.empty())++resets;
+        history.clear();
+        last=1e90;
+    }
     void mix(State &u,const Vec&x,double err,int depth){
-        if(err>last*2.5 || err>2.)history.clear();
+        ++calls;
+        if(err>last*2.5 || err>2.)reset();
         last=err;
         if(!depth || err>2.)return;
         auto y=u.packed();
@@ -218,10 +229,11 @@ struct Anderson {
         for(int i=0;i<N;++i)f[i]=y[i]-x[i];
         history.push_back({y,f});
         if(!m)return;
+        auto parts=u.parts();
         Vec scale(N);
         for(int i=0;i<N;i+=n){
             double peak=*std::max_element(y.begin()+i,y.begin()+i+n);
-            for(int k=0;k<n;++k)scale[i+k]=!u.electron.empty() && i/n==9?.1:1./std::max(1e-10,y[i+k]+.05*peak);
+            for(int k=0;k<n;++k)scale[i+k]=parts[i/n]==&u.phi?.1:1./std::max(1e-10,y[i+k]+.05*peak);
         }
         std::vector<Vec> delta(m,Vec(N));
         for(int j=0;j<m;++j)
@@ -235,8 +247,20 @@ struct Anderson {
             trace+=H[j*m+j];
         }
         // Regularized small dense normal equations.
+        for(int j=0;j<m;++j)H[j*m+j]+=1.e-7*trace+1.e-26;
         for(int j=0;j<m;++j){
-            H[j*m+j]+=1.e-7*trace+1.e-26;
+            int pivot=j;
+            for(int k=j+1;k<m;++k)
+                if(std::abs(H[k*m+j])>std::abs(H[pivot*m+j]))pivot=k;
+            if(!std::isfinite(H[pivot*m+j]) || H[pivot*m+j]==0.){
+                ++rejected;
+                reset();
+                return;
+            }
+            if(pivot!=j){
+                for(int l=j;l<m;++l)std::swap(H[j*m+l],H[pivot*m+l]);
+                std::swap(b[j],b[pivot]);
+            }
             for(int k=j+1;k<m;++k){
                 double r=H[k*m+j]/H[j*m+j];
                 for(int l=j+1;l<m;++l)H[k*m+l]-=r*H[j*m+l];
@@ -248,18 +272,17 @@ struct Anderson {
             b[j]/=H[j*m+j];
         }
         if(dot(b,b)<80){
-            auto parts=u.parts();
             for(int i=0;i<N;++i){
                 double step=0;
                 for(int j=0;j<m;++j)step-=b[j]*(history[j+1].y[i]-history[j].y[i]);
-                double z=!u.electron.empty() && i/n==9?y[i]+std::clamp(step,-5.,5.):std::clamp(y[i]+step,.35*y[i],2.5*y[i]);
-                if(i/n==3)z=std::clamp(z,.06,24.);
-                if(i/n==4)z=std::clamp(z,100.,5000.);
+                double z=parts[i/n]==&u.phi?y[i]+std::clamp(step,-5.,5.):std::clamp(y[i]+step,.35*y[i],2.5*y[i]);
+                if(parts[i/n]==&u.Te)z=std::clamp(z,.06,24.);
+                if(parts[i/n]==&u.Tg)z=std::clamp(z,100.,5000.);
                 if(parts[i/n]==&u.ev)z=std::clamp(z,0.,1.85);
                 if(parts[i/n]==&u.mix)z=std::clamp(z,0.,1.);
                 (*parts[i/n])[i%n]=z;
             }
-        }
+        }else ++rejected;
         if(m>=depth)history.pop_front();
     }
 };
@@ -492,7 +515,9 @@ struct Plasma {
         }
         double bulk_drop=charge?dot(u.phi,g.wafer)/sum(g.wafer)-dot(u.phi,g.ground)/sum(g.ground):0.;
         auto wa=electrode(g.wafer,wafer_history),gr=electrode(g.ground,ground_history);
+        Stopwatch circuit;
         rf=rf_circuit(p,wa,gr,Z,rf,bulk_drop);
+        v["seconds_rf_circuit"]+=circuit.lap();
         if(profile){
             double a=wa.advance_profile(wafer_history,rf.Vw,.55);
             double b=gr.advance_profile(ground_history,rf.Vg,.55);
@@ -550,7 +575,7 @@ struct Plasma {
     double edge_loss(int i,double T)const{
         double flux=bohm[i]*std::sqrt(T/u.Te[i]);
         double rest=g.wall[i]-g.wafer[i]-g.ground[i];
-        double float_ratio=std::log(std::max(1.,ne[i]*std::sqrt(q*T/(2*pi*me))/((1.+emit)*flux)));
+        double float_ratio=floating_ratio(T,ne[i],flux,emit);
         return flux*((2*T)*g.wall[i]+rest*T*float_ratio+g.wafer[i]*rf.wall_e+g.ground[i]*rf.ground_e);
     }
     void project_current(bool final=false){
@@ -586,6 +611,8 @@ struct Plasma {
         v["electron_input"]=power;v["electron_volume_loss"]=inelastic;v["electron_wall_loss"]=wall;
         v["energy_error"]=(power-inelastic-wall)/std::max(1e-15,power);
         for(int it=0;it<14;++it){
+            ++v["energy_inner_iters"];
+            Stopwatch clock;
             for(int i=0;i<n;++i){
                 double t=T[i],dh=t*.002;
                 double kappa=q*t/(me*nu[i]);
@@ -598,7 +625,16 @@ struct Plasma {
                 if(charge)source[i]+=electric_work[i];
             }
             op.assemble(D,sink,nullptr,false,charge?&enthalpy:nullptr);
-            auto next=op.solve(source);
+            v["seconds_energy_assemble"]+=clock.lap();
+            // Keep the zero-source shortcut of Operator::solve.
+            Vec next;
+            if(std::all_of(source.begin(),source.end(),[](double a){return a==0.;}))next.resize(n);
+            else {
+                op.factor();
+                v["seconds_energy_factor"]+=clock.lap();
+                next=op.solve_factored(source);
+                v["seconds_energy_solve"]+=clock.lap();
+            }
             double err=0;
             for(int i=0;i<n;++i){
                 double t=std::clamp(next[i],std::max(.06,.6*T[i]),std::min(24.,T[i]*1.45));
@@ -878,7 +914,9 @@ struct Plasma {
         double deposited=0.,removed=0.,exhausted=0.;
         for(int i=0;i<n;++i){
             double T=u.Tg[i];
-            double h=2*kb*neutral[i]*thermal(T,masses[0]);
+            double h=wall_heat(T,Ar[i]+u.ArM[i],N2[i]+u.N2A[i],u.N[i]);
+            for(size_t j=0;j<u.aux.size();++j)
+                h+=2*kb*u.aux[j][i]*thermal(T,rx.tracers[j].mass());
             D[i]=(.0177+.008*fraction)*std::pow(T/300.,.75)/cp;
             double wat=per_area*g.exit[i];
             sink[i]=wat;
@@ -921,11 +959,18 @@ struct Plasma {
             ni=std::move(next.ions);
         }else ni=particles(T);
         timer("seconds_continuity");
-        Vec N=heavy(2),ar=heavy(0),a=heavy(1),gasT=heat();
+        Stopwatch neutral_timer;
+        Vec N=heavy(2),ar=heavy(0),a=heavy(1);
+        v["seconds_neutral_heavy"]+=neutral_timer.lap();
+        Vec gasT=heat();
+        v["seconds_neutral_heat_eq"]+=neutral_timer.lap();
         std::vector<Vec> aux;
         for(int j=0;j<(int)u.aux.size();++j)aux.emplace_back(heavy(3+j));
+        v["seconds_neutral_heavy"]+=neutral_timer.lap();
         auto mixture=gas_mix.solve(op,Ar,N2,u.Tg,flow,v);
+        v["seconds_neutral_mixture"]+=neutral_timer.lap();
         Vec vib_energy=vibration();
+        v["seconds_neutral_vibration"]+=neutral_timer.lap();
         timer("seconds_neutral_heat");
         double err=0,amount=dot(ne,g.vol),net=0.;
         for(auto &x:ni)net+=dot(x,g.vol);
@@ -1097,7 +1142,13 @@ struct Plasma {
     Output finish(int it,bool converged,bool extinct){
         v.erase("reservoir_limited");
         update();excitation(true);project_current(true);
-        heat();energy();
+        // Include the final energy solve in both parent and child timings.
+        last_tick=Steady::now();
+        heat();
+        v["seconds_neutral_heat_eq"]+=std::chrono::duration<double>(Steady::now()-last_tick).count();
+        timer("seconds_neutral_heat");
+        energy();
+        timer("seconds_electron_energy");
         rx.diagnostics(result,g);
         account();
         if(!extinct){
@@ -1212,12 +1263,12 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     for(;it<limit && !extinct;){
         ++it;
         if(get(p,"space_charge") && !a.charge && (it>32 || (it>=4 && a.v["residual"]<.06))){
-            a.start_charge();accel=Anderson();
+            a.start_charge();accel.reset();
         }
         // Use one harmonic during startup on a uniform seed. The full
         // nonlinear circuit is required before accepting convergence.
         if(!a.full_rf && (it>32 || (it>=4 && a.v["residual"]<.06))){
-            a.full_rf=true;accel=Anderson();
+            a.full_rf=true;accel.reset();
             a.v["rf_harmonic_start"]=it;
         }
         auto before=a.u.packed();
@@ -1239,7 +1290,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 ok=false;
                 if(it<limit){
                     a.refine_wave();
-                    refined=true;accel=Anderson();
+                    refined=true;accel.reset();
                 }
             }
         }
@@ -1254,6 +1305,13 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     }
     auto o=extinct?a.vacuum(it,a.unpowered()):a.finish(it,ok,false);
     o.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-t).count();
+    o.stats["anderson_calls"]=accel.calls;
+    o.stats["anderson_resets"]=accel.resets;
+    o.stats["anderson_rejected"]=accel.rejected;
+    o.stats["seconds_bias_assemble"]=a.bias?a.bias->assemble_seconds:0.;
+    o.stats["seconds_bias_factor"]=a.bias?a.bias->factor_seconds:0.;
+    o.stats["seconds_bias_solve"]=a.bias?a.bias->solve_seconds:0.;
+    o.stats["seconds_bias_lift"]=a.bias?a.bias->lift_seconds:0.;
     o.series.merge(trace);
     return o;
 }

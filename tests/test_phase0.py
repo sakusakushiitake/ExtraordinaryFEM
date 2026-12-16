@@ -1,0 +1,30 @@
+"""Native unit tests using the Windows toolchain and objects produced by Build.cmd."""
+from pathlib import Path
+import os
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def native(tmp_path_factory):
+    target = tmp_path_factory.mktemp("native") / "phase0.exe"
+    compiler = ROOT / ".tools/mingw64/bin/g++.exe"
+    objects = ROOT / "build/CMakeFiles/_core.dir/core"
+    # Three translation units are included directly for anonymous-namespace access.
+    excluded = {"bind", "reference", "flight", "plasma", "rf_fluid"}
+    linked = [p for p in sorted(objects.glob("*.cpp.obj")) if p.name.split(".")[0] not in excluded]
+    env = os.environ.copy()
+    env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
+    command = [compiler, "-std=c++20", "-fopenmp", "-static", "-Wa,-mbig-obj",
+               "-DEIGEN_DONT_PARALLELIZE", "-I.tools/eigen-3.4.0",
+               "tests/phase0.cpp", *linked, "-ldl", "-o", target]
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    return target
+
+
+@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson"])
+def test_native(native, case):
+    subprocess.run([native, case], check=True)

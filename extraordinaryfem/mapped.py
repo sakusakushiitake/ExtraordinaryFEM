@@ -11,7 +11,7 @@ def orthogonal(coords,edges):
 def coordinates(anchors,walls,refinements,h,factor,limit):
     """Equidistribute the 1-D metric, ramping from each refinement at 0.28 m/m."""
     marks=sorted(set(anchors))
-    constraints=[(p,0.,factor*h) for p in set(walls)]+list(refinements)
+    constraints=[(p,0.,factor*h) for p in sorted(set(walls))]+sorted(refinements)
     out=[marks[0]]
     for left,right in zip(marks,marks[1:]):
         if (right-left)/h>limit:raise ValueError("Mapped mesh exceeds the node budget")

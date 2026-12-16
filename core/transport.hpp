@@ -26,6 +26,10 @@ struct Operator {
     // and used as a preconditioner for the nonsymmetric wind correction.
     void assemble(const Vec& diff,const Vec& sink,const Vec *log_pressure=nullptr,
                   bool use_wind=false,const Vec*extra=nullptr);
+    size_t factorizations=0;
+    void factor(){a.factor();++factorizations;}
+    // Valid only until the next matrix change.
+    Vec solve_factored(const Vec& source)const;
     Vec solve(const Vec& source);
     Vec transport(const Vec& diff,const Vec& source,const Vec& sink,const Vec* log_pressure=nullptr,
                   bool use_wind=false,const Vec*extra=nullptr);

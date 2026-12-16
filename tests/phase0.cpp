@@ -1,0 +1,150 @@
+// Exercise internal solver state without exporting test hooks in the Python module.
+#include "../core/plasma.cpp"
+#include "../core/flight.cpp"
+#include "../core/rf_fluid.cpp"
+#include <cassert>
+#include <iostream>
+#include <iomanip>
+
+using namespace ef;
+
+void heat_test(){
+    double ar=wall_heat(300,1e21,0,0),n2=wall_heat(300,0,1e21,0),n=wall_heat(300,0,0,1e21);
+    assert(std::abs(n2/ar-std::sqrt(39.948/28.0134))<1e-12);
+    assert(std::abs(n/n2-std::sqrt(2.))<1e-12);
+    assert(std::abs(wall_heat(300,5e20,3e20,2e20)/(.5*ar+.3*n2+.2*n)-1)<1e-12);
+    std::cout<<"h_Ar="<<ar<<" h_N2="<<n2<<" h_N="<<n<<"\n";
+}
+
+void barrier_test(const Mesh& mesh){
+    Values cfg{{"electron_samples",1},{"discharge",3},{"secondary_emission",.1}};
+    Fields node,series{{"wafer_drop",{0}},{"ground_drop",{0}}};
+    for(auto name:{"potential","Ar","N2","N","Ar_plus","N2_plus","N_plus"})node[name]=Vec(3);
+    node["Te"]=Vec(3,3);node["Tg"]=Vec(3,300);node["ne"]=Vec(3,1e15);
+    kinetic::ETable xs(1,{0,1},{0,0},{0,0},{Vec(16,1e-20),Vec(16,1e-20)});
+    auto barrier=[&](double fraction){
+        node["Ar"]=Vec(3,(1-fraction)*1e21);node["Ar_plus"]=Vec(3,(1-fraction)*1e15);
+        node["N2"]=Vec(3,fraction*1e21);node["N2_plus"]=Vec(3,fraction*1e15);
+        return kinetic::Flight(mesh,cfg,node,{},series,xs,{1,4},Vec(16),{Vec(16,1),Vec(16,1)}).zones[0].barrier;
+    };
+    double ar=barrier(0),n2=barrier(1);
+    assert(std::abs(n2-3*(.5*std::log(28.0134*amu/(2*pi*me))-std::log(1.1)))<1e-12);
+    assert(std::abs(ar-n2-1.5*std::log(39.948/28.0134))<1e-12);
+    assert(std::abs(std::exp(-barrier(.5)/3)-.5*(std::exp(-ar/3)+std::exp(-n2/3)))<1e-14);
+    std::cout<<"V_Ar="<<ar<<" V_N2="<<n2<<"\n";
+}
+
+void transport_test(const Gas& g){
+    Operator op(g);
+    Vec wind(g.links.size(),.1);
+    op.assemble(Vec(3,1),Vec(3,2),nullptr,false,&wind);
+    op.factor();
+    for(Vec rhs:{Vec(3),Vec{1,2,0},Vec{3,-1,2}}){
+        Vec check=op.flux(op.solve_factored(rhs));
+        for(int i=0;i<3;++i)assert(std::abs(check[i]-rhs[i])<1e-8);
+    }
+    assert(op.factorizations==1);
+    // Keep the identity preconditioner and inject pathological flux matrices.
+    auto breakdown=[&](const Vec& rhs,const char* reason){
+        try {op.solve_factored(rhs);}
+        catch(const std::runtime_error& e){
+            assert(std::string(e.what()).find(reason)!=std::string::npos);
+            return;
+        }
+        assert(false);
+    };
+    op.assemble(Vec(3),Vec(3,1));op.factor();
+    op.drift_max=1.;
+    op.a(0,0)=0.;
+    breakdown({1,0,0},"dot(r0,v)");
+    op.a(0,0)=std::numeric_limits<double>::infinity();
+    breakdown({1,0,0},"rho");
+    // A=[[1,1],[1,0]]: the intermediate residual is orthogonal to its image.
+    op.a(0,0)=1.;op.a(0,1)=1.;op.a(1,1)=0.;
+    breakdown({1,1,0},"omega");
+    // A=[[2,0],[1,0]]: the intermediate residual is in the null space.
+    assert(g.links[0].i==0 && g.links[0].j==1);
+    op.adv[0]=-.5;
+    op.a(0,0)=2.5;op.a(0,1)=.5;op.a(1,1)=-.5;
+    breakdown({1,1,0},"dot(t,t)");
+}
+
+void mixture_test(const Gas& g){
+    Values p{{"pressure",10},{"gas_temperature",300},{"reactive_mixture",1},{"fraction_n2",.4}},stats;
+    Mixture mix(g,p);
+    mix.W=Vec(3,1);mix.reset();
+    Operator op(g);
+    for(double flux:{0.,.001}){
+        mix.tracer_flux[0]=flux;
+        auto y=mix.solve(op,Vec(3,.6),Vec(3,.4),Vec(3,300),0,stats);
+        assert(std::abs(dot(g.vol,y)/sum(g.vol)-.4)<1e-12);
+        if(flux)assert(maximum(y)>minimum(y));
+        assert(op.factorizations==(flux?2u:1u));
+    }
+}
+
+void jacobian_test(){
+    Fields t,state{{"z",{0,.1,.2,.3}},{"potential",Vec(4)}};
+    for(auto key:{"ne","ni","energy_density"})state[key]=Vec(4,1e15);
+    for(std::string key:{"mobility","diffusion","ionization","loss"}){
+        t[key+"_energy"]={0,10};t[key+"_coefficients"]={1,0,0,0};
+    }
+    rf1d::Solver s({{"dt",1e-9},{"ion_inertia",1},{"mui",1},{"di",1}},state,t);
+    for(int side:{0,1}){
+        int j=side?3:0;
+        auto eval=[&](double v){
+            s.rows[j].clear();s.now[j][4]=v;s.wall(side);
+            return s.rows[j];
+        };
+        double x=(side?1:-1)*.4*s.sound/rf1d::velocity_scale,h=1e-6;
+        auto a=eval(x),b=eval(x+h),c=eval(x-h);
+        for(int k:{1,4}){
+            double fd=(b.residual[k]-c.residual[k])/(2*h);
+            std::cout<<"side="<<side<<" row="<<k<<" AD="<<a.diag(k,4)<<" FD="<<fd<<"\n";
+            assert(std::abs(a.diag(k,4)/fd-1)<1e-8);
+        }
+    }
+}
+
+void anderson_test(){
+    Mechanism rx(1,{},{});
+    State u(1,{{"te_initial",20},{"gas_temperature",3000},{"space_charge",1},
+               {"reactive_mixture",1},{"vibration",1}},
+            {{"electron",{1}},{"phi_bulk",{-1}}},rx);
+    Anderson a;
+    // Collinear updates (1 and 2) force a pivot in the regularized system.
+    auto y=u.packed(),x=y;
+    auto parts=u.parts();
+    auto index=[&](Vec& field){
+        auto it=std::find(parts.begin(),parts.end(),&field);
+        assert(it!=parts.end());
+        return it-parts.begin();
+    };
+    for(int j:{0,1}){
+        auto old=y;
+        old[index(u.phi)]=-100;old[index(u.Te)]=100;old[index(u.Tg)]=30000;
+        old[index(u.ev)]=100;old[index(u.mix)]=100;
+        Vec f(y.size());f[index(u.phi)]=j;
+        a.history.push_back({old,f});
+    }
+    x[index(u.phi)]-=3;
+    a.mix(u,x,.1,2);
+    assert(u.phi[0]==-6 && u.Te[0]==24 && u.Tg[0]==5000);
+    assert(u.ev[0]==.0625 && u.mix[0]==0.);
+    assert(a.history.size()==2);
+}
+
+int main(int argc,char** argv){
+    assert(argc==2);
+    std::cout<<std::setprecision(15);
+    Mesh mesh({{0,0},{1,0},{0,1}},{{0,1,2}},{0},{});
+    Gas gas(mesh,{{"pressure",10},{"gas_temperature",300}});
+    std::string test=argv[1];
+    if(test=="heat")heat_test();
+    else if(test=="barrier")barrier_test(mesh);
+    else if(test=="transport")transport_test(gas);
+    else if(test=="mixture")mixture_test(gas);
+    else if(test=="jacobian")jacobian_test();
+    else if(test=="anderson")anderson_test();
+    else return 2;
+}

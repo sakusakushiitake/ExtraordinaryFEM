@@ -1,6 +1,7 @@
 #pragma once
 #include <limits>
 #include "transport.hpp"
+#include "timing.hpp"
 
 namespace ef {
 // Per-ampere RF bulk response. The harmonic conduction plus displacement
@@ -33,6 +34,7 @@ struct BiasField {
     struct Reference {CVec admittivity,potential;};
     std::vector<Reference> cache;
     int exact=0,reused=0;
+    double assemble_seconds=0.,factor_seconds=0.,solve_seconds=0.,lift_seconds=0.;
     double max_defect=0.;
     // Unit-voltage Dirichlet lift u0 of the most recent direct solve.
     // For any c, c*sigma0*grad(u0) is discretely divergence-free. Hence
@@ -84,6 +86,7 @@ struct BiasField {
     }
     void solve(const Vec& n,const Vec& nu,double omega,int index=0,double tolerance=0.){
         const auto& mesh=g.m;
+        Stopwatch clock;
         CVec node(g.n);
         for(int i=0;i<g.n;++i)
             node[i]=sq(q)/me*n[i]/C(nu[i],omega)+I*omega*eps0;
@@ -96,7 +99,10 @@ struct BiasField {
         }
         if(tolerance>0.){
             if(index>=int(cache.size()))cache.resize(index+1);
-            if(try_lift(cache[index],tolerance))return;
+            assemble_seconds+=clock.lap();
+            bool accepted=try_lift(cache[index],tolerance);
+            lift_seconds+=clock.lap();
+            if(accepted)return;
         }
         ++exact;
         for(int i=0;i<g.n;++i)voltage[i]=g.wafer[i]>0?1.:0.;
@@ -112,7 +118,11 @@ struct BiasField {
         }
         CVec rhs(g.n);
         matrix.dirichlet(fixed,voltage,rhs);
-        matrix.factor();voltage=matrix.solve(rhs);
+        assemble_seconds+=clock.lap();
+        matrix.factor();
+        factor_seconds+=clock.lap();
+        voltage=matrix.solve(rhs);
+        solve_seconds+=clock.lap();
         std::fill(power.begin(),power.end(),0.);
         C admittance{};
         C terminal{};
