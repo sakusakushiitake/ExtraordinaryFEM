@@ -251,6 +251,8 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
+    collision_profile: Literal["reference","distinct"]=Field(default="reference",exclude_if=lambda x:x=="reference")
+    neutral_transport: Literal["common","chapman_enskog"]=Field(default="common",exclude_if=lambda x:x=="common")
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
@@ -302,6 +304,7 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if (self.neutral_transport!="common" or self.collision_profile!="reference") and "SiH4" not in self.gas:raise ValueError("CE transport requires R1")
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")
         if "SiH4" in self.gas:

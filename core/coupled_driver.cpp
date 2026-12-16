@@ -1,6 +1,7 @@
 // Common charge/energy discretization for the binary verification path
 // and the open silane reactor. Binary closure follows the C3c equations.
 #include "coupled.hpp"
+#include <omp.h>
 
 namespace ef::coupled {
 namespace {
@@ -17,6 +18,8 @@ template<int Cn> struct CoupledDriver {
     using Mat=typename Blocks<Cn+2>::M;
     using State=typename Blocks<Cn+2>::Vector;
     Vec thresholds;
+    Int active_targets,collision_targets,loss_targets;
+    bool catalogue=false;
     const std::vector<std::string> names=silane?
         std::vector<std::string>{"ne","Ar_plus","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus",
             "Ar","Ar_meta","SiH4","SiH3","SiH2","SiH","H2","H","Si2H6"}:
@@ -48,6 +51,12 @@ template<int Cn> struct CoupledDriver {
     Int columns,rate_slots;
     int attachment_slot=-1;
     double seconds_interp=0.,seconds_chem=0.;
+    chem::VolumePlan events;
+    std::vector<chem::VolumeWorkspace> work;
+    std::vector<moment::Sample> samples;
+    std::vector<std::exception_ptr> failures;
+    int workers;
+    bool analytic,serial_surface;
     std::vector<std::string> channels;
     double feed,flow,pressure,Tin,emission,eta=1.;
     int dr;
@@ -65,7 +74,7 @@ template<int Cn> struct CoupledDriver {
     CoupledDriver(const Mesh& mesh,const Values& cfg,const Media& media_,const chem::Network& network,
                   const Fields& init,moment::Provider& cache)
       :m(mesh),p(cfg),media(media_),net(network),provider(cache),g(m,flow_options(p)),n(g.n),mixture(g,p),op(g),
-       em(m,false,0,p),wave(m,em,false),layout(Int(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+Cn)),solver(g,get(p,"charge_mixed")!=0),J(solver.J),charged_flux(g.links.size()),state(n),cells(n),feed(p.at("fraction_n2")),
+       em(m,false,0,p),wave(m,em,false),layout(Int(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+Cn)),solver(g,get(p,"charge_mixed")!=0),J(solver.J),charged_flux(g.links.size()),state(n),cells(n),events(net.events,Cn),failures(n),feed(p.at("fraction_n2")),
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
        dr(int(p.at("recomb_index"))),plan(get(p,"plan_solve",1.)!=0.),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
        walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
@@ -80,9 +89,34 @@ template<int Cn> struct CoupledDriver {
             rate_slots.push_back(slot);
             if(r.moment==(silane?"k/SiH4/5":"k/O2/52"))attachment_slot=slot;
         }
-        require(attachment_slot>=0,"Missing attachment channel");
+        catalogue=init.contains("active_targets");
+        if(catalogue){
+            auto ids=[&](const std::string& key){
+                Int ids;
+                for(double v:init.at(key)){
+                    require(v>=Cn && v<net.gas && v==int(v),"Invalid C2 target index");
+                    ids.push_back(int(v));
+                }
+                return ids;
+            };
+            active_targets=ids("active_targets");
+            collision_targets=ids("collision_targets");
+            require(collision_targets.size()==channels.size(),"Collision slot count mismatch");
+        }else require(attachment_slot>=0,"Missing attachment channel");
+        workers=get(p,"serial_volume")?1:std::min(6,omp_get_max_threads());
+        serial_surface=get(p,"serial_surface")!=0;
+        // The 4A2 oracle includes the secant Jacobian in its finite-tolerance
+        // trajectory. New physical closures select the analytic IFT path.
+        analytic=get(p,"analytic_sheath",0.)!=0;
+        solver.adaptive=silane && get(p,"adaptive_factor",1.);
+        for(int j=0;j<workers;++j){work.emplace_back(Cn);samples.emplace_back();}
+        for(auto& c:cells){
+            c.rates=chem::Rates(net.n,int(net.events.size()));
+            c.rates.jac=Vec(Cn*Cn);
+            c.moments.resize(9+channels.size());c.sensitivity.resize(c.moments.size());
+        }
         flow=get(p,"flow_sccm")*1.e-6/60*101325./pressure*Tin/273.15;
-        for(auto& [key,values]:init)if(key!="K0" && key!="feed" && key!="thresholds"){
+        for(auto& [key,values]:init)if(key!="K0" && key!="feed" && key!="thresholds" && key!="transport_table" && key!="collision_targets" && key!="active_targets"){
             require(values.size()==size_t(n),"Continuation node count mismatch");
             for(double value:values)require(std::isfinite(value) && value>=0.,"Invalid continuation data");
         }
@@ -112,6 +146,7 @@ template<int Cn> struct CoupledDriver {
             require(thresholds.size()==channels.size(),"Missing impact thresholds");
         }
         report=g.profile;
+        report["analytic_sheath"]=silane && analytic;
         for(auto& [k,v]:em.info())report["wave_"+k]=v;
         report["charge_factor_precision"]=mixed?32:64;
     }
@@ -137,7 +172,16 @@ template<int Cn> struct CoupledDriver {
                 // elastic family the two sufficient statistics are count
                 // and inverse-mass weighted count.
                 c.point={ar/(ar+(si+rest)),si+rest>0?si/(si+rest):0.,Tg[i]};
-                if(get(p,"promoted"))c.point.push_back(rest?inverse/rest:amu/net.mass[12]);
+                if(catalogue){
+                    // Stick coordinates give nonnegative, unit-sum vertices even
+                    // on absent-species faces. The residual group maps to H2.
+                    for(size_t l=0;l<active_targets.size();++l){
+                        double tail=0.;
+                        for(int k=6;k<net.gas;++k)if(k!=6 && k!=8 &&
+                            std::find(active_targets.begin(),active_targets.begin()+l,k)==active_targets.begin()+l)tail+=a[k];
+                        c.point.push_back(tail?a[active_targets[l]]/tail:0.);
+                    }
+                }else if(get(p,"promoted"))c.point.push_back(rest?inverse/rest:amu/net.mass[12]);
             }else{
             for(int j=0;j<4;++j)a[j+7]=trace[j][i];
             double atoms=.5*(a[3]+a[4]+a[7]+a[10]);
@@ -162,22 +206,49 @@ template<int Cn> struct CoupledDriver {
         columns.clear();
         if constexpr(silane){
             for(auto& key:{"mobility_N","diffusion_N","recoil_energy_N","mobility_ac_real_N","mobility_ac_imag_N",
-                           "loss/Ar","loss/SiH4/5","field_td","ionization_N"})columns.push_back(view->columns.at(key));
+                           "loss/Ar","loss/SiH4/5","field_td","ionization_N"})
+                columns.push_back(catalogue && !view->columns.contains(key)?view->columns.at("field_td"):view->columns.at(key));
         }else for(auto& key:{"mobility_N","diffusion_N","recoil_energy_N","mobility_ac_real_N","mobility_ac_imag_N",
                        "loss/Ar","loss/O2","loss/O","loss/O2/52"})columns.push_back(view->columns.at(key));
         for(auto& key:channels)columns.push_back(view->columns.at(key));
+        if(catalogue){
+            loss_targets.clear();
+            for(int k=Cn;k<net.gas;++k)for(bool attachment:{false,true}){
+                auto key=(attachment?"attachment/":"unassigned/")+names[k];
+                if(view->columns.contains(key)){
+                    loss_targets.push_back(attachment?-k:k);columns.push_back(view->columns.at(key));
+                }
+            }
+            for(auto& c:cells){c.moments.resize(columns.size());c.sensitivity.resize(columns.size());}
+        }
         for(auto& c:cells)c.pos=view->locate(c.point);
     }
-    void local(int i){
+    void local(int i,moment::Sample& sample){
         auto& c=cells[i];auto& x=state[i];auto& a=c.n;
-        for(int j=0;j<Cn;++j)a[j]=scale*x[j+1];
-        Stopwatch timer;
-        moment::LocalMoments v(c.pos,x[temp],columns,view->linear);
-        auto& w=v.value;auto& d=v.derivative;
+        auto& w=c.moments;auto& d=c.sensitivity;
+        sample.reset(c.pos,x[temp]);
+        for(size_t j=0;j<columns.size();++j){
+            int col=columns[j];
+            w[j]=sample.get(col,false,!view->linear[col]);
+            d[j]=sample.get(col,true,!view->linear[col]);
+        }
         c.mu=w[0]/c.N;c.dmu=d[0]/c.N;c.D=w[1]/c.N;c.dD=d[1]/c.N;
         c.sigma=q*a[0]*C(w[3],w[4])/c.N;
         if constexpr(silane){
             c.elastic=w[2]*c.N;
+            if(catalogue){
+                c.cost=c.elastic;c.dcost=d[2]*c.N;c.att=0.;
+                for(size_t k=0;k<channels.size();++k){
+                    double weight=a[collision_targets[k]]*thresholds[k];
+                    c.cost+=weight*w[9+k];c.dcost+=weight*d[9+k];
+                }
+                for(size_t k=0;k<loss_targets.size();++k){
+                    int col=int(9+channels.size()+k),target=loss_targets[k];
+                    double v=a[std::abs(target)];
+                    c.cost+=v*w[col];c.dcost+=v*d[col];
+                    if(target<0)c.att+=v*w[col];
+                }
+            }else{
             c.att=w[6]*a[8]*eta;
             c.cost=c.elastic+c.att+w[5]*a[6];
             c.dcost=d[2]*c.N+d[6]*a[8]*eta+d[5]*a[6];
@@ -187,15 +258,37 @@ template<int Cn> struct CoupledDriver {
                     c.dcost+=thresholds[k]*a[8]*d[k+9];
                 }
             }
+            }
         }else{
         c.elastic=w[2]*c.N;c.att=w[8]*a[6]*eta;
         c.cost=c.elastic+c.att;c.dcost=d[2]*c.N+d[8]*a[6]*eta;
         for(int j=5;j<8;++j){c.cost+=w[j]*a[j];c.dcost+=d[j]*a[j];}
         }
-        w[attachment_slot]*=eta;d[attachment_slot]*=eta;
+        if(!catalogue){w[attachment_slot]*=eta;d[attachment_slot]*=eta;}
+    }
+    void volume(CVec& sigma){
+        size_t width=0;
+        for(int i=0;i<n;++i){
+            auto& c=cells[i];width=std::max(width,c.pos.size());
+            for(auto& v:c.pos)if(!(state[i][temp]>=v.curve->T.front() && state[i][temp]<=v.curve->T.back()))
+                throw std::invalid_argument("needs_refinement: temperature at "+std::to_string(i));
+            for(double u:c.n)if(!(u>=0 && std::isfinite(u)))throw std::invalid_argument("Invalid concentration");
+        }
+        for(auto& s:samples)s.cells.reserve(width);
+        Stopwatch timer;
+        #pragma omp parallel for num_threads(workers) schedule(static)
+        for(int i=0;i<n;++i){
+            local(i,samples[omp_get_thread_num()]);
+            sigma[i]=cells[i].sigma;
+        }
         seconds_interp+=timer.lap();
-        chem::MomentSlots packed{rate_slots,w,d};
-        c.rates=net.evaluate(a,Tg[i],x[temp],false,nullptr,&packed);
+        #pragma omp parallel for num_threads(workers) schedule(static)
+        for(int i=0;i<n;++i)try{
+            auto& c=cells[i];
+            events.apply(net.events,c.n,Tg[i],state[i][temp],{rate_slots,c.moments,c.sensitivity},
+                         c.rates,work[omp_get_thread_num()]);
+        }catch(...){failures[i]=std::current_exception();}
+        for(auto& failure:failures)if(failure)std::rethrow_exception(failure);
         seconds_chem+=timer.lap();
     }
     Row wall(const Row& x,double tm,BoundaryKind kind,double& drop)const{
@@ -279,6 +372,77 @@ template<int Cn> struct CoupledDriver {
         double heat=.5*q*scale*dv*ion_current;
         heating[i]+=heat;heating[jj]+=heat;
     }
+    void apply_surfaces(double& ewall,double& jc,double& jd,double& ji,double& current_work,
+                        double& wa,double& wn,double& edge,double& wallneg,Vec& gross){
+        Stopwatch clock;
+        auto& batch=gas->batch;auto& points=gas->grid.boundary;
+        const double tw=get(p,"wall_temperature"),unit=q*scale;
+        const int count=int(batch.order.size());
+        #pragma omp parallel for schedule(static) num_threads(workers) if(!serial_surface)
+        for(int slot=0;slot<count;++slot)try{
+            auto& pt=points[batch.order[slot]];
+            int i=pt.nodes[0],j=pt.nodes[1];
+            double a=pt.shape[0],b=pt.shape[1],tm=a*cells[i].tm+b*cells[j].tm;
+            Row x=a*state[i]+b*state[j];
+            auto kind=pt.patch==Interface?BoundaryKind::dielectric:BoundaryKind::grounded;
+            auto& v=batch.state[slot];
+            auto& f=v.f;
+            f=charged::matched_flux(x,tm,kind,net.mass,emission,v.drop,analytic?&v.jac:nullptr);
+            if(!analytic)for(int l=0;l<=temp;++l){
+                Row y=x;double h=1.e-7*std::max(1.e-6,x[l]),unused;
+                y[l]+=h;
+                v.jac.col(l)=(charged::matched_flux<Row,Mat>(y,tm,kind,net.mass,emission,unused,nullptr)-f)/h;
+            }
+            double arrivals[15]={},densities[15],energy[15]={};
+            for(int k=0;k<15;++k)densities[k]=a*cells[i].n[k]+b*cells[j].n[k];
+            v.pos=v.energy=0.;
+            for(int k=0;k<Cn;++k){
+                arrivals[k]=scale*f[k+1];
+                energy[k]=k>0 && k<Cn-1?v.drop+(densities[k]?net.mass[k]*sq(arrivals[k]/densities[k])/(2*q):0.):2*(k?tm:x[temp]);
+                if(k>0 && k<Cn-1){v.pos+=arrivals[k];v.energy+=arrivals[k]*energy[k];}
+            }
+            v.alpha=densities[5]/densities[0];
+            v.result=chem::linear_wall(net,events.surface,densities,arrivals,energy,x[temp],a*Tg[i]+b*Tg[j],tw,
+                    batch.site_events.data()+slot*net.events.size());
+            for(int k=0;k<Cn;++k)if(std::abs(v.result.flux[k]-arrivals[k])>1.e-12*std::max(1.,arrivals[k]))
+                throw std::domain_error("Missing wall neutralization");
+        }catch(...){batch.failure[slot]=std::current_exception();}
+        for(auto& fail:batch.failure)if(fail)std::rethrow_exception(fail);
+        gas->scatter_surface();
+        for(int slot=0;slot<count;++slot){
+            auto& pt=points[batch.order[slot]];auto& v=batch.state[slot];auto& f=v.f;
+            double pos=f[2]+f[3]+f[4]+f[5];
+            double current=unit*pt.area*(pos-f[1]-f[Cn]);
+            (pt.patch==Interface?jd:jc)+=current;
+            current_work+=(pt.shape[0]*state[pt.nodes[0]][0]+pt.shape[1]*state[pt.nodes[1]][0])*current;
+            ji+=unit*pt.area*pos;wallneg+=pt.area*scale*f[Cn];
+            wa+=pt.area;wn+=pt.area*v.alpha;edge=std::max(edge,v.alpha);
+            ewall+=unit*pt.area*f[temp];
+            for(int l=0;l<Cn;++l)gross[l]+=pt.area*std::abs(f[l+1]);
+        }
+        #pragma omp parallel for schedule(static) num_threads(workers) if(!serial_surface)
+        for(int i=0;i<n;++i){
+            double area_g=0.,area_w=0.;
+            window_drops[i]=drops[i]=0.;
+            for(int a=batch.begin[i];a<batch.begin[i+1];++a){
+                int slot=batch.points[a],l=batch.ends[a];
+                auto& pt=points[batch.order[slot]];
+                bool window=pt.patch==Interface;
+                auto& v=batch.state[slot];double w=pt.area*pt.shape[l];
+                J.b[i]+=w*v.f;walls[i]+=w*v.f;
+                (window?area_w:area_g)+=w;
+                (window?window_drops:drops)[i]+=w*v.drop;
+                for(int k=0;k<2;++k){
+                    int j=pt.nodes[k],s=g.pattern.at(i,j);
+                    auto& block=i==j?J.diagonal[i]:i<j?J.above[s]:J.below[s];
+                    block+=w*pt.shape[k]*v.jac;
+                }
+            }
+            if(area_g)drops[i]/=area_g;
+            if(area_w)window_drops[i]/=area_w;
+        }
+        report["seconds_surface"]+=clock.lap();
+    }
     double assemble(double inv){
         J.clear();
         constexpr double unit=q*scale;
@@ -289,7 +453,7 @@ template<int Cn> struct CoupledDriver {
             auto& x=state[i];auto& c=cells[i];auto& r=J.b[i];auto& A=J.diagonal[i];
             double v=g.vol[i],t=x[temp];
             volume+=v*(x[1]*c.cost+(silane?0.:c.rates.rates[dr]*t/scale));
-            auto loc=layout.local(c.rates,c.n,c.n,net.n,v,inv);
+            auto loc=layout.local(c.rates,c.n,c.n,Cn,v,inv);
             r[0]=Layout::poisson(loc.charge,v);
             for(int j=0;j<Cn;++j){
                 A(0,j+1)=Layout::poisson(scale*layout.charge[j],v);
@@ -332,57 +496,7 @@ template<int Cn> struct CoupledDriver {
             r+=walls[i];ewall+=unit*walls[i][temp];
             for(int j=0;j<Cn;++j)gross[j]+=std::abs(walls[i][j+1]);
         }
-        if constexpr(silane){
-            Stopwatch clock;
-            gas->reset_wall();
-            Vec area_w(n),area_g(n);
-            std::fill(drops.begin(),drops.end(),0.);
-            std::fill(window_drops.begin(),window_drops.end(),0.);
-            for(auto& pt:gas->grid.boundary){
-                // Ideal particle screens at gas ports (zero charged flux).
-                if(pt.patch==Inlet || pt.patch==Exhaust)continue;
-                int i=pt.nodes[0],j=pt.nodes[1];
-                double a=pt.shape[0],b=pt.shape[1],tm=a*cells[i].tm+b*cells[j].tm;
-                Row x=a*state[i]+b*state[j];
-                bool window=pt.patch==Interface;
-                auto kind=window?BoundaryKind::dielectric:BoundaryKind::grounded;
-                double drop;
-                Row f=wall(x,tm,kind,drop);
-                Vec flux(Cn),densities(net.gas);
-                for(int l=0;l<Cn;++l)flux[l]=scale*f[l+1];
-                for(int l=0;l<net.gas;++l)densities[l]=a*cells[i].n[l]+b*cells[j].n[l];
-                gas->surface_point(pt,densities,flux,x[temp],a*Tg[i]+b*Tg[j],x[0],drop,report);
-                double pos=f[2]+f[3]+f[4]+f[5];
-                double current=unit*pt.area*(pos-f[1]-f[Cn]);
-                (window?jd:jc)+=current;
-                current_work+=x[0]*current;
-                ji+=unit*pt.area*pos;wallneg+=pt.area*flux[Cn-1];
-                wa+=pt.area;wn+=pt.area*x[Cn]/x[1];edge=std::max(edge,x[Cn]/x[1]);
-                ewall+=unit*pt.area*f[temp];
-                Mat jac;
-                for(int l=0;l<=temp;++l){
-                    Row y=x;double h=1.e-7*std::max(1.e-6,x[l]),unused;
-                    y[l]+=h;jac.col(l)=(wall(y,tm,kind,unused)-f)/h;
-                }
-                for(int l=0;l<2;++l){
-                    int u=pt.nodes[l];double w=pt.area*pt.shape[l];
-                    J.b[u]+=w*f;walls[u]+=w*f;
-                    (window?area_w:area_g)[u]+=w;
-                    (window?window_drops:drops)[u]+=w*drop;
-                    for(int k=0;k<2;++k){
-                        int v=pt.nodes[k],s=g.pattern.at(u,v);
-                        auto& block=u==v?J.diagonal[u]:u<v?J.above[s]:J.below[s];
-                        block+=w*pt.shape[k]*jac;
-                    }
-                }
-                for(int l=0;l<Cn;++l)gross[l]+=pt.area*std::abs(f[l+1]);
-            }
-            for(int i=0;i<n;++i){
-                if(area_g[i])drops[i]/=area_g[i];
-                if(area_w[i])window_drops[i]/=area_w[i];
-            }
-            report["seconds_surface"]+=clock.lap();
-        }
+        if constexpr(silane)apply_surfaces(ewall,jc,jd,ji,current_work,wa,wn,edge,wallneg,gross);
         double we=0.,wi=0.;
         for(size_t k=0;k<g.links.size();++k)face(k,we,wi);
         double e=0.,charge=0.,poisson=0.,inventory=0.;
@@ -627,12 +741,13 @@ template<int Cn> struct CoupledDriver {
         std::vector<bool> front(n);
         int limit=int(p.at("max_iterations"));
         double err=1.;
+        Stopwatch loop;
         for(int it=1;it<=limit;++it){
             Stopwatch timer;
             freeze();
             report["seconds_prepare"]+=timer.lap();
             CVec sigma(n);
-            for(int i=0;i<n;++i){local(i);sigma[i]=cells[i].sigma;}
+            volume(sigma);
             report["seconds_lookup"]+=timer.lap();
             field=wave.te(p,media,sigma,true);
             Q=m.localize(field.nodes.at("q_mw"));
@@ -731,11 +846,21 @@ template<int Cn> struct CoupledDriver {
             if(!silane && eta<1. && it>=8)eta=std::min(1.,eta+.09*step);
             inv=inv<10 || err<1.e-3?0.:inv/(1.+.6*step);
         }
+        double accounted=0.;
+        for(auto name:{"prepare","moment_interp","chem_eval","maxwell","surface","stokes","neutrals",
+                       "charge_factor","charge_solve","j_apply","h_factor","h_solve","gcr_ortho","coupled_fallback","callback"}){
+            auto t=report[std::string("seconds_")+name];
+            report[std::string("seconds_excl_")+name]=t;
+            accounted+=t;
+        }
+        report["seconds_excl_assembly"]=report["seconds_assembly"]-report["seconds_surface"];
+        report["seconds_excl_other"]=loop.lap()-accounted-report["seconds_excl_assembly"];
     }
     Output finish(){
         Output o=std::move(field);
         g.diagnose(o);
         auto& s=o.stats;
+        report["volume_workers"]=workers;
         for(auto& [key,v]:report){
             if(key.starts_with("N_"))s["O_"+key.substr(2)]=v;
             else s[key]=v;
@@ -746,7 +871,14 @@ template<int Cn> struct CoupledDriver {
             o.nodes[names[j]]=m.extend(u);
             s[names[j]+"_avg"]=dot(g.vol,u)/std::accumulate(g.vol.begin(),g.vol.end(),0.);
         }
-        if constexpr(silane)gas->finish(o);
+        if constexpr(silane){
+            gas->finish(o);
+            for(auto& row:events.bulk){
+                double rate=0.;
+                for(int i=0;i<n;++i)rate+=cells[i].rates.rates[row.id]*g.vol[i];
+                s["events_s_"+std::to_string(row.id)]=rate;
+            }
+        }
         else{
             // Diagnostic snapshot for pointwise validation against the
             // pre-existing map-based kinetics and C3b signed face kernel.

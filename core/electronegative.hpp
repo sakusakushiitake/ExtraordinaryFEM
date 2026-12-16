@@ -50,11 +50,11 @@ struct Boundary {
             require(potential>=0,"inverse sheath unsupported");
             return potential;
         }
-        require(ion>0 && ne>0 && negative>=0 && Te>=Tminus && Tminus>0 &&
-                emission>=0 && reflection>=0 && reflection<=1 && mass>0,"Invalid floating wall");
+        if(!(ion>0 && ne>0 && negative>=0 && Te>=Tminus && Tminus>0 &&
+                emission>=0 && reflection>=0 && reflection<=1 && mass>0))throw std::invalid_argument("Invalid floating wall");
         double e=ne*std::sqrt(q*Te/(2*pi*me));
         double b=(1-reflection)*negative*std::sqrt(q*Tminus/(2*pi*mass));
-        require(current(ion,e,b)<=0.,"inverse sheath unsupported");
+        if(!(current(ion,e,b)<=0.))throw std::invalid_argument("inverse sheath unsupported");
         double lo=0.,hi=Te;
         while(current(ion,e*std::exp(-hi/Te),b*std::exp(-hi/Tminus))<0.)hi*=2;
         for(int i=0;i<72;++i){
@@ -65,6 +65,49 @@ struct Boundary {
         return std::midpoint(lo,hi);
     }
 };
+
+// Single negative ion, singly charged positives; R1 Bohm velocities and
+// differential of the floating-current constraint (columns phi,e,i...,m,T).
+template<class V,class M>
+V matched_flux(const V& x,double tm,BoundaryKind kind,const Vec& mass,double emission,
+               double& drop,M* derivative){
+    constexpr int neg=6,T=7;
+    double t=x[T],a=x[1]/t+x[neg]/tm,P=0.,sum=0.,pos=0.;
+    V f=V::Zero();
+    if(!(x[1]>0 && t>0 && tm>0 && x[neg]>=0))throw std::domain_error("Invalid wall population");
+    for(int j=2;j<neg;++j){
+        f[j]=std::sqrt(q*t/mass[j-1]);P+=x[j];
+        sum+=x[j]/(mass[j-1]*sq(f[j]));
+    }
+    double factor=std::sqrt(q*sum/a);
+    V u=f;
+    for(int j=2;j<neg;++j){u[j]*=factor;f[j]=u[j]*x[j];pos+=f[j];}
+    bool floating=kind==BoundaryKind::dielectric;
+    Boundary b{BoundaryKind::floating_conductor,0.,0.,emission};
+    drop=floating?b.drop(pos,x[1],x[neg],t,tm,mass[5]):x[0];
+    if(drop<0 || !(P>0.))throw std::domain_error("Inverse sheath unsupported");
+    double en=std::sqrt(q*tm/(2*pi*mass[5])),ee=std::sqrt(q*t/(2*pi*me));
+    f[neg]=x[neg]*en*std::exp(-drop/tm);
+    double incident=x[1]*ee*std::exp(-drop/t);
+    f[1]=incident-emission*pos;
+    f[T]=f[1]*(2*t+drop)+2*t*emission*pos;
+    if(derivative){
+        auto& J=*derivative;J.setZero();
+        for(int k=0;k<=T;++k){
+            double dt=k==T;
+            double da=(k==1)/t+(k==neg)/tm-x[1]*dt/sq(t);
+            double dlog=.5*((k>=2 && k<neg)/P-da/a),dp=0.;
+            for(int j=2;j<neg;++j){J(j,k)=f[j]*dlog+(k==j?u[j]:0.);dp+=J(j,k);}
+            double de=(k==1?incident/x[1]:0.)+dt*incident*(.5/t+drop/sq(t));
+            double dn=k==neg?en*std::exp(-drop/tm):0.;
+            double dd=floating?(de+dn-(1.+emission)*dp)/(incident/t+f[neg]/tm):double(k==0);
+            J(neg,k)=dn-f[neg]*dd/tm;
+            J(1,k)=de-incident*dd/t-emission*dp;
+            J(T,k)=J(1,k)*(2*t+drop)+f[1]*(2*dt+dd)+2*emission*(t*dp+dt*pos);
+        }
+    }
+    return f;
+}
 Fields sheath_reference(const Values&);
 Fields matched(const chem::Network&,const moment::FrozenRateView&,const Values&,const Fields&);
 } // namespace ef::charged

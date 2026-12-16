@@ -105,7 +105,7 @@ VARIABLE_GROUPS = {
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
-        conductivity_model coulomb eedf gas_heat sr_dissociation
+        collision_profile neutral_transport conductivity_model coulomb eedf gas_heat sr_dissociation
     """,
     "calibration": """
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission

@@ -92,6 +92,75 @@ struct MomentSlots {
     const Vec& values;
     const Vec& derivatives;
 };
+// Packed mass-action plan: event order is the canonical compilation order.
+// Rows not read by the charge solver need no dense derivative storage.
+struct VolumeWorkspace {
+    Vec derivative;
+    explicit VolumeWorkspace(int n):derivative(n){}
+};
+struct VolumePlan {
+    struct Row {int id;Int columns;};
+    std::vector<Row> bulk;
+    Int surface;
+    int stride=0;
+    VolumePlan(const std::vector<Event>& events,int active):stride(active){
+        for(int j=0;j<int(events.size());++j){
+            auto& e=events[j];
+            if(e.wall){surface.push_back(j);continue;}
+            auto& row=bulk.emplace_back(Row{j,{}});
+            for(auto [k,a]:e.orders)if(k<stride)row.columns.push_back(k);
+            for(auto [k,a]:e.third)if(k<stride)row.columns.push_back(k);
+            std::sort(row.columns.begin(),row.columns.end());
+            row.columns.erase(std::unique(row.columns.begin(),row.columns.end()),row.columns.end());
+        }
+    }
+    void apply(const std::vector<Event>& events,const Vec& c,double Tg,double Te,const MomentSlots& packed,
+               Rates& v,VolumeWorkspace& workspace)const{
+        for(auto* a:{&v.source,&v.production,&v.loss,&v.dTe,&v.jac})std::fill(a->begin(),a->end(),0.);
+        auto& derivative=workspace.derivative;
+        std::fill(v.energy.begin(),v.energy.end(),0.);
+        for(auto& row:bulk){
+            auto& e=events[row.id];
+            const auto& p=e.params;
+            double T=e.electron?Te:Tg;
+            double k=p[0]*(p[1]?std::pow(T/p[2],p[1]):1.)*(p[3]?std::exp(-p[3]/(e.electron?T:kb*T/q)):1.);
+            double dk=e.electron?k*(p[1]/Te+p[3]/sq(Te)):0.;
+            int slot=packed.slots[row.id];
+            if(slot>=0){
+                double value=packed.values[slot];
+                dk=dk*value+k*packed.derivatives[slot];k*=value;
+            }
+            double M=e.third.empty()?1.:0.,base=k;
+            for(auto [i,w]:e.third)M+=w*c[i];
+            for(auto [i,a]:e.orders){
+                double value=a==1?c[i]:std::pow(c[i],a);
+                base*=value;dk*=value;
+            }
+            double rate=base*M;
+            if(!(rate>=0 && std::isfinite(rate)))throw std::domain_error("Invalid volume rate");
+            v.rates[row.id]=rate;
+            for(int k=0;k<4;++k)v.energy[k]+=p[4+k]*rate;
+            for(int i:row.columns)derivative[i]=0.;
+            for(auto [i,w]:e.third)if(i<stride)derivative[i]+=base*w;
+            for(auto [i,a]:e.orders)if(i<stride){
+                if(!c[i] && a<1.)throw std::domain_error("Singular volume derivative");
+                double d=k*M*a;
+                for(auto [l,b]:e.orders){
+                    double power=b-(i==l);
+                    if(power)d*=power==1?c[l]:std::pow(c[l],power);
+                }
+                derivative[i]+=d;
+            }
+            for(auto [i,d]:e.delta){
+                v.source[i]+=d*rate;v.dTe[i]+=d*dk*M;
+                if(d>0)v.production[i]+=d*rate;else v.loss[i]-=d*rate;
+                if(i<stride)for(int l:row.columns)v.jac[i*stride+l]+=d*derivative[l];
+            }
+        }
+        for(auto* a:{&v.source,&v.dTe,&v.jac})for(double x:*a)if(!std::isfinite(x))
+            throw std::domain_error("Nonfinite volume chemistry");
+    }
+};
 struct Network {
     int gas,surf,n,nel;
     std::vector<Int> invariants;
@@ -360,6 +429,69 @@ struct Network {
                 {"mass",{mass_net,ads,deposition}},{"solver",{double(linear_pair),double(it),error}}};
     }
 };
+struct SiteResponse {
+    std::array<double,18> flux{},arrival{},taken{};
+    double coverage=0.,error=0.,electrode=0.,mass=0.,solid=0.,heat=0.;
+};
+// Exact two-state elimination at frozen incident rates. Supported events
+// are linear in vacancy or occupancy, including catalytic triggers.
+inline SiteResponse linear_wall(const Network& net,const Int& events,const double* c,const double* incoming,
+        const double* energy,double te,double tg,double tw,double* integrated=nullptr){
+    SiteResponse out;
+    if(!net.linear_pair || net.n!=18 || net.vacancies[0]!=15 || net.capacity[0]!=net.capacity[1])
+        throw std::invalid_argument("Expected R1 two-state surface");
+    double coef[2]={},exclusive[15]={},turnover=0.;
+    for(int pass=0;pass<2;++pass){
+        for(int id:events){
+            auto& e=net.events[id];auto& p=e.params;
+            double t=e.wall_temperature?tw:e.electron?te:tg;
+            double k=p[0]*std::pow(t/p[2],p[1])*std::exp(-p[3]*(e.electron?1.:q/kb)/t);
+            int site=-1;
+            for(auto [j,o]:e.orders)if(j!=e.incident){
+                if(j>=net.gas)site=j-net.gas;
+                else k*=o==1.?c[j]:std::pow(c[j],o);
+            }
+            if(!e.third.empty() || !e.moment.empty())throw std::invalid_argument("Unsupported R1 surface order");
+            if(pass && site>=0)k*=site?out.coverage:1.-out.coverage;
+            if(e.incident>=0){
+                int j=e.incident;
+                double arrival=e.external?incoming[j]:c[j]*std::sqrt(kb*tg/(2*pi*net.mass[j]));
+                if(e.energy_reference>0.)k*=energy[j]/e.energy_reference;
+                int consumed=0;
+                for(auto [s,d]:e.delta)if(s==j)consumed=-d;
+                if(pass && e.kind!=WallEvent::impact_assisted)exclusive[j]+=k*std::max(1,consumed);
+                k*=arrival;
+                out.arrival[j]=arrival;
+                if(pass)out.taken[j]+=consumed*k;
+            }
+            for(auto [j,d]:e.delta){
+                if(pass){out.flux[j]-=d*k;if(j==16)turnover+=std::abs(d)*k;}
+                else if(j==16){
+                    if(site<0)throw std::invalid_argument("Missing site order");
+                    coef[site]+=d*k;
+                }
+            }
+            if(pass){
+                out.electrode+=e.electrode*k;out.heat+=p[5]*k;
+                if(integrated)integrated[id]=k;
+            }
+        }
+        if(!pass){
+            double scale=std::max(coef[0],-coef[1]);
+            if(!(scale>0 && coef[0]>=0 && coef[1]<=0))throw std::domain_error("surface_nonunique");
+            double a=coef[0]/scale;
+            out.coverage=a/(-coef[1]/scale+a);
+        }
+    }
+    for(int j=0;j<net.gas;++j){
+        if(exclusive[j]>1.+1.e-12)throw std::domain_error("Wall probability exceeds unity");
+        out.mass+=net.mass[j]*out.flux[j];
+    }
+    out.error=std::max(std::abs((-1.+(1.-out.coverage))+out.coverage),
+                       std::abs(out.flux[16])/std::max(1.e-100,turnover));
+    out.solid=-out.flux[17];
+    return out;
+}
 // Oriented face flow, kg/s. "diff" is the corrected diffusive part.
 // Geometry enters only via the area/distance factor.
 Vec face_flux(const Vec&,const Vec&,const Vec&,const Vec&,double,double,double,Vec&);

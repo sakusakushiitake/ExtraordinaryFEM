@@ -75,11 +75,15 @@ struct Segment {
 struct Sample {
     std::vector<Segment> cells;
     double temperature;
-    Sample(const Position& position,double T):temperature(T){
+    Sample()=default;
+    Sample(const Position& position,double T){reset(position,T);}
+    void reset(const Position& position,double T){
+        temperature=T;
         double z=std::log(T);
+        cells.clear();
         cells.reserve(position.size());
         for(auto [p,w]:position){
-            require(T>=p->T.front() && T<=p->T.back(),"needs_refinement: temperature");
+            if(!(T>=p->T.front() && T<=p->T.back()))throw std::invalid_argument("needs_refinement: temperature");
             size_t j=std::lower_bound(p->T.begin()+1,p->T.end(),T)-p->T.begin();
             double d=p->logT[j]-p->logT[j-1];
             cells.push_back({p,(j-1)*p->width,w,(z-p->logT[j-1])/d,1./(T*d)});

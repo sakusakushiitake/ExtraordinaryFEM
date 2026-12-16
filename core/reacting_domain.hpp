@@ -54,13 +54,17 @@ struct Flux {
 };
 // Positive charge_mass is a relative mass flow along the oriented face.
 // Inputs include just the mobile neutrals. Correction acts on neutrals only.
-inline Flux corrected_flux(const Vec& Y,const Vec& raw,double mdot,double charge_mass){
+inline double project_mass(const Vec& Y,const Vec& raw,double mdot,double charge_mass,Vec& diff,Vec& total){
     double sum=std::accumulate(raw.begin(),raw.end(),charge_mass);
-    Flux f{Vec(Y.size()),Vec(Y.size()),sum};
-    for(size_t k=0;k<Y.size();++k)f.diff[k]=raw[k]-Y[k]*sum;
+    for(size_t k=0;k<Y.size();++k)diff[k]=raw[k]-Y[k]*sum;
     int c=int(std::max_element(Y.begin(),Y.end())-Y.begin());
-    f.diff[c]-=std::accumulate(f.diff.begin(),f.diff.end(),charge_mass);
-    for(size_t k=0;k<Y.size();++k)f.total[k]=mdot*Y[k]+f.diff[k];
+    diff[c]-=std::accumulate(diff.begin(),diff.end(),charge_mass);
+    for(size_t k=0;k<Y.size();++k)total[k]=mdot*Y[k]+diff[k];
+    return sum;
+}
+inline Flux corrected_flux(const Vec& Y,const Vec& raw,double mdot,double charge_mass){
+    Flux f{Vec(Y.size()),Vec(Y.size()),0.};
+    f.correction=project_mass(Y,raw,mdot,charge_mass,f.diff,f.total);
     return f;
 }
 

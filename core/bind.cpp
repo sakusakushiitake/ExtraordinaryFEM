@@ -5,6 +5,7 @@
 #include "fields.hpp"
 #include "reaction_network.hpp"
 #include "reacting_domain.hpp"
+#include "transport_properties.hpp"
 #include "window.hpp"
 #include "submesh.hpp"
 #include "coulomb.hpp"
@@ -53,6 +54,25 @@ Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table)
 }
 PYBIND11_MODULE(_core, m){
     using ef::chem::Network;
+    m.def("mixture_properties",[](const Vec& table,double T,double p,const Vec& x){
+        properties::Mixture mix(table);
+        require(T>0 && p>0 && mix.species.size()==x.size() &&
+                std::abs(std::accumulate(x.begin(),x.end(),0.)-1)<1.e-12,"Invalid property mixture");
+        chem::nonnegative(x,int(x.size()));
+        Vec d(x.size()),cp(x.size()),h(x.size()),binary;
+        double mu,lambda;
+        mix.evaluate(T,p,x,d,cp,h,mu,lambda);
+        for(auto& a:mix.species)for(auto& b:mix.species)binary.push_back(properties::binary(a,b,T,p));
+        return Fields{{"D",d},{"binary",binary},{"cp",cp},{"h",h},{"mixture",{mu,lambda}}};
+    });
+    m.def("species_face",[](const Vec& l,const Vec& r,const Vec& a,double flow,double charge,double logM,
+                            const Vec& dl,const Vec& dr,const Vec& da,double dlog,double dflow){
+        require(!l.empty() && l.size()==r.size() && l.size()==a.size() && dl.size()==l.size() &&
+                dr.size()==l.size() && da.size()==l.size() && *std::min_element(a.begin(),a.end())>0,"Invalid face");
+        properties::Face f(int(l.size()));
+        f.apply(l,r,a,flow,charge,logM);
+        return Fields{{"flux",f.total},{"jvp",f.jvp(l,r,a,dl,dr,da,logM,dlog,dflow)}};
+    });
     m.def("charged_face",[](int z,double a,double b,double g,double dv,double u,double v,double mu){
         require(z!=0 && u>0 && v>0 && mu>0 && g>0,"Invalid SG data");
         auto f=charged::Layout({-1,z}).face(1,a,b,g,dv,u,v,mu);

@@ -262,6 +262,9 @@ def update_metadata(path, updates, study=None):
     return summary
 
 def units(name):
+    if name=="mixture_conductivity":return "W/(m K)"
+    if name=="mixture_viscosity":return "Pa s"
+    if name.startswith("D") and name[1:].isdigit():return "m²/s"
     if name.startswith("resonance_"):
         key=name[10:]
         if key in ("r1","z1","r2","z2","r","z","density_scale","collision_width","width","h","min_width"):return "m"

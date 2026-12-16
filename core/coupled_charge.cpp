@@ -17,6 +17,19 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         }
         auto& a=*A;
 
+        // Estimate rebuild cost in triangular-solve equivalents. Never use
+        // noisy wall-clock measurements to select a nonlinear trajectory.
+        double amortize=std::clamp(K*g.pattern.updates/(4.*g.pattern.start.back()),4.,24.);
+        double chi=0.;
+        if(reference.empty())reference.resize(n);
+        if(age)for(int i=0;i<n;++i){
+            auto block=J.diagonal[i].template topLeftCorner<K,K>();
+            chi=std::max(chi,(block-reference[i]).norm()/std::max(1.e-80,reference[i].norm()));
+        }
+        report["charge_chi_max"]=std::max(chi,report["charge_chi_max"]);
+        report["factor_cost_steps"]=amortize;
+        // Amortize the estimated excess over four upcoming corrections.
+        if(adaptive && age && chi>.5 && contraction>.3 && 4*(iterations-5)>amortize)age=0;
         H.clear();
         for(int i=0;i<n;++i){
             a.diagonal[i]=J.diagonal[i].template topLeftCorner<K,K>();
@@ -47,6 +60,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         for(int attempt=0;attempt<2;++attempt){
             if(!age || attempt){
                 phase.lap();a.factor(mixed);tf+=phase.lap();age=1;
+                reference=a.diagonal;
                 report["charge_factorizations"]++;
                 report["charge_double_fallbacks"]+=a.precision_fallback;
                 report["charge_factor_bytes"]=double(a.bytes());
@@ -87,6 +101,8 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                         report["linear_defect"]=defect;
                         if(age>1)report["factor_reuses"]++;
                         report["max_factor_age"]=std::max(report["max_factor_age"],double(age));
+                        iterations=step+1;
+                        contraction=std::pow(defect,1./iterations);
                         age=step>=14?0:age+1;
                         account();return dx;
                     }

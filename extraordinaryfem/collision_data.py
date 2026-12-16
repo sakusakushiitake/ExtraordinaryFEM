@@ -492,7 +492,7 @@ class CollisionDataset(Strict):
                         raise ValueError("Nonconservative electron collision branch")
         return self
 
-    def verify(self,raw):
+    def verify(self,raw,*,with_levels=False):
         import json
         if hashlib.sha256(raw).hexdigest()!=self.sha256:raise ValueError("SHA-256 mismatch")
         targets=sorted({c.target for c in self.channels})
@@ -508,22 +508,22 @@ class CollisionDataset(Strict):
                 raise ValueError("Incomplete branching support")
             sigma=b.sigma*(1.e-4 if c.units=="eV,cm2" else 1.)
             sigma.setflags(write=False)
-            checked.append((c.id,b.energy,sigma))
+            checked.append((c.id,b.energy,sigma,b.levels) if with_levels else (c.id,b.energy,sigma))
         digest=hashlib.sha256(json.dumps(self.model_dump(mode="json"),sort_keys=True,
                                          separators=(",",":"),allow_nan=False).encode())
-        for _,x,y in checked:
+        for _,x,y,*_ in checked:
             digest.update(x.astype("<f8").tobytes())
             digest.update(y.astype("<f8").tobytes())
         return digest.hexdigest(),tuple(checked)
 
-    def register_local(self,path,network):
+    def register_local(self,path,network,*,with_levels=False):
         if self.origin!="user_local":raise ValueError("Only user_local accepts an external file")
         p=Path(path).resolve(strict=True)
         if p.is_relative_to(Path(__file__).resolve().parents[1]) or not p.is_file():
             raise ValueError("Use a regular file outside the repository")
         with p.open("rb") as f:raw=f.read(32*1024*1024+1)
         if len(raw)>32*1024*1024:raise ValueError("Collision file exceeds registration limit")
-        return self.compile(network).verify(raw)
+        return self.compile(network).verify(raw,with_levels=with_levels)
 
 
 def synthetic_ci():
@@ -546,3 +546,52 @@ def synthetic_ci():
     return CollisionDataset(dataset_id="synthetic_ci",version="1",source="analytic fixture",
         license="project test fixture",origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),
         channels=channels),raw
+
+class CollisionCatalogue:
+    """Ordered, conservative channel mapping on a fixed EEDF quadrature.
+
+    A branch is split *before* integration. Each branch retains the parent
+    threshold and the same energy redistribution law as its siblings.
+    """
+    def __init__(self,manifest,rows,network,*,bins=480,max_ev=120.):
+        manifest.compile(network)
+        self.energy=(np.arange(bins)+.5)*(max_ev/bins)
+        self.blocks=[]
+        self.products={}
+        self.parents={}
+        manifest_by_id={c.id:c for c in manifest.channels}
+        for name,u,y,*level in rows:
+            c=manifest_by_id[name]
+            if c.target not in network.gas or network.z[network.gas.index(c.target)]:
+                raise ValueError("Unsupported electron target")
+            if c.kind=="IONIZATION" and c.energy_partition!="equal":
+                raise ValueError("Unsupported ionization partition")
+            if c.kind=="ATTACHMENT" and c.energy_partition!="kinetic":
+                raise ValueError("Attachment removes the kinetic energy")
+            if c.kind in ("ELASTIC","EFFECTIVE") and c.branches:raise ValueError("Elastic products")
+            if c.kind=="ROTATION" and not (level and level[0]):raise ValueError("Missing rotation levels")
+            sigmas=self.split(c,u,y,self.energy)
+            for j,sigma in enumerate(sigmas):
+                key=f"{c.target}/{c.block}"+(f"/b{j}" if len(sigmas)>1 else "")
+                if key in self.parents:raise ValueError("Duplicate collision key")
+                self.parents[key]=c.id
+                if c.branches:self.products[key]=c.branches[j].products
+                idx=key.split("/",1)[1]
+                # Block.index is also used for stable target-local keys.
+                block=Block(c.target,c.block if len(sigmas)==1 else idx,c.kind,c.kind.lower(),c.id,
+                            c.threshold_ev,u if len(sigmas)==1 else self.energy,
+                            y if len(sigmas)==1 else sigma,{"IONIZATION":2,"ATTACHMENT":0}.get(c.kind,1),
+                            (),level[0] if level else ())
+                self.blocks.append(block)
+        for name in dict.fromkeys(b.target for b in self.blocks):
+            if sum(b.kind in ("ELASTIC","EFFECTIVE") and b.target==name for b in self.blocks)!=1:
+                raise ValueError(f"Missing or repeated momentum curve: {name}")
+
+    @staticmethod
+    def split(channel,u,sigma,energy):
+        total=np.interp(energy,u,sigma,left=0.,right=0.)
+        total[energy<channel.threshold_ev]=0.
+        if not channel.branches:return (total,)
+        rows=tuple(total*np.interp(energy,channel.energy_ev,b.probability) for b in channel.branches)
+        if not np.allclose(sum(rows),total,rtol=2.e-12,atol=0.):raise ValueError("Incomplete branch sum")
+        return rows

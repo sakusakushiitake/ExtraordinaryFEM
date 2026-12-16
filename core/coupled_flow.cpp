@@ -25,6 +25,39 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
   flux(net.gas,Vec(g.n)),absorption(net.gas,Vec(g.n)),momentum(stokes_pattern(g)),S(momentum),n(g.n){
     require(grid.interior.size()==g.links.size() && sum(g.exit)>0 && sum(g.inlet)>0,"Invalid gas mesh or ports");
     require(feed.size()==size_t(net.gas) && layout.charged.size()==6,"Invalid R1 feed");
+    if(init.contains("transport_table")){
+        properties=std::make_unique<ef::properties::Mixture>(init.at("transport_table"));
+        require(properties->species.size()==layout.neutral.size(),"Missing neutral property records");
+        for(auto* a:{&rhoD,&specific,&h_field})a->assign(net.gas,Vec(n));
+        for(auto* v:{&mu_field,&conductivity,&mean_mass,&wall_reaction})v->resize(n);
+        h_in.resize(net.gas);
+        for(size_t k=0;k<layout.neutral.size();++k){
+            auto& a=properties->species[k];
+            h_in[layout.neutral[k]]=a.heat(p.at("gas_temperature")).second*1.e3/a.M;
+        }
+    }
+    batch.begin.assign(n+1,0);
+    for(int j=0;j<int(grid.boundary.size());++j){
+        auto& pt=grid.boundary[j];
+        if(pt.patch==Inlet || pt.patch==Exhaust)continue;
+        batch.order.push_back(j);
+        for(int i:pt.nodes)++batch.begin[i+1];
+    }
+    std::partial_sum(batch.begin.begin(),batch.begin.end(),batch.begin.begin());
+    batch.points.resize(batch.begin.back());batch.ends.resize(batch.begin.back());
+    auto head=batch.begin;
+    for(int s=0;s<int(batch.order.size());++s)for(int k=0;k<2;++k){
+        int a=head[grid.boundary[batch.order[s]].nodes[k]]++;
+        batch.points[a]=s;batch.ends[a]=k;
+    }
+    batch.site_events.resize(batch.order.size()*net.events.size());
+    batch.state.resize(batch.order.size());batch.failure.resize(batch.order.size());
+    for(auto name:{"r","z","area","patch","material","edge","theta_vacant","theta_H_ads","site_residual","drop",
+                   "ion_flux","ion_energy_eV","Tw","alpha_s","Si_atoms_m2_s","deposition_rate","electrode",
+                   "mass_flux","stefan_velocity","SiH3_flux","SiH2_flux","H_flux","SiH3_minus_flux"})
+        surface[name].reserve(batch.order.size());
+    int workers=get(p,"serial_neutral")?1:std::min(3,omp_get_max_threads());
+    for(int j=0;j<workers;++j)operators.push_back(std::make_unique<Operator>(g));
     flow=p.at("inlet_kg_s");
     for(int i=0;i<n;++i){
         inlet[i]=flow*g.inlet[i]/sum(g.inlet);
@@ -35,6 +68,7 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
 }
 
 void ReactingGas::freeze(std::vector<Cell>& cells){
+    Vec X(layout.neutral.size()),D(X),cp(X),h(X);
     for(int i=0;i<n;++i){
         auto& c=cells[i];
         double volume=0.;
@@ -43,6 +77,18 @@ void ReactingGas::freeze(std::vector<Cell>& cells){
         total_rho[i]=rho[i];
         for(int k:layout.neutral)c.n[k]=Y[k][i]*rho[i]/net.mass[k];
         for(int k:layout.charged)total_rho[i]+=net.mass[k]*c.n[k];
+        if(properties){
+            mean_mass[i]=1./volume;
+            for(size_t l=0;l<X.size();++l){
+                int k=layout.neutral[l];
+                X[l]=Y[k][i]/net.mass[k]/volume;
+            }
+            properties->evaluate(Tg[i],p.at("pressure"),X,D,cp,h,mu_field[i],conductivity[i]);
+            for(size_t l=0;l<X.size();++l){
+                int k=layout.neutral[l];rhoD[k][i]=rho[i]*D[l];
+                specific[k][i]=cp[l];h_field[k][i]=h[l];
+            }
+        }
     }
 }
 
@@ -52,61 +98,53 @@ void ReactingGas::reset_wall(){
     std::fill(wall_mass.begin(),wall_mass.end(),0.);
 }
 
-void ReactingGas::surface_point(const chem::SurfacePoint& pt,const Vec& c,const Vec& arrivals,
-                               double te,double tg,double phi,double drop,Values& stats){
-    chem::BoundaryRateContext ctx;
-    ctx.Te=te;ctx.Tg=tg;ctx.Tw=get(p,"wall_temperature");ctx.phi=phi;ctx.drop=drop;
-    ctx.incident=arrivals;ctx.incident.resize(net.gas);ctx.energy.resize(net.gas);
-    double pos=0.,energy=0.;
-    for(int k:layout.charged){
-        double tm=get(p,"negative_ion_temperature")?get(p,"negative_ion_temperature"):tg;
-        ctx.energy[k]=layout.z[k]>0?drop+(c[k]?net.mass[k]*sq(arrivals[k]/c[k])/(2*q):0.)
-                                   :2*(k?tm*kb/q:te);
-        if(layout.z[k]>0){pos+=arrivals[k];energy+=arrivals[k]*ctx.energy[k];}
+void ReactingGas::scatter_surface(){
+    reset_wall();
+    std::fill(wall_reaction.begin(),wall_reaction.end(),0.);
+    for(size_t slot=0;slot<batch.order.size();++slot){
+        auto& pt=grid.boundary[batch.order[slot]];
+        const auto& v=batch.state[slot];const auto& w=v.result;
+        auto save=[&](const char* key,double value){surface[key].push_back(value);};
+        save("r",pt.center[0]);save("z",pt.center[1]);save("area",pt.area);
+        save("patch",pt.patch);save("material",pt.material);save("edge",pt.edge);
+        save("theta_vacant",1.-w.coverage);save("theta_H_ads",w.coverage);
+        save("site_residual",w.error);save("drop",v.drop);
+        save("ion_flux",v.pos);save("ion_energy_eV",v.energy/v.pos);
+        save("Tw",get(p,"wall_temperature"));save("alpha_s",v.alpha);
+        save("Si_atoms_m2_s",w.solid);save("deposition_rate",w.solid*net.mass.back()/p.at("film_density"));
+        save("electrode",w.electrode);save("mass_flux",w.mass);
+        save("stefan_velocity",w.mass/(pt.shape[0]*total_rho[pt.nodes[0]]+pt.shape[1]*total_rho[pt.nodes[1]]));
+        save("SiH3_flux",w.arrival[9]);save("SiH2_flux",w.arrival[10]);
+        save("H_flux",w.arrival[13]);save("SiH3_minus_flux",w.arrival[5]);
     }
-    auto w=net.wall(c,Vec(net.surf),0.,ctx);
-    auto& netflux=w.at("net_gas_flux");
-    auto& solid=w.at("solid");
-    auto& mass=w.at("mass");
-    for(int k:layout.charged)
-        require(std::abs(netflux[k]-arrivals[k])<=1.e-12*std::max(1.,arrivals[k]),"Missing neutralization");
-    if(w["diagnostics"][2])stats["surface_nonunique"]=1.;
-    for(int j=0;j<2;++j){
-        double area=pt.area*pt.shape[j];int i=pt.nodes[j];
-        wall_mass[i]+=area*mass[0];
+    for(int i=0;i<n;++i)for(int a=batch.begin[i];a<batch.begin[i+1];++a){
+        int slot=batch.points[a];auto& pt=grid.boundary[batch.order[slot]];
+        double w=pt.area*pt.shape[batch.ends[a]];
+        auto& site=batch.state[slot].result;
+        wall_mass[i]+=w*site.mass;
+        if(properties)wall_reaction[i]+=w*q*site.heat;
         for(int k:layout.neutral){
-            flux[k][i]+=area*netflux[k];
-            absorption[k][i]+=area*w.at("taken")[k];
+            flux[k][i]+=w*site.flux[k];absorption[k][i]+=w*site.taken[k];
         }
     }
-    auto save=[&](const char* key,double v){surface[key].push_back(v);};
-    save("r",pt.center[0]);save("z",pt.center[1]);save("area",pt.area);
-    save("patch",pt.patch);save("material",pt.material);save("edge",pt.edge);
-    save("theta_vacant",w.at("coverage")[0]);save("theta_H_ads",w.at("coverage")[1]);
-    save("site_residual",w.at("diagnostics")[0]);save("drop",drop);
-    save("ion_flux",pos);save("ion_energy_eV",energy/pos);
-    save("Tw",ctx.Tw);save("alpha_s",c[5]/c[0]);
-    save("Si_atoms_m2_s",solid[0]);
-    save("deposition_rate",solid[0]*net.mass.back()/p.at("film_density"));
-    save("electrode",w.at("diagnostics")[4]);
-    save("mass_flux",mass[0]);
-    save("stefan_velocity",mass[0]/(pt.shape[0]*total_rho[pt.nodes[0]]+pt.shape[1]*total_rho[pt.nodes[1]]));
-    save("SiH3_flux",w.at("incident")[9]);save("SiH2_flux",w.at("incident")[10]);
-    save("H_flux",w.at("incident")[13]);save("SiH3_minus_flux",arrivals[5]);
 }
-
 // Mixed mass-current / pressure formulation. Precondition the viscous
 // block by a frozen density. Reapply the actual velocity Laplacian and the
 // pressure-stabilized conservative divergence before accepting the solution.
 void ReactingGas::stokes(Values& report){
     Stopwatch clock;
-    const double mu=2.1e-5;
+    auto mu=[&](int i,int j){
+        return properties?2.*mu_field[i]*mu_field[j]/(mu_field[i]+mu_field[j]):2.1e-5;
+    };
+    double kinematic=0.;
     Vec rhs(3*n),x(3*n),fixed_value(3*n);
     Int fixed(3*n);
     double drift=0.;
     for(int i=0;i<n;++i){
         x[i]=ur[i]*total_rho[i];x[i+n]=uz[i]*total_rho[i];x[i+2*n]=pressure[i];
         if(!previous_rho.empty())drift=std::max(drift,std::abs(total_rho[i]/previous_rho[i]-1.));
+        if(!previous_kinematic.empty())
+            kinematic=std::max(kinematic,std::abs(mu(i,i)/total_rho[i]/previous_kinematic[i]-1.));
         fixed[2*n+i]=g.exit[i]>0;
         rhs[2*n+i]=wall_mass[i]-inlet[i];
         if(g.m.x[g.m.node[i]][0]==0.)fixed[i]=1;
@@ -126,19 +164,21 @@ void ReactingGas::stokes(Values& report){
     }
     auto tau=[&](const Link& l){
         auto a=g.m.x[g.m.node[l.i]],b=g.m.x[g.m.node[l.j]];
-        return .025*(total_rho[l.i]+total_rho[l.j])*(sq(a[0]-b[0])+sq(a[1]-b[1]))/mu;
+        return .025*(total_rho[l.i]+total_rho[l.j])*(sq(a[0]-b[0])+sq(a[1]-b[1]))/mu(l.i,l.j);
     };
     auto visc=[&](int i){
         double r=g.m.x[g.m.node[i]][0];
-        return r?mu*g.vol[i]/sq(r):0.;
+        return r?mu(i,i)*g.vol[i]/sq(r):0.;
     };
     auto factor=[&](){
         S.clear();previous_rho=total_rho;
+        previous_kinematic.resize(n);
+        for(int i=0;i<n;++i)previous_kinematic[i]=mu(i,i)/total_rho[i];
         for(auto& l:g.links){
             int i=l.i,j=l.j;
             for(int k:{0,1}){
                 int a=i+k*n,b=j+k*n;
-                double t=2.*mu*l.weight/(total_rho[i]+total_rho[j]);
+                double t=2.*mu(i,j)*l.weight/(total_rho[i]+total_rho[j]);
                 S(a,a)+=t;S(b,b)+=t;S(a,b)-=t;
                 double f=.5*l.weight*(g.m.x[g.m.node[j]][k]-g.m.x[g.m.node[i]][k]);
                 for(int q:{a,b}){S(q,2*n+i)-=f;S(q,2*n+j)+=f;}
@@ -151,7 +191,10 @@ void ReactingGas::stokes(Values& report){
         S.dirichlet(fixed,zero,dummy);S.factor();
         report["stokes_factorizations"]++;
     };
-    if(previous_rho.empty() || drift>.2)factor();
+    report["max_kinematic_drift"]=std::max(kinematic,report["max_kinematic_drift"]);
+    // At constant viscosity the density test alone defines the legacy
+    // refactorization schedule. Testing its reciprocal changes that schedule.
+    if(previous_rho.empty() || drift>.2 || (properties && kinematic>.2))factor();
     else report["stokes_reuses"]++;
     for(int i=0;i<3*n;++i)if(fixed[i])x[i]=fixed_value[i];
     auto evaluate=[&](){
@@ -164,7 +207,7 @@ void ReactingGas::stokes(Values& report){
             double mass=tau(l)*l.weight*dp;
             for(int k:{0,1}){
                 int a=i+k*n,b=j+k*n;
-                double t=mu*l.weight*(x[a]/total_rho[i]-x[b]/total_rho[j]);
+                double t=mu(i,j)*l.weight*(x[a]/total_rho[i]-x[b]/total_rho[j]);
                 double f=.5*l.weight*(g.m.x[g.m.node[j]][k]-g.m.x[g.m.node[i]][k]);
                 r[a]+=f*dp-t;r[b]+=f*dp+t;
                 mass+=f*(x[a]+x[b]);total+=2.*(std::abs(t)+std::abs(f*dp));
@@ -202,7 +245,7 @@ void ReactingGas::stokes(Values& report){
 std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& charge,
                                      const Vec& joule,Values& s){
     stokes(s);
-    Operator op(g);
+    auto& op=*operators.front();
     Vec D(n),source(n),sink(n),enthalpy(n),drift(wind.size()),heatflow(wind.size());
     double input=0.,residual=0.,closure=0.,back=0.,delta=0.,transport=0.;
     std::vector<Vec> next(net.gas,Vec(n));
@@ -221,26 +264,55 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     // SG fitting on the remaining barycentric flux gives the identical
     // sum correction, including relative and advected charged mass.
     std::vector<Vec> edge(net.gas);
-    Vec y(net.gas),raw(net.gas);
-
+    Vec h_source(n),logM;
+    auto hD=[](double x,double y){return 2.*x*y/(x+y);};
+    int ns=int(layout.neutral.size());
+    Vec left(ns),right(ns),coeff(ns);
+    properties::Face face(ns);
+    if(properties){
+        logM.resize(n);
+        for(int i=0;i<n;++i)logM[i]=std::log(mean_mass[i]);
+    }
+    for(int k:layout.neutral)edge[k].resize(wind.size());
     for(size_t e=0;e<wind.size();++e){
-        auto& l=g.links[e];
-        double a=l.weight*2.*D[l.i]*D[l.j]/(D[l.i]+D[l.j]);
-        double h=a*bernoulli(std::abs(drift[e])/a)+.5*std::abs(drift[e]);
-        for(int k:layout.neutral){
-            y[k]=.5*(Y[k][l.i]+Y[k][l.j]);
-            raw[k]=h*(Y[k][l.i]-Y[k][l.j]);
+        const auto& l=g.links[e];
+        double log_mass=properties?std::log(mean_mass[l.i]/mean_mass[l.j]):0.;
+        for(int j=0;j<ns;++j){
+            int k=layout.neutral[j];
+            left[j]=Y[k][l.i];right[j]=Y[k][l.j];
+            coeff[j]=properties?l.weight*hD(rhoD[k][l.i],rhoD[k][l.j]):
+                l.weight*2.*D[l.i]*D[l.j]/(D[l.i]+D[l.j]);
         }
-        auto f=chem::corrected_flux(y,raw,wind[e],charge[e]);
-        closure+=std::abs(sum(f.total)+charge[e]-wind[e]);
-        for(int k:layout.neutral){
-            if(edge[k].empty())edge[k].resize(wind.size());
-            edge[k][e]=f.total[k];
-            heatflow[e]+=f.total[k]*(1.+net.cv[k])*kb/net.mass[k];
+        face.apply(left,right,coeff,wind[e],charge[e],log_mass);
+        closure+=std::abs(sum(face.total)+charge[e]-wind[e]);
+        // Defer constant enthalpy offsets and SG excess conductivity so
+        // the true residual uses the same flux as the species equations.
+        double constant=0.,tf=.5*(Tg[l.i]+Tg[l.j]);
+        for(int j=0;j<ns;++j){
+            int k=layout.neutral[j];
+            double f=edge[k][e]=face.total[j];
+            if(properties){
+                auto [cp,h]=properties->species[j].heat(tf);
+                heatflow[e]+=f*cp*1.e3/properties->species[j].M;
+                constant+=f*(h-tf*cp)*1.e3/properties->species[j].M;
+            }else heatflow[e]+=f*(1.+net.cv[k])*kb/net.mass[k];
+        }
+        if(properties){
+            double d=l.weight*hD(conductivity[l.i],conductivity[l.j]);
+            double a=d*bernoulli(std::abs(heatflow[e])/d)+.5*std::abs(heatflow[e]);
+            constant+=(d-a)*(Tg[l.i]-Tg[l.j]);
+            h_source[l.i]-=constant;h_source[l.j]+=constant;
         }
     }
-    Vec inlet_heat(n),exhaust_heat(n),sumY(n);
-    for(int k:layout.neutral){
+    Vec inlet_heat(n),exhaust_heat(n),sumY(n),err(net.gas);
+    int workers=int(operators.size());
+    std::vector<std::exception_ptr> failures(net.gas);
+    #pragma omp parallel for schedule(static) num_threads(workers)
+    for(int job=0;job<int(layout.neutral.size());++job){
+      int k=layout.neutral[job];
+      try{
+        auto& worker=*operators[omp_get_thread_num()];
+        Vec rhs(n),diagonal(n);
         double loss=0.,prod=0.,defect=0.,mass=net.mass[k];
         Vec balance(n);
         for(int i=0;i<n;++i){
@@ -248,27 +320,54 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             double out=std::max(0.,exhaust[i]),in=inlet[i]+std::max(0.,-exhaust[i]);
             double L=(g.vol[i]*c.rates.loss[k]+absorption[k][i])*mass;
             double P=(g.vol[i]*c.rates.production[k]+absorption[k][i]-flux[k][i])*mass;
-            source[i]=P+in*feed[k];
-            sink[i]=out+(Y[k][i]>0.?L/Y[k][i]:0.);
-            balance[i]=L+out*Y[k][i]-source[i];
-            prod+=source[i];loss+=L+out*Y[k][i];
-            double cp=kb*(1.+net.cv[k]);
-            inlet_heat[i]+=in*feed[k]*cp/mass;
-            exhaust_heat[i]+=out*Y[k][i]*cp/mass;
-            enthalpy[i]+=flux[k][i]*cp;
+            rhs[i]=P+in*feed[k];
+            diagonal[i]=out+(Y[k][i]>0.?L/Y[k][i]:0.);
+            balance[i]=L+out*Y[k][i]-rhs[i];
+            prod+=rhs[i];loss+=L+out*Y[k][i];
         }
         for(size_t e=0;e<wind.size();++e){
             auto& l=g.links[e];balance[l.i]+=edge[k][e];balance[l.j]-=edge[k][e];
         }
         for(double v:balance)defect+=std::abs(v);
-        residual=std::max(residual,defect/std::max(1.e-12*flow,prod+loss));
+        err[k]=defect/std::max(1.e-12*flow,prod+loss);
         if(prod>0.){
-            op.assemble(D,sink,nullptr,false,&drift);
-            next[k]=op.solve(source,1.e-22);
-            for(int i=0;i<n;++i){
-                require(next[k][i]>=0,"Negative neutral candidate");
-                sumY[i]+=next[k][i];
+            if(properties){
+                // Matrix-free defect correction: the RHS is minus the
+                // complete projected face residual. The scalar SG operator
+                // preconditions it; no second transport law enters the RHS.
+                for(int i=0;i<n;++i)rhs[i]=-balance[i];
+                worker.assemble(rhoD[k],diagonal,&logM,false,&drift);
+                auto step=worker.solve(rhs,1.e-22);
+                double alpha=1.;
+                for(int i=0;i<n;++i)if(step[i]<0.)
+                    alpha=std::min(alpha,.95*Y[k][i]/-step[i]);
+                for(int i=0;i<n;++i)next[k][i]=Y[k][i]+alpha*step[i];
+            }else{
+                worker.assemble(D,diagonal,nullptr,false,&drift);
+                next[k]=worker.solve(rhs,1.e-22);
             }
+        }
+      }catch(...){failures[k]=std::current_exception();}
+    }
+    for(int k:layout.neutral){
+        if(failures[k])std::rethrow_exception(failures[k]);
+        residual=std::max(residual,err[k]);
+        double cp=kb*(1.+net.cv[k]),mass=net.mass[k];
+        for(int i=0;i<n;++i){
+            double out=std::max(0.,exhaust[i]),in=inlet[i]+std::max(0.,-exhaust[i]);
+            if(properties){
+                double c=out*Y[k][i]+mass*flux[k][i];
+                double derivative=specific[k][i];
+                inlet_heat[i]+=in*feed[k]*h_in[k];
+                exhaust_heat[i]+=c*derivative;
+                enthalpy[i]+=c*(h_field[k][i]-derivative*Tg[i]);
+            }else{
+                inlet_heat[i]+=in*feed[k]*cp/mass;
+                exhaust_heat[i]+=out*Y[k][i]*cp/mass;
+                enthalpy[i]+=flux[k][i]*cp;
+            }
+            if(!(next[k][i]>=0.))throw std::domain_error("Negative neutral candidate");
+            sumY[i]+=next[k][i];
         }
     }
     for(int i=0;i<n;++i){
@@ -307,18 +406,30 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     s["site_error"]=chem::norm_inf(surface["site_residual"]);
     s["gas_energy_error"]=0.;
     if(get(p,"gas_heat")){
-        double walls=0.,ports=0.;
+        double walls=0.,ports=0.,reaction=0.;
         for(int i=0;i<n;++i){
             double h=0.;
             for(int k:layout.neutral)h+=2.*kb*cells[i].n[k]*std::sqrt(kb*Tg[i]/(2*pi*net.mass[k]));
             double a=(g.wafer[i]+g.ground[i]+g.window[i])*h;
             double Tin=p.at("gas_temperature"),Tw=p.at("wall_temperature");
+            if(properties){
+                D[i]=conductivity[i];
+                double released=wall_reaction[i]+q*g.vol[i]*cells[i].rates.energy[1];
+                reaction+=released;
+                source[i]=joule[i]+released+a*Tw+inlet_heat[i]-enthalpy[i]+h_source[i];
+                sink[i]=a+exhaust_heat[i];
+                input+=joule[i]+released;
+                walls+=a*(Tg[i]-Tw);
+                ports+=exhaust_heat[i]*Tg[i]+enthalpy[i]-inlet_heat[i];
+                continue;
+            }
             D[i]=.023*std::pow(Tg[i]/300.,.7);
             source[i]=joule[i]+a*Tw+inlet_heat[i]*Tin;
             sink[i]=a+enthalpy[i]+exhaust_heat[i];
             input+=joule[i];walls+=a*(Tg[i]-Tw)+enthalpy[i]*Tg[i];
             ports+=exhaust_heat[i]*Tg[i]-inlet_heat[i]*Tin;
         }
+        if(properties)s["reaction_heat_W"]=reaction;
         op.assemble(D,sink,nullptr,false,&heatflow);
         auto defect=op.flux(Tg);
         double e=0.;
@@ -335,6 +446,15 @@ void ReactingGas::finish(Output& o)const{
     o.nodes["velocity_r"]=m.extend(ur);o.nodes["velocity_z"]=m.extend(uz);
     o.nodes["pressure_delta"]=m.extend(pressure);
     o.nodes["rho"]=m.extend(rho);
+    if(properties){
+        o.nodes["mixture_conductivity"]=m.extend(conductivity);
+        o.nodes["mixture_viscosity"]=m.extend(mu_field);
+        for(int k:layout.neutral){
+            Vec diff(n);
+            for(int i=0;i<n;++i)diff[i]=rhoD[k][i]/rho[i];
+            o.nodes["D"+std::to_string(k)]=m.extend(diff);
+        }
+    }
     Vec kn(n);
     for(int i=0;i<n;++i)kn[i]=kb*Tg[i]/(std::sqrt(2.)*3.e-19*p.at("pressure")*p.at("gap"));
     o.nodes["Kn_gap"]=m.extend(kn);
@@ -345,6 +465,12 @@ void ReactingGas::finish(Output& o)const{
         if(ref>0.)mismatch=std::max(mismatch,std::abs(areas[i]/ref-1.));
     }
     o.stats["surface_quadrature_error"]=mismatch;
+    for(size_t j=0;j<net.events.size();++j)if(net.events[j].wall){
+        double rate=0.;
+        for(size_t i=0;i<batch.order.size();++i)
+            rate+=batch.site_events[i*net.events.size()+j]*surface.at("area")[i];
+        o.stats["events_s_"+std::to_string(j)]=rate;
+    }
     for(auto& [key,v]:surface)o.series["surface_"+key]=v;
     for(int k:layout.neutral)o.nodes["Y"+std::to_string(k)]=m.extend(Y[k]);
 }

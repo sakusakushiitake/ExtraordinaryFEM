@@ -3,11 +3,13 @@
 #include "block.hpp"
 #include "mixture.hpp"
 #include "timing.hpp"
+#include <omp.h>
+#include "transport_properties.hpp"
 #include "reacting_domain.hpp"
 
 namespace ef::coupled {
 struct Cell {
-    Vec n,point;
+    Vec n,point,moments,sensitivity;
     moment::Position pos;
     double mu,D,dmu,dD,N,tm,Tg,elastic,att,cost,dcost;
     Vec mobility;
@@ -23,12 +25,29 @@ template<int K> struct Charge {
     Matrix J;
     std::unique_ptr<Blocks<K>> A;
     int age=0;
+    std::vector<typename Blocks<K>::M> reference;
+    double contraction=0.;
+    int iterations=0;
+    bool adaptive=true;
     bool mixed;
     Charge(const Gas& gas,bool reduced):g(gas),J(g.pattern),mixed(reduced){J.plan_solve();}
     State linear(Sym<double>& H,Values& report);
 };
 
+struct SurfacePointState {
+    chem::SiteResponse result;
+    double drop,alpha,pos,energy;
+    Eigen::Matrix<double,8,1> f;
+    Eigen::Matrix<double,8,8> jac;
+};
+struct SurfaceBatch {
+    std::vector<SurfacePointState> state;
+    Int order,begin,points,ends;
+    Vec site_events;
+    std::vector<std::exception_ptr> failure;
+};
 struct ReactingGas {
+    SurfaceBatch batch;
     const Gas& g;
     const Values& p;
     const chem::Network& net;
@@ -41,13 +60,17 @@ struct ReactingGas {
     Fields surface;
     Pattern momentum;
     Sym<double> S;
-    Vec previous_rho;
+    std::unique_ptr<properties::Mixture> properties;
+    Vec previous_rho,mu_field,conductivity,mean_mass,h_in,wall_reaction;
+    std::vector<Vec> rhoD,specific,h_field;
+    Vec previous_kinematic;
+    std::vector<std::unique_ptr<Operator>> operators;
     double flow;
     int n;
     ReactingGas(const Gas&,const Values&,const chem::Network&,const Fields&);
     void freeze(std::vector<Cell>&);
     void reset_wall();
-    void surface_point(const chem::SurfacePoint&,const Vec&,const Vec&,double,double,double,double,Values&);
+    void scatter_surface();
     void stokes(Values&);
     std::vector<Vec> advance(const std::vector<Cell>&,const Vec&,const Vec&,Values&);
     void finish(Output&)const;

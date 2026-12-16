@@ -11,7 +11,7 @@ from time import perf_counter
 
 import numpy as np
 from .chem_model import Chemistry, Species, Reaction, AMU
-from .collision_data import (CollisionDataset, CollisionChannel, ProductBranch,
+from .collision_data import (CollisionCatalogue, BranchMap, CollisionDataset, CollisionChannel, ProductBranch,
                              Block, DIGEST, builtin)
 from .local_rates import AdaptiveMomentCache, RateState, _curve, _digest
 from .chemistry import KB, ME
@@ -80,13 +80,23 @@ def mechanism(*,deposition=1.,sites=True,dissociation=1.):
     return Chemistry(elements={"Ar":39.948,"Si":28.,"H":1.008},species=species,reactions=reactions,sites={"s":6.e18})
 
 
-def synthetic_dataset():
+def synthetic_dataset(distinct=False):
     channels=[];blocks=[]
     for target in NEUTRALS[1:]:
-        for j,(eth,m,prod) in enumerate([(0.,1,None)]+(EVENTS if target=="SiH4" else [])):
+        rows=[(0.,1,None)]+(EVENTS if target=="SiH4" else [])
+        if distinct and target in ("H2","SiH3","Si2H6"):
+            rows.append(({"H2":.5,"SiH3":2.5,"Si2H6":1.}[target],1,None))
+        for j,(eth,m,prod) in enumerate(rows):
             kind="ELASTIC" if not j else {2:"IONIZATION",1:"EXCITATION",0:"ATTACHMENT"}[m]
             u=np.arange(0.,241.)
-            if not j:sigma=6.e-20/(1.+u/120.)
+            if not j:
+                sigma=6.e-20/(1.+u/120.)
+                if distinct:
+                    index=NEUTRALS.index(target)
+                    sigma=sigma*(.78+.05*index+.07*np.exp(-u/(index+1)))
+            elif target!="SiH4":
+                t=np.maximum(u/eth-1.,0.)
+                sigma=2.e-22*t/(1.+t)**2
             else:
                 t=np.maximum(u/eth-1.,0.)
                 sigma=1.e-20*[0.,1.6,.6,.38,.14,.018][j]*t/(1+t)**2
@@ -95,45 +105,60 @@ def synthetic_dataset():
                  threshold_ev=eth,source=SOURCE,energy_partition="kinetic" if not m else "equal" if m==2 else "threshold",
                  inclusion="partial" if m==2 else "exclusive",energy_ev=[eth,240.] if prod else [],
                  branches=[ProductBranch(products=prod,probability=[1.,1.])] if prod else []))
+            if distinct and target=="SiH4" and j==3:
+                channels[-1]=CollisionChannel.model_validate(channels[-1].model_dump()|dict(
+                    energy_ev=[eth,20.,240.],branches=[
+                    ProductBranch(products=prod,probability=[1.,.9,.8]),
+                    ProductBranch(products=dict(e=1,SiH2=1,H2=1),probability=[0.,.1,.2])]))
             samples="\n".join(f"{x:g} {y:.16e}" for x,y in zip(u,sigma))
             blocks.append(f"{kind}\n{target}\n{eth}\nPARAM.: Eth={eth} eV\n-----\n{samples}\n-----\n")
     raw="".join(blocks).encode()
-    return CollisionDataset(dataset_id="R1-synthetic",version="1",source=SOURCE,license="project numerical fixture",
+    return CollisionDataset(dataset_id="R1-distinct" if distinct else "R1-synthetic",version="1",source=SOURCE,license="project numerical fixture",
         origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),channels=channels),raw
 
 
-def collision_library(net,local):
-    default,raw=synthetic_dataset()
+def collision_library(net,local,distinct=False):
+    manifest,raw=synthetic_dataset(distinct)
     if local is None:
-        manifest=default
-        digest,rows=manifest.compile(net).verify(raw)
+        digest,rows=manifest.compile(net).verify(raw,with_levels=True)
     else:
         manifest,path=local
-        digest,rows=manifest.register_local(path,net)
-    entries={c.id:c for c in manifest.channels}
-    arrays={key:(u,s) for key,u,s in rows}
-    if set(entries)!={c.id for c in default.channels}:raise ValueError("R1 requires its declared collision catalogue")
-    data=list(builtin(("Ar",)))
-    for ref in default.channels:
-        c=entries[ref.id]
-        if (c.target,c.block,c.kind,c.threshold_ev,c.branches,c.energy_partition)!=(
-                ref.target,ref.block,ref.kind,ref.threshold_ev,ref.branches,ref.energy_partition):
-            raise ValueError("Incompatible R1 reaction assignment")
-        u,s=arrays[c.id]
-        if c.kind=="ELASTIC" and not all(np.array_equal(v,w) for v,w in zip(arrays["H2/0"],(u,s))):
-            raise ValueError("The reduced elastic family requires identical momentum curves")
-        data.append(Block(c.target,c.block,c.kind,c.kind.lower(),c.id,c.threshold_ev,u,s,
-                          {"IONIZATION":2,"ATTACHMENT":0}.get(c.kind,1),(),()))
-    return data,dict(sha256=manifest.sha256,manifest_digest=digest,source=manifest.source,
-                     origin=manifest.origin,version=manifest.version,license=manifest.license,
-                     dataset_id=manifest.dataset_id,doi=manifest.doi,Ar_sha256=DIGEST)
+        digest,rows=manifest.register_local(path,net,with_levels=True)
+    cat=CollisionCatalogue(manifest,rows,net)
+    actual={c.target for c in manifest.channels}
+    if actual-set(NEUTRALS) or set(NEUTRALS[1:])-actual:raise ValueError("Incomplete R1 neutral catalogue")
+    if "Ar" not in actual:
+        cat.blocks[:0]=builtin(("Ar",))
+        cat.products.update({"Ar/8":dict(e=1,Ar_meta=1),"Ar/9":dict(e=1,Ar_meta=1),"Ar/31":dict(e=2,Ar_plus=1)})
+    # Use exact two-statistic compression only on the original verified
+    # family. External catalogues may differ in shape and reaction count.
+    legacy,_=synthetic_dataset()
+    exact=(manifest.sha256==legacy.sha256 and manifest.channels==legacy.channels)
+    meta=dict(sha256=manifest.sha256,manifest_digest=digest,source=manifest.source,
+              origin=manifest.origin,version=manifest.version,license=manifest.license,
+              dataset_id=manifest.dataset_id,doi=manifest.doi,Ar_sha256=DIGEST if "Ar" not in actual else manifest.sha256)
+    if not exact:meta["products"]=cat.products
+    return cat.blocks,meta
+
+
+def compile_catalogue(model,library):
+    # Rebuild the volume impact section with one conservative event per
+    # energy-dependent product branch. Keep original wall/heavy chemistry.
+    reactions=[]
+    for i,(key,products) in enumerate(library["products"].items()):
+        target=key.split("/")[0]
+        reactions.append(Reaction(id=f"impact_{i}",reactants={"e":1,target:1},products=products,
+             prefactor=1.,temperature="electron",moment="k/"+key,source=library["manifest_digest"]))
+    model.reactions=reactions+[r for r in model.reactions if not r.moment]
+    return model.compile()
+
 
 class SilaneCache(AdaptiveMomentCache):
     """Three active partners initially. After promotion, the identical
     spectator elastic curves need only sum(x) and sum(x/m), exactly,
     including recoil. Full witnesses never use this transformation.
     """
-    def __init__(self,p,net,blocks,source):
+    def __init__(self,p,net,blocks,source,catalogue=None):
         self.p=p
         self.net=net
         self.masses={k:net.masses[net.gas.index(k)]/AMU for k in NEUTRALS}
@@ -143,19 +168,59 @@ class SilaneCache(AdaptiveMomentCache):
                    "recoil_energy_N","ionization_N","attachment_N","loss/Ar","loss/SiH4/5",
                    "k/Ar/8","k/Ar/9","k/Ar/31",*(f"k/SiH4/{j}" for j in range(1,6)))
         self.linear=[3,4]
+        self.general=catalogue is not None
+        self.threshold_by_id={f"{b.target}/{b.index}":b.threshold for b in self.blocks
+            if b.multiplicity and b.threshold>0 and
+            (f"{b.target}/{b.index}" in catalogue if self.general else b.target=="SiH4")}
+        self.depth=0
+        self.extra=[]
+        self.aggregates={}
+        self.stoich={}
+        if self.general:
+            self.kernel_targets=[]
+            self.threshold=[]
+            keys=["field_td","mobility_N","diffusion_N","mobility_ac_real_N","mobility_ac_imag_N",
+                  "recoil_energy_N","ionization_N","attachment_N"]
+            lookup={f"{b.target}/{b.index}":b for b in self.blocks}
+            for name in catalogue:
+                b=lookup[name]
+                keys.append("k/"+name)
+                self.threshold.append(b.threshold if b.multiplicity else 0.)
+                self.kernel_targets.append(net.gas.index(b.target))
+            for name,b in lookup.items():
+                if b.kind in ("ELASTIC","EFFECTIVE"):continue
+                self.stoich[name]=b.multiplicity
+                if b.multiplicity==0 or name not in catalogue:
+                    group=("unassigned/" if b.multiplicity else "attachment/")+b.target
+                    self.aggregates.setdefault(group,[]).append(name)
+            self.keys=tuple(keys+sorted(self.aggregates))
+        else:
+            self.stoich={"Ar/31":2,"SiH4/1":2,"SiH4/2":2,"SiH4/5":0}
         self.model_key=_digest([self.model_key,p.pressure,p.microwave_frequency,self.keys])
         self.axes=[np.unique(np.r_[0.,.005,.01,.025,.05,np.linspace(.1,1.,19)]),
                    np.unique(np.r_[0.,.01,.025,.05,np.linspace(.1,1.,19)]),
                    [100.,200.,250.,300.,350.,425.,550.,700.,900.,1250.,1700.,2500.,5000.]]
+        if self.general:self.axes[2]=[100.,200.,250.,300.,325.,350.,400.,450.,550.,700.,900.,1250.,1700.,2500.,5000.]
         self.promoted=False
         self.active_partners=["Ar","SiH4","H2"]
+        self.promote_next=[]
+        self.history=[]
 
     def promote(self):
-        if self.promoted:return
-        self.axes.append([1./self.masses["Si2H6"],.08,.20,.40,.60,.80,1./self.masses["H"]])
+        if self.general:
+            new=self.promote_next or [k for k in NEUTRALS if k not in self.active_partners]
+            for k in new:
+                if k not in self.active_partners:
+                    self.active_partners.append(k)
+                    self.extra.append(k)
+                    self.axes.append([0.,.02,.05,.1,.2,.35,.5,.75,1.])
+            self.promote_next=[]
+        else:
+            if self.promoted:return
+            self.axes.append([1./self.masses["Si2H6"],.08,.20,.40,.60,.80,1./self.masses["H"]])
+            self.active_partners=list(self.targets)
         self.promoted=True
-        self.active_partners=list(self.targets)
-        self.stats["promotions"]=1
+        self.stats["promotions"]=self.stats.get("promotions",0)+1
         self.witness.clear()
 
     def state(self,point,te):
@@ -163,11 +228,15 @@ class SilaneCache(AdaptiveMomentCache):
         x=dict.fromkeys(self.targets,0.)
         x.update(Ar=ar,SiH4=(1.-ar)*si)
         rest=(1.-ar)*(1.-si)
-        if inverse:
+        if self.general:
+            for name,part in zip(self.extra,inverse,strict=True):
+                x[name]=rest*part
+                rest*=1.-part
+            x["H2"]=rest
+        elif inverse:
             lo=1./self.masses["Si2H6"];hi=1./self.masses["H"]
-            # Exact physical endpoints, no log floors.
             f=(inverse[0]-lo)/(hi-lo)
-            if inverse[0]>hi or inverse[0]<lo:raise ValueError("Invalid reduced recoil coordinate")
+            if not lo<=inverse[0]<=hi:raise ValueError("Invalid reduced recoil coordinate")
             x.update(H=f*rest,Si2H6=(1-f)*rest)
         else:x.update(H2=rest)
         return self.full_state(x,t,te)
@@ -178,7 +247,10 @@ class SilaneCache(AdaptiveMomentCache):
 
     def record(self,gas,td,retain=False):
         row,raw=self._record(gas,td,self._options_off,retain)
-        row["loss/Ar"]=math.fsum(v for k,v in raw["costs"].items() if k.startswith("Ar/"))
+        if self.general:
+            for key,ids in self.aggregates.items():
+                row[key]=math.fsum(raw["costs"][i] for i in ids)
+        else:row["loss/Ar"]=math.fsum(v for k,v in raw["costs"].items() if k.startswith("Ar/"))
         return row,raw
 
     _options_off={"coulomb":"off","electron_density":0.,"ion_z2_density":None}
@@ -186,30 +258,132 @@ class SilaneCache(AdaptiveMomentCache):
     def build(self,key,lo,hi,current):
         point=key[1]
         gas=self._gas(self.state(point,lo))
-        rows={}
-        calls=0
-        for td in self.fields:
+        rows={};by_log={};calls=0
+        grid=self.fields if self.depth==0 else np.geomspace(self.fields[0],self.fields[-1],
+                                                           (len(self.fields)-1)*2**self.depth+1)
+        # Retain original Td knots exactly (including the 4A2 oracle).
+        # BranchMap also evaluates intermediate log-field extrema.
+        def forward(td):
+            nonlocal calls
+            z=math.log(td)
+            if z in by_log:return by_log[z]
             calls+=1
             try:r,a=self.record(gas,td)
             except ValueError as exc:
-                if "cutoff" in str(exc) and rows:break
-                raise
+                if "closure_invalid" not in str(exc) and "cutoff" not in str(exc):raise
+                return dict(status=str(exc))
             t=a["temperature"]
-            if rows and t<=max(rows):rows.clear()
-            rows[t]=r
-            if t>7.5:break
-        if not rows or not min(rows)<=lo<=hi<=max(rows):
-            raise ValueError(f"closure_invalid: requested {lo}..{hi}, valid hot arc {min(rows)}..{max(rows)}")
-        return _curve(rows,self.keys),calls,((1,),0,min(rows),max(rows))
+            rows[z]=(t,r)
+            return dict(status="ok",temperature=t)
+        scanned=[]
+        for td in grid:
+            z=math.log(td)
+            sample=forward(td);by_log[math.log(math.exp(z))]=sample
+            scanned.append(td)
+            if sample.get("temperature",0.)>7.5 or "cutoff" in sample["status"]:break
+        branch=BranchMap(forward,scanned)
+        if not branch.arcs:raise ValueError("closure_invalid: no connected arc")
+        arc=branch.arcs[-1]
+        signs=tuple(1 if a[-1][1]>a[0][1] else -1 for a in branch.arcs)
+        if signs[-1]!=1:raise ValueError("branch_conflict: no increasing high-field arc")
+        # Never interpolate across a discontinuity or past the last fold.
+        table={}
+        for z,t in arc:
+            if z not in rows:
+                # Rounded exp(log(E)) may own the cached field.
+                near=min(rows,key=lambda x:abs(x-z))
+                if abs(near-z)>1.e-12:raise ValueError("Missing branch knot")
+                z=near
+            table[t]=rows[z][1]
+        if not min(table)<=lo<=hi<=max(table):
+            raise ValueError(f"closure_invalid: requested {lo}..{hi}, valid hot arc {min(table)}..{max(table)}")
+        info=(signs,len(branch.folds),min(table),max(table),arc[0][0],arc[-1][0],
+              tuple((v["field_td"],v["value"]) for v in branch.folds),len(branch.invalid))
+        return _curve(table,self.keys),calls,info
 
     def prepare_icp(self,requests):
         bounds={tuple(x[:-2]):x[-2:] for x in requests}
         self.stats["temporary_peak_bytes"]=max(self.stats.get("temporary_peak_bytes",0),1024*len(bounds))
         self.active=self._publish(self.axes,bounds)
         for key,(lo,hi) in bounds.items():
-            self.check_branches([self.topology[0,key]],lo,hi)
+            signs,count,t0,t1,z0,z1,folds,bad=self.topology[0,key]
+            if not (signs[-1]==1 and t0<=lo<=hi<=t1 and z0<z1):
+                raise ValueError("branch_conflict: unreachable hot arc")
         self.stats["request_peak_vertices"]=max(len(bounds),self.stats.get("request_peak_vertices",0))
+        self.stats["folded_vertices"]=sum(bool(v[1]) for v in self.topology.values())
+        self.stats["invalid_field_samples"]=sum(v[-1] for v in self.topology.values())
         return self.active
+
+    def solve_witness(self,state,td,slope):
+        # Independent inversion, with an explicit bracket on the hot arc
+        # whenever the local Newton update cannot establish its orientation.
+        gas=self._gas(state)
+        t=state.Te
+        for _ in range(12):
+            try:r,b=self.record(gas,td)
+            except ValueError:break
+            self.stats["direct_solves"]+=1
+            if abs(b["temperature"]-t)<1.e-9*t:
+                delta=td*1.e-5
+                plus=gas.direct(td+delta,channels=False)
+                self.stats["direct_solves"]+=1
+                if plus["status"]=="ok" and plus["temperature"]>b["temperature"]:return r,gas
+                break
+            candidate=td+slope*(t-b["temperature"])
+            if not .7*td<candidate<1.3*td:break
+            td=candidate
+        def forward(v):
+            self.stats["direct_solves"]+=1
+            return gas.direct(v,channels=False)
+        graph=BranchMap(forward,self.fields)
+        if not graph.arcs:raise ValueError("closure_invalid: witness arc missing")
+        roots=graph.roots(t,len(graph.arcs)-1)
+        if len(roots["candidates"])!=1:raise ValueError("branch_conflict: full witness")
+        self.stats["direct_solves"]+=1
+        return self.record(gas,roots["candidates"][0]["field_td"])[0],gas
+
+    def indicators(self,gas,full,row):
+        mt={k:np.zeros_like(gas.u) for k in self.targets}
+        for j,_,_,sigma in gas.mcc:mt[gas.targets[j]]+=sigma
+        loss=dict.fromkeys(self.targets,0.)
+        growth=loss.copy()
+        for name,m in self.stoich.items():
+            k=name.split("/")[0]
+            loss[k]+=abs(row["loss/"+name])*full[k]
+            if m!=1:growth[k]+=row["k/"+name]*full[k]
+        low=gas.u<=2.
+        for k in self.targets:
+            impact=full[k]*mt[k]/np.maximum(1.e-35,gas.mt)
+            scores=(float(impact.max()),float(impact[low].max()),
+                    loss[k]/(sum(loss.values())+1.e-21),growth[k]/(sum(growth.values())+1.e-21))
+            self.indicator[k]=[max(a,b) for a,b in zip(self.indicator[k],scores)]
+
+    def compare(self,left,right,full):
+        def ac(r):return complex(r["mobility_ac_real_N"],r["mobility_ac_imag_N"])
+        def impact(row,sign):
+            return math.fsum(full[k.split("/")[0]]*row["k/"+k] for k,m in self.stoich.items() if m==sign)
+        for name in ("mobility","diffusion"):
+            k=name+"_N"
+            yield name,k,left[k],right[k],.01,None
+        yield "conductivity","complex",ac(left),ac(right),.01,None
+        keys=["recoil_energy_N",*(self.aggregates.keys() if self.general else ["loss/Ar","loss/SiH4/5"])]
+        for k in keys:yield "loss",k,left[k],right[k],.02,None
+        rates={k:full[k.split("/")[1]]*right[k] for k in self.keys if k.startswith("k/")}
+        for k,v in rates.items():
+            if not full[k.split("/")[1]]:continue
+            major=v>=.01*sum(rates.values())
+            yield ("major" if major else "trace"),k,left[k],right[k],(.02 if major else .05),None
+        ki,ka,ri,ra=impact(left,2),impact(left,0),impact(right,2),impact(right,0)
+        yield "major","ionization",ki,ri,.02,None
+        yield "major","attachment",ka,ra,.02,None
+        yield "growth","net",ki-ka,ri-ra,.01,ri+ra+1.e-21
+        for k in self.targets:
+            if not full[k]:continue
+            assigned=[name for name in self.threshold_by_id if name.startswith(k+"/")]
+            if assigned:
+                def cost(row):
+                    return math.fsum(row["k/"+name]*self.threshold_by_id[name] for name in assigned)
+                yield "loss","threshold/"+k,cost(left),cost(right),.02,None
 
     def inspect(self,raw,mesh):
         """Witness on the full nine-target composition, including dropped partners."""
@@ -230,12 +404,18 @@ class SilaneCache(AdaptiveMomentCache):
         ratio_min=np.min(np.interp(elastic.energy,ar.energy,ar.sigma)/elastic.sigma)
         frac_ar=n["Ar"]/total
         contribution=omitted/((1.-frac_ar)+frac_ar*ratio_min)
-        if self.promoted:
+        if self.general:
+            tail=list(spectator)
+            for k in self.extra:
+                amount=sum(n[j] for j in tail)
+                points.append(np.divide(n[k],amount,out=np.zeros_like(rest),where=amount>0))
+                tail.remove(k)
+        elif self.promoted:
             moment=sum(n[k]*AMU/self.net.masses[self.net.gas.index(k)] for k in spectator)
             points.append(np.divide(moment,rest,out=np.full_like(rest,1./self.masses["H2"]),where=rest>0))
         self.stats["omitted_fraction_max"]=float(omitted.max())
         self.stats["promotion_indicator"]=float(contribution.max())
-        if not self.promoted and contribution.max()>.005:return "promote"
+
         point=np.stack(points,axis=1)
         V=np.asarray(mesh.kernel.volumes)
         frac={k:a/total for k,a in n.items()}
@@ -244,11 +424,22 @@ class SilaneCache(AdaptiveMomentCache):
         w=np.stack((V/V.sum(),V*ne/(V@ne)),axis=1)
         for i,(x,t) in enumerate(zip(point,te)):
             support=self.active.weights(x,t)
-            key=(tuple(dict.fromkeys(tuple(q) for q,_,_ in support)),math.floor(8*math.log(t)))
-            regions.setdefault(key,i)
+            vertices=tuple(dict.fromkeys(tuple(q) for q,_,_ in support))
+            key=(vertices,math.floor(8*math.log(t)))
+            if key not in regions:
+                arcs=[self.topology[0,v] for v in vertices]
+                # Correspondence from the hot end is unambiguous only if
+                # all supporting arcs have a common field interval.
+                if max(a[4] for a in arcs)>=min(a[5] for a in arcs):
+                    self.stats["branch_conflicts"]+=1
+                    raise ValueError("branch_conflict: disjoint vertex field intervals")
+                regions[key]=i
             approx=self.active.evaluate(x,t,0,False)
-            ion[i]=ne[i]*(n["Ar"][i]*approx["k/Ar/31"]+n["SiH4"][i]*(approx["k/SiH4/1"]+approx["k/SiH4/2"]))
-            att[i]=ne[i]*n["SiH4"][i]*approx["k/SiH4/5"]
+            def production(m):
+                return ne[i]*math.fsum(n[k.split("/")[0]][i]*approx["k/"+k]
+                                       for k,v in self.stoich.items() if v==m)
+            ion[i]=production(2)
+            att[i]=production(0)
             for v,j,weight in support:
                 knots.setdefault((tuple(v),j),np.zeros(2))[:]+=w[i]*weight
         tri=mesh.triangles[mesh.material==0]
@@ -273,55 +464,47 @@ class SilaneCache(AdaptiveMomentCache):
         self.worst=None
         self.failures=[]
         errors=dict(mobility=0.,diffusion=0.,conductivity=0.,major=0.,trace=0.,loss=0.,growth=0.)
+        pairs=("interpolation","reduction","total")
+        peaks={k:dict.fromkeys(errors,0.) for k in pairs}
+        self.indicator={k:[0.]*4 for k in self.targets}
         start=perf_counter()
+        bad_reduction=False
         for i in query:
             x,t=point[i],te[i]
             full={k:float(frac[k][i]) for k in self.targets}
             state=self.full_state(full,tg[i],t)
-            gas=self._gas(state)
-            a=self.active.evaluate(x,t,0,False)
-            td=a["field_td"]
+            approx=self.active.evaluate(x,t,0,False)
+            td=approx["field_td"]
             slope=self.active.evaluate(x,t,0,True)["field_td"]
-            for _ in range(14):
-                ref,b=self.record(gas,td)
-                self.stats["direct_solves"]+=1
-                if abs(b["temperature"]-t)<1.e-8*t:break
-                td+=slope*(t-b["temperature"])
-            else:raise ValueError("closure_invalid: full-composition energy inversion")
-            def test(group,key,used,exact,limit,den=None):
-                err=abs(used-exact)/(max(1.e-21,abs(exact)) if den is None else den)
-                if not np.isfinite(err):raise ValueError("Nonfinite full witness")
-                errors[group]=max(err,errors[group])
-                if err>limit:self.failures.append(x)
-                if not self.worst or err>self.worst["error"]:
-                    def actual(a):return [a.real,a.imag] if isinstance(a,complex) else float(a)
-                    self.worst=dict(category=group,channel=key,error=float(err),node=int(ids[i]),
-                        rz_m=mesh.points[ids[i]].tolist(),composition=full,Te=float(t),Tg=float(tg[i]),
-                        direct=actual(exact),interpolated=actual(used))
-            for k in ("mobility","diffusion"):test(k,k,a[k+"_N"],ref[k+"_N"],.01)
-            def ac(row):return complex(row["mobility_ac_real_N"],row["mobility_ac_imag_N"])
-            test("conductivity","complex",ac(a),ac(ref),.01)
-            for k in ("recoil_energy_N","loss/Ar","loss/SiH4/5"):
-                test("loss",k,a[k],ref[k],.02)
-            rates={k:full[k.split("/")[1]]*ref[k] for k in self.keys if k.startswith("k/")}
-            for k,v in rates.items():
-                if not full[k.split("/")[1]]:continue
-                major=v>=.01*sum(rates.values())
-                test("major" if major else "trace",k,a[k],ref[k],.02 if major else .05)
-            def impact(row):
-                return (full["Ar"]*row["k/Ar/31"]+full["SiH4"]*(row["k/SiH4/1"]+row["k/SiH4/2"]),
-                        full["SiH4"]*row["k/SiH4/5"])
-            ki,ka=impact(a)
-            ri,ra=ref["ionization_N"],ref["attachment_N"]
-            test("major","ionization",ki,ri,.02);test("major","attachment",ka,ra,.02)
-            test("growth","net",ki-ka,ri-ra,.01,ri+ra+1.e-21)
-            used=sum(a[f"k/SiH4/{k}"]*e for k,(e,_,_) in enumerate(EVENTS[:4],1))
-            true=sum(ref[f"loss/SiH4/{k}"] for k in range(1,5))
-            test("loss","silane",used,true,.02)
+            ref,gas=self.solve_witness(state,td,slope)
+            reduced,_=self.solve_witness(self.state(x,t),td,slope)
+            self.indicators(gas,full,ref)
+            for pair,A,B in zip(pairs,(approx,reduced,approx),(reduced,ref,ref)):
+                for group,key,used,exact,limit,den in self.compare(A,B,full):
+                    err=abs(used-exact)/(max(1.e-21,abs(exact)) if den is None else den)
+                    if not np.isfinite(err):raise ValueError("Nonfinite full witness")
+                    peaks[pair][group]=max(err,peaks[pair][group])
+                    errors[group]=max(err,errors[group])
+                    if err>limit:
+                        if pair=="reduction":bad_reduction=True
+                        self.failures.append(x)
+                    if not self.worst or err>self.worst["error"]:
+                        def actual(a):return [a.real,a.imag] if isinstance(a,complex) else float(a)
+                        self.worst=dict(category=group,channel=key,error=float(err),node=int(ids[i]),pair=pair,
+                            rz_m=mesh.points[ids[i]].tolist(),composition=full,Te=float(t),Tg=float(tg[i]),
+                            reference=actual(exact),candidate=actual(used))
             self.stats["witness_checks"]+=1
         self.stats.update({"witness_"+k+"_error":float(v) for k,v in errors.items()})
         self.stats["seconds_direct"]+=perf_counter()-start
-        if self.failures:return "refine" if self.promoted else "promote"
+        self.promote_next=[k for k in NEUTRALS if k not in self.active_partners and
+                           (max(self.indicator[k][:3])>.005 or self.indicator[k][3]>.01)]
+        if bad_reduction and not self.promote_next:
+            inactive=[k for k in self.targets if k not in self.active_partners]
+            if inactive:self.promote_next=[max(inactive,key=lambda k:max(self.indicator[k]))]
+        self.history.append(dict(pairs=peaks,worst=self.worst,scores=self.indicator,
+                                 active=list(self.active_partners),promote=self.promote_next))
+        if self.promote_next:return "promote"
+        if self.failures:return "refine"
         self.knots=knots
         self.mean=w.T@te
         return "ok"
@@ -333,6 +516,10 @@ class SilaneCache(AdaptiveMomentCache):
                 j=np.searchsorted(axis,x[dim])
                 if j and j<len(axis) and axis[j]!=x[dim]:cuts.add(.5*(axis[j]+axis[j-1]))
             if cuts:self.axes[dim]=np.unique(np.r_[axis,sorted(cuts)])
+        if self.stats["rejected_steps"] and self.depth<2:
+            self.depth+=1
+            self.active=None
+            self.records.clear();self.age.clear();self.topology.clear()
         self.stats["rejected_steps"]+=1
 
     def reconstruct_final(self,raw):
@@ -367,6 +554,14 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
     cfg.update(options or {})
     data=dict(feed=weights/sum(weights),K0=[1.55e-4,1.7e-4,1.8e-4,5.e-4,1.7e-4],
               thresholds=[0.,0.,0.,*(a if m else 0. for a,m,_ in EVENTS)])
+    if cache.general:
+        cfg.update(analytic_sheath=1.)
+        data.update(active_targets=[net.gas.index(k) for k in cache.extra],
+                    collision_targets=cache.kernel_targets,thresholds=cache.threshold)
+    if p.neutral_transport=="chapman_enskog":
+        from .transport_data import r1_properties
+        data["transport_table"]=r1_properties(net).table
+        cfg["analytic_sheath"]=1.
     if init is not None:
         data.update(init)
         cfg["warm"]=1.
@@ -435,8 +630,10 @@ def assemble_result(model,mesh,raw):
 def solve(model,mesh,initial,progress,local=None):
     p=model.parameters
     net=mechanism().compile()
-    blocks,library=collision_library(net,local)
-    cache=SilaneCache(p,net,blocks,library["manifest_digest"])
+    blocks,library=collision_library(net,local,p.collision_profile=="distinct")
+    catalogue=library.pop("products",None)
+    if catalogue is not None:net=compile_catalogue(mechanism(),library|{"products":catalogue})
+    cache=SilaneCache(p,net,blocks,library["manifest_digest"],catalogue)
     stages=[]
     init=None
     if initial is not None:
@@ -464,6 +661,7 @@ def solve(model,mesh,initial,progress,local=None):
         powers=[w for w in (50.,100.,200.,350.) if w<p.microwave_power]+powers
     accepted=False
     cumulative={}
+    direct_prepare=0.
     for index,w in enumerate(powers):
         if index:
             for k in ("ne",*IONS):init[k]=init[k]*(w/powers[index-1])
@@ -471,8 +669,10 @@ def solve(model,mesh,initial,progress,local=None):
             if remaining<=0:break
             def cb(i,stats):
                 if progress:progress(i+p.max_iterations-remaining,stats|dict(continuation_power=w))
+            previous=cache.stats['seconds_direct']
             raw=run_native(model,mesh,cache,init,progress=cb if progress else None,
                     options=dict(power=w,max_iterations=remaining))
+            direct_prepare+=cache.stats['seconds_direct']-previous
             s=raw["stats"]
             remaining-=int(s["iterations"])
             for k,v in s.items():
@@ -500,6 +700,9 @@ def solve(model,mesh,initial,progress,local=None):
     s.update(cumulative)
     cache.stats["seconds_lookup"]+=s["seconds_lookup"]
     s.update(cache.stats)
+    s["seconds_excl_prepare"]-=direct_prepare
+    s["seconds_excl_direct"]=s["seconds_direct"]
+    s["seconds_excl_reconstruction"]=s["seconds_reconstruction"]
     s["iterations"]=p.max_iterations-remaining
     s["converged"]=float(accepted)
     s["interpolation_hits"]=s["iterations"]*len(mesh.kernel.gas_nodes)
@@ -508,20 +711,34 @@ def solve(model,mesh,initial,progress,local=None):
     if not accepted:
         raw["warnings"].append("not_converged")
         if "witness" in stages[-1]:raw["warnings"].append("rate_cache_accuracy")
-    ledger,rates=assemble_result(model,mesh,raw)
+    ledger,deposition_report=assemble_result(model,mesh,raw)
     raw["warnings"].append("synthetic_plasma")
     if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
     if max(raw["nodes"]["Kn_gap"])>=.01:raw["warnings"].append("knudsen_slip")
-    return raw,dict(plasma_model="CoupledDriver",data_fidelity="synthetic",experimentally_validated=False,
+    properties=p.neutral_transport=="chapman_enskog"
+    from .transport_data import r1_properties,nist_records,ThermochemistryAudit
+    rates={name:s[f"events_s_{j}"]/6.02214076e23 for j,name in enumerate(net.reactions)}
+    thermal=ThermochemistryAudit(nist_records(),{}).evaluate(net,s["Tg_avg"],rates)
+    provenance={r.heat.name:dict(LJ=r.source,Cp=r.heat.source,valid_K=r.heat.temperature,
+                    sigma_angstrom=r.sigma,epsilon_K=r.epsilon) for r in r1_properties(net).records} if properties else {}
+    # Gross electronic loss not resolved into chemical states/partitions.
+    # Unknown neutral, surface and solid formation terms remain unknown.
+    s["unassigned_energy_W"]=s["cost_inelastic_W"]+s["cost_attachment_W"]+s["cost_recombination_W"]
+    return raw,dict(electron_collision_fidelity="synthetic",heavy_chemistry_fidelity="synthetic",
+        surface_kinetics_fidelity="synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
+        transport_records=provenance,thermochemistry_audit=thermal,extent_mol_s=rates,
+        unassigned_energy_scope="electronic losses; incomplete formation and wall terms excluded",
+        plasma_model="CoupledDriver",data_fidelity="synthetic",experimentally_validated=False,
         collision_manifest_sha256=library["sha256"],collision_library=library,chemistry_digest=net.digest,
-        ledger=ledger,wafer_deposition=rates,requested_initial=dict(kind=kind,parent_solution_id=initial.solution_id() if initial is not None else None),
+        ledger=ledger,wafer_deposition=deposition_report,requested_initial=dict(kind=kind,parent_solution_id=initial.solution_id() if initial is not None else None),
         effective_initial=kind,parent_discarded=False,effective_initial_hash=start,branch_independent=True,
         moment_witness_worst=getattr(cache,"worst",None),witness_nodes=getattr(cache,"witness_nodes",{}),
-        active_collision_partners=cache.active_partners,thermochemistry_complete=False,
-        excluded_reactions=EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
+        witness_comparisons=cache.history,active_collision_partners=cache.active_partners,thermochemistry_complete=thermal["thermochemistry_complete"],
+        excluded_reactions=EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
         ports="neutral Danckwerts inflow, pressure outlet; charged particle screens",
         ion_closure="Synthetic low-field K0, impact energy = local drop plus species Bohm kinetic energy",
-        thermal_closure="Common neutral mass diffusivity, sensible enthalpy, elastic recoil and ion work")
+        thermal_closure=("Chapman-Enskog, Wilke, WMS/Eucken, sensible enthalpy with formation audit" if properties else
+                         "Common neutral mass diffusivity, sensible enthalpy, elastic recoil and ion work"))
 
 
 def certification(r):
@@ -541,6 +758,13 @@ def certification(r):
         a=deposition(f,p)
         si=r.metadata["ledger"]["Si"]
         nominal=Feed(composition=p.gas,sccm=p.flow_sccm).particles_s*p.gas["SiH4"]
+        # Legacy archives predate the three-way comparison. For new
+        # results recheck each side, not only the direct total.
+        if "witness_comparisons" in r.metadata or p.collision_profile=="distinct":
+            limits=dict(mobility=.01,diffusion=.01,conductivity=.01,major=.02,trace=.05,loss=.02,growth=.01)
+            last=r.metadata["witness_comparisons"][-1]["pairs"]
+            ok["witness_pairs"]=all(0.<=last[pair][k]<=lim for pair in
+                                     ("interpolation","reduction","total") for k,lim in limits.items())
         ok["manifest"]=r.metadata["collision_manifest_sha256"]==r.metadata["collision_library"]["sha256"]
         ok["witness_extrema"]=set(("omitted_min","omitted_max","ionization","attachment","deposition",
                                    "gradient_a","gradient_b","front"))<=r.metadata["witness_nodes"].keys()
