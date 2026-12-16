@@ -251,6 +251,7 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
+    sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
     gas: dict[Literal["Ar","N2","O2"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
@@ -300,7 +301,10 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if self.sr_dissociation!="off" and "O2" not in self.gas:
+            raise ValueError("SR sensitivity requires an oxygen plasma")
         if "O2" in self.gas:
+            self.electron_transport="eedf"
             if (self.mode!="icp" or "N2" in self.gas or self.bias_mode!="off" or self.sheath_domain!="fixed"
                     or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
                     or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
@@ -448,7 +452,7 @@ class Model(Strict):
                 g.update(radius=.30,gap=.15,stage_height=.05,window=.03,shield_height=.07,
                          rings=[.035,.080,.125,.170],coil_width=.01,coil_height=.01)
                 p.update(microwave_power=500.,bias_mode="off",pressure=2.6664,gas={"Ar":.1,"O2":.9},
-                         icp_power_plane="coil",charge_solver="mixed",flow_sccm=250.,secondary_emission=0.,ne_initial=2.e16,
+                         icp_power_plane="coil",electron_transport="eedf",charge_solver="mixed",flow_sccm=250.,secondary_emission=0.,ne_initial=2.e16,
                          te_initial=3.,gas_temperature=300.,wall_temperature=300.,fmg=False)
                 obj["mesh"].update(size=.006,generator="mapped",interface_spacing=.00015,wafer_spacing=.002)
             if name=="kang_2011":
@@ -662,7 +666,7 @@ def quantity(key,value):
 def changed(model: Model, params):
     data=model.model_dump()
     for key,value in params.items():
-        if key in ("gamma_O","negative_ion_temperature"):
+        if key in ("gamma_O","negative_ion_temperature","sr_dissociation"):
             data["parameters"][key]=value
             continue
         if key in ("gas.N2","gas.Ar","gas.O2"):

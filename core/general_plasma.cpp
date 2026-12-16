@@ -45,16 +45,19 @@ struct GeneralPlasma {
     State state;
     std::vector<Local> cells;
     moment::View view;
-    Int columns;
+    Int columns,rate_slots;
+    int attachment_slot=-1;
+    double seconds_interp=0.,seconds_chem=0.;
     std::vector<std::string> channels;
     double feed,flow,pressure,Tin,emission,eta=1.;
     int dr;
+    bool plan;
     Vec K0,Q,y,Tg,heating;
     std::array<Vec,4> trace,ions;
     Output field;
     Values report;
     std::vector<Row> walls;
-    Vec drops;
+    Vec drops,window_drops;
     bool mixed;
     int resets=0;
     GeneralPlasma(const Mesh& mesh,const Values& cfg,const Media& media_,const chem::Network& network,
@@ -62,12 +65,19 @@ struct GeneralPlasma {
       :m(mesh),p(cfg),media(media_),net(network),provider(cache),g(m,p),n(g.n),mixture(g,p),op(g),
        em(m,false,0,p),wave(m,em,false),J(g.pattern),state(n),cells(n),feed(p.at("fraction_n2")),
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
-       dr(int(p.at("recomb_index"))),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
-       walls(n),drops(n),mixed(get(p,"charge_mixed")){
+       dr(int(p.at("recomb_index"))),plan(get(p,"plan_solve",1.)!=0.),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
+       walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
         require(net.n==11 && net.gas==11 && K0.size()==12 && mixture.active && feed>=0 && feed<=1 &&
                 dr>=0 && dr<int(net.events.size()),"Invalid oxygen mechanism or transport data");
         for(int j=0;j<5;++j)require(layout.charge[j]==net.invariants[net.nel][j],"Charge layout mismatch");
-        for(auto& r:net.events)if(!r.moment.empty())channels.push_back(r.moment);
+        if(plan)J.plan_solve();
+        for(auto& r:net.events){
+            int slot=r.moment.empty()?-1:9+int(channels.size());
+            if(slot>=0)channels.push_back(r.moment);
+            rate_slots.push_back(slot);
+            if(r.moment=="k/O2/52")attachment_slot=slot;
+        }
+        require(attachment_slot>=0,"Missing O2 attachment channel");
         flow=get(p,"flow_sccm")*1.e-6/60*101325./pressure*Tin/273.15;
         for(auto& [key,values]:init)if(key!="K0"){
             require(values.size()==size_t(n),"Continuation node count mismatch");
@@ -86,7 +96,7 @@ struct GeneralPlasma {
             if(init.contains("ne")){
                 auto value=[&](const std::string& key){return init.at(key).at(i);};
                 for(int j=0;j<5;++j)x[1+j]=value(names[j])/scale;
-                x[0]=value("potential");x[temp]=value("Te");Tg[i]=value("Tg");
+                x[0]=value("potential");x[temp]=value("Te");Tg[i]=get(p,"gas_heat")?value("Tg"):Tin;
                 for(int k=0;k<4;++k)trace[k][i]=value(names[7+k]);
                 y[i]=value("O2_equivalent");
             }
@@ -98,7 +108,7 @@ struct GeneralPlasma {
     // The two equivalent carriers count Ar nuclei and pairs of O nuclei.
     // Eliminate both ground states by total pressure and elemental inventory.
     void freeze(){
-        std::vector<Vec> query;
+        moment::Requests query;
         for(int i=0;i<n;++i){
             auto& c=cells[i];auto& x=state[i];
             c.Tg=Tg[i];c.N=pressure/(kb*Tg[i]);
@@ -119,11 +129,11 @@ struct GeneralPlasma {
                 c.point.push_back(a[0]/c.N);
                 c.point.push_back((a[1]+a[2]+a[3]+a[4])/c.N);
             }
-            query.push_back(c.point);query.back().push_back(x[temp]);
+            query.add(provider.axes,c.point,x[temp]);
             c.pos.clear();
         }
         view.reset();
-        view=provider.prepare(query);
+        view=provider.prepare(query.rows());
         columns.clear();
         for(auto& key:{"mobility_N","diffusion_N","recoil_energy_N","mobility_ac_real_N","mobility_ac_imag_N",
                        "loss/Ar","loss/O2","loss/O","loss/O2/52"})columns.push_back(view->columns.at(key));
@@ -133,6 +143,7 @@ struct GeneralPlasma {
     void local(int i){
         auto& c=cells[i];auto& x=state[i];auto& a=c.n;
         for(int j=0;j<5;++j)a[j]=scale*x[j+1];
+        Stopwatch timer;
         moment::LocalMoments v(c.pos,x[temp],columns,view->linear);
         auto& w=v.value;auto& d=v.derivative;
         c.mu=w[0]/c.N;c.dmu=d[0]/c.N;c.D=w[1]/c.N;c.dD=d[1]/c.N;
@@ -140,14 +151,11 @@ struct GeneralPlasma {
         c.elastic=w[2]*c.N;c.att=w[8]*a[6]*eta;
         c.cost=c.elastic+c.att;c.dcost=d[2]*c.N+d[8]*a[6]*eta;
         for(int j=5;j<8;++j){c.cost+=w[j]*a[j];c.dcost+=d[j]*a[j];}
-        Values rates,deriv;
-        for(size_t j=0;j<channels.size();++j){
-            auto& key=channels[j];double factor=key=="k/O2/52"?eta:1.;
-            rates[key]=factor*w[9+j];deriv[key]=factor*d[9+j];
-        }
-        Vec none;
-        chem::RateContext ctx{x[temp],Tg[i],a[0],a[1]+a[2]+a[3]+a[4],rates,deriv,none};
-        c.rates=net.evaluate(a,Tg[i],x[temp],false,&ctx);
+        w[attachment_slot]*=eta;d[attachment_slot]*=eta;
+        seconds_interp+=timer.lap();
+        chem::MomentSlots packed{rate_slots,w,d};
+        c.rates=net.evaluate(a,Tg[i],x[temp],false,nullptr,&packed);
+        seconds_chem+=timer.lap();
     }
     Row wall(const Row& x,int i,BoundaryKind kind,double& drop)const{
         auto& c=cells[i];
@@ -252,7 +260,8 @@ struct GeneralPlasma {
                 if(area<=0.)continue;
                 double drop=0.;
                 Row f=wall(x,i,kind,drop);
-                drops[i]=drop;
+                if(window)window_drops[i]=drop;
+                else drops[i]=drop;
                 walls[i]+=area*f;
                 double netj=unit*area*(f[2]+f[3]+f[4]-f[1]-f[5]);
                 (window?jd:jc)+=netj;
@@ -395,7 +404,12 @@ struct GeneralPlasma {
         double k=eps0/(q*scale)*1.e5;
         for(int i=0;i<n;++i){J.diagonal[i].row(0)*=k;J.b[i][0]*=k;}
         for(auto& l:g.links){J.above[l.slot].row(0)*=k;J.below[l.slot].row(0)*=k;}
-        if(!A)A=std::make_unique<Blocks<6>>(g.pattern);
+        if(!A){
+            A=std::make_unique<Blocks<6>>(g.pattern);
+            if(plan)A->plan_solve();
+            report["charge_split"]=A->split;
+            report["coupled_split"]=J.split;
+        }
         auto& a=*A;
         auto& H=op.a;
         H.clear();
@@ -409,7 +423,17 @@ struct GeneralPlasma {
             a.below[s]=J.below[s].topLeftCorner<6,6>();
             H.a[s]=.5*(J.above[s](6,6)+J.below[s](6,6));
         }
+        Stopwatch phase;
         H.factor();
+        double tf=0.,ts=0.,tj=0.,to=0.,th=0.;
+        report["seconds_h_factor"]+=phase.lap();
+        auto account=[&](){
+            report["seconds_charge_factor"]+=tf;
+            report["seconds_charge_solve"]+=ts;
+            report["seconds_j_apply"]+=tj;
+            report["seconds_gcr_ortho"]+=to;
+            report["seconds_h_solve"]+=th;
+        };
         auto inner=[&](const State& x,const State& y){
             double sum=0.;
             for(int i=0;i<n;++i)sum+=x[i].dot(y[i]);
@@ -417,7 +441,7 @@ struct GeneralPlasma {
         };
         for(int attempt=0;attempt<2;++attempt){
             if(!age || age>=8 || attempt){
-                a.factor(mixed);age=1;
+                phase.lap();a.factor(mixed);tf+=phase.lap();age=1;
                 report["charge_factorizations"]++;
                 report["charge_double_fallbacks"]+=a.precision_fallback;
                 report["charge_factor_bytes"]=double(a.bytes());
@@ -429,15 +453,15 @@ struct GeneralPlasma {
             for(int step=0;step<(attempt?22:12);++step){
                 report["charge_krylov_steps"]++;
                 for(int i=0;i<n;++i)a.b[i]=r[i].head<6>();
-                auto x=a.solve(a.b);
+                phase.lap();auto x=a.solve(a.b);ts+=phase.lap();
                 State u(n);
                 for(int i=0;i<n;++i){u[i].head<6>()=x[i];u[i][6]=0.;}
-                auto w=J.apply(u);
+                phase.lap();auto w=J.apply(u);tj+=phase.lap();
                 Vec h(n);
                 for(int i=0;i<n;++i)h[i]=r[i][6]-w[i][6];
-                h=H.solve(h);
+                phase.lap();h=H.solve(h);th+=phase.lap();
                 for(int i=0;i<n;++i)u[i][6]=h[i];
-                auto v=J.apply(u);
+                phase.lap();auto v=J.apply(u);tj+=phase.lap();
                 for(size_t j=0;j<V.size();++j){
                     double t=inner(v,V[j]);
                     for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
@@ -449,14 +473,15 @@ struct GeneralPlasma {
                     u[i]/=d;v[i]/=d;
                     r[i]-=t*v[i];dx[i]+=t*u[i];
                 }
+                to+=phase.lap();
                 if(inner(r,r)<norm*1.e-10){
-                    auto check=J.apply(dx);
+                    phase.lap();auto check=J.apply(dx);tj+=phase.lap();
                     for(int i=0;i<n;++i)check[i]-=J.b[i];
                     double defect=std::sqrt(inner(check,check)/norm);
                     if(defect<1.e-5){
                         report["linear_defect"]=defect;
                         age=step>8?0:age+1;
-                        return dx;
+                        account();return dx;
                     }
                     break;
                 }
@@ -468,7 +493,9 @@ struct GeneralPlasma {
         age=0;A.reset();
         report["coupled_fallbacks"]++;
         double defect=0.;
+        account();phase.lap();
         auto dx=J.checked_solve(J.b,mixed,1.e-7,defect);
+        report["seconds_coupled_fallback"]+=phase.lap();
         report["charge_double_fallbacks"]+=J.precision_fallback;
         report["linear_defect"]=defect;
         J.full.release();J.reduced.release();
@@ -530,8 +557,9 @@ struct GeneralPlasma {
         int limit=int(p.at("max_iterations"));
         double err=1.;
         for(int it=1;it<=limit;++it){
-            freeze();
             Stopwatch timer;
+            freeze();
+            report["seconds_prepare"]+=timer.lap();
             CVec sigma(n);
             for(int i=0;i<n;++i){local(i);sigma[i]=cells[i].sigma;}
             report["seconds_lookup"]+=timer.lap();
@@ -557,11 +585,14 @@ struct GeneralPlasma {
             bool accelerate=inv==0 && ramp==1 && eta==1 && !moved && err<.05 && get(p,"anderson");
             if(!accelerate){last_delta.clear();last_image.clear();++resets;}
             report["anderson_resets"]=resets;
-            if(cb)cb(it,report,nullptr);
+            report["seconds_chem_eval"]=seconds_chem;
+            report["seconds_moment_interp"]=seconds_interp;
+            if(cb){timer.lap();cb(it,report,nullptr);report["seconds_callback"]+=timer.lap();}
             if(ramp==1 && inv==0 && eta==1 && err<5.e-7 && report["element_local_error"]<1.e-5){
                 report["converged"]=1.;break;
             }
             if(it==limit)break;
+            timer.lap();
             auto dx=linear();
             report["seconds_linear"]+=timer.lap();
             double step=it<5 && !warm?.72:(err<.01?.8:.57);
@@ -608,6 +639,31 @@ struct GeneralPlasma {
             inv=inv<10 || err<1.e-3?0.:inv/(1.+.6*step);
         }
     }
+    void wall_audit(Values& s,const std::string& label,const Vec& surface,bool dielectric)const{
+        const std::string key="wall_"+label+"_";
+        double area=0.,a=0.,peak=0.,drop=0.,current=0.,error=0.,positive=0.,particles=0.;
+        for(int i=0;i<n;++i){
+            double w=surface[i];
+            if(!(w>0))continue;
+            double d=0.;
+            const auto& x=state[i];
+            auto f=wall(x,i,dielectric?BoundaryKind::dielectric:BoundaryKind::grounded,d);
+            double alpha=x[5]/x[1],pos=f[2]+f[3]+f[4];
+            double j=pos-f[1]-f[5];
+            area+=w;a+=alpha*w;peak=std::max(peak,alpha);drop+=w*d;
+            positive+=pos*w*scale;particles+=w*scale*(x[2]+x[3]+x[4]);
+            current+=q*scale*w*j;
+            error=std::max(error,std::abs(j)/std::max(1.e-100,pos));
+            for(int k=0;k<5;++k)s[key+names[k]+"_s"]+=scale*w*f[k+1];
+        }
+        s[key+"area_m2"]=area;
+        s[key+"alpha_s"]=area?a/area:0.;
+        s[key+"alpha_s_max"]=peak;
+        s[key+"current_A"]=current;
+        s[key+"drop_V"]=area?drop/area:0.;
+        s[key+"bohm_m_s"]=particles?positive/particles:0.;
+        if(dielectric)s["dielectric_current_max_relative"]=error;
+    }
     Output finish(){
         Output o=std::move(field);
         g.diagnose(o);
@@ -621,6 +677,22 @@ struct GeneralPlasma {
             for(int i=0;i<n;++i)u[i]=cells[i].n[j];
             o.nodes[names[j]]=m.extend(u);
             s[names[j]+"_avg"]=dot(g.vol,u)/std::accumulate(g.vol.begin(),g.vol.end(),0.);
+        }
+        wall_audit(s,"wafer",g.wafer,false);
+        wall_audit(s,"side",g.ground,false);
+        wall_audit(s,"window",g.window,true);
+        wall_audit(s,"inlet",g.inlet,false);
+        wall_audit(s,"exit",g.exit,false);
+        for(auto key:{"att","det","mutual"}){
+            double sum=0.;
+            int index=int(p.at(std::string(key)+"_index"));
+            int second=int(p.at("mutual2_index")),third=int(p.at("mutual3_index"));
+            bool mutual=key==std::string_view("mutual");
+            for(int i=0;i<n;++i){
+                auto& r=cells[i].rates.rates;
+                sum+=g.vol[i]*(r.at(index)+(mutual?r.at(second)+r.at(third):0.));
+            }
+            s[std::string("R_")+key+"_s"]=sum;
         }
         Vec phi(n),t(n),alpha(n);
         Vec edge_alpha(n),z2(n),space(n);
@@ -656,10 +728,13 @@ struct GeneralPlasma {
         s["front_position"]=front;s["top_quarter_absorption"]=sumQ/s["absorbed"];
         s["alpha_inventory"]=s["O_minus_avg"]/s["ne_avg"];s["alpha_local_avg"]=dot(g.vol,alpha)/V;
         s["Te_volume_average"]=dot(g.vol,t)/V;s["Tg_avg"]=dot(g.vol,Tg)/V;
-        o.nodes["Te"]=m.extend(t);o.nodes["Tg"]=m.extend(Tg);
+        o.nodes["Te"]=m.extend(t);o.nodes["Tg"]=m.extend(Tg,get(p,"gas_heat")?0.:Tin);
         o.nodes["potential"]=m.extend(phi);o.nodes["alpha"]=m.extend(alpha);
         o.nodes["alpha_s"]=m.extend(edge_alpha);o.nodes["ion_z2_density"]=m.extend(z2);
         o.nodes["space_charge"]=m.extend(space);
+        o.nodes["window_drop"]=m.extend(window_drops);
+        o.nodes["ground_drop"]=m.extend(drops);
+        for(int i=0;i<n;++i)if(g.wall[i]==g.window[i])drops[i]=window_drops[i];
         o.nodes["sheath_drop"]=m.extend(drops);o.nodes["O2_equivalent"]=m.extend(y);
         return o;
     }

@@ -33,7 +33,7 @@ UNITS = {
 UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
 UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a")})
-UNITS.update(alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
+UNITS.update(window_drop="V",ground_drop="V",alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
 UNITS.update(drude_physical_Te="eV",wave_power_W="W")
 WARNINGS={
     "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
@@ -340,6 +340,10 @@ def _split_ring(result):
         model="Flush equipotential conductor sharing the wafer surface physics and RF terminal")
     if "powered_ring" not in result.warnings:result.warnings.append("powered_ring")
 
+# Particle flux per square metre per second. Below one arrival on a
+# square metre in one second a relative uniformity is not actionable.
+FLUX_ABS=1.0
+
 class Wafer:
     def __init__(self,series,edge):
         self.edge=edge
@@ -362,8 +366,16 @@ class Wafer:
         w=2*np.pi*sample*np.tile(half,2)
         yq=np.interp(sample,x,y)
         f=np.interp(r,x,y);ymin=float(f.min());ymax=float(f.max())
-        mean=float(np.average(yq,weights=w));std=math.sqrt(np.average((yq-mean)**2,weights=w))
-        return dict(mean=mean,minimum=ymin,maximum=ymax,std=std,cv=std/abs(mean) if mean else None,
+        scale=max(abs(ymin),abs(ymax))
+        unit=yq/scale if scale else yq
+        center=float(np.average(unit,weights=w))
+        mean=float(np.average(yq,weights=w))
+        std=scale*math.sqrt(float(np.average((unit-center)**2,weights=w)))
+        # Determine the physical floor on the full trace. Changing the
+        # reporting edge must not toggle the classification of a species.
+        tiny=name.endswith("_flux") and (float(np.max(np.abs(y)))<FLUX_ABS or scale==0.)
+        return dict(mean=mean,minimum=ymin,maximum=ymax,std=std,cv=std/abs(mean) if mean and not tiny else None,
+                    underflow=bool(tiny),
                     nonuniformity=(ymax-ymin)/(ymax+ymin) if ymax+ymin else None,
                     integral=float(yq@w),edge_exclusion_m=edge)
     def summary(self,edge_exclusion=None):
@@ -377,7 +389,14 @@ class Result:
         self.metadata=metadata or {}
         for block in (self.nodes,self.cells,self.series,self.stats):
             for key,value in block.items():
-                if not np.isfinite(value).all():raise FloatingPointError(f"Non-finite result: {key}")
+                if not np.isfinite(value).all():
+                    exc=FloatingPointError(f"Non-finite result: {key}")
+                    if "O2" in model.parameters.gas:
+                        # No non-finite fields may be serialized or used as a seed.
+                        self.stats.update(converged=0.,post_finish_check_failed=1.)
+                        self.stats["post_finish_failed_"+key]=1.
+                        exc.diagnostics={k:v for k,v in self.stats.items() if k.startswith("post_finish_")}
+                    raise exc
         _split_ring(self)
         self.wafer=Wafer(self.series,model.parameters.edge_exclusion)
         self.ring=Wafer({k[5:]:v for k,v in self.series.items() if k.startswith("ring_")},0.)
@@ -681,6 +700,10 @@ class Result:
             if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
             data=json.loads(h.attrs["summary"])
             def read(section):return {k:a[:] for k,a in h[section].items()}
-            return cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
+            result=cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
                        dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
+            if "O2" in result.model.parameters.gas:
+                from .oxygen import certify
+                certify(result)
+            return result

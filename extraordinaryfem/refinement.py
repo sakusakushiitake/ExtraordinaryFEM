@@ -9,6 +9,7 @@ from .config import Model,Strict,changed
 from .mapped import orthogonal
 from .geometry import topology
 from .project import Project
+from .result import FLUX_ABS
 from .studies import lookup
 
 class Refinement(Strict):
@@ -29,6 +30,13 @@ class Refinement(Strict):
         if self.min_spacing>=self.model.mesh.size:raise ValueError("Minimum spacing must be smaller than mesh size")
         return self
 
+def mesh_error(coarse,fine,relative,absolute=0.):
+    """Normalized so error <= relative iff |delta| <= absolute + relative*|fine|."""
+    change=abs(coarse-fine)
+    denominator=abs(fine)+absolute/relative
+    return change/denominator if denominator else (0. if not change else np.finfo(float).max)
+
+
 def defaults(r):
     """Quantities to compare are determined once and held fixed over the study."""
     s=r.stats
@@ -41,6 +49,8 @@ def defaults(r):
     keys=["stats."+k for k in fields[mode] if k in s and abs(s[k])>1.e-16]
     if mode in ("swp","icp","ccp") and r.model.parameters.bias_mode!="off" and abs(s.get("dc_bias",0))>.01:
         keys.append("stats.dc_bias")
+    if "O2" in r.model.parameters.gas:
+        keys.extend(["stats.alpha_inventory","stats.alpha_0","stats.alpha_s_max","stats.O_avg","wafer.O_flux.mean"])
     for name,v in r.wafer.summary().items():
         if name not in ("ion_flux","N_flux","Ar_meta_flux") or not v["mean"]:continue
         keys.extend(("wafer."+name+".mean","profile."+name))
@@ -87,7 +97,7 @@ def values(result,keys):
         else:out[key]=float(lookup(info,key))
     return out
 
-def profile_change(a,b,name,full=False):
+def profile_change(a,b,name,full=False,tolerance=.02):
     """Weighted L² over the common wafer. Two Gauss points integrate r Δf² exactly."""
     x1,x2=a.wafer["r"],b.wafer["r"]
     left=max(x1[0],x2[0])
@@ -101,16 +111,23 @@ def profile_change(a,b,name,full=False):
     w=sample*np.tile(half,2)
     ref=np.interp(sample,x2,b.wafer[name])
     diff=ref-np.interp(sample,x1,a.wafer[name])
+    if name.endswith("_flux"):
+        def rms(u):
+            scale=float(np.abs(u).max())
+            return scale*math.sqrt(float(np.average((u/scale)**2,weights=w))) if scale else 0.
+        return rms(diff)/(rms(ref)+FLUX_ABS/tolerance)
     return math.sqrt((w@(diff*diff))/max(1.e-60,w@(ref*ref)))
 
-def changes(previous,current,old,new):
+def changes(previous,current,old,new,tolerance=.02):
     out={}
     for name in new:
         if name.startswith(("profile.","profile_full.")):
-            out[name]=profile_change(previous,current,name.split(".",1)[1],full=name.startswith("profile_full."))
+            out[name]=profile_change(previous,current,name.split(".",1)[1],full=name.startswith("profile_full."),tolerance=tolerance)
         else:
             x,y=np.asarray(old[name]),np.asarray(new[name])
-            out[name]=float(np.linalg.norm(x-y)/max(np.linalg.norm(y),1.e-30))
+            if "_flux.mean" in name:
+                out[name]=mesh_error(float(x),float(y),tolerance,FLUX_ABS)
+            else:out[name]=float(np.linalg.norm(x-y)/max(np.linalg.norm(y),1.e-30))
     return out
 
 def indicator(result):
@@ -125,12 +142,12 @@ def indicator(result):
     def add(y):
         total=float(y.sum())
         if total>0:score[:]+=y/total
-    for name in ("ne","Te","N","Tg","potential","mode_Hphi","mode_Ephi","Aphi_re","Hphi_inner_re","Hphi_outer_re"):
+    for name in ("ne","Te","N","O","O_minus","alpha","Tg","potential","mode_Hphi","mode_Ephi","Aphi_re","Hphi_inner_re","Hphi_outer_re"):
         if name not in result.nodes:continue
         a=result.nodes[name][tri]
         d=np.ptp(a,axis=1)
         wi=w.copy()
-        if name in ("ne","Te","N","Tg"):wi[mesh.material!=0]=0
+        if name in ("ne","Te","N","O","O_minus","alpha","Tg"):wi[mesh.material!=0]=0
         if d.max()>1.e-14*max(1.,np.abs(a).max()):add(wi*d*d)
     for name in ("q_mw","q_bias_bulk","E_rms","B","E"):
         if name in result.cells:
@@ -265,7 +282,7 @@ def solve(spec:Refinement,progress=None,store=None):
         if not keys:keys=defaults(current)
         row["values"]=values(current,keys)
         if prev is not None:
-            diffs=changes(prev,current,history[-2]["values"],row["values"])
+            diffs=changes(prev,current,history[-2]["values"],row["values"],spec.tolerance)
             row["changes"]=diffs
             row["maximum"]=max(diffs.values())
             passes=passes+1 if row["maximum"]<=spec.tolerance else 0

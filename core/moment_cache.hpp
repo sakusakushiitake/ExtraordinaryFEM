@@ -170,5 +170,30 @@ struct FrozenRateView {
     }
 };
 using View=std::shared_ptr<FrozenRateView>;
-struct Provider {std::function<View(const std::vector<Vec>&)> prepare;};
+struct Provider {
+    std::function<View(const std::vector<Vec>&)> prepare;
+    Axes axes;
+};
+
+// Stream cell requests without retaining the mesh-sized Python request list.
+struct Requests {
+    std::map<Vec,std::pair<double,double>> bounds;
+    void add(const Axes& axes,const Vec& point,double te){
+        simplex(axes,point,[&](const Vec& vertex,double){
+            auto& range=bounds.try_emplace(vertex,te,te).first->second;
+            range.first=std::min(range.first,te);
+            range.second=std::max(range.second,te);
+        });
+        if(bounds.size()>32*MiB/1024)throw std::runtime_error("ICP vertex scratch budget exceeded");
+    }
+    std::vector<Vec> rows()const{
+        std::vector<Vec> out;
+        out.reserve(bounds.size());
+        for(const auto& [vertex,span]:bounds){
+            auto& row=out.emplace_back(vertex);
+            row.push_back(span.first);row.push_back(span.second);
+        }
+        return out;
+    }
+};
 } // namespace ef::moment

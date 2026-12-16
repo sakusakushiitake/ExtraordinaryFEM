@@ -105,7 +105,7 @@ VARIABLE_GROUPS = {
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
-        conductivity_model coulomb eedf gas_heat
+        conductivity_model coulomb eedf gas_heat sr_dissociation
     """,
     "calibration": """
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
@@ -213,6 +213,8 @@ def lookup(summary,key):
 # Floors keep a vanishing bias or a missing trace species from defining
 # a separate operating state by roundoff alone. No stability test is implied.
 RESPONSE={
+    "stats.alpha_inventory":1.e-8,"stats.alpha_0":1.e-8,"stats.alpha_s_max":1.e-8,
+    "stats.O_avg":1.e10,"wafer.O_flux.mean":1.e12,
     "stats.ne_avg":1.e10,"stats.absorbed":1.,"stats.dc_bias":1.,
     "wafer.ion_flux.mean":1.e12,"wafer.N_flux.mean":1.e12,
     "wafer.ion_flux.cv":1.e-3,"wafer.N_flux.cv":1.e-3,
@@ -227,6 +229,11 @@ def _responses(case):
 def _different_starts(a,b):
     # Use the state actually passed to solve. A failed continuation that
     # retries cold, duplicate paths and equivalent units must not count twice.
+    if any(r.get("parent_discarded") or r.get("branch_independent") is False for r in (a,b)):
+        return False
+    if "effective_initial_hash" in a or "effective_initial_hash" in b:
+        return bool(a.get("effective_initial_hash") and b.get("effective_initial_hash")
+                    and a["effective_initial_hash"]!=b["effective_initial_hash"])
     return a.get("start_state",a.get("path"))!=b.get("start_state",b.get("path"))
 
 
@@ -261,7 +268,8 @@ def summarize_paths(study,records):
                 pairs.append(dict(a=a,b=b,differences=gap,
                                   independent=_different_starts(records[a],records[b])))
         comparable=[p for p in pairs if p["independent"] and p["differences"]]
-        checked=bool(comparable) and len(ids)==len(items)
+        independent_ids={p[k] for p in comparable for k in ("a","b")}
+        checked=bool(comparable) and len(independent_ids)==len(items)
         multiple=any(gaps[p["a"],p["b"]]>study.branch_tolerance for p in comparable)
         groups=[[i] for i in ids]
         while len(groups)>1:
@@ -304,7 +312,7 @@ def summarize_paths(study,records):
 
 def compatible(a,b):
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
-    if a.parameters.gas!=b.parameters.gas:return False
+    if a.parameters.gas!=b.parameters.gas and not all("O2" in m.parameters.gas for m in (a,b)):return False
     if a.parameters.sheath_domain!="fixed" and a.parameters.sheath_domain==b.parameters.sheath_domain:
         return a.geometry.model_copy(update={"sheath_height":b.geometry.sheath_height})==b.geometry
     return a.geometry==b.geometry
@@ -312,6 +320,8 @@ def compatible(a,b):
 def assess_case(summary,item,opt=None):
     evaluation=assessment(summary["convergence"],summary["warnings"],
                           summary.get("stats",{}),summary.get("metadata",{}))
+    for key in ("requested_initial","effective_initial","parent_discarded","effective_initial_hash","branch_independent"):
+        if key in summary.get("metadata",{}):item[key]=summary["metadata"][key]
     item["assessment"]=evaluation
     item["excluded"]=evaluation["excluded_warnings"]
     item["eligible"]=evaluation["design_eligible"]

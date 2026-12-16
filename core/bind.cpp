@@ -365,9 +365,11 @@ PYBIND11_MODULE(_core, m){
         .def("general_plasma",[](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
                                    const chem::Network& net,const Fields& init,py::object prepare,py::object cb){
             moment::Provider provider;
+            provider.axes=prepare.attr("axes").cast<moment::Axes>();
+            moment::validate_axes(provider.axes);
             provider.prepare=[&](const std::vector<Vec>& rows){
                 py::gil_scoped_acquire lock;
-                return prepare(rows).cast<moment::View>();
+                return prepare.attr("prepare_icp")(rows).cast<moment::View>();
             };
             Output out;
             Progress progress;

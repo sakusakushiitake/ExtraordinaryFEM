@@ -21,15 +21,13 @@ sys.path.insert(0,str(ROOT))
 import numpy as np
 import psutil
 from extraordinaryfem import Project
-from extraordinaryfem.oxygen import MOBILITY_SOURCES, WALL, reduced_mobility, EXCLUDED, mechanism
+from extraordinaryfem.oxygen import certification, STRICT_LIMITS, MOBILITY_SOURCES, WALL, reduced_mobility, EXCLUDED, mechanism
 
 OUT=Path(__file__).with_name("phase2b_3b_results.json")
 SIZES=dict(E0=.006,E1=.0026,E2=.00155)
 P=[100,250,500,750,1000]
 X=[0.,.01,.1,.3,.5,.7,.9,1.]
-LIMITS=dict(element_error=1.e-5,element_local_error=1.e-5,charge_error=1.e-6,current_error=1.e-6,
-            poisson_error=1.e-6,species_error=1.e-5,electron_residual=1.e-5,energy_local_residual=2.e-6,
-            em_error=1.e-6,combined_energy_error=1.e-3,gas_energy_error=1.e-5,neutral_residual=1.e-5)
+LIMITS=STRICT_LIMITS
 FIELDS=("ne","Ar_plus","O2_plus","O_plus","O_minus","potential","Te","Tg","O","O2")
 MEANS=("ne_avg","Te_volume_average","Tg_avg","O_minus_avg","Ar_plus_avg","O2_plus_avg",
        "O_plus_avg","O_avg","alpha_inventory","alpha_local_avg","alpha_0")
@@ -55,12 +53,8 @@ def run(mesh="E0",parent=None,**options):
     elapsed=time.perf_counter()-t
     peak=psutil.Process().memory_info().peak_wset/2**20
     s=r.stats
-    gates={k:k in s and abs(s[k])<limit for k,limit in LIMITS.items()}
-    gates.update(steady=bool(r.convergence["converged"] and s["eta"]==1. and s["inductive_fraction"]==1.
-                             and s["pseudo_inverse_dt"]==0.),
-                 nonnegative=all(r.nodes[k].min()>=0 for k in FIELDS),
-                 cache=s["c2_peak_bytes"]<=320*2**20,
-                 norm=s.get("eedf_norm_error",1.)<1e-10,mean_energy=s.get("moment_reconstruction_error",1.)<.01)
+    gates=certification(s,r.nodes,config.gas_heat)
+    gates["steady"]=r.convergence["converged"]
     if not config.gas["O2"]:
         gates["pure_Ar"]=not any(np.any(r.nodes[k]) for k in ("O_minus","O_plus","O2_plus","O2","O","O2_a","O_D"))
     pos=max(("Ar_plus","O2_plus","O_plus"),key=lambda k:s[k+"_avg"])

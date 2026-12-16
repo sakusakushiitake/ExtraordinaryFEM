@@ -74,6 +74,12 @@ struct Rates {
     Rates(int n,int nr):dTe(n),source(n),production(n),loss(n),jac(n*n),rates(nr),energy(5),
                         arrival(n),taken(n),returned(n),desorbed(n){}
 };
+// Resolved once per mechanism. A negative slot marks a thermal reaction.
+struct MomentSlots {
+    const Int& slots;
+    const Vec& values;
+    const Vec& derivatives;
+};
 struct Network {
     int gas,surf,n,nel;
     std::vector<Int> invariants;
@@ -140,7 +146,8 @@ struct Network {
         events.push_back(std::move(e));
     }
     // Concentrations are number densities; surface activities are dimensionless.
-    Rates evaluate(const Vec& c,double Tg,double Te,bool wall=false,const RateContext* ctx=nullptr)const{
+    Rates evaluate(const Vec& c,double Tg,double Te,bool wall=false,const RateContext* ctx=nullptr,
+                   const MomentSlots* packed=nullptr)const{
         nonnegative(c,gas+(wall?surf:0));
         require(Tg>0 && Te>0 && std::isfinite(Te+Tg),"Invalid reactor temperatures");
         Rates v(n,int(events.size()));
@@ -152,7 +159,14 @@ struct Network {
             double T=e.electron?Te:Tg;
             double k=p[0]*(p[1]?std::pow(T/p[2],p[1]):1.)*(p[3]?std::exp(-p[3]/(e.electron?T:kb*T/q)):1.);
             double dk=e.electron?k*(p[1]/Te+p[3]/sq(Te)):0.;
-            if(!e.moment.empty()){
+            if(packed){
+                int slot=packed->slots.at(j);
+                if(slot>=0){
+                    double m=packed->values.at(slot);
+                    dk=dk*m+k*packed->derivatives.at(slot);
+                    k*=m;
+                }
+            }else if(!e.moment.empty()){
                 require(ctx && ctx->moments.contains(e.moment),"Missing electron moment "+e.moment);
                 dk=dk*ctx->moments.at(e.moment)+k*get(ctx->dTe,e.moment);
                 k*=ctx->moments.at(e.moment);

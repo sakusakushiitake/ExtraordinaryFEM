@@ -96,7 +96,9 @@ class Project:
             result=self._single(**kw)
         if self.model.discharge:
             result.metadata["solution_id"]=result.solution_id()
-            if isinstance(initial,Result):
+            if result.metadata.get("effective_initial")=="temperature_ladder_restart":
+                result.metadata["initialization"]="temperature_ladder_restart"
+            elif isinstance(initial,Result):
                 parent=initial.origin()
                 result.metadata["initialization"]="continuation"
                 result.metadata["continued_from"]=parent
@@ -130,15 +132,7 @@ class Project:
             meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
             result=Result(model,mesh,raw,meta)
             power.audit(result)
-            s=result.stats
-            limits=dict(element_error=1.e-5,element_local_error=1.e-5,charge_error=1.e-6,
-                        current_error=1.e-6,species_error=1.e-5,electron_residual=1.e-5,
-                        energy_local_residual=2.e-6,em_error=1.e-6,combined_energy_error=1.e-3)
-            if s["converged"] and (any(abs(s.get(k,np.inf))>=limit for k,limit in limits.items())
-                                   or s["eta"]!=1. or s["pseudo_inverse_dt"]!=0.):
-                s.update(converged=0.,post_finish_check_failed=1.)
-                result.metadata["discharge_state"]="not_converged"
-                result.warnings.append("post_finish_check_failed")
+            oxygen.certify(result)
             record_execution(result)
             return result
         if model.discharge:

@@ -31,13 +31,23 @@ HEAVY_RANGE="Published interval unspecified; this reference uses Tg=300 K only"
 XS_RANGE="Energy-resolved, no Te fit; use within tabulated energy support"
 
 
-def collision_manifest(practical=True):
+SR_SOURCE="https://doi.org/10.3389/fphy.2022.1006994"
+# Product channels follow the 6.12/8.4 eV model assignments. The IAA
+# excitation blocks have no product yields. One dissociation per event
+# is an explicit sensitivity bound, not a measured branching fraction.
+SR_PRODUCTS={"O2/44":{"e":1,"O":2},"O2/45":{"e":1,"O":1,"O_D":1}}
+
+
+def collision_manifest(practical=True,sr="off"):
     chemistry={"Ar/31":{"e":2,"Ar_plus":1},"O2/1":{"e":2,"O2_plus":1},
                "O/17":{"e":2,"O_plus":1},"O2/52":{"O_minus":1,"O":1},
                "O2/43":{"e":1,"O":2}}
     if practical:
         chemistry.update({"Ar/8":{"e":1,"Ar_meta":1},"Ar/9":{"e":1,"Ar_meta":1},
                           "O/4":{"e":1,"O_D":1},"O2/48":{"e":1,"O2_a":1}})
+    if sr!="off":
+        if not practical or sr not in SR_PRODUCTS:raise ValueError("Invalid SR sensitivity")
+        chemistry[sr]=SR_PRODUCTS[sr]
     records=[]
     for b in builtin(GASES):
         key=f"{b.target}/{b.index}"
@@ -51,7 +61,7 @@ def collision_manifest(practical=True):
     return records
 
 
-def mechanism(practical=True,gamma_O=.2,secondary=0.):
+def mechanism(practical=True,gamma_O=.2,secondary=0.,sr="off"):
     """11 species, or 8 in the reduced version. O3 and O2- are excluded.
     Secondary events and neutralization have separate integer columns.
     """
@@ -65,12 +75,12 @@ def mechanism(practical=True,gamma_O=.2,secondary=0.):
         for name,a in (("O2_a",o2),("Ar_meta",ar),("O_D",o)):
             species.append(Species(id=name,composition=a))
     events=[]
-    for r in collision_manifest(practical):
+    for r in collision_manifest(practical,sr):
         if not r["chemical_source"]:continue
         cid=r["collision_id"]
         events.append(Reaction(id="impact_"+cid.replace("/","_"),reactants={"e":1,r["initial_target"]:1},
             products=r["final_products"],temperature="electron",prefactor=1.,moment="k/"+cid,
-            source=IAA+" "+cid,original_units="cross section m2, energy eV; moment m3/s",applicability=XS_RANGE))
+            source=IAA+" "+cid+(" unit-yield sensitivity "+SR_SOURCE if cid==sr else ""),original_units="cross section m2, energy eV; moment m3/s",applicability=XS_RANGE))
 
     def heavy(name,lhs,rhs,k,source,original,exponent=0.,**kw):
         events.append(Reaction(id=name,reactants=lhs,products=rhs,prefactor=k,exponent=exponent,
@@ -298,6 +308,105 @@ def reduced_mobility():
     return 13.88/np.sqrt(np.asarray(MOBILITY_SOURCES["alpha"])*m*masses/(m+masses))
 
 
+
+# Product and validation share these limits. Signed balances use magnitudes.
+STRICT_LIMITS=dict(element_error=1.e-5,element_local_error=1.e-5,charge_error=1.e-6,
+    current_error=1.e-6,poisson_error=1.e-6,species_error=1.e-5,electron_residual=1.e-5,
+    neutral_residual=1.e-5,gas_energy_error=1.e-5,energy_local_residual=2.e-6,
+    em_error=1.e-6,combined_energy_error=1.e-3,eedf_norm_error=1.e-10)
+WITNESS_LIMITS=dict(mobility=.01,diffusion=.01,conductivity=.01,major=.02,loss=.02,growth=.01,trace=.05)
+CACHE_LIMITS={"witness_"+k+"_error":v for k,v in WITNESS_LIMITS.items()}
+CACHE_LIMITS.update(moment_reconstruction_error=.01,c2_peak_bytes=320*2**20)
+DENSITIES=("ne",*CHARGED[1:],"Ar","O","O2","Ar_meta","O_D","O2_a","ion_z2_density")
+RATE_FLOOR=1.e-21  # m3/s; below one collision/s at 1e21 m^-3
+MAJOR_SHARE=.01   # relative to all target-weighted chemical events
+
+
+def certification(stats,nodes,gas_heat):
+    """Strict bounds, inclusive accuracy limits and exact switches."""
+    def valid(k):
+        return isinstance(stats.get(k),(float,int,np.number)) and math.isfinite(stats[k])
+    checks={k:bool(valid(k) and abs(stats[k])<limit) for k,limit in STRICT_LIMITS.items()
+            if gas_heat or k!="gas_energy_error"}
+    for k,limit in dict(CACHE_LIMITS,worst_power_error=.01).items():
+        checks[k]=bool(valid(k) and abs(stats[k])<=limit)
+    for k,value in dict(eta=1.,inductive_fraction=1.,pseudo_inverse_dt=0.).items():
+        checks[k]=bool(valid(k) and stats[k]==value)
+    checks["witness_checks"]=bool(valid("witness_checks") and stats["witness_checks"]>0
+                                  and stats["witness_checks"]==stats.get("witness_regions"))
+    for k in DENSITIES:
+        a=np.asarray(nodes.get(k,[]))
+        checks[k]=bool(a.size and a.shape==np.shape(nodes.get("ne")) and np.isfinite(a).all() and (a>=0).all())
+    return checks
+
+
+def certify(result):
+    s=result.stats
+    checks=certification(s,result.nodes,result.model.parameters.gas_heat)
+    if s.get("converged")!=1 or not all(checks.values()):
+        for k,passed in checks.items():
+            if not passed:s["post_finish_failed_"+k]=1.
+        if s.get("converged")==1:
+            s["post_finish_check_failed"]=1.
+            result.warnings.append("post_finish_check_failed")
+            if any(not checks[k] for k in (*CACHE_LIMITS,"witness_checks","eedf_norm_error")):
+                result.warnings.append("rate_cache_accuracy")
+        s["converged"]=0.
+        result.metadata["discharge_state"]="not_converged"
+    return checks
+
+
+def initial_hash(mesh,p,start):
+    digest=hashlib.sha256(mesh.digest.encode())
+    if "ne" not in start:
+        digest.update(repr((p.ne_initial,p.te_initial,p.gas["O2"],p.gas_temperature,p.pressure)).encode())
+    else:
+        for k in ("ne",*CHARGED[1:],"potential","Te","Tg","O","O_D","Ar_meta","O2_a","O2_equivalent"):
+            values=start[k]
+            if k=="Tg" and not p.gas_heat:values=np.full_like(values,p.gas_temperature)
+            digest.update(np.ascontiguousarray(values,dtype="<f8").tobytes())
+    return digest.hexdigest()
+
+
+def aggregate_losses(record,raw):
+    # O2/52 is carried separately as the kinetic energy of the removed electron.
+    for species in GASES:
+        record["loss/"+species]=math.fsum(v for k,v in raw["costs"].items()
+            if k.startswith(species+"/") and k!="O2/52")
+
+
+def witness_errors(used,ref,state):
+    """Yield (category, channel, normalized error, used, reference)."""
+    fractions=dict(zip(GASES,state.x))
+    def compare(group,key,a,b,scale=None):
+        if not np.isfinite([a,b]).all():raise ValueError("closure_invalid: nonfinite witness")
+        return group,key,abs(a-b)/(max(abs(b),RATE_FLOOR) if scale is None else scale),a,b
+    for k in ("mobility","diffusion"):
+        yield compare(k,k+"_N",used[k+"_N"],ref[k+"_N"])
+    def ac(r):return complex(r["mobility_ac_real_N"],r["mobility_ac_imag_N"])
+    yield compare("conductivity","mobility_ac_N",ac(used),ac(ref))
+    contributions={k:fractions[k.split("/")[1]]*ref[k] for k in used if k.startswith("k/")}
+    total=math.fsum(contributions.values())
+    for k in used:
+        if k.startswith("k/") and not fractions[k.split("/")[1]]:continue
+        if k.startswith("loss/") or k=="recoil_energy_N":
+            yield compare("loss",k,used[k],ref[k])
+        if k in contributions:
+            group="major" if contributions[k]>=MAJOR_SHARE*total else "trace"
+            yield compare(group,k,used[k],ref[k])
+    ki,ka=ref["ionization_N"],ref["attachment_N"]
+    for k in ("ionization_N","attachment_N"):
+        yield compare("major",k,used[k],ref[k])
+    # The charge equations use target-weighted individual interpolants.
+    # Audit these independently of interpolation of the grouped coefficients.
+    iz=sum(fractions[k.split("/")[1]]*used[k] for k in ("k/Ar/31","k/O2/1","k/O/17"))
+    att=fractions["O2"]*used["k/O2/52"]
+    yield compare("major","ionization_used",iz,ki)
+    yield compare("major","attachment_used",att,ka)
+    yield compare("growth","net_used",iz-att,ki-ka,ki+ka+RATE_FLOOR)
+    yield compare("growth","net_N",used["ionization_N"]-used["attachment_N"],ki-ka,ki+ka+RATE_FLOOR)
+
+
 class OxygenCache(AdaptiveMomentCache):
     """Hot, rising arc. Fixed pressure and frequency determine N and omega/N.
     Two unit intervals parameterize oxygen-bearing fraction and O/(O+O2).
@@ -347,9 +456,7 @@ class OxygenCache(AdaptiveMomentCache):
                 break
             t=a["temperature"]
             if rows and t>=min(rows):break
-            for species in GASES:
-                r["loss/"+species]=math.fsum(v for k,v in a["costs"].items()
-                    if k.startswith(species+"/") and k!="O2/52")
+            aggregate_losses(r,a)
             rows[t]=r
             if t<.55:break
         if not min(rows)<=lo<=hi<=max(rows):
@@ -362,10 +469,8 @@ class OxygenCache(AdaptiveMomentCache):
         return _curve(rows,self.keys),len(rows),((int(sign[-1]),),sum(a!=b for a,b in zip(sign,sign[1:])),min(rows),max(rows))
 
     def prepare_icp(self,query):
-        from .local_rates import _limits
-        if 1024*len(query)>self.budget["temporary"]:raise MemoryError("ICP query budget exceeded")
-        self.last=query
-        requests=_limits(self.axes,[row+[row[-1]] for row in query])
+        if 1024*len(query)>self.budget["temporary"]:raise MemoryError("ICP vertex budget exceeded")
+        requests={tuple(row[:-2]):tuple(row[-2:]) for row in query}
         self.active=self._publish(self.axes,requests)
         topology={self.topology[0,q][:2] for q in requests}
         if len(topology)!=1:
@@ -374,50 +479,77 @@ class OxygenCache(AdaptiveMomentCache):
         for q,(lo,hi) in requests.items():
             self.check_branches([self.topology[0,q]],lo,hi)
         self.stats["temporary_peak_bytes"]=max(self.stats.get("temporary_peak_bytes",0),len(query)*1024)
-        self.stats["interpolation_hits"]+=len(query)
+        self.stats["request_peak_vertices"]=max(len(query),self.stats.get("request_peak_vertices",0))
+        self.stats["interpolation_hits"]+=self.gas_nodes
         return self.active
 
-    def finish_icp(self,raw,kernel):
+    def refine_failed(self):
+        # Only split occupied failing intervals. Old snapshots have expired
+        # and knots of unmodified vertices remain valid.
+        for dim,axis in enumerate(self.axes):
+            cuts=set()
+            for point in self.failed_points:
+                j=np.searchsorted(axis,point[dim])
+                if j and j<len(axis) and axis[j]!=point[dim]:
+                    cuts.add(.5*(axis[j-1]+axis[j]))
+            if cuts:self.axes[dim]=np.unique(np.r_[axis,sorted(cuts)])
+        self.stats["rejected_steps"]+=1
+
+    def finish_icp(self,raw,mesh):
         import time
         start=time.perf_counter()
+        kernel=mesh.kernel
+        ids=np.asarray(kernel.gas_nodes)
         V=np.asarray(kernel.volumes)
-        ne=raw["nodes"]["ne"][kernel.gas_nodes]
+        fields=raw["nodes"]
+        ne=fields["ne"][ids]
         weights=np.stack((V/V.sum(),V*ne/(V@ne)),axis=1)
         knots={}
         regions={}
-        for i,row in enumerate(self.last):
-            support=self.active.weights(row[:-1],row[-1])
-            # One independent fixed-mean-energy witness per occupied
-            # composition simplex and logarithmic temperature band.
-            region=(tuple(dict.fromkeys(tuple(q) for q,_,_ in support)),math.floor(8*math.log(row[-1])))
-            regions.setdefault(region,row)
+        for i,node in enumerate(ids):
+            ar,o2,o,tg,te=(float(fields[k][node]) for k in ("Ar","O2","O","Tg","Te"))
+            point=[(o2+o)/(ar+o2+o),o/(o2+o) if o2+o else 0.,tg]
+            if self.coulomb!="off":
+                N=self.p.pressure/(KB*tg)
+                point.extend((ne[i]/N,sum(fields[k][node] for k in CHARGED[1:])/N))
+            support=self.active.weights(point,te)
+            region=(tuple(dict.fromkeys(tuple(q) for q,_,_ in support)),math.floor(8*math.log(te)))
+            regions.setdefault(region,(node,point,te))
             for key,j,w in support:
                 knots.setdefault((tuple(key),j),np.zeros(2))[:] += weights[i]*w
         self.stats["witness_regions"]=len(regions)
-        worst=0.
-        for row in regions.values():
-            te=row[-1]
-            approx=self.active.evaluate(row[:-1],te,0,False)
-            state=self.state(row[:-1],te)
+        self.stats["witness_checks"]=0
+        peaks=dict.fromkeys(WITNESS_LIMITS,0.)
+        self.worst={}
+        self.failed_points=[]
+        for node,point,te in regions.values():
+            approx=self.active.evaluate(point,te,0,False)
+            state=self.state(point,te)
             oracle=self._gas(state)
             options=self._options(state)
             td=approx["field_td"]
-            derivative=self.active.evaluate(row[:-1],te,0,True)["field_td"]
-            for _ in range(8):
+            derivative=self.active.evaluate(point,te,0,True)["field_td"]
+            for _ in range(10):
                 direct,a=self._record(oracle,td,options)
                 self.stats["direct_solves"]+=1
-                if abs(a["temperature"]-te)<1.e-6*te:break
+                if abs(a["temperature"]-te)<1.e-7*te:break
                 td+=derivative*(te-a["temperature"])
             else:raise ValueError("closure_invalid: ICP energy witness")
-            # Ignore inactive channel coefficients in the pure-gas limits.
-            weights_by_species=dict(zip(GASES,state.x))
-            for k in self.keys:
-                if k.startswith(("k/","loss/")) and not weights_by_species[k.split("/")[1]]:continue
-                if k in direct and k not in ("ionization_N","attachment_N"):
-                    worst=max(worst,abs(approx[k]-direct[k])/max(abs(direct[k]),1.e-21))
-            self.stats["witness_checks"]=self.stats.get("witness_checks",0)+1
-        self.stats["witness_error"]=worst
+            aggregate_losses(direct,a)
+            for group,key,error,used,ref in witness_errors(approx,direct,state):
+                peaks[group]=max(error,peaks[group])
+                if error>WITNESS_LIMITS[group]:self.failed_points.append(point)
+                if not self.worst or error>self.worst["error"]:
+                    self.worst=dict(category=group,channel=key,error=error,node=int(node),
+                        rz_m=mesh.points[node].tolist(),composition=dict(zip(GASES,state.x)),
+                        Te=te,Tg=state.Tg,N=state.N,omega_N=state.omega_N,ne_N=state.ne_N,nz2_N=state.nz2_N,
+                        direct=[ref.real,ref.imag] if isinstance(ref,complex) else ref,
+                        interpolated=[used.real,used.imag] if isinstance(used,complex) else used)
+            self.stats["witness_checks"]+=1
+        self.stats.update({"witness_"+k+"_error":v for k,v in peaks.items()})
+        self.stats["witness_error"]=max(peaks.values())
         self.stats["seconds_direct"]+=time.perf_counter()-start
+        if self.failed_points:return
         start=time.perf_counter()
         memory=512*len(knots)+8*self.n*12+weights.nbytes+2048*len(regions)
         if memory>self.budget["reconstruction"]:raise MemoryError("EEDF budget exceeded")
@@ -453,12 +585,16 @@ class ClosureInvalid(ValueError):
 
 def icp(model,mesh,initial,progress):
     p=model.parameters
-    network=mechanism(True,p.gamma_O,p.secondary_emission).compile()
+    network=mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile()
     native=model.native()
     native.update(oxygen_carrier=1.,warm=float(initial is not None),radius=model.geometry.radius,stage=model.geometry.stage_height,
                   fraction_n2=p.gas["O2"],reactive_mixture=1.,gamma_O=p.gamma_O,
                   recomb_index=network.reactions.index("dissociative_recombination"))
+    for label,event in dict(att="impact_O2_52",det="associative",mutual="mutual_molecular",
+                            mutual2="mutual_atomic",mutual3="mutual_argon").items():
+        native[label+"_index"]=network.reactions.index(event)
     provider=OxygenCache(p,network)
+    provider.gas_nodes=len(mesh.kernel.gas_nodes)
     init={"K0":(1.e-4*reduced_mobility()).ravel()}
     if initial is not None:
         if "O2" not in initial.model.parameters.gas or not initial.convergence["converged"]:
@@ -500,7 +636,7 @@ def icp(model,mesh,initial,progress):
             progress(i+used,v|dict(continuation_Tminus=temperature))
         try:
             out=mesh.kernel.general_plasma(opts,[x.numeric() for x in model.materials],network.native,start,
-                                           provider.prepare_icp,notify if progress else None)
+                                           provider,notify if progress else None)
         except (ValueError,RuntimeError) as exc:
             if any(k in str(exc) for k in ("inverse sheath","closure_invalid","branch_conflict","needs_refinement")):
                 raise ClosureInvalid(str(exc)) from exc
@@ -513,6 +649,10 @@ def icp(model,mesh,initial,progress):
                            timing={k:v for k,v in stats.items() if k.startswith("seconds_")}))
         used+=count
         return out
+    requested=dict(kind="cold" if initial is None else "continuation",
+                   parent_solution_id=None if initial is None else initial.solution_id())
+    effective=requested["kind"]
+    start_hash=initial_hash(mesh,p,init)
     target=p.negative_ion_temperature
     limit=p.max_iterations
     retry=not target and p.gas["O2"]>0 and limit>=260
@@ -529,15 +669,28 @@ def icp(model,mesh,initial,progress):
         for i,tminus in enumerate(ladder):
             if used>=limit:break
             trial=solve(start,tminus,i>0,min(limit-used,64))
-            if tminus==target:raw=trial
+            if tminus==target:
+                raw=trial
+                effective="temperature_ladder_restart"
+                start_hash=initial_hash(mesh,p,start)
             if not trial["stats"].get("converged"):break
             start.update({k:trial["nodes"][k][mesh.kernel.gas_nodes] for k in
                          ("ne",*network.names[1:],"Te","Tg","potential","O2_equivalent")})
+    for level in range(4):
+        if not raw["stats"].get("converged"):break
+        provider.finish_icp(raw,mesh)
+        if not provider.failed_points:break
+        stages[-1]["witness_failure"]=provider.worst
+        if level==3 or used>=limit:break
+        provider.refine_failed()
+        warm={"K0":init["K0"]}
+        warm.update({k:raw["nodes"][k][mesh.kernel.gas_nodes] for k in
+                     ("ne",*network.names[1:],"Te","Tg","potential","O2_equivalent")})
+        raw=solve(warm,target,True,limit-used)
     s=raw["stats"]
     s["iterations"]=used
     for k in list(s):
         if k.startswith("seconds_"):s[k]=sum(stage["timing"].get(k,0.) for stage in stages)
-    if s.get("converged"):provider.finish_icp(raw,mesh.kernel)
     s["converged"]=s.get("converged",0.)
     provider.stats["seconds_lookup"]+=s["seconds_lookup"]
     s.update(provider.stats)
@@ -549,7 +702,11 @@ def icp(model,mesh,initial,progress):
     if not s["converged"]:raw["warnings"].append("not_converged")
     if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
     raw["warnings"].append("oxygen_transport")
+    discarded=initial is not None and effective=="temperature_ladder_restart"
     return raw,dict(plasma_model="GeneralPlasma",chemistry_digest=network.digest,
+        requested_initial=requested,effective_initial=effective,parent_discarded=discarded,
+        effective_initial_hash=start_hash,branch_independent=effective!="temperature_ladder_restart",
+        moment_witness_worst=getattr(provider,"worst",None),
         rate_model_key=provider.model_key,continuation_stages=stages,discharge_state=status,mobility=MOBILITY_SOURCES,
         K0_cm2_Vs=reduced_mobility().tolist(),excluded_reactions=EXCLUDED,
         rates_validity=HEAVY_RANGE,temperature_closure="T+ = Tg, T- = negative_ion_temperature or Tg")
@@ -561,7 +718,7 @@ def local_eedf(result,r,z):
     values=result.sample([[r,z]],names,material=0)
     if values["cell"][0]<0:raise ValueError("Specify a point in the plasma")
     te,ne,tg,ar,o,o2,z2=(float(values[k][0]) for k in names)
-    cache=OxygenCache(p,mechanism(True,p.gamma_O,p.secondary_emission).compile())
+    cache=OxygenCache(p,mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile())
     point=[(o+o2)/(ar+o+o2),o/(o+o2) if o+o2 else 0.,tg]
     if p.coulomb!="off":
         point.extend((ne*KB*tg/p.pressure,z2*KB*tg/p.pressure))
