@@ -1,3 +1,4 @@
+#include "residual.hpp"
 #include "harmonics.hpp"
 #include "mechanism.hpp"
 #include "mixture.hpp"
@@ -398,43 +399,6 @@ struct TransportWork {
     explicit TransportWork(const Gas& g):op(g),D(g.n),sink(g.n),source(g.n){}
 };
 
-constexpr double energy_goal=2.e-6, transport_goal=1.e-19;
-
-// A small clipped update alone does not certify a solution. At the last
-// allowed step the actual balance may already satisfy the requested accuracy.
-bool energy_converged(double update,double residual,bool limit){
-    return std::isfinite(update) && std::isfinite(residual) &&
-           residual<energy_goal && (update<energy_goal || limit);
-}
-
-void certify_final(Output& out){
-    auto& s=out.stats;
-    s["post_finish_check_failed"]=0.;
-    if(!get(s,"converged"))return;
-    auto check=[&](const char* key,double bound){
-        double value=get(s,key);
-        if(!std::isfinite(value) || std::abs(value)>bound){
-            s[std::string("post_finish_failed_")+key]=1.;
-            s["post_finish_check_failed"]=1.;
-        }
-    };
-    check("em_error",.005);
-    check("rf_charge_error",1.e-5);
-    for(auto key:{"energy_error","gas_energy_error","rf_balance_error","particle_error",
-                  "N_balance_error","element_error","element_local_error","vibration_error",
-                  "poisson_error","current_divergence","ion_local_error"})check(key,.01);
-    check("thermal_limited",0.);
-    for(auto key:{"energy_exact_at_exit","rf_exact_at_exit","bias_field_exact","transport_exact_at_exit"})
-        if(get(s,key,1.)!=1.){
-            s[std::string("post_finish_failed_")+key]=1.;
-            s["post_finish_check_failed"]=1.;
-        }
-    if(s["post_finish_check_failed"]){
-        s["converged"]=0.;
-        out.warnings.emplace_back("post_finish_check_failed");
-    }
-}
-
 struct Plasma {
     const Mesh&m;
     const Values&p;
@@ -748,8 +712,10 @@ struct Plasma {
         rf=rf_circuit(p,wa,gr,Z,rf,bulk_drop);
         v["seconds_rf_circuit"]+=circuit.lap();
         if(profile){
-            double a=wa.advance_profile(wafer_history,rf.Vw,.55);
-            double b=gr.advance_profile(ground_history,rf.Vg,.55);
+            Vec wt,gt;
+            if(full){wt=wafer_history;gt=ground_history;}
+            double a=wa.advance_profile(full?wt:wafer_history,rf.Vw,.55);
+            double b=gr.advance_profile(full?gt:ground_history,rf.Vg,.55);
             v["rf_profile_residual"]=std::max(a,b);
             if(full){
                 auto record=[&](const Sheath& sh,const char* name){
@@ -829,7 +795,7 @@ struct Plasma {
         v["ion_pressure_work"]=q*sum(ion_work);
     }
     // Frozen-density energy balance with a positive-Jacobian Picard-Newton step.
-    Vec energy(bool final=false){
+    Vec energy(bool final=false,bool ledger_only=false){
         energy_inexact=false;
         double residual=get(v,"residual",1.);
         double eta=2.e-6;
@@ -846,6 +812,7 @@ struct Plasma {
         }
         v["electron_input"]=power;v["electron_volume_loss"]=inelastic;v["electron_wall_loss"]=wall;
         v["energy_error"]=(power-inelastic-wall)/std::max(1e-15,power);
+        if(ledger_only)return {};
         // The extra pass only reassembles the last candidate for the
         // nonlinear residual. Never take a fifteenth linear solve.
         for(int it=0;it<=14;++it){
@@ -874,7 +841,7 @@ struct Plasma {
                 if(limit)++v["energy_inner_limit_hits"];
                 bool exact=energy_converged(update,relative,limit);
                 if(exact || limit || relative<eta){
-                    v["energy_local_residual"]=relative;
+                    v["energy_inner_residual"]=relative;
                     v["energy_update_max"]=update;
                     v["seconds_energy_assemble"]+=clock.lap();
                     energy_inexact=!exact;
@@ -946,7 +913,7 @@ struct Plasma {
         v["production_s"]=birth;v["recombination_s"]=recomb;v["wall_ions_s"]=boundary;
         v["particle_error"]=(birth-boundary-recomb)/std::max({birth,boundary+recomb,1.});
     }
-    Triple particles(const Vec&T){
+    Triple particles(const Vec&T,bool diagnostics=false){
         Triple next;
         for(int j:{0,2,1}){
             for(int i=0;i<n;++i){
@@ -973,7 +940,10 @@ struct Plasma {
                 D[i]=mu*(t+Ti)/(1+mu*me*nu[i]/q);
                 drift[i]=std::log(t+Ti);
             }
-            next[j]=op.transport(D,source,sink,&drift);
+            if(diagnostics){
+                next[j]=u.ni[j];
+                op.assemble(D,sink,&drift,true);
+            }else next[j]=op.transport(D,source,sink,&drift);
             if(gas_mix.active)gas_mix.add(op.edge_flux(u.ni[j]),j==0,j==0?0.:(j==1?1.:.5));
             for(double &x:next[j])x=std::max(0.,x);
         }
@@ -1180,7 +1150,7 @@ struct Plasma {
         for(double& x:next)x=std::clamp(x,1.e-20,vib.E.back());
         return next;
     }
-    Vec heat(TransportWork& work,Values& v){
+    Vec heat(TransportWork& work,Values& v,bool diagnostics=false){
         auto& [op,D,sink,source]=work;
         if(!get(p,"gas_heat"))return Vec(n,Tin);
         double cp=kb*(2.5+fraction)*pressure/(kb*Tin);
@@ -1215,6 +1185,12 @@ struct Plasma {
         }
         v["gas_deposited_W"]=deposited;v["gas_walls_W"]=removed;v["gas_exhaust_W"]=exhausted;
         v["gas_energy_error"]=(deposited-removed-exhausted)/std::max({1.e-6,std::abs(deposited),std::abs(removed),std::abs(exhausted)});
+        if(diagnostics){
+            op.assemble(D,sink,nullptr,true);
+            v["gas_heat_local_residual"]=imbalance(op.flux(u.Tg),source,
+                std::max({std::abs(deposited),std::abs(removed),std::abs(exhausted),1.e-6})/cp);
+            return {};
+        }
         auto y=op.transport(D,source,sink,nullptr,true,nullptr,transport_tol);
         v["thermal_limited"]=(minimum(y)<100 || maximum(y)>5000);
         for(double& T:y)T=std::clamp(T,100.,5000.);
@@ -1432,24 +1408,81 @@ struct Plasma {
         }
         v["cost_error"]=(sum-v["electron_volume_loss"])/std::max(1.e-12,sum);
     }
-    Output finish(int it,bool converged,bool extinct){
+    // Q, RF losses and projected fluxes have been prepared for this
+    // candidate. No factorization, artificial Newton sink or state update.
+    double evaluate_final_state(const State& state)const{
+        Vec diffusion(n),rhs(n),zero(n);
+        for(int i=0;i<n;++i){
+            double t=state.Te[i],kappa=q*t/(me*nu[i]);
+            if(get(p,"swarm_transport") && local_rates(i,t).DN>0.)kappa=local_rates(i,t).DN/neutral[i];
+            diffusion[i]=2.5*ne[i]*kappa;
+            rhs[i]=(Q[i]+Qrf[i])*g.vol[i]/q+(charge?electric_work[i]:0.)
+                -ne[i]*g.vol[i]*electron_loss(i,t)-edge_loss(i,t);
+        }
+        Operator audit(g);
+        audit.assemble(diffusion,zero,nullptr,false,charge?&enthalpy:nullptr);
+        return imbalance(audit.flux(state.Te),rhs,(dot(Q,g.vol)+rf.heat+get(v,"electron_pressure_work"))/q);
+    }
+    void advance_state(bool correct,int budget){
+        v.try_emplace("final_residual_retries",0.);
+        v["energy_exact_at_exit"]=!energy_inexact;
+        v["transport_exact_at_exit"]=transport_tol==transport_goal;
+        v["transport_rel_tol_at_exit"]=transport_tol;
+        v["rf_exact_at_exit"]=full_rf && !rf_reused;
+        if(!bias)v["bias_field_exact"]=1.;
+        result=Output{};
         v.erase("reservoir_limited");
         transport_tol=transport_goal;
         v["transport_final_rel_tol"]=transport_tol;
-        update();excitation(true);project_current(true);
-        // Include the final energy solve in both parent and child timings.
+        std::vector<Vec> changes,images;
+        Anderson local;
+        for(int step=0;;++step){
+            update();project_current(true);excitation(true);
+            if(!correct || step>=std::min(12,budget))break;
+            double defect=evaluate_final_state(u);
+            if(defect<energy_goal)break;
+            // Strict block correction. All feedback, current, RF and source
+            // terms are rebuilt before accepting the changed temperature.
+            if(!std::isfinite(defect))break;
+            auto next=energy(true);
+            Vec change(n);
+            for(int i=0;i<n;++i)change[i]=next[i]-u.Te[i];
+            changes.push_back(change);
+            images.push_back(next);
+            if(step){
+                std::vector<Vec> delta(step,Vec(n));
+                for(int j=0;j<step;++j)for(int i=0;i<n;++i)
+                    delta[j][i]=changes[j+1][i]-changes[j][i];
+                Vec weights(step);Int skip(step);
+                if(local.filtered_qr(delta,change,weights,skip)){
+                    for(int j=0;j<step;++j)for(int i=0;i<n;++i)
+                        next[i]-=weights[j]*(images[j+1][i]-images[j][i]);
+                }
+            }
+            for(int i=0;i<n;++i)u.Te[i]=std::clamp(next[i],.95*u.Te[i],1.05*u.Te[i]);
+            timer("seconds_electron_energy");
+            ++v["final_energy_corrections"];
+        }
+    }
+    Output finish(int it,bool converged,bool extinct){
+        const auto mask=ActiveEquations{mode<=2,bool(charge),get(p,"gas_heat")!=0,gas_mix.active,vib.active,
+                                        get(p,"periodic_ions")!=0,get(p,"tolerance",.001)};
+        // Read-only balances at the frozen candidate.
         last_tick=Steady::now();
-        heat(primary,v);
+        heat(primary,v,true);
         v["seconds_neutral_heat_eq"]+=std::chrono::duration<double>(Steady::now()-last_tick).count();
         timer("seconds_neutral_heat");
-        energy(true);
-        v["energy_exact_at_exit"]=!energy_inexact && get(v,"energy_exact_at_exit");
+        // Preserve the separate diagnostic solve on exhausted runs.
+        energy(true,converged);
+        v["energy_local_residual"]=evaluate_final_state(u);
+        v["energy_exact_at_exit"]=v["energy_local_residual"]<energy_goal &&
+                                 !energy_inexact && get(v,"energy_exact_at_exit");
         timer("seconds_electron_energy");
         rx.diagnostics(result,g);
         account();
         if(!extinct){
             balances();
-            if(gas_mix.active && !charge)particles(u.Te);
+            if(gas_mix.active && !charge)particles(u.Te,true);
             for(int j=0;j<3+(int)u.aux.size();++j){
                 NeutralResult r;
                 heavy(j,primary,r,true);
@@ -1544,7 +1577,7 @@ struct Plasma {
             o.warnings.push_back("rf_ion_time");
         if(r["rf_balance_error"]>.01)o.warnings.push_back("rf_time_resolution");
         if(get(p,"flow_sccm") && !flow)o.warnings.push_back("sealed");
-        certify_final(o);
+        certify_final(o,&mask);
         return std::move(result);
     }
 };
@@ -1564,7 +1597,11 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     int depth=(int)get(p,"anderson");
     bool qr=get(p,"anderson_qr")!=0 && depth>0;
     double best=1.e90;
+    // A loose predictor may fail the saved-state ion balance after
+    // restoring the exact electron energy and current equations.
+    double target=get(p,"tolerance",1.e-3);
     int improved=0;
+    Output o;
     for(;it<limit && !extinct;){
         ++it;
         if(get(p,"space_charge") && !a.charge && (it>32 || (it>=4 && a.v["residual"]<.06))){
@@ -1583,6 +1620,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
             for(auto profile:profiles)before.insert(before.end(),profile->begin(),profile->end());
         }
         double e=a.iterate(relax);
+        a.v["outer_iterations"]+=1.;
         // If several full windows fail to produce a meaningful decrease,
         // discard the stale subspace and use damped Picard with exact
         // inner solves. Never reset the iteration budget.
@@ -1596,7 +1634,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 a.v["anderson_fallback_iteration"]=it;
             }
         }
-        if(e>=get(p,"tolerance",1e-3) && it<limit && it>=(warm?1:6) && depth>0){
+        if(e>=target && it<limit && it>=(warm?1:6) && depth>0){
             double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
             accel.mix(a.u,before,e,depth,qr,profiles,beta);
         }
@@ -1606,7 +1644,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         if(a.vib.active)trace["history_vibration_error"].push_back(get(a.v,"vibration_error"));
         if(a.gas_mix.active)trace["history_element_error"].push_back(get(a.v,"element_error"));
         a.v["elapsed"]=std::chrono::duration<double>(Clock::now()-t).count();
-        ok=e<get(p,"tolerance",1.e-3);
+        ok=e<target;
         extinct=a.v["ne_avg"]<1.e10 || get(a.v,"extinct")>0.;
         ok=ok && a.transport_tol==transport_goal && !a.energy_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
         // A transferred gas field can still be cooling when the plasma
@@ -1624,6 +1662,28 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 }
             }
         }
+        if(!extinct && (ok || it==limit)){
+            auto trial_T=a.u.Te,trial_phi=a.u.phi;
+            auto trial_rf=a.rf;
+            int corrections=int(get(a.v,"final_energy_corrections"));
+            a.advance_state(ok,limit-it);
+            it+=int(get(a.v,"final_energy_corrections"))-corrections;
+            o=a.finish(it,ok,false);
+            if(ok && !get(o.stats,"converged") && it<limit){
+                ok=false;
+                a.strict_inner=true;
+                a.u.Te=std::move(trial_T);
+                a.u.phi=std::move(trial_phi);
+                a.rf=std::move(trial_rf);
+                target=std::max(target*.2,std::min(target,1.e-6));
+                if(depth>0 && !before.empty()){
+                    double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
+                    accel.mix(a.u,before,e,depth,qr,profiles,beta);
+                }
+                ++a.v["final_residual_retries"];
+                for(auto [key,val]:o.stats)if(key.starts_with("post_finish_") && val)++a.v["retry_"+key];
+            }
+        }
         if(callback){
             if(it%10==0 || it==limit || ok || extinct || refined){
                 auto state=a.u.fields();
@@ -1633,11 +1693,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         }
         if(ok || extinct)break;
     }
-    a.v["energy_exact_at_exit"]=!a.energy_inexact;
-    a.v["transport_exact_at_exit"]=a.transport_tol==transport_goal;
-    a.v["transport_rel_tol_at_exit"]=a.transport_tol;
-    a.v["rf_exact_at_exit"]=a.full_rf && !a.rf_reused;
-    auto o=extinct?a.vacuum(it,a.unpowered()):a.finish(it,ok,false);
+    if(extinct)o=a.vacuum(it,a.unpowered());
     if(cache && get(o.stats,"converged")){
         if(get(p,"charge_stage_reuse")){
             if(a.charge)a.charge->save(*cache);

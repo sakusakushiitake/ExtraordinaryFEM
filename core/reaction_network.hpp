@@ -1,0 +1,299 @@
+#pragma once
+#include "mesh.hpp"
+#include <cstdint>
+
+namespace ef::chem {
+// Dense algebra is restricted to the small local site/0D systems. Row-scale
+// before pivoting: conservation rows and kinetic rows have different units.
+struct LocalLU {
+    int n;
+    Vec a,scale;
+    Int swaps;
+    LocalLU(Vec matrix,int count):n(count),a(std::move(matrix)),scale(n),swaps(n){
+        for(int i=0;i<n;++i){
+            for(int j=0;j<n;++j)scale[i]=std::max(scale[i],std::abs(a[i*n+j]));
+            require(scale[i]>0 && std::isfinite(scale[i]),"Underdetermined reactor or site equations");
+            for(int j=0;j<n;++j)a[i*n+j]/=scale[i];
+        }
+        for(int k=0;k<n;++k){
+            int p=k;
+            for(int i=k+1;i<n;++i)if(std::abs(a[i*n+k])>std::abs(a[p*n+k]))p=i;
+            require(std::abs(a[p*n+k])>1.e-15,"Singular reaction Jacobian");
+            swaps[k]=p;
+            if(p!=k)for(int j=0;j<n;++j)std::swap(a[k*n+j],a[p*n+j]);
+            for(int i=k+1;i<n;++i){
+                double l=a[i*n+k]/=a[k*n+k];
+                for(int j=k+1;j<n;++j)a[i*n+j]-=l*a[k*n+j];
+            }
+        }
+    }
+    Vec solve(Vec b)const{
+        for(int i=0;i<n;++i)b[i]/=scale[i];
+        for(int k=0;k<n;++k)std::swap(b[k],b[swaps[k]]);
+        for(int i=0;i<n;++i)for(int k=0;k<i;++k)b[i]-=a[i*n+k]*b[k];
+        for(int i=n-1;i>=0;--i){
+            for(int k=i+1;k<n;++k)b[i]-=a[i*n+k]*b[k];
+            b[i]/=a[i*n+i];
+            require(std::isfinite(b[i]),"Nonfinite Newton correction");
+        }
+        return b;
+    }
+};
+
+inline double norm_inf(const Vec& x){
+    double y=0.;
+    for(double v:x){
+        require(std::isfinite(v),"Nonfinite reactor residual");
+        y=std::max(y,std::abs(v));
+    }
+    return y;
+}
+inline void nonnegative(const Vec& x,int size){
+    require(int(x.size())==size,"Incorrect state vector length");
+    for(double v:x)require(v>=0 && std::isfinite(v),"Invalid density or site activity");
+}
+struct Event {
+    bool wall,electron,desorption;
+    int incident;
+    Vec params;
+    std::vector<std::pair<int,int>> delta;
+    std::vector<std::pair<int,double>> orders,third;
+};
+struct Rates {
+    Vec source,production,loss,jac,rates,energy,arrival,taken,returned,desorbed;
+    Rates(int n,int nr):source(n),production(n),loss(n),jac(n*n),rates(nr),energy(5),
+                        arrival(n),taken(n),returned(n),desorbed(n){}
+};
+struct Network {
+    int gas,surf,n,nel;
+    std::vector<Int> invariants;
+    Vec mass,sites,formation,cv,capacity;
+    Int vacancies;
+    std::vector<Event> events;
+    bool linear_pair=false;
+    void validate(){
+        n=int(mass.size());
+        require(n>0 && n<=256 && surf>=0 && gas>0 && gas<=n && surf<=n-gas &&
+                nel>0 && nel<=64 && sites.size()<=32 && invariants.size()==nel+1+sites.size() &&
+                vacancies.size()==sites.size() && formation.size()==mass.size(),"Invalid mechanism dimensions");
+        nonnegative(cv,n);nonnegative(mass,n);norm_inf(formation);
+        for(auto& row:invariants){
+            require(int(row.size())==n,"Invalid invariant size");
+            for(int x:row)require(x>=-10000 && x<=10000,"Invalid composition");
+        }
+        for(int i=0;i<gas;++i)require(mass[i]>0,"Nonpositive gas mass");
+        capacity.assign(surf,0.);
+        for(size_t j=0;j<sites.size();++j){
+            int v=vacancies[j];
+            const auto& B=invariants[nel+1+j];
+            require(v>=gas && v<gas+surf && B[v]==1 && sites[j]>0 && std::isfinite(sites[j]),"Invalid vacancy");
+            for(int i=0;i<n;++i)if(B[i]){
+                require(i>=gas && i<gas+surf && B[i]>0,"Invalid site occupancy");
+                auto& c=capacity[i-gas];
+                double bound=sites[j]/B[i];
+                c=c?std::min(c,bound):bound;
+            }
+        }
+        for(double c:capacity)require(c>0,"Missing site type");
+        linear_pair=surf==2 && sites.size()==1;
+    }
+    void add(const Int& left,const Int& right,const Vec& orders,const Vec& third,const Vec& params,const Int& flags){
+        require(int(left.size())==n && right.size()==left.size() && flags.size()==4 &&
+                params.size()==8 && params[0]>=0 && params[2]>0 && flags[2]>=-1 && flags[2]<gas &&
+                events.size()<2048,"Invalid compiled reaction");
+        norm_inf(params);nonnegative(orders,n);nonnegative(third,n);
+        Event e{bool(flags[0]),bool(flags[1]),bool(flags[3]),flags[2],params,{},{},{}};
+        double site_order=0;
+        for(int i=0;i<n;++i){
+            require(left[i]>=0 && left[i]<=10000 && right[i]>=0 && right[i]<=10000,"Bad stoichiometry");
+            require(i<gas || (third[i]==0 && (e.wall || !(left[i]||right[i]||orders[i]))),"Invalid phase");
+            if(right[i]!=left[i])e.delta.emplace_back(i,right[i]-left[i]);
+            if(orders[i]){
+                require(i<gas+surf,"Solid activity is unity");
+                e.orders.emplace_back(i,orders[i]);
+                if(i>=gas){
+                    site_order+=orders[i];
+                    if(orders[i]!=1.)linear_pair=false;
+                }
+            }
+            if(third[i])e.third.emplace_back(i,third[i]);
+        }
+        if(site_order>1.)linear_pair=false;
+        for(const auto& row:invariants){
+            int64_t sum=0;
+            for(auto [i,d]:e.delta)sum+=int64_t(row[i])*d;
+            require(sum==0,"Compiled reaction violates a conservation law");
+        }
+        events.push_back(std::move(e));
+    }
+    // Concentrations are number densities; surface activities are dimensionless.
+    Rates evaluate(const Vec& c,double Tg,double Te,bool wall=false)const{
+        nonnegative(c,gas+(wall?surf:0));
+        require(Tg>0 && Te>0 && std::isfinite(Te+Tg),"Invalid reactor temperatures");
+        Rates v(n,int(events.size()));
+        Vec derivative(n);
+        for(size_t j=0;j<events.size();++j){
+            auto& e=events[j];
+            if(e.wall!=wall)continue;
+            auto& p=e.params;
+            double T=e.electron?Te:Tg;
+            double k=p[0]*(p[1]?std::pow(T/p[2],p[1]):1.)*(p[3]?std::exp(-p[3]/(e.electron?T:kb*T/q)):1.);
+            if(e.incident>=0){
+                double speed=std::sqrt(kb*Tg/(2*pi*mass[e.incident]));
+                v.arrival[e.incident]=speed*c[e.incident];
+                k*=speed;
+            }
+            double M=e.third.empty()?1.:0.;
+            for(auto [i,w]:e.third)M+=w*c[i];
+            double base=k;
+            for(auto [i,a]:e.orders)base*=a==1?c[i]:std::pow(c[i],a);
+            double rate=base*M;
+            require(rate>=0 && std::isfinite(rate),"Invalid event rate");
+            v.rates[j]=rate;
+            if(e.incident>=0)v.taken[e.incident]+=rate;
+            std::fill(derivative.begin(),derivative.end(),0.);
+            for(auto [i,w]:e.third)derivative[i]+=base*w;
+            // Exclusion product remains valid at zero reactant concentration.
+            for(auto [i,a]:e.orders){
+                require(c[i]>0 || a>=1,"Singular fractional order at zero concentration");
+                double d=k*M*a;
+                for(auto [l,b]:e.orders){
+                    double power=b-(i==l);
+                    if(power)d*=power==1?c[l]:std::pow(c[l],power);
+                }
+                derivative[i]+=d;
+            }
+            for(auto [i,d]:e.delta){
+                v.source[i]+=d*rate;
+                if(d>0 && e.desorption && i<gas)v.desorbed[i]+=d*rate;
+                if(d>0)v.production[i]+=d*rate;else v.loss[i]-=d*rate;
+                for(int l=0;l<gas+surf;++l)v.jac[i*n+l]+=d*derivative[l];
+                v.energy[4]+=d*rate*formation[i];
+            }
+            for(int l=0;l<4;++l)v.energy[l]+=p[4+l]*rate;
+        }
+        for(int i=0;i<gas;++i){
+            require(v.taken[i]<=v.arrival[i]*(1.+1e-12),"Sticking exceeds incident flux");
+            v.returned[i]=v.arrival[i]-v.taken[i];
+        }
+        norm_inf(v.source);norm_inf(v.jac);norm_inf(v.energy);
+        return v;
+    }
+    Fields bulk(const Vec& c,double Tg,double Te)const{
+        auto a=evaluate(c,Tg,Te);
+        return {{"source",a.source},{"production",a.production},{"loss",a.loss},{"rates",a.rates},
+                {"jacobian",a.jac},{"energy_ev",a.energy}};
+    }
+    Fields wall(const Vec& c,Vec initial,double dt,double Tg,double Te)const{
+        nonnegative(c,gas);nonnegative(initial,surf);
+        require(dt>=0 && std::isfinite(dt),"Invalid site time step");
+        Int constraint(surf,-1);
+        for(int j=0;j<int(sites.size());++j){
+            int k=vacancies[j]-gas;
+            constraint[k]=j;
+            double free=1.;
+            for(int i=0;i<surf;++i)if(i!=k)
+                free-=initial[i]*capacity[i]*invariants[nel+1+j][gas+i]/sites[j];
+            require(free>=-1.e-13,"Site capacity exceeded");
+            initial[k]=std::max(0.,free);
+        }
+        Vec x=initial,rhs(surf),matrix(surf*surf);
+        Rates v(n,0);
+        double inv=dt?1./dt:0.;
+        auto assemble=[&](const Vec& theta){
+            Vec state=c;
+            state.insert(state.end(),theta.begin(),theta.end());
+            v=evaluate(state,Tg,Te,true);
+            double error=0;
+            for(int i=0;i<surf;++i){
+                int j=constraint[i],s=gas+i;
+                if(j>=0){
+                    rhs[i]=-1.;
+                    for(int l=0;l<surf;++l){
+                        double a=invariants[nel+1+j][gas+l]*capacity[l]/sites[j];
+                        matrix[i*surf+l]=a;rhs[i]+=a*theta[l];
+                    }
+                    error=std::max(error,std::abs(rhs[i]));
+                }else{
+                    double storage=capacity[i]*inv;
+                    rhs[i]=(theta[i]-initial[i])*storage-v.source[s];
+                    for(int l=0;l<surf;++l)
+                        matrix[i*surf+l]=(l==i?storage:0.)-v.jac[s*n+gas+l];
+                    double scale=storage+v.production[s]+v.loss[s];
+                    error=std::max(error,std::abs(rhs[i])/std::max(1.e-100,scale));
+                }
+            }
+            return error;
+        };
+        double error=assemble(x);
+        int it=0;
+        if(linear_pair){
+            // k_ads * vacant - k_loss * occupied. Eliminate the vacant
+            // fraction exactly, including the backward Euler storage term.
+            int vacant=vacancies[0]-gas,i=1-vacant;
+            double a=matrix[2*i+i]-matrix[2*i+vacant]*matrix[2*vacant+i];
+            require(a>0.,"No unique stable two-state coverage");
+            x[i]-=rhs[i]/a;
+            x[vacant]=1.-matrix[2*vacant+i]*x[i];
+            for(auto& y:x)if(y<0 && y>-1.e-14)y=0.;
+            error=assemble(x);
+        }
+        while(error>2.e-12 && it++<45){
+            Vec delta=LocalLU(matrix,surf).solve(rhs);
+            double step=1.;
+            for(int i=0;i<surf;++i)if(delta[i]>x[i])step=std::min(step,.995*x[i]/delta[i]);
+            bool accepted=false;
+            for(int j=0;j<28 && step>0.;++j,step*=.5){
+                Vec trial=x;
+                for(int i=0;i<surf;++i)trial[i]-=step*delta[i];
+                double next=assemble(trial);
+                if(next<error || (j==0 && next==error && error>=.99)){
+                    x=std::move(trial);error=next;accepted=true;break;
+                }
+            }
+            require(accepted,"Surface Newton stalled");
+        }
+        require(error<=2.e-12,"Surface Newton not converged");
+        LocalLU factor(matrix,surf);
+        Vec jac(gas*gas),theta_c(surf*gas),flux(gas),storage(surf),solid,stefan(gas);
+        double mass_net=0.,ads=0.,deposition=0.,rho=0.;
+        for(int k=0;k<gas;++k){
+            Vec b(surf);
+            for(int i=0;i<surf;++i)if(constraint[i]<0)b[i]=v.jac[(gas+i)*n+k];
+            auto d=factor.solve(b);
+            for(int i=0;i<surf;++i)theta_c[i*gas+k]=d[i];
+            for(int i=0;i<gas;++i){
+                double a=v.jac[i*n+k];
+                for(int j=0;j<surf;++j)a+=v.jac[i*n+gas+j]*d[j];
+                jac[i*gas+k]=-a;
+            }
+            flux[k]=-v.source[k];mass_net+=mass[k]*flux[k];rho+=mass[k]*c[k];
+        }
+        for(int j=0;j<surf;++j){
+            storage[j]=capacity[j]*(x[j]-initial[j])*inv;
+            ads+=storage[j]*mass[gas+j];
+        }
+        for(int j=gas+surf;j<n;++j){
+            solid.push_back(v.source[j]);deposition+=mass[j]*v.source[j];
+        }
+        for(int j=0;j<gas;++j)
+            stefan[j]=mass[j]*(flux[j]-(rho?c[j]*mass_net/rho:0.));
+        v.production.resize(gas);v.loss.resize(gas);v.desorbed.resize(gas);
+        for(int i=0;i<gas;++i)v.production[i]-=v.desorbed[i];
+        v.arrival.resize(gas);v.returned.resize(gas);v.taken.resize(gas);
+        return {{"coverage",x},{"theta_c",theta_c},{"jacobian",jac},{"net_gas_flux",flux},
+                {"incident",v.arrival},{"reflected",v.returned},{"adsorbed",v.taken},
+                {"desorbed",v.desorbed},{"gas_products",v.production},{"gas_consumed",v.loss},{"surface_storage",storage},
+                {"solid",solid},{"diffusive_mass_flux",stefan},{"rates",v.rates},{"energy_ev",v.energy},
+                {"mass",{mass_net,ads,deposition}},{"solver",{double(linear_pair),double(it),error}}};
+    }
+};
+// Oriented face flow, kg/s. "diff" is the corrected diffusive part.
+// Geometry enters only via the area/distance factor.
+Vec face_flux(const Vec&,const Vec&,const Vec&,const Vec&,double,double,double,Vec&);
+inline double species_residual(double outward,double inward,double wall,double production){
+    return outward-inward+wall-production;
+}
+Fields reactor(const Network&,const Values&,const Fields&);
+Fields reacting_flow(const Network&,const Values&,const Fields&);
+} // namespace ef::chem

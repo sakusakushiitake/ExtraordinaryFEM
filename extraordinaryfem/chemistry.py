@@ -211,6 +211,9 @@ def dissociative_fraction(u):
 def channels_on_grid(key,energy,tg):
     raw=load(key)
     builtin=key.partition("~")[0]==BUILTIN
+    if builtin:
+        from .collision_data import legacy_labels
+        labels=legacy_labels(load(BUILTIN),selection(key)[1])
     weights={x.level:x.degeneracy*np.exp(-x.start_ev*EV/(KB*tg)) for x in raw if x.level>=0}
     weight=sum(weights.values())
     for c in raw:
@@ -220,7 +223,10 @@ def channels_on_grid(key,energy,tg):
             split=dissociative_fraction(energy)
             yield ("N2","IONIZATION","di",24.23,s*split)
             s=s*(1-split)
-        if c.kind=="IONIZATION":
+        if builtin:
+            label=next(labels)
+        # Registered legacy files have no digest-pinned block manifest.
+        elif c.kind=="IONIZATION":
             label="di" if "N+ +" in c.label and c.gas=="N2" else "ion"
         elif "(N + N)" in c.label or re.search(r"->\s*(?:2\s*N|N\s*\+\s*N)",c.label):
             label="diss"

@@ -1,0 +1,208 @@
+"""Particle-based SI mechanism compiler for the standalone C1 reactors.
+
+A rate is events/m³/s (gas) or events/m²/s (wall). Surface activities are
+adsorbate numbers divided by their limiting site capacity. For an incident
+law the prefactor is a sticking probability and the thermal speed factor
+is applied once in the kernel. Rate orders need not equal stoichiometry.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+from .config import Strict
+from .chemistry import ME
+from . import _core
+
+Name = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
+Count = Annotated[int, Field(strict=True, ge=1, le=10000)]
+Positive = Annotated[float, Field(gt=0)]
+Nonnegative = Annotated[float, Field(ge=0)]
+AMU = 1.66053906660e-27
+
+
+class Species(Strict):
+    id: Name
+    phase: Literal["gas","surface","solid"] = "gas"
+    composition: dict[Name,Count] = Field(default_factory=dict)
+    charge: int = Field(default=0,strict=True,ge=-100,le=100)
+    occupancy: dict[Name,Count] = Field(default_factory=dict)
+    formation_ev: float | None = None  # reference internal energy per particle
+    cv_kb: Nonnegative = 1.5
+    transport: Literal["mixture_averaged","immobile"] = "mixture_averaged"
+    diffusion: Positive | None = None  # m²/s at supplied operating conditions
+
+    @model_validator(mode="after")
+    def check(self):
+        if bool(self.occupancy)!=(self.phase=="surface"):
+            raise ValueError("Only surface states require site occupancy")
+        if self.id=="e":
+            if self.charge!=-1 or self.composition or self.phase!="gas":raise ValueError("Invalid electron")
+        elif not self.composition and (self.phase!="surface" or self.charge or len(self.occupancy)!=1
+                                       or sum(self.occupancy.values())!=1):
+            raise ValueError("Only electrons and single empty sites may lack nuclei")
+        return self
+
+
+class Channels(Strict):
+    electron_loss: float = 0.
+    gas_heat: float = 0.
+    wall_heat: float = 0.
+    radiation: Nonnegative = 0.
+
+
+class Reaction(Strict):
+    id: Name
+    reactants: dict[Name,Count] = Field(min_length=1)
+    products: dict[Name,Count] = Field(min_length=1)
+    orders: dict[Name,Nonnegative] | None = None
+    third_body: dict[Name,Nonnegative] = Field(default_factory=dict)
+    prefactor: Nonnegative
+    temperature: Literal["gas","electron"] = "gas"
+    exponent: float = 0.
+    activation_ev: float = 0.
+    reference: Positive | None = None
+    location: Literal["volume","surface"] = "volume"
+    materials: tuple[Name,...] = ()
+    incident: Name | None = None
+    desorption: bool = False
+    energy: Channels = Field(default_factory=Channels)
+    source: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check(self):
+        if (self.materials or self.incident or self.desorption) and self.location!="surface":
+            raise ValueError("Incident laws and material selection require a surface")
+        if self.incident and (self.reactants.get(self.incident)!=1 or self.prefactor>1
+                              or (self.orders or self.reactants).get(self.incident)!=1):
+            raise ValueError("Specify a single incident particle and sticking probability")
+        return self
+
+
+class Chemistry(Strict):
+    elements: dict[Name,Positive] = Field(min_length=1,max_length=64)  # atomic masses in u
+    sites: dict[Name,Positive] = Field(default_factory=dict,max_length=32)
+    species: list[Species] = Field(min_length=1,max_length=256)
+    reactions: list[Reaction] = Field(default_factory=list,max_length=2048)
+
+    def compile(self, material="wall"):
+        return Compiled(self,material)
+
+
+class Compiled:
+    def __init__(self, model, material):
+        phases = ("gas","surface","solid")
+        species = sorted(model.species,key=lambda x:phases.index(x.phase))
+        self.names = tuple(s.id for s in species)
+        self.gas,self.surface,self.solid = (tuple(s.id for s in species if s.phase==p) for p in phases)
+        if not self.gas or len(set(self.names))!=len(species):
+            raise ValueError("Gas phase required, species IDs must be unique")
+        self.elements,self.sites = sorted(model.elements),sorted(model.sites)
+        self.capacities = [model.sites[k] for k in self.sites]
+        self.material = material
+        self.A = [[s.composition.get(k,0) for s in species] for k in self.elements]
+        self.z = [s.charge for s in species]
+        self.B = [[s.occupancy.get(k,0) for s in species] for k in self.sites]
+        for s in species:
+            if s.composition.keys()-model.elements.keys() or s.occupancy.keys()-model.sites.keys():
+                raise ValueError(f"Unknown element or site in {s.id}")
+        self.masses = [sum(model.elements[k]*s.composition.get(k,0) for k in self.elements)*AMU-s.charge*ME
+                       for s in species]
+        vacancies = []
+        for site in self.sites:
+            ids = [i for i,s in enumerate(species) if not s.composition and s.occupancy=={site:1}]
+            if len(ids)!=1:raise ValueError(f"Require exactly one vacancy for {site}")
+            vacancies.append(ids[0])
+        rows = self.A+[self.z]+self.B
+        names = self.elements+["charge"]+self.sites
+        self.reactions = []
+        self.minus,self.plus = [],[]
+        events = []
+        if len({r.id for r in model.reactions})!=len(model.reactions):raise ValueError("Duplicate reaction")
+        for r in model.reactions:
+            orders = r.reactants if r.orders is None else r.orders
+            keys = r.reactants.keys()|r.products.keys()|orders.keys()|r.third_body.keys()
+            if keys-set(self.names):raise ValueError(f"{r.id}: unknown species {sorted(keys-set(self.names))}")
+            if r.location=="volume" and keys-set(self.gas):raise ValueError("Volume reactions require gas species")
+            if orders.keys() & set(self.solid) or r.third_body.keys()-set(self.gas):
+                raise ValueError("Solid activity must be unity. Third bodies must be gas species")
+            if r.desorption and (r.incident or not r.reactants.keys() & set(self.surface) or
+                                  not r.products.keys() & set(self.gas)):
+                raise ValueError("Desorption requires surface reactants and gas products")
+            if r.incident and r.incident not in self.gas:raise ValueError("Expected a gas incident species")
+            left,right = ([side.get(k,0) for k in self.names] for side in (r.reactants,r.products))
+            for key,row in zip(names,rows):
+                imbalance = sum(a*(b-c) for a,b,c in zip(row,right,left))
+                if imbalance:raise ValueError(f"{r.id} violates {key} conservation by {imbalance:+d}")
+            if r.materials and material not in r.materials:continue
+            self.minus.append(left)
+            self.plus.append(right)
+            self.reactions.append(r.id)
+            electron = r.temperature=="electron"
+            events.append(dict(left=left,right=right,orders=[orders.get(k,0) for k in self.names],
+                               third=[r.third_body.get(k,0) for k in self.names],
+                               params=[r.prefactor,r.exponent,r.reference or (1. if electron else 300.),
+                                       r.activation_ev,*r.energy.model_dump().values()],
+                               flags=[int(r.location=="surface"),int(electron),
+                                      self.names.index(r.incident) if r.incident else -1,int(r.desorption)]))
+        self.thermo_complete = all(s.formation_ev is not None for s in species)
+        self.diffusivities = [s.diffusion if s.transport!="immobile" else None for s in species if s.phase=="gas"]
+        data = dict(gas=len(self.gas),surface=len(self.surface),elements=len(self.elements),
+                    invariants=rows,masses=self.masses,sites=self.capacities,vacancies=vacancies,
+                    formation=[s.formation_ev or 0. for s in species],cv=[s.cv_kb for s in species],events=events)
+        canonical = json.dumps([model.model_dump(mode="json"),material,data],sort_keys=True,
+                               separators=(",",":"),allow_nan=False)
+        self.digest = hashlib.sha256(canonical.encode()).hexdigest()
+        self.native = _core.compile_network(data)
+
+    def vector(self, values, names=None):
+        allowed = self.names if names is None else names
+        if values.keys()-set(allowed):raise ValueError("State contains an unknown species or phase")
+        return [values.get(k,0.) for k in allowed]
+
+    def evaluate(self, densities, Tg=300., Te=1.):
+        return self.native.evaluate(self.vector(densities,self.gas),Tg,Te)
+
+    def wall(self, densities, coverage=None, dt=0., Tg=300., Te=1.):
+        """dt=0 solves stationary sites. Positive dt is backward Euler.
+        coverage contains occupied activities only; vacancies are eliminated.
+        """
+        return self.native.wall(self.vector(densities,self.gas),self.vector(coverage or {},self.surface),dt,Tg,Te)
+
+
+def legacy_network(old, moments=None):
+    """Convert the legacy mass-action events in native map order (no duplicate core events)."""
+    species = [Species(id=k,composition={s:n for s,n in (("Ar",a),("N",b)) if n},charge=z)
+               for k,(a,b,z) in old.elements.items()]
+    reactions = [Reaction(id=r.name,reactants=r.reactants,products=r.products,
+                          prefactor=r.prefactor*old.multipliers.get(r.name,1.),temperature=r.temperature,
+                          exponent=r.exponent,reference=r.t0,activation_ev=r.activation_ev,source=r.source,
+                          energy=Channels(electron_loss=r.electron_loss_ev,gas_heat=r.gas_heat_ev,
+                                          radiation=r.radiation_ev))
+                 for r in sorted(old.processes,key=lambda r:r.name) if old.enabled]
+    if moments is not None:
+        # Frozen, already interpolated SI rate coefficients. Collisional
+        # energy moments include ALL thresholds, including elastic recoil
+        # if requested by the caller. Do not count thresholds again here.
+        def add(name,lhs,rhs,k,loss=0.,**kw):
+            reactions.append(Reaction(id="core_"+name,reactants=lhs,products=rhs,prefactor=k,
+                              energy=Channels(electron_loss=loss),source="Ar/N2 local snapshot",**kw))
+        for target in ("Ar","N2","N"):
+            lhs = {"e":1,target:1}
+            add(target+"_ion",lhs,{"e":2,target+"_plus":1},moments[target+"_ion"])
+            # Signed energy moments in eV m³/s as energy-only events.
+            value = moments[target+"_loss"]
+            add(target+"_energy",lhs,lhs,abs(value),1. if value>=0 else -1.)
+        for key,product in (("N2_diss",{"N":2}),("N2_A",{"N2_A":1}),("N2_B",{"N2_B":1}),
+                            ("N2_C",{"N2_C":1})):
+            add(key,{"N2":1,"e":1},product|{"e":1},moments[key])
+        add("di",{"N2":1,"e":1},{"e":2,"N":1,"N_plus":1},moments["N2_di"])
+        add("meta",{"Ar":1,"e":1},{"e":1,"Ar_meta":1},moments["Ar_meta"])
+        add("step",{"Ar_meta":1,"e":1},{"Ar_plus":1,"e":2},moments["step"],4.2)
+        add("cx",{"Ar_plus":1,"N2":1},{"Ar":1,"N2_plus":1},moments.get("cx",old.ar_charge_transfer))
+        add("exchange",{"N_plus":1,"N2":1},{"N":1,"N2_plus":1},old.n_charge_transfer)
+        add("recomb",{"N2_plus":1,"e":1},{"N":2},old.n2_dissociative_recombination,
+            1.5*moments["Te"],temperature="electron",exponent=-.5,reference=.5)
+    return Chemistry(elements={"Ar":39.948,"N":14.0067},species=species,reactions=reactions)

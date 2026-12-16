@@ -336,6 +336,69 @@ void swarm_kernel_test(){
     }
 }
 
+void saved_state_test(){
+    Mesh m({{0,0},{1,0},{0,1}},{{0,1,2}},{0},{{0,1,Wafer},{1,2,Ground}});
+    Values cfg{{"discharge",3},{"pressure",10.},{"gas_temperature",300.},
+               {"ne_initial",1.e15},{"te_initial",3.},{"collision_frequency",1.e8}};
+    Media media;
+    Fields table{{"temperature",{1.,6.}},{"Ar_loss",{1.e-14,6.e-14}}};
+    StageCache cache;
+    Plasma a(m,cfg,media,table,{},&cache);
+    a.wafer_history={1.,2.};a.ground_history={3.,4.};
+    a.u.phi={.1,.2,.3};
+    a.update();
+    for(int i=0;i<a.n;++i){
+        double t=a.u.Te[i];
+        a.Q[i]=q*(a.ne[i]*a.electron_loss(i,t)+a.edge_loss(i,t)/a.g.vol[i]);
+    }
+    Anderson aa;
+    auto original=a.u.packed();
+    auto wafer=a.wafer_history,ground=a.ground_history;
+    auto phi=a.u.phi;
+    auto eval=[&](){return a.evaluate_final_state(a.u);};
+    double clean=eval();
+    double repeat=std::abs(eval()-clean);
+    assert(clean<1.e-12 && repeat==0.);
+    assert(original==a.u.packed() && phi==a.u.phi && wafer==a.wafer_history && ground==a.ground_history);
+    assert(!cache.pattern && aa.history.empty());
+    bool unchanged=original==a.u.packed() && phi==a.u.phi && wafer==a.wafer_history &&
+                   ground==a.ground_history && !cache.pattern && aa.history.empty();
+    a.u.Te[1]*=1.05;
+    a.update();
+    double perturbed=eval();
+    assert(perturbed>energy_goal);
+    double cancellation=imbalance({1.,-1.},{0.,0.},2.);
+    assert(cancellation==1.);
+    ActiveEquations mask{true,true,true,true,true,true,.001};
+    Output out;
+    for(auto k:{"energy_error","particle_error","N_balance_error","cost_error","rf_balance_error",
+                "rf_charge_error","em_error","gas_energy_error","poisson_error","current_divergence",
+                "ion_local_error","element_error","element_local_error","vibration_error",
+                "rf_profile_residual","gas_heat_local_residual","thermal_limited"})out.stats[k]=0.;
+    for(auto k:{"energy_exact_at_exit","bias_field_exact","rf_exact_at_exit","transport_exact_at_exit","converged"})
+        out.stats[k]=1.;
+    out.stats["energy_local_residual"]=clean;
+    certify_final(out,&mask);
+    assert(out.stats.at("converged")==1.);
+    int rejected=0;
+    for(auto [k,v]:out.stats){
+        if(k=="post_finish_check_failed" || k=="converged")continue;
+        for(int test=0;test<2;++test){
+            Output broken=out;
+            if(test)broken.stats[k]=std::numeric_limits<double>::quiet_NaN();
+            else broken.stats.erase(k);
+            certify_final(broken,&mask);
+            assert(!broken.stats.at("converged"));
+            ++rejected;
+        }
+    }
+    out.stats["energy_local_residual"]=perturbed;
+    out.stats["energy_inner_residual"]=clean;
+    certify_final(out,&mask);
+    assert(!out.stats.at("converged"));
+    std::cout<<"saved "<<clean<<" "<<perturbed<<" "<<cancellation<<" "<<rejected<<" "<<int(unchanged)<<" "<<repeat<<"\n";
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -355,5 +418,6 @@ int main(int argc,char** argv){
     else if(test=="topology")topology_test();
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else if(test=="swarm_kernel")swarm_kernel_test();
+    else if(test=="saved_state")saved_state_test();
     else return 2;
 }

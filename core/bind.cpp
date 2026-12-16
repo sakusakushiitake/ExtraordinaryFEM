@@ -3,6 +3,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/complex.h>
 #include "fields.hpp"
+#include "reaction_network.hpp"
 #include "window.hpp"
 #include "submesh.hpp"
 #include "coulomb.hpp"
@@ -39,6 +40,28 @@ Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table)
     return m;
 }
 PYBIND11_MODULE(_core, m){
+    using ef::chem::Network;
+    py::class_<Network>(m,"CompiledNetwork")
+        .def("evaluate",&Network::bulk,py::call_guard<py::gil_scoped_release>())
+        .def("wall",&Network::wall,py::call_guard<py::gil_scoped_release>())
+        .def("reactor",&ef::chem::reactor,py::call_guard<py::gil_scoped_release>())
+        .def("flow",&ef::chem::reacting_flow,py::call_guard<py::gil_scoped_release>());
+    m.def("compile_network",[](py::dict data){
+        Network s;
+        s.gas=data["gas"].cast<int>();s.surf=data["surface"].cast<int>();
+        s.nel=data["elements"].cast<int>();
+        s.invariants=data["invariants"].cast<std::vector<ef::Int>>();
+        s.mass=data["masses"].cast<ef::Vec>();s.sites=data["sites"].cast<ef::Vec>();
+        s.vacancies=data["vacancies"].cast<ef::Int>();
+        s.formation=data["formation"].cast<ef::Vec>();s.cv=data["cv"].cast<ef::Vec>();
+        s.validate();
+        for(auto row:data["events"]){
+            auto e=py::cast<py::dict>(row);
+            s.add(e["left"].cast<ef::Int>(),e["right"].cast<ef::Int>(),e["orders"].cast<ef::Vec>(),
+                  e["third"].cast<ef::Vec>(),e["params"].cast<ef::Vec>(),e["flags"].cast<ef::Int>());
+        }
+        return s;
+    });
     m.doc()="ExtraordinaryFEM double precision axisymmetric kernels (SI units)";
 #ifdef __AVX2__
     m.attr("avx2")=true;

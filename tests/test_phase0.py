@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope="module")
 def native(tmp_path_factory):
     target = tmp_path_factory.mktemp("native") / "phase0.exe"
+    return build_native(target)
+
+
+def build_native(target):
     compiler = ROOT / ".tools/mingw64/bin/g++.exe"
     objects = ROOT / "build/CMakeFiles/_core.dir/core"
     # Four translation units are included directly for anonymous-namespace access.
@@ -30,6 +34,6 @@ def native(tmp_path_factory):
     return target
 
 
-@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr", "nd", "schur", "certification", "topology", "mixed_fallback", "swarm_kernel"])
+@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr", "nd", "schur", "certification", "topology", "mixed_fallback", "swarm_kernel", "saved_state"])
 def test_native(native, case):
     subprocess.run([native, case], check=True)

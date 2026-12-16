@@ -11,7 +11,7 @@ execute_process(COMMAND "${Python_EXECUTABLE}" -c "import sys;print(sys.base_pre
 execute_process(COMMAND "${Python_EXECUTABLE}" -c "import sysconfig;print(sysconfig.get_path('include'))" OUTPUT_VARIABLE PY_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
 execute_process(COMMAND "${Python_EXECUTABLE}" -c "import pybind11;print(pybind11.get_include())" OUTPUT_VARIABLE BIND_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(TOOLS "${CMAKE_CURRENT_SOURCE_DIR}/.tools")
-add_library(_core MODULE core/bind.cpp core/electromagnetics.cpp core/hydrodynamic.cpp core/submesh.cpp core/reduced.cpp core/guide.cpp core/window.cpp core/numerics.cpp core/front.cpp core/amg.cpp core/plasma.cpp core/transport.cpp core/spacecharge.cpp core/cavity.cpp core/glow.cpp core/ions.cpp core/edge_sheath.cpp core/electron.cpp core/swarm.cpp core/recovery.cpp core/flight.cpp core/pic.cpp core/rf_fluid.cpp)
+add_library(_core MODULE core/bind.cpp core/reactor.cpp core/reacting_flow.cpp core/electromagnetics.cpp core/hydrodynamic.cpp core/submesh.cpp core/reduced.cpp core/guide.cpp core/window.cpp core/numerics.cpp core/front.cpp core/amg.cpp core/plasma.cpp core/transport.cpp core/spacecharge.cpp core/cavity.cpp core/glow.cpp core/ions.cpp core/edge_sheath.cpp core/electron.cpp core/swarm.cpp core/recovery.cpp core/flight.cpp core/pic.cpp core/rf_fluid.cpp)
 target_include_directories(_core SYSTEM PRIVATE "${PY_INCLUDE}" "${BIND_INCLUDE}" "${TOOLS}/eigen-3.4.0" "${TOOLS}/amgcl-1.4.4")
 if(MINGW)
   target_link_libraries(_core PRIVATE "${TOOLS}/mingw64/lib/libgomp.a" dl)
@@ -41,5 +41,3 @@ if(WIN32)
     target_link_libraries(_core PRIVATE "${PY_HOME}/libs/python${Python_VERSION_MAJOR}${Python_VERSION_MINOR}.lib")
   endif()
 endif()
-
-
