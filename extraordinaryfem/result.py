@@ -182,13 +182,64 @@ def assessment(convergence, warnings, stats, metadata):
     converged = bool(convergence["converged"] and exact and not stats.get("post_finish_check_failed"))
     eligible = bool(converged and not convergence.get("extinct") and not convergence.get("unpowered")
                     and not excluded and conserved is not False)
-    return dict(numerical_converged=converged, conservation_passed=conserved,
-                failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
-                within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
-                multiple_solutions=metadata.get("multiple_solutions") is True,
-                experimentally_validated=metadata.get("experimentally_validated") is True,
-                design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
-                advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
+    out = dict(numerical_converged=converged, conservation_passed=conserved,
+               failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
+               within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
+               multiple_solutions=metadata.get("multiple_solutions") is True,
+               experimentally_validated=metadata.get("experimentally_validated") is True,
+               design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
+               advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
+    out["recommendation_eligible"] = recommendation_eligible(out)
+    return out
+
+
+def recommendation_eligible(a):
+    """Strict, orthogonal to design_eligible: a result may be recommended as a
+    design only if it is design eligible, within the model's applicability,
+    mesh verified, branch checked with a unique solution and experimentally
+    validated. Recompute whenever branch flags of an assessment change."""
+    return bool(a.get("design_eligible") and a.get("within_model_applicability")
+                and a.get("mesh_verified") and a.get("branch_checked") is True
+                and a.get("multiple_solutions") is not True
+                and a.get("experimentally_validated") is True)
+
+
+def update_metadata(path, updates, study=None):
+    """Merge finalized metadata into a stored result file without touching
+    its arrays. The stored summary (and with it the assessment) is rebuilt,
+    so Result.load and every export see the same flags. The file is replaced
+    atomically from a temporary sibling."""
+    import shutil
+    import h5py
+    path = Path(path)
+    tmp = path.with_name(path.name + "." + uuid4().hex + ".tmp")
+    shutil.copyfile(path, tmp)
+    try:
+        with h5py.File(tmp, "r+") as h:
+            if h.attrs.get("version") != 1:
+                raise ValueError("Unsupported result version")
+            summary = json.loads(h.attrs["summary"])
+            meta = dict(summary.get("metadata") or {})
+            meta.update(updates)
+            if study:
+                meta["study"] = dict(meta.get("study") or {}) | study
+            summary["metadata"] = meta
+            summary["assessment"] = assessment(summary["convergence"], summary.get("warnings", []),
+                                               summary.get("stats", {}), meta)
+            h.attrs["summary"] = json.dumps(summary, ensure_ascii=False)
+        for retry in range(40):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if retry == 39:
+                    raise
+                import time
+                time.sleep(.005 * (retry + 1))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return summary
 
 def units(name):
     if name.startswith("resonance_"):

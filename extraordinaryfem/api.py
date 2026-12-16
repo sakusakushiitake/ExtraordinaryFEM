@@ -118,17 +118,65 @@ FIELD_NAME=re.compile(r"[A-Za-z0-9_]{1,96}")
 REPORT_GLOB="ExtraordinaryFEM_technical_report_*.html"
 
 
-def mesh_binary(points,triangles,material,boundary):
-    """Pack the mesh datasets into the documented EFEMMSH1 byte layout."""
+# Upper bounds of a streamed mesh (the mesher itself is capped at 500k nodes).
+MAX_MESH_NODES=4_000_000
+MAX_MESH_ELEMENTS=8_000_000
+MAX_MESH_BOUNDARY=2_000_000
+INT32_MAX=2**31-1
+
+
+def _indices(values,name,cols=None):
+    """Integer array (exactly integral values) with an optional column count."""
     import numpy as np
-    points=np.asarray(points,dtype="<f4").reshape(-1,2)
-    triangles=np.asarray(triangles,dtype="<i4").reshape(-1,3)
-    material=np.asarray(material,dtype="<i4").reshape(-1)
-    boundary=np.asarray(boundary,dtype="<i4")
-    boundary=boundary.reshape(len(boundary),-1) if boundary.size else boundary.reshape(0,3)
-    if len(material)!=len(triangles):raise ValueError("Inconsistent mesh material array")
-    head=MESH_HEADER.pack(MESH_MAGIC,1,len(points),len(triangles),len(boundary),boundary.shape[1],0)
-    return b"".join((head,points.tobytes(),triangles.tobytes(),material.tobytes(),boundary.tobytes()))
+    a=np.asarray(values)
+    if a.dtype.kind not in "iu":
+        if a.dtype.kind!="f" or not np.isfinite(a).all() or (a!=np.round(a)).any():
+            raise ValueError(f"Invalid mesh: {name} must be integers")
+    a=a.astype(np.int64)
+    if cols is not None:
+        if a.size==0:a=a.reshape(0,cols)
+        if a.ndim!=2 or a.shape[1]!=cols:raise ValueError(f"Invalid mesh: {name} must have {cols} columns")
+    return a
+
+
+def mesh_binary(points,triangles,material,boundary):
+    """Pack the mesh datasets into the documented EFEMMSH1 byte layout.
+
+    Rejects what a client could not draw safely: non-finite or float32
+    overflowing coordinates, node indices outside [0, n_points), negative or
+    oversized material ids, boundary rows other than (node a, node b, tag)
+    and sizes above the stream limits."""
+    import numpy as np
+    xy=np.asarray(points,dtype=np.float64)
+    if xy.ndim!=2 or xy.shape[1]!=2:
+        if xy.size%2:raise ValueError("Invalid mesh: points must be (r, z) pairs")
+        xy=xy.reshape(-1,2)
+    tri=_indices(triangles,"triangles",3)
+    mat=_indices(material,"material").reshape(-1)
+    bnd=_indices(boundary,"boundary",3)
+    n,m,b=len(xy),len(tri),len(bnd)
+    if n>MAX_MESH_NODES or m>MAX_MESH_ELEMENTS or b>MAX_MESH_BOUNDARY:
+        raise ValueError("Invalid mesh: too large to stream")
+    if not np.isfinite(xy).all() or (np.abs(xy)>np.finfo(np.float32).max).any():
+        raise ValueError("Invalid mesh: non-finite coordinates or float32 overflow")
+    if len(mat)!=m:raise ValueError("Inconsistent mesh material array")
+    if m and (tri.min()<0 or tri.max()>=n):raise ValueError("Invalid mesh: triangle node index out of range")
+    if b and (bnd[:,:2].min()<0 or bnd[:,:2].max()>=n):raise ValueError("Invalid mesh: boundary node index out of range")
+    if m and (mat.min()<0 or mat.max()>INT32_MAX):raise ValueError("Invalid mesh: material index out of range")
+    if b and (np.abs(bnd[:,2])>INT32_MAX).any():raise ValueError("Invalid mesh: boundary tag out of range")
+    head=MESH_HEADER.pack(MESH_MAGIC,1,n,m,b,3,0)
+    return b"".join((head,xy.astype("<f4").tobytes(),tri.astype("<i4").tobytes(),mat.astype("<i4").tobytes(),
+                     bnd.astype("<i4").tobytes()))
+
+
+def field_binary(data,count):
+    """Float32 bytes of one field after checking length and representability."""
+    import numpy as np
+    data=np.asarray(data,dtype=np.float64).reshape(-1)
+    if len(data)!=count:raise ValueError(f"Field has {len(data)} values, the mesh needs {count}")
+    if not np.isfinite(data).all():raise ValueError("Field contains NaN or infinite values")
+    if (np.abs(data)>np.finfo(np.float32).max).any():raise ValueError("Field values overflow float32")
+    return data.astype("<f4").tobytes()
 
 
 def read_mesh(file):
@@ -142,8 +190,9 @@ def read_mesh(file):
     return arrays,digest
 
 
-def read_field(file,location,name):
-    """Read a single node or cell dataset. Returns (float64 array, unit)."""
+def read_field(file,location,name,with_count=False):
+    """Read a single node or cell dataset. Returns (float64 array, unit) and,
+    with with_count, the number of values the mesh requires (from its shape)."""
     import h5py
     import numpy as np
     with h5py.File(file,"r") as h:
@@ -151,9 +200,16 @@ def read_field(file,location,name):
         group=h.get(location)
         item=group.get(name) if group is not None else None
         if not isinstance(item,h5py.Dataset):raise KeyError("Unknown result field "+location+"/"+name)
+        if item.size>MAX_MESH_ELEMENTS:raise ValueError("Field is too large to stream")
         data=np.asarray(item[:],dtype=np.float64).reshape(-1)
         unit=item.attrs.get("unit","")
-    return data,unit.decode() if isinstance(unit,bytes) else str(unit)
+        mesh=h.get("mesh")
+        count=None
+        if with_count and mesh is not None:
+            ref=mesh.get("points" if location=="nodes" else "triangles")
+            count=int(ref.shape[0]) if isinstance(ref,h5py.Dataset) and ref.ndim else None
+    unit=unit.decode() if isinstance(unit,bytes) else str(unit)
+    return (data,unit,count) if with_count else (data,unit)
 
 
 def read_series(file,names=None):
@@ -341,11 +397,11 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         if location not in ("nodes","cells"):raise HTTPException(400,"Location must be nodes or cells")
         if not FIELD_NAME.fullmatch(name):raise HTTPException(400,"Invalid field name")
         file=resultfile(key,case)
-        try:data,unit=read_field(file,location,name)
+        try:data,unit,count=read_field(file,location,name,with_count=True)
         except KeyError as ex:raise HTTPException(404,"Unknown result field") from ex
-        finite=data[np.isfinite(data)]
-        lo,hi=(float(finite.min()),float(finite.max())) if finite.size else (math.nan,math.nan)
-        return Response(data.astype("<f4").tobytes(),media_type="application/octet-stream",headers={
+        body=field_binary(data,len(data) if count is None else count)
+        lo,hi=(float(data.min()),float(data.max())) if data.size else (math.nan,math.nan)
+        return Response(body,media_type="application/octet-stream",headers={
             "X-EFEM-Count":str(len(data)),"X-EFEM-Dtype":"float32","X-EFEM-Location":location,
             "X-EFEM-Min":repr(lo),"X-EFEM-Max":repr(hi),
             # Units contain non-Latin-1 characters (m⁻³); RFC 3986 percent-encoded UTF-8.

@@ -132,10 +132,13 @@ def main(argv=None):
             r.export(args.output);emit(r.summary())
             if not r.convergence["converged"]:return 3
         elif a in ("sweep","optimize"):
-            from .studies import Optimization,Sweep,execute
+            from .studies import Optimization,Sweep,execute,manifest
+            from .worker import finalize_case
             spec=(Sweep if a=="sweep" else Optimization).model_validate_json(Path(args.file).read_text(encoding="utf-8-sig"))
             target=Path(args.output);target.mkdir(exist_ok=True,parents=True)
-            report=execute(spec,store=lambda i,r:r.export(target/f"case-{i}.h5"))
+            report=execute(spec,store=lambda i,r:r.export(target/f"case-{i}.h5"),
+                           finalize=lambda i,meta,info:finalize_case(target,i,meta,info))
+            (target/"manifest.json").write_text(json.dumps(manifest(report)),encoding="utf8")
             (target/"summary.json").write_text(json.dumps(report),encoding="utf8")
             emit(report)
             if not report["eligible_count"] or (a=="optimize" and report["best_index"] is None):return 3

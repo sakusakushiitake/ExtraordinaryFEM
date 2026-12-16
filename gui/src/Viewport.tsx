@@ -171,7 +171,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
    const values=f.values&&f.values.length===(f.cell?mesh.elements:mesh.nodes)?f.values:undefined
    if(uploaded.current.values!==values){r.setField(values);uploaded.current.values=values}
    const view:View={width,height,dpr,k,x0,y0,mirror:mirror&&!showSketch}
-   r.render(view,{values,cell:f.cell,gasOnly:gasOnly(field,res),plain:showSketch,min:f.min,max:f.max,log:f.log})
+   r.render(view,{values,cell:f.cell,gasOnly:gasOnly(field,res),plain:showSketch,min:f.min,max:f.max,log:f.log,constant:f.constant})
   }
   const layer=vectors&&!showSketch?new VectorLayer(vectors,width,height,dpr):null
   overlay(canvas,{m:mesh,width,height,dpr,gap,k,map,wire,mirror:mirror&&!showSketch,layer,stream,draft,regions,edges,showSketch,probe,ringEdge})

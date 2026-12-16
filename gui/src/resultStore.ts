@@ -56,9 +56,17 @@ export function ensureField(res:Result,location:Location,name:string):Promise<Fl
  if(!job){
   job=remember((async()=>{
    const response=await request("results/"+res.id+"/field/"+location+"/"+encodeURIComponent(name)+".bin"+query(res.case))
-   const data=new Float32Array(await response.arrayBuffer())
+   const buffer=await response.arrayBuffer()
+   if(buffer.byteLength%4)throw new Error("フィールドのデータ長が不正です: "+name)
+   const data=new Float32Array(buffer)
    const count=Number(response.headers.get("X-EFEM-Count"))
    if(Number.isFinite(count)&&count!==data.length)throw new Error("フィールドのデータ長が一致しません: "+name)
+   // A nodal field needs one value per node, a cell field one per element.
+   // Reject a mismatch here so the viewport reports it instead of drawing nothing.
+   if(res.mesh!==emptyMesh){
+    const need=location==="cells"?res.mesh.elements:res.mesh.nodes
+    if(data.length!==need)throw new Error(`フィールド ${name} の値の数 ${data.length} がメッシュの${location==="cells"?"要素":"節点"}数 ${need} と一致しません`)
+   }
    return data
   })(),()=>e.fields.delete(k))
   e.fields.set(k,job)

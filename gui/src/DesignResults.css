@@ -24,3 +24,4 @@
 .studyReport:not(.studyLarge) .designPlot{width:clamp(205px,17.5vw,290px)}
 .studyReport:not(.studyLarge) .designResults{gap:6px}
 .studyReport:not(.studyLarge) .designResults :is(td,th){padding-inline:6px}
+.designBadge{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:9px;border:1px solid transparent;font-size:10px;font-weight:600;line-height:1.3;white-space:nowrap}

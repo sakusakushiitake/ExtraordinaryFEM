@@ -15,6 +15,7 @@ limits. Tool results are compact JSON summaries, never nodal arrays.
 from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 import json
 import math
 import os
@@ -25,11 +26,21 @@ import sys
 import threading
 import time
 import traceback
+from uuid import uuid4
 
 PROTOCOL_VERSIONS=("2025-06-18","2025-03-26","2024-11-05")
 SERVER_NAME="extraordinaryfem"
 PARSE_ERROR,INVALID_REQUEST,METHOD_NOT_FOUND,INVALID_PARAMS,INTERNAL_ERROR=-32700,-32600,-32601,-32602,-32603
 MAX_TEXT=200_000
+# Input framing limits. A frame above MAX_FRAME is discarded in bounded chunks
+# and answered with a JSON-RPC error; a malformed or oversized header block
+# loses the framing and ends the session.
+MAX_FRAME=4*1024*1024
+MAX_HEADER=16*1024
+MAX_HEADER_LINES=32
+MAX_MESH_CHECKS=96       # distinct preflight meshes per study request
+MAX_SUMMARY_ATTR=32*1024*1024
+MAX_H5_OBJECTS=20000
 JOB_ID=re.compile(r"[a-f0-9]{32}")
 OUTPUT_NAME=re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]{0,199}")
 KEY_STATS=("incident","absorbed","reflected","efficiency","net_power","ne_avg","Te_volume_average","Tg_max","dc_bias",
@@ -54,6 +65,10 @@ class ParamsError(Exception):
 class RpcError(Exception):
     def __init__(self,code,message,data=None):
         super().__init__(message);self.code=code;self.data=data
+
+
+class FrameError(Exception):
+    """A frame that cannot be read within the input limits."""
 
 
 # Minimal JSON Schema subset validator (the keywords used by the tool schemas).
@@ -138,17 +153,23 @@ def estimate(mode,nodes,parameters=None):
 
 
 class Server:
-    def __init__(self,root,home=None,*,max_nodes=120000,timeout=1800,memory_mb=8192,max_cases=32,max_budget=48,workers=1):
+    def __init__(self,root,home=None,*,max_nodes=120000,timeout=1800,memory_mb=8192,max_cases=32,max_budget=48,workers=1,
+                 max_solves=64,strict_design_only=False):
         self.root=Path(root).resolve()
         self.runs=(self.root/"runs").resolve()
         self.home=Path(home).resolve() if home else self.runs
-        self.limits=dict(max_nodes=max_nodes,timeout_s=timeout,memory_mb=memory_mb,max_cases=max_cases,max_budget=max_budget,workers=workers)
+        self.limits=dict(max_nodes=max_nodes,timeout_s=timeout,memory_mb=memory_mb,max_cases=max_cases,max_budget=max_budget,
+                         max_solves=max_solves,workers=workers)
+        self.strict_design_only=bool(strict_design_only)
         self.version=None
-        self.lock=threading.Lock()
+        self.lock=threading.Lock()          # serializes writes to the protocol stream
+        self.state_lock=threading.RLock()   # in-flight requests, their jobs and reserved outputs
+        self._jobs_lock=threading.Lock()
         self.out=None
-        self.framing="lines"
+        self.framing="lines"                # framing of the most recent frame (default for id-less errors)
         self.pool=ThreadPoolExecutor(max_workers=4,thread_name_prefix="mcp")
-        self.inflight={}    # request id -> {"jobs": set(), "cancelled": bool}
+        self.inflight={}    # request id -> {"jobs": set(), "cancelled": bool, "framing": str}
+        self.outputs=set()  # output files reserved by running requests
         self._jobs=None
         self._capabilities=None
         self._templates=None
@@ -157,95 +178,146 @@ class Server:
     @property
     def jobs(self):
         if self._jobs is None:
-            from .jobs import Jobs
-            self._jobs=Jobs(self.home/"mcp-jobs",self.limits["workers"],self.limits["memory_mb"],self.limits["timeout_s"])
+            with self._jobs_lock:
+                if self._jobs is None:
+                    from .jobs import Jobs
+                    self._jobs=Jobs(self.home/"mcp-jobs",self.limits["workers"],self.limits["memory_mb"],self.limits["timeout_s"])
         return self._jobs
 
-    def send(self,message):
+    def send(self,message,framing=None):
         data=json.dumps(message,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf8")
         with self.lock:
-            if self.framing=="content-length":
+            if (framing or self.framing)=="content-length":
                 self.out.write(b"Content-Length: %d\r\n\r\n"%len(data)+data)
             else:
                 self.out.write(data+b"\n")
             self.out.flush()
 
-    def reply(self,ident,result=None,error=None):
+    def reply(self,ident,result=None,error=None,framing=None):
         if ident is None:return
-        self.send({"jsonrpc":"2.0","id":ident,**({"error":error} if error else {"result":result})})
+        self.send({"jsonrpc":"2.0","id":ident,**({"error":error} if error else {"result":result})},framing)
 
-    def read_messages(self,stream):
-        """Yield raw JSON payloads from newline-delimited or Content-Length frames."""
+    @staticmethod
+    def read_messages(stream):
+        """Yield (payload, framing) from newline-delimited or Content-Length
+        frames. Memory stays bounded by MAX_FRAME; an oversized frame yields a
+        FrameError instead of a payload. A broken header block yields a
+        FrameError and ends the stream, as the framing cannot be recovered."""
         while True:
-            line=stream.readline()
+            line=stream.readline(MAX_FRAME+1)
             if not line:return
+            if len(line)>MAX_FRAME and not line.endswith(b"\n"):
+                while True:                   # discard the rest of the line in chunks
+                    chunk=stream.readline(1<<16)
+                    if not chunk or chunk.endswith(b"\n"):break
+                yield FrameError(f"Request exceeds {MAX_FRAME} bytes"),"lines"
+                continue
             stripped=line.strip()
             if not stripped:continue
-            if stripped[:15].lower()==b"content-length:":
-                length=int(stripped.split(b":",1)[1])
-                while True:
-                    header=stream.readline()
-                    if not header or not header.strip():break
-                self.framing="content-length"
-                yield stream.read(length)
-            else:
-                self.framing="lines"
-                yield stripped
+            if stripped[:15].lower()!=b"content-length:":
+                yield stripped,"lines"
+                continue
+            value=stripped.split(b":",1)[1].strip()
+            length=int(value) if value.isdigit() and len(value)<=12 else None
+            size,count=len(line),1
+            while True:
+                header=stream.readline(MAX_HEADER+1)
+                if not header:return
+                size+=len(header);count+=1
+                if size>MAX_HEADER or count>MAX_HEADER_LINES:
+                    yield FrameError(f"Header block exceeds {MAX_HEADER} bytes or {MAX_HEADER_LINES} lines"),"content-length"
+                    return
+                if not header.strip():break
+            if length is None:
+                yield FrameError("Invalid Content-Length"),"content-length"
+                return
+            if length>MAX_FRAME:
+                remaining=length
+                while remaining>0:
+                    chunk=stream.read(min(1<<16,remaining))
+                    if not chunk:return
+                    remaining-=len(chunk)
+                yield FrameError(f"Request exceeds {MAX_FRAME} bytes"),"content-length"
+                continue
+            body=stream.read(length)
+            if len(body)<length:return
+            yield body,"content-length"
 
     def serve(self,instream,outstream):
         self.out=outstream
         try:
-            for raw in self.read_messages(instream):
+            for raw,framing in self.read_messages(instream):
+                self.framing=framing
+                if isinstance(raw,FrameError):
+                    self.send({"jsonrpc":"2.0","id":None,"error":{"code":INVALID_REQUEST,"message":str(raw)}},framing)
+                    continue
                 try:message=json.loads(raw.decode("utf8"))
-                except (UnicodeDecodeError,json.JSONDecodeError) as ex:
-                    self.send({"jsonrpc":"2.0","id":None,"error":{"code":PARSE_ERROR,"message":"Parse error: "+str(ex)[:200]}})
+                except (UnicodeDecodeError,json.JSONDecodeError,RecursionError) as ex:
+                    self.send({"jsonrpc":"2.0","id":None,"error":{"code":PARSE_ERROR,"message":"Parse error: "+str(ex)[:200]}},framing)
                     continue
                 if isinstance(message,list):
                     if not message:
-                        self.send({"jsonrpc":"2.0","id":None,"error":{"code":INVALID_REQUEST,"message":"Empty batch"}})
-                    for item in message:self.handle(item)
-                else:self.handle(message)
+                        self.send({"jsonrpc":"2.0","id":None,"error":{"code":INVALID_REQUEST,"message":"Empty batch"}},framing)
+                    for item in message:self.handle(item,framing)
+                else:self.handle(message,framing)
         finally:
             self.shutdown()
 
     def shutdown(self):
-        for state in list(self.inflight.values()):
-            state["cancelled"]=True
-            for key in list(state["jobs"]):
-                try:self.jobs.cancel(key)
-                except Exception:pass
+        with self.state_lock:
+            states=list(self.inflight.values())
+            for state in states:state["cancelled"]=True
+            keys=[key for state in states for key in state["jobs"]]
+        for key in keys:
+            try:self.jobs.cancel(key)
+            except Exception:pass
         self.pool.shutdown(wait=True,cancel_futures=True)
         if self._jobs is not None:self._jobs.close()
 
-    def handle(self,message):
+    def handle(self,message,framing=None):
+        framing=framing or self.framing
         if not isinstance(message,dict) or message.get("jsonrpc")!="2.0":
             ident=message.get("id") if isinstance(message,dict) else None
-            self.send({"jsonrpc":"2.0","id":ident,"error":{"code":INVALID_REQUEST,"message":"Invalid JSON-RPC 2.0 message"}})
+            self.send({"jsonrpc":"2.0","id":ident,"error":{"code":INVALID_REQUEST,"message":"Invalid JSON-RPC 2.0 message"}},framing)
             return
         if "method" not in message:return     # a response to us; we send no requests
         method,ident=message["method"],message.get("id")
         params=message.get("params") or {}
         if not isinstance(method,str) or not isinstance(params,dict):
-            self.reply(ident,error={"code":INVALID_REQUEST,"message":"Invalid request"});return
+            self.reply(ident,error={"code":INVALID_REQUEST,"message":"Invalid request"},framing=framing);return
         if "id" not in message:               # notification
             if method=="notifications/cancelled":self.cancel(params.get("requestId"))
             return
         if method=="tools/call":
-            state=self.inflight[ident]={"jobs":set(),"cancelled":False}
+            try:hash(ident)
+            except TypeError:
+                self.reply(ident,error={"code":INVALID_REQUEST,"message":"Invalid request id"},framing=framing);return
+            with self.state_lock:
+                if ident in self.inflight:
+                    state=None
+                else:
+                    state=self.inflight[ident]={"jobs":set(),"cancelled":False,"framing":framing}
+            if state is None:
+                self.reply(ident,error={"code":INVALID_REQUEST,"message":"Request id is already in progress"},framing=framing)
+                return
             self.pool.submit(self.call_tool,ident,params,state)
             return
-        try:self.reply(ident,self.dispatch(method,params))
+        try:self.reply(ident,self.dispatch(method,params),framing=framing)
         except RpcError as ex:
-            self.reply(ident,error={"code":ex.code,"message":str(ex),**({"data":ex.data} if ex.data is not None else {})})
+            self.reply(ident,error={"code":ex.code,"message":str(ex),**({"data":ex.data} if ex.data is not None else {})},framing=framing)
         except Exception as ex:
             log("internal error",method,repr(ex))
-            self.reply(ident,error={"code":INTERNAL_ERROR,"message":"Internal error: "+str(ex)[:300]})
+            self.reply(ident,error={"code":INTERNAL_ERROR,"message":"Internal error: "+str(ex)[:300]},framing=framing)
 
     def cancel(self,ident):
-        state=self.inflight.get(ident)
-        if not state:return
-        state["cancelled"]=True
-        for key in list(state["jobs"]):
+        try:hash(ident)
+        except TypeError:return
+        with self.state_lock:
+            state=self.inflight.get(ident)
+            if not state:return
+            state["cancelled"]=True
+            keys=list(state["jobs"])
+        for key in keys:
             try:self.jobs.cancel(key)
             except Exception:pass
 
@@ -300,14 +372,16 @@ class Server:
             except (ToolError,ValueError,KeyError,OverflowError,FileNotFoundError,FloatingPointError,RuntimeError) as ex:
                 message=describe(ex) if not isinstance(ex,KeyError) else str(ex.args[0] if ex.args else ex)
                 result={"content":[{"type":"text","text":json.dumps({"error":type(ex).__name__,"message":message},ensure_ascii=False)}],"isError":True}
-            if not state["cancelled"]:self.reply(ident,result)
+            if not state["cancelled"]:self.reply(ident,result,framing=state.get("framing"))
         except RpcError as ex:
-            if not state["cancelled"]:self.reply(ident,error={"code":ex.code,"message":str(ex)})
+            if not state["cancelled"]:self.reply(ident,error={"code":ex.code,"message":str(ex)},framing=state.get("framing"))
         except Exception as ex:
             log("tool failure",repr(ex));traceback.print_exc(file=sys.stderr)
-            if not state["cancelled"]:self.reply(ident,error={"code":INTERNAL_ERROR,"message":"Internal error: "+str(ex)[:300]})
+            if not state["cancelled"]:self.reply(ident,error={"code":INTERNAL_ERROR,"message":"Internal error: "+str(ex)[:300]},
+                                                 framing=state.get("framing"))
         finally:
-            self.inflight.pop(ident,None)
+            with self.state_lock:
+                if self.inflight.get(ident) is state:self.inflight.pop(ident,None)
 
     def tools(self):
         L=self.limits
@@ -324,7 +398,10 @@ class Server:
         point={"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}
         obj=lambda props,**kw:{"type":"object","properties":props,"additionalProperties":False,**kw}
         ro={"readOnlyHint":True,"openWorldHint":False}
-        heavy={"readOnlyHint":False,"destructiveHint":False,"idempotentHint":True,"openWorldHint":False}
+        # Every call starts new worker jobs (new job directories), so none is
+        # idempotent. efem_solve may replace an existing file (output+overwrite).
+        solve={"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}
+        study={"readOnlyHint":False,"destructiveHint":False,"idempotentHint":False,"openWorldHint":False}
         return [
             {"name":"efem_capabilities","title":"Capabilities",
              "description":"Templates, units, warning categories, optimization variable classes, solver backend and server limits. Call this first.",
@@ -345,7 +422,7 @@ class Server:
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
                  "overwrite":{"type":"boolean"},
                  "detail":{"type":"string","enum":["compact","full_stats"],"description":"full_stats returns every scalar statistic."}}),
-             "annotations":heavy},
+             "annotations":solve},
             {"name":"efem_sweep","title":"Parameter sweep",
              "description":"Bounded operating-point sweep. Use 'paths' (e.g. [{}, {\"ne_initial\": 1e17}] or reverse continuation) to detect multiple solutions. Returns assessment, operating_points, multiple_solutions, secants and compact cases.",
              "inputSchema":obj(model|limits|{
@@ -354,9 +431,9 @@ class Server:
                  "paths":{"type":"array","maxItems":16,"items":{"type":"object"},"description":"Start paths: ne_initial, te_initial, seed_mesh, reverse, via."},
                  "continuation":{"type":"boolean"},
                  "branch_tolerance":{"type":"number","minimum":1e-6,"maximum":.999}},required=["axes"]),
-             "annotations":heavy},
+             "annotations":study},
             {"name":"efem_optimize","title":"Design optimization",
-             "description":"Bounded constrained design search. Only design and operating variables are accepted; numerical, evaluation and calibration variables (e.g. size, edge_exclusion, tolerance, mechanism.*) are rejected unless allow_non_design=true is requested explicitly for research. Returns assessment, variable_classes, best and pareto.",
+             "description":"Bounded constrained design search. Only design and operating variables are accepted; numerical, evaluation and calibration variables (e.g. size, edge_exclusion, tolerance, mechanism.*) are rejected unless allow_non_design=true is requested explicitly for research. Returns assessment, variable_classes, best, pareto and designs; every design carries branch_checked, multiple_solutions, diagnostics and recommendation_eligible. A 'best' design that is not branch checked or has multiple solutions is not a verified unique optimum.",
              "inputSchema":obj(model|limits|{
                  "bounds":{"type":"object","minProperties":1,"maxProperties":6,"additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
                            "description":"Variable -> [low, high], e.g. {\"inner_power_fraction\": [0.4, 0.6]}."},
@@ -370,8 +447,10 @@ class Server:
                  "budget":{"type":"integer","minimum":3,"maximum":L["max_budget"]},
                  "method":{"type":"string","enum":["coordinate","hybrid"]},
                  "continuation":{"type":"boolean"},
-                 "allow_non_design":{"type":"boolean","description":"Research only. Default false."}},required=["bounds"]),
-             "annotations":heavy},
+                 "allow_non_design":{"type":"boolean","description":"Research only. Default false."+
+                                     (" Disabled on this server (--strict-design-only)." if self.strict_design_only else "")}},
+                 required=["bounds"]),
+             "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
              "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary, assessment, wafer uniformity, power ledger, field names, point samples or a 1D line cut.",
              "inputSchema":obj({
@@ -402,7 +481,9 @@ class Server:
                  units=caps["units"],closures=caps["closures"],templates=caps["templates"],
                  warning_categories=WARNING_CATEGORY,
                  variable_classes={k:v.split() for k,v in VARIABLE_GROUPS.items()},
-                 optimization_policy="Only design and operating variables unless allow_non_design=true",
+                 optimization_policy=("Only design and operating variables" if self.strict_design_only else
+                                      "Only design and operating variables unless allow_non_design=true"),
+                 strict_design_only=self.strict_design_only,
                  data=caps["data"],limits=self.limits,
                  workspace=dict(root=str(self.root),outputs=str(self.runs)))
         if include_messages:out["warnings"]=WARNINGS
@@ -430,28 +511,82 @@ class Server:
         if args.get("parameters"):p.set_parameters(**args["parameters"])
         return p
 
-    def mesh_check(self,project,limit):
-        mesh=project.mesh()
-        q=mesh.quality
+    def node_limit(self,args):
+        """effective_max_nodes=min(server cap, requested max_nodes). Each model
+        sent to a worker additionally keeps min(.., model.mesh.max_nodes)."""
+        server=self.limits["max_nodes"]
+        asked=args.get("max_nodes")
+        if asked is not None and int(asked)>server:
+            raise ToolError(f"max_nodes={asked} is above the server limit of {server}")
+        return min(server,int(asked)) if asked is not None else server
+
+    @staticmethod
+    def bounded(model,limit):
+        """Copy of a model with mesh.max_nodes lowered to the effective limit.
+        The mesher, FMG, wave refinement and moving sheath all obey it."""
+        from .config import Model
+        data=model.model_dump(mode="json")
+        data["mesh"]["max_nodes"]=min(int(limit),int(data["mesh"]["max_nodes"]))
+        return Model.model_validate(data)
+
+    def mesh_check(self,model,limit):
+        """Preflight mesh in this process with the node budget enforced, so an
+        oversized request fails at the cheap area estimate before meshing."""
+        from .project import Project
+        if isinstance(model,Project):model=model.model
+        with self.budget(limit):q=Project(self.bounded(model,limit)).mesh().quality
         if q["nodes"]>limit:
             raise ToolError(f"Mesh has {q['nodes']} nodes, above max_nodes={limit}. Increase 'size' or lower the refinement.")
         return q
+
+    @staticmethod
+    def budget(limit):
+        """Report the mesher's node budget errors in terms of max_nodes."""
+        from contextlib import contextmanager
+        @contextmanager
+        def guard():
+            try:yield
+            except ValueError as ex:
+                if "budget" in str(ex):
+                    raise ToolError(f"Mesh exceeds max_nodes={limit} ({ex}). Increase 'size' or lower the refinement.") from ex
+                raise
+        return guard()
+
+    def checked_project(self,args,limit):
+        """Project from the arguments, validated with the effective node limit."""
+        from .project import Project
+        p=self.project(args)
+        with self.budget(limit):Project(self.bounded(p.model,limit)).validate()
+        return p
 
     def limit(self,args,key):
         return min(int(args.get(key) or self.limits[key]),self.limits[key])
 
     def run_job(self,spec,args,state,token):
         if state["cancelled"]:raise ToolError("Cancelled")
-        from .jobs import TERMINAL
         key=self.jobs.submit(spec,self.limit(args,"timeout_s"),self.limit(args,"memory_mb"))
-        state["jobs"].add(key)
+        # Register and re-check under the lock: a cancellation that arrived
+        # while the job was being submitted must still stop it.
+        with self.state_lock:
+            state["jobs"].add(key)
+            cancelled=state["cancelled"]
+        try:
+            if cancelled:
+                self.jobs.cancel(key)
+                raise ToolError("Cancelled")
+            return self._wait(key,args,state,token)
+        finally:
+            with self.state_lock:state["jobs"].discard(key)
+
+    def _wait(self,key,args,state,token):
+        from .jobs import TERMINAL
         last=None
         sent=0
         deadline=time.monotonic()+self.limit(args,"timeout_s")+60
         while True:
             info=self.jobs.status(key)
             if info["state"] in TERMINAL:break
-            if time.monotonic()>deadline:
+            if state["cancelled"] or time.monotonic()>deadline:
                 self.jobs.cancel(key);time.sleep(.5);info=self.jobs.status(key);break
             if token is not None:
                 p=info.get("progress") or {}
@@ -463,9 +598,9 @@ class Server:
                     cases=p.get("cases") or 1
                     message=f"case {p.get('case',0)+1}/{cases}, iteration {p.get('iteration',0)}" if p else info["state"]
                     self.send({"jsonrpc":"2.0","method":"notifications/progress","params":{
-                        "progressToken":token,"progress":sent,"message":message}})
+                        "progressToken":token,"progress":sent,"message":message}},state.get("framing"))
             time.sleep(.25)
-        state["jobs"].discard(key)
+        if state["cancelled"]:raise ToolError("Cancelled")
         if info["state"]!="completed":
             error=(info.get("error") or {}).get("message","")
             raise ToolError(f"Job {key} ended as {info['state']}"+(f": {error}" if error else "")+
@@ -504,77 +639,149 @@ class Server:
             return dict(valid=False,errors=[describe(ex)],warnings=[])
         out=dict(valid=True,warnings=check["warnings"],mode=p.model.parameters.mode,name=p.model.name)
         if args.get("estimate",True):
+            limit=self.limits["max_nodes"]
             try:
-                q=p.mesh().quality
+                q=self.mesh_check(p.model,limit)
                 out["preflight"]=dict(nodes=q["nodes"],elements=q["elements"],quality_min=q["quality_min"],
-                                      within_max_nodes=q["nodes"]<=self.limits["max_nodes"],
+                                      within_max_nodes=True,max_nodes=limit,
                                       **estimate(p.model.parameters.mode,q["nodes"],p.model.parameters.model_dump()))
+            except ToolError as ex:
+                out["preflight"]=dict(within_max_nodes=False,max_nodes=limit,message=str(ex))
             except (ValueError,RuntimeError) as ex:
                 out.update(valid=False,errors=["Meshing failed: "+describe(ex)])
         return out
 
     def tool_estimate_cost(self,args,state,token):
-        p=self.project(args)
-        p.validate()
+        limit=self.node_limit(args)
         started=time.perf_counter()
-        q=p.mesh().quality
-        limit=self.limit(args,"max_nodes")
+        # Validation and meshing run here with the node budget enforced, so huge
+        # 'size' overrides are refused by the area estimate before any meshing.
+        try:
+            p=self.checked_project(args,limit)
+            q=self.mesh_check(p.model,limit)
+        except ToolError as ex:
+            return dict(mode=self.project(args).model.parameters.mode,nodes=None,max_nodes=limit,within_max_nodes=False,message=str(ex),
+                        limits=dict(timeout_s=self.limits["timeout_s"],memory_mb=self.limits["memory_mb"]))
         return dict(mode=p.model.parameters.mode,nodes=q["nodes"],elements=q["elements"],mesh_quality=q,
                     mesh_seconds=round(time.perf_counter()-started,3),max_nodes=limit,within_max_nodes=q["nodes"]<=limit,
                     estimate=estimate(p.model.parameters.mode,q["nodes"],p.model.parameters.model_dump()),
                     limits=dict(timeout_s=self.limits["timeout_s"],memory_mb=self.limits["memory_mb"]))
 
+    def reserve_output(self,args):
+        """Validate the optional output path before any work and reserve it."""
+        if not args.get("output"):return None
+        target=(self.runs/args["output"]).resolve()
+        if not target.is_relative_to(self.runs) or target==self.runs or target.suffix.lower()!=".h5":
+            raise ToolError("output must be a .h5 path inside <root>/runs")
+        if target.is_dir():raise ToolError(f"{self.relpath(target)} is a directory")
+        if target.exists() and not args.get("overwrite"):raise ToolError(f"{self.relpath(target)} exists (set overwrite=true)")
+        with self.state_lock:
+            if target in self.outputs:raise ToolError(f"{self.relpath(target)} is being written by another request")
+            self.outputs.add(target)
+        return target
+
+    def publish(self,source,target,overwrite):
+        """Copy to a temporary sibling, then move into place atomically. Without
+        overwrite the final step is an exclusive hard link (fails if present)."""
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.parent.resolve().is_relative_to(self.runs):raise ToolError("output must be inside <root>/runs")
+        temp=target.with_name("."+target.name+"."+uuid4().hex+".tmp")
+        try:
+            shutil.copyfile(source,temp)
+            if overwrite:os.replace(temp,target)
+            else:
+                try:os.link(temp,target)
+                except FileExistsError as ex:
+                    raise ToolError(f"{self.relpath(target)} exists (set overwrite=true)") from ex
+                except OSError:              # no hard links on this volume
+                    if target.exists():raise ToolError(f"{self.relpath(target)} exists (set overwrite=true)")
+                    os.replace(temp,target)
+        finally:
+            try:temp.unlink()
+            except FileNotFoundError:pass
+        return target
+
     def tool_solve(self,args,state,token):
-        p=self.project(args)
-        p.validate()
-        self.mesh_check(p,self.limit(args,"max_nodes"))
-        target=None
-        if args.get("output"):
-            target=(self.runs/args["output"]).resolve()
-            if not target.is_relative_to(self.runs) or target.suffix.lower()!=".h5":
-                raise ToolError("output must be a .h5 path inside <root>/runs")
-            if target.exists() and not args.get("overwrite"):raise ToolError(f"{self.relpath(target)} exists (set overwrite=true)")
-        key,info=self.run_job({"kind":"solve","model":p.model.model_dump(mode="json")},args,state,token)
-        folder=self.jobs.directory(key)
-        from .jobs import read_json
-        out=self.compact(read_json(folder/"summary.json"),args.get("detail","compact"))
-        stored=folder/"result.h5"
-        if target is not None:
-            target.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copyfile(stored,target);stored=target
-        out.update(job_id=key,result_file=self.relpath(stored),elapsed_s=info["elapsed"],peak_rss_mb=round(info["peak_rss_bytes"]/2**20,1))
+        limit=self.node_limit(args)
+        p=self.checked_project(args,limit)
+        model=self.bounded(p.model,limit)
+        self.mesh_check(model,limit)
+        target=self.reserve_output(args)
+        try:
+            key,info=self.run_job({"kind":"solve","model":model.model_dump(mode="json")},args,state,token)
+            folder=self.jobs.directory(key)
+            from .jobs import read_json
+            out=self.compact(read_json(folder/"summary.json"),args.get("detail","compact"))
+            stored=folder/"result.h5"
+            if target is not None:stored=self.publish(stored,target,bool(args.get("overwrite")))
+        finally:
+            if target is not None:
+                with self.state_lock:self.outputs.discard(target)
+        out.update(job_id=key,result_file=self.relpath(stored),max_nodes=limit,elapsed_s=info["elapsed"],
+                   peak_rss_mb=round(info["peak_rss_bytes"]/2**20,1))
         return out
 
+    @staticmethod
+    def mesh_key(model):
+        # Only the domain, the mesh settings and the discharge mode decide the mesh.
+        return json.dumps([model.geometry.model_dump(mode="json"),model.mesh.model_dump(mode="json"),
+                           model.parameters.mode,[m.model_dump(mode="json") for m in model.materials]],sort_keys=True)
+
     def check_cases(self,models,limit):
-        seen=set()
+        """Preflight every distinct mesh of a study against the node limit."""
+        meshes={}
         for model in models:
-            digest=model.model_dump_json()
-            if digest in seen:continue
-            seen.add(digest)
-            from .project import Project
-            self.mesh_check(Project(model),limit)
-        return len(seen)
+            if model.mesh.max_nodes>limit:
+                raise ToolError(f"A case sets mesh.max_nodes={model.mesh.max_nodes}, above max_nodes={limit}")
+            meshes.setdefault(self.mesh_key(model),model)
+            if len(meshes)>MAX_MESH_CHECKS:
+                raise ToolError(f"More than {MAX_MESH_CHECKS} distinct meshes in one request. Reduce geometry or mesh variations.")
+        for model in meshes.values():self.mesh_check(model,limit)
+        return len(meshes)
+
+    @staticmethod
+    def sweep_solves(study):
+        """Worst-case number of solves of a sweep: every case may re-run its
+        seed and via chain (failed continuation) and retry cold once."""
+        from .studies import Start
+        n=math.prod(len(v) for v in study.axes.values())
+        total=0
+        for path in study.paths or [Start()]:
+            starts=int(path.seed_mesh is not None)+len(path.via)
+            total+=n*(1+starts)
+            if (study.continuation or path.seed_mesh is not None) and not path.via:total+=n
+        return total
 
     def tool_sweep(self,args,state,token):
         from .studies import Sweep,Start
         from .config import changed
-        p=self.project(args)
-        p.validate()
+        limit=self.node_limit(args)
+        p=self.checked_project(args,limit)
         spec={k:args[k] for k in ("axes","paths","continuation","branch_tolerance") if k in args}
-        study=Sweep.model_validate(spec|{"model":p.model.model_dump(mode="json")})
+        study=Sweep.model_validate(spec|{"model":self.bounded(p.model,limit).model_dump(mode="json")})
         if study.count>self.limits["max_cases"]:
             raise ToolError(f"{study.count} cases requested, above the server limit of {self.limits['max_cases']}")
+        solves=self.sweep_solves(study)
+        if solves>self.limits["max_solves"]:
+            raise ToolError(f"Up to {solves} solves (cases, starts, via steps and retries), above the server limit "
+                            f"of {self.limits['max_solves']}")
         models=[]
         for path in study.paths or [Start()]:
             for case,_ in study.cases(path):
-                models.append(changed(case,{"size":path.seed_mesh}) if path.seed_mesh is not None else case)
-        self.check_cases(models,self.limit(args,"max_nodes"))
+                models.append(case)
+                if path.seed_mesh is not None:models.append(changed(case,{"size":path.seed_mesh}))
+                models.extend(changed(case,step) for step in path.via)
+        self.check_cases(models,limit)
         key,info=self.run_job({"kind":"sweep","study":study.model_dump(mode="json")},args,state,token)
         from .jobs import read_json
         report=read_json(self.jobs.directory(key)/"summary.json")
-        return dict(job_id=key,assessment=report.get("assessment"),multiple_solutions=report.get("multiple_solutions"),
+        a=report.get("assessment") or {}
+        return dict(job_id=key,assessment=a,branch_checked=report.get("branch_checked"),
+                    multiple_solutions=report.get("multiple_solutions"),
+                    recommendation_eligible=a.get("recommendation_eligible") is True,
                     branch_tolerance=report.get("branch_tolerance"),operating_points=report.get("operating_points"),
                     secants=report.get("secants"),eligible_count=report.get("eligible_count"),solves=report.get("solves"),
+                    max_solves=solves,max_nodes=limit,
                     cases=[self.case(c) for c in report.get("cases",[])],
                     case_files=f"{self.relpath(self.jobs.directory(key))}/case-<index>.h5",elapsed_s=info["elapsed"])
 
@@ -586,44 +793,88 @@ class Server:
         return {k:v for k,v in dict(index=c.get("index"),parameters=c.get("parameters"),path=c.get("path"),
             scenario=c.get("scenario"),design=c.get("design"),eligible=c.get("eligible"),feasible=c.get("feasible"),
             value=c.get("value"),error=c.get("error"),converged=(c.get("convergence") or {}).get("converged"),
-            assessment={k:a[k] for k in ("numerical_converged","conservation_passed","within_model_applicability",
-                                          "branch_checked","design_eligible") if k in a} or None,
+            assessment={k:a[k] for k in ("numerical_converged","conservation_passed","mesh_verified","within_model_applicability",
+                                          "branch_checked","multiple_solutions","experimentally_validated","design_eligible",
+                                          "recommendation_eligible") if k in a} or None,
+            branch_checked=a.get("branch_checked") is True if a else None,
+            multiple_solutions=a.get("multiple_solutions") is True if a else None,
+            recommendation_eligible=a.get("recommendation_eligible") is True if a else None,
             absorbed_w=stats.get("absorbed"),ne_avg=stats.get("ne_avg"),
-            ion_flux_mean=flux.get("mean"),ion_flux_cv=flux.get("cv"),solution=c.get("solution")).items() if v is not None}
+            ion_flux_mean=flux.get("mean"),ion_flux_cv=flux.get("cv"),solution=c.get("solution"),
+            solutions=c.get("solutions")).items() if v is not None}
+
+    @staticmethod
+    def design(d):
+        out={k:d.get(k) for k in ("design","parameters","objectives","limiting_case","score","violation","feasible","eligible","indices") if k in d}
+        diagnostics=list(d.get("diagnostics") or [])
+        checked=d.get("branch_checked") is True
+        if not checked and "branch_unchecked" not in diagnostics:diagnostics.insert(0,"branch_unchecked")
+        out.update(branch_checked=checked,multiple_solutions=d.get("multiple_solutions") is True,diagnostics=diagnostics,
+                   recommendation_eligible=d.get("recommendation_eligible") is True)
+        return out
+
+    @staticmethod
+    def corner_models(study):
+        """Models at the center and every corner of the bounds, for every load
+        (settings, offsets) and initialization step, as the optimizer builds them."""
+        from .config import changed
+        keys=list(study.bounds)
+        points=[{k:(a+b)*.5 for k,(a,b) in study.bounds.items()}]
+        points+=[dict(zip(keys,corner)) for corner in product(*(study.bounds[k] for k in keys))]
+        models=[study.model]
+        for point in points:
+            for load in study.loads:
+                try:model=changed(study.model,load.conditions(point))
+                except ValueError:continue    # the optimizer rejects this design without solving
+                models.append(model)
+                for step in load.via:
+                    try:models.append(changed(model,step))
+                    except ValueError:continue
+        return models
 
     def tool_optimize(self,args,state,token):
-        from .studies import Optimization,variable_class
-        from .config import changed
-        p=self.project(args)
-        p.validate()
+        from .studies import Optimization
+        if self.strict_design_only and args.get("allow_non_design"):
+            raise ToolError("allow_non_design=true is disabled on this server (--strict-design-only). "
+                            "Only design and operating variables can be optimized.")
+        limit=self.node_limit(args)
+        p=self.checked_project(args,limit)
         fields=("bounds","objective","direction","objective_scale","additional","constraints","scenarios",
                 "initial_path","budget","method","continuation","allow_non_design")
         spec={k:args[k] for k in fields if k in args}
         spec["allow_non_design"]=bool(args.get("allow_non_design",False))
-        study=Optimization.model_validate(spec|{"model":p.model.model_dump(mode="json")})
+        study=Optimization.model_validate(spec|{"model":self.bounded(p.model,limit).model_dump(mode="json")})
         if study.budget>self.limits["max_budget"]:
             raise ToolError(f"budget {study.budget} is above the server limit of {self.limits['max_budget']}")
-        models=[study.model]+[changed(study.model,{k:v}) for k,pair in study.bounds.items() for v in pair]
-        self.check_cases(models,self.limit(args,"max_nodes"))
+        if study.budget>self.limits["max_solves"]:
+            raise ToolError(f"budget {study.budget} is above the server solve limit of {self.limits['max_solves']}")
+        self.check_cases(self.corner_models(study),limit)
         key,info=self.run_job({"kind":"optimization","study":study.model_dump(mode="json")},args,state,token)
         from .jobs import read_json
         report=read_json(self.jobs.directory(key)/"summary.json")
         designs=report.get("designs",[])
         cases=report.get("cases",[])
-        def design(d):
-            return {k:d.get(k) for k in ("design","parameters","objectives","limiting_case","score","violation","feasible","eligible","indices") if k in d}
         best=None
         if report.get("best_design") is not None:
-            best=design(designs[report["best_design"]])
+            best=self.design(designs[report["best_design"]])
             if report.get("best_index") is not None:best["case"]=self.case(cases[report["best_index"]])
-        return dict(job_id=key,assessment=report.get("assessment"),variable_classes=report.get("variable_classes"),
+        a=report.get("assessment") or {}
+        note=None if best else "No feasible, eligible design was found within the budget."
+        if best and not best["branch_checked"]:
+            note="The best design is not branch checked; it is not a verified unique optimum."
+        if best and best["multiple_solutions"]:
+            note="Multiple solutions were found for the best design; its ranking depends on the operating branch."
+        return dict(job_id=key,assessment=a,variable_classes=report.get("variable_classes"),
                     allow_non_design=report.get("allow_non_design"),goals=report.get("goals"),best=best,
-                    pareto=[design(designs[i]) for i in report.get("pareto",[]) if i<len(designs)],
-                    designs=len(designs),feasible_design_count=report.get("feasible_design_count"),
+                    pareto=[self.design(designs[i]) for i in report.get("pareto",[]) if i<len(designs)],
+                    designs=[self.design(d) for d in designs],design_count=len(designs),
+                    branch_checked=a.get("branch_checked") is True,multiple_solutions=a.get("multiple_solutions") is True,
+                    diagnostics=report.get("diagnostics",[]),recommendation_eligible=a.get("recommendation_eligible") is True,
+                    feasible_design_count=report.get("feasible_design_count"),
                     eligible_count=report.get("eligible_count"),solves=report.get("solves"),budget=report.get("budget"),
-                    rejected=len(report.get("rejected",[])),case_files=f"{self.relpath(self.jobs.directory(key))}/case-<index>.h5",
-                    elapsed_s=info["elapsed"],
-                    note=None if best else "No feasible, eligible design was found within the budget.")
+                    max_nodes=limit,rejected=len(report.get("rejected",[])),
+                    case_files=f"{self.relpath(self.jobs.directory(key))}/case-<index>.h5",
+                    elapsed_s=info["elapsed"],note=note)
 
     def resolve_result(self,args):
         if args.get("job_id"):
@@ -641,26 +892,84 @@ class Server:
         if not file.is_file():raise FileNotFoundError(f"No result file: {self.relpath(file)}")
         return file
 
+    @staticmethod
+    def inspect_structure(file):
+        """Check the HDF5 layout before reading any data: only hard links,
+        no external or virtual storage, the expected groups, bounded size.
+        Returns (summary, model JSON, wafer profile series) without reading
+        any 2D node or cell array."""
+        import h5py
+        import numpy as np
+        from .result import assessment
+        count=0
+        def walk(group,depth):
+            nonlocal count
+            for name in group:
+                count+=1
+                if count>MAX_H5_OBJECTS:raise ToolError("Result file has too many objects")
+                link=group.get(name,getlink=True)
+                if isinstance(link,h5py.ExternalLink):raise ToolError("Result files with HDF5 external links are not accepted")
+                if isinstance(link,h5py.SoftLink):raise ToolError("Result files with HDF5 soft links are not accepted")
+                if not isinstance(link,h5py.HardLink):raise ToolError("Unsupported HDF5 link type")
+                obj=group[name]
+                if isinstance(obj,h5py.Group):
+                    if depth>=3:raise ToolError("Unexpected nesting in result file")
+                    walk(obj,depth+1)
+                elif isinstance(obj,h5py.Dataset):
+                    if obj.external or obj.is_virtual:raise ToolError("Result files with external or virtual datasets are not accepted")
+                else:raise ToolError("Unsupported HDF5 object")
+        try:
+            with h5py.File(file,"r") as h:
+                if h.attrs.get("version")!=1:raise ToolError("Unsupported result version")
+                walk(h,0)
+                for section in ("mesh","nodes","cells","series"):
+                    if not isinstance(h.get(section,getlink=True),h5py.HardLink) or not isinstance(h[section],h5py.Group):
+                        raise ToolError(f"Result file lacks the '{section}' group")
+                for key in ("summary","model"):
+                    if key not in h.attrs:raise ToolError(f"Result file lacks the '{key}' attribute")
+                    if h.attrs.get_id(key).get_storage_size()>MAX_SUMMARY_ATTR:raise ToolError("Result metadata is too large")
+                summary=json.loads(h.attrs["summary"])
+                model=h.attrs["model"]
+                series={}
+                group=h["series"]
+                if "r" in group:
+                    for name in group:
+                        if name!="r" and not (name.endswith("_flux") and not name.startswith("ring_")):continue
+                        data=group[name]
+                        if data.ndim!=1 or data.shape!=group["r"].shape or data.size>1_000_000:continue
+                        series[name]=np.asarray(data[:],dtype=float)
+        except (OSError,KeyError,json.JSONDecodeError) as ex:
+            raise ToolError("Not a readable ExtraordinaryFEM result: "+str(ex)[:300]) from ex
+        if not isinstance(summary,dict) or not isinstance(summary.get("convergence"),dict):
+            raise ToolError("Result summary is malformed")
+        summary["assessment"]=assessment(summary["convergence"],summary.get("warnings",[]),
+                                         summary.get("stats",{}),summary.get("metadata") or {})
+        return summary,model,series
+
     def tool_inspect_result(self,args,state,token):
-        from .result import Result
+        from .config import Model
         file=self.resolve_result(args)
-        r=Result.load(file)
+        summary,model,series=self.inspect_structure(file)
+        model=Model.model_validate_json(model)
         include=args.get("include") or (["summary"] if not (args.get("points") or args.get("line")) else [])
-        summary=r.summary()
-        out={"file":self.relpath(file),"name":r.model.name,"mode":r.model.parameters.mode}
+        out={"file":self.relpath(file),"name":model.name,"mode":model.parameters.mode}
         if "summary" in include:out["summary"]=self.compact(summary)
         if "assessment" in include:out["assessment"]=summary["assessment"]
-        if "stats" in include:out["stats"]=summary["stats"]
-        if "wafer" in include:out["wafer"]=dict(edge_excluded=summary["wafer"],full=summary["wafer_full"],ring=summary["ring"])
-        if "wafer_profile" in include and "r" in r.series:
+        if "stats" in include:out["stats"]=summary.get("stats")
+        if "wafer" in include:out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"))
+        if "wafer_profile" in include and "r" in series:
             import numpy as np
-            order=np.argsort(r.series["r"])
+            order=np.argsort(series["r"])
             step=max(1,math.ceil(len(order)/200))
             keep=order[::step]
-            out["wafer_profile"]={"r_m":r.series["r"][keep]}|{k:r.series[k][keep] for k in r.wafer.data if k.endswith("_flux")}
-        if "power" in include:out["power"]=dict(balance=summary["power_balance"],ledger=summary["power_ledger"])
-        if "fields" in include:out["fields"]=summary["fields"]
+            out["wafer_profile"]={"r_m":series["r"][keep]}|{k:v[keep] for k,v in series.items() if k!="r"}
+        if "power" in include:out["power"]=dict(balance=summary.get("power_balance"),ledger=summary.get("power_ledger"))
+        if "fields" in include:out["fields"]=summary.get("fields")
         fields=args.get("fields")
+        if not (args.get("points") or args.get("line")):return out
+        # Sampling needs the 2D mesh and fields: load them only now.
+        from .result import Result
+        r=Result.load(file)
         if args.get("points"):
             if not fields:raise ToolError("Give 'fields' for point samples")
             values=r.sample(args["points"],fields)
@@ -683,6 +992,10 @@ def main(argv=None):
     parser.add_argument("--memory-mb",type=int,default=8192)
     parser.add_argument("--max-cases",type=int,default=32)
     parser.add_argument("--max-budget",type=int,default=48)
+    parser.add_argument("--max-solves",type=int,default=64,
+                        help="Worst-case solves per study request, including starts, via steps and retries")
+    parser.add_argument("--strict-design-only",action="store_true",
+                        help="Reject allow_non_design=true in efem_optimize (only design and operating variables)")
     args=parser.parse_args(argv)
     # Keep stdout exclusively for protocol frames: point fd 1 (and the Windows
     # standard output handle inherited by child processes) at stderr.
@@ -708,7 +1021,8 @@ def main(argv=None):
     package=str(Path(__file__).resolve().parents[1])
     os.environ["PYTHONPATH"]=os.pathsep.join(x for x in (package,os.getenv("PYTHONPATH")) if x)
     server=Server(root,home,max_nodes=args.max_nodes,timeout=args.timeout,memory_mb=args.memory_mb,
-                  max_cases=args.max_cases,max_budget=args.max_budget)
+                  max_cases=args.max_cases,max_budget=args.max_budget,max_solves=args.max_solves,
+                  strict_design_only=args.strict_design_only)
     log("ready",f"root={root}",f"home={home}")
     sys.stdin=open(os.devnull,encoding="utf8")
     try:server.serve(stdin,protocol)
