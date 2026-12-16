@@ -219,12 +219,13 @@ Vec Operator::edge_flux(const Vec& u)const{
     }
     return out;
 }
-Vec Operator::solve(const Vec& b){
+Vec Operator::solve(const Vec& b,double rel_tol){
     if(std::all_of(b.begin(),b.end(),[](double x){return x==0.;}))return Vec(g.n);
     factor();
-    return solve_factored(b);
+    return solve_factored(b,rel_tol);
 }
-Vec Operator::solve_factored(const Vec& b)const{
+Vec Operator::solve_factored(const Vec& b,double rel_tol)const{
+    require(rel_tol>0. && rel_tol<1.,"Invalid transport tolerance");
     double norm2=dot(b,b);
     if(norm2==0.)return Vec(g.n);
     auto checked=[](double value,const char* name){
@@ -238,7 +239,7 @@ Vec Operator::solve_factored(const Vec& b)const{
     // Right-preconditioned BiCGStab with a symmetric SG preconditioner.
     auto r=flux(x);
     for(int i=0;i<g.n;++i)r[i]=b[i]-r[i];
-    double target=norm2*1.e-19;
+    double target=norm2*rel_tol;
     if(dot(r,r)<target)return x;
     Vec r0=r,v(g.n),p(g.n);
     double alpha=1.,omega=1.,rho=1.;
@@ -259,7 +260,7 @@ Vec Operator::solve_factored(const Vec& b)const{
     }
     throw std::runtime_error("Transport iteration failed. Refine the gas mesh or reduce advection.");
 }
-Vec Operator::transport(const Vec& D,const Vec& source,const Vec& sink,const Vec* drift,bool use_wind,const Vec*extra){
-    assemble(D,sink,drift,use_wind,extra);return solve(source);
+Vec Operator::transport(const Vec& D,const Vec& source,const Vec& sink,const Vec* drift,bool use_wind,const Vec*extra,double rel_tol){
+    assemble(D,sink,drift,use_wind,extra);return solve(source,rel_tol);
 }
 } // namespace ef

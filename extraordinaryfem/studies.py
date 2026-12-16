@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field,model_validator
 from .config import Model,Strict,changed,quantity
 from .project import Project
+from .result import assessment
 
 class Start(Strict):
     """One path through the same operating points, optionally in reverse order."""
@@ -83,7 +84,69 @@ class Scenario(Strict):
         return nominal|self.settings|{k:nominal[k]+delta for k,delta in self.offsets.items()}
 
 
+# Flat parameter names use the same precedence as config.changed. New controls
+# require an explicit decision here; no unclassified parameter is optimizable.
+VARIABLE_GROUPS = {
+    "design": """
+        radius wafer_radius powered_ring_width gap window slot_radii slot_width coil_width
+        coil_height coil_standoff shield_height rings feed_layout inner_cavity_height separator
+        window_standoff stage_height plate cavity_height feed_length feed_width outer_feed_width
+        feed_radii divider guard outlet_width inlet_height regions boundaries rf_series_resistance
+        rf_series_inductance blocking_capacitance ballast_resistance
+    """,
+    "operating": """
+        microwave_frequency microwave_power inner_power_fraction coherent matching matching_limit
+        matching_inner matching_outer rf_current_density phase_deg bias_frequency bias_mode bias_power
+        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2
+        gas_temperature wall_temperature
+    """,
+    "uncertainty": """
+        materials chemistry wall_conductivity contact_resistivity mode template rf_bulk_model
+        sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
+        rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
+        dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
+        conductivity_model coulomb eedf gas_heat
+    """,
+    "calibration": """
+        mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
+        rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
+        stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer
+        vt_atoms vt_molecules binary_diffusion wall_n_recombination secondary_emission collision_frequency
+        wave_pressure nonlocal_broadening
+    """,
+    "evaluation": "edge_exclusion microwave_reference",
+    "numerical": """
+        generator size wafer_spacing interface_spacing wall_factor max_nodes refine radial_bands axial_bands
+        sheath_height port_model inner_mode outer_mode rf_field_mode rf_field_tolerance energy_adaptive
+        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front fast_rates anderson_qr
+        sheath_iterations sheath_tolerance sheath_cells momentum_relaxation rf_cells rf_closure_density
+        rf_closure_energy rf_energy_floor rf_absolute_tolerance rf_step_refinement rf_max_newton rf_seed
+        rf_stretch rf_discretization rf_order pic_splitting pic_particles pic_limit pic_steps pic_cells
+        pic_cycles pic_average pic_ion_stride pic_phases pic_tolerance hybrid_iterations hybrid_weight
+        hybrid_damping hybrid_limit hybrid_tolerance electron_field electron_samples electron_wave_refinements
+        electron_time electron_max_dt electron_steps_per_cycle electron_energy_bins electron_max_ev
+        electron_burn_fraction electron_smoothing electron_branch_limit ion_samples random_seed ion_phase_steps
+        ion_max_steps anderson rf_harmonics rf_samples dc_transport_floor_td rate_tg_grid rate_fraction_grid
+        rate_dissociation_grid vibration_grid ne_initial te_initial charge_solver charge_iterations subcell
+        tm_basis wave_refinements wave_fraction pressure_solver pressure_poles energy_cells max_iterations
+        tolerance relaxation linear_solver
+    """,
+}
+VARIABLE_CLASSES = {key: category for category, names in VARIABLE_GROUPS.items() for key in names.split()}
+
+
+def variable_class(key):
+    if key.startswith("mechanism."):
+        return "calibration"
+    if "." in key and key.split(".",1)[0] in ("rings","slot_radii","feed_radii"):
+        return "design"
+    if key not in VARIABLE_CLASSES:
+        raise ValueError(f"Unclassified optimization parameter: {key}")
+    return VARIABLE_CLASSES[key]
+
+
 class Optimization(Strict):
+    allow_non_design: bool=Field(default=False,strict=True)
     model:Model
     continuation:bool=False
     bounds:dict[str,tuple[float,float]]=Field(min_length=1,max_length=6)
@@ -115,6 +178,10 @@ class Optimization(Strict):
         if self.budget<3*self.per_design:
             raise ValueError(f"Use a budget of at least {3*self.per_design}, including starts and scenarios")
         for key,(low,high) in self.bounds.items():
+            kind=variable_class(key)
+            if kind not in ("design","operating") and not self.allow_non_design:
+                raise ValueError(f"{key} is a {kind} variable. Only design and operating bounds are allowed "
+                                 "unless allow_non_design=True is explicitly requested for research.")
             if low>=high:raise ValueError("Invalid optimization interval")
             for v in (low,high):changed(self.model,{key:v})
         for scenario in self.loads:
@@ -195,6 +262,8 @@ def summarize_paths(study,records):
         for index,group in enumerate(groups):
             for i in group:
                 records[i].update(solution=index+1,solutions=len(groups))
+                if "assessment" in records[i]:
+                    records[i]["assessment"]["branch_checked"]=len(ids)>1
         summaries.append(dict(parameters=dict(point),groups=groups,pairs=pairs,distinct=len(groups),
                               attempted=len(items),eligible=len(ids)))
     # Secants only along the same path with all other control variables
@@ -227,20 +296,12 @@ def compatible(a,b):
         return a.geometry.model_copy(update={"sheath_height":b.geometry.sheath_height})==b.geometry
     return a.geometry==b.geometry
 
-# Numerical exclusion is separated from model warnings such as Knudsen
-# number. A finite but extinguished discharge is not a process candidate.
-EXCLUDE={"power_ledger","mixture_limited","thermal_limited","overlap","rate_range",
-         "reservoir_limited","hybrid_invalid","hybrid_iteration","ion_missing","em_balance",
-         "rf_periodic","rf_time_resolution","longitudinal_resolution","wave_nonlinear","wave_budget"}
-
-
 def assess_case(summary,item,opt=None):
-    warnings=summary["warnings"]
-    codes={w["code"] if isinstance(w,dict) else w for w in warnings}
-    excluded=sorted(codes&EXCLUDE)
-    ok=summary["convergence"]
-    item["excluded"]=excluded
-    item["eligible"]=bool(ok["converged"] and not ok.get("extinct") and not excluded)
+    evaluation=assessment(summary["convergence"],summary["warnings"],
+                          summary.get("stats",{}),summary.get("metadata",{}))
+    item["assessment"]=evaluation
+    item["excluded"]=evaluation["excluded_warnings"]
+    item["eligible"]=evaluation["design_eligible"]
     if opt is not None and item["eligible"]:
         vals={g.metric:lookup(summary,g.metric) for g in opt.goals}
         violation=0.
@@ -286,6 +347,16 @@ def frontier(designs):
         pairs=list(zip(x["costs"],y["costs"]))
         return all(a<=b for a,b in pairs) and any(a<b for a,b in pairs)
     return [a["design"] for a in valid if not any(dominates(b,a) for b in valid)]
+
+
+def study_assessment(records):
+    # A study may contain both eligible and failed cases. Never promote
+    # an individual candidate's validity to an entire job.
+    return dict(scope="study", cases=len(records),
+                assessed=sum("assessment" in item for item in records),
+                numerical_converged_count=sum(item.get("assessment",{}).get("numerical_converged",False)
+                                              for item in records),
+                design_eligible_count=sum(item["eligible"] for item in records))
 
 
 def execute(study,notify=None,store=None):
@@ -359,7 +430,7 @@ def execute(study,notify=None,store=None):
         for number,path in enumerate(study.paths or [None]):
             previous.clear()
             for model,params in study.cases(path):evaluate(model,params,path,number)
-        return dict(**summarize_paths(study,records),cases=records,best_index=None,feasible_count=0,
+        return dict(**summarize_paths(study,records),assessment=study_assessment(records),cases=records,best_index=None,feasible_count=0,
                     solves=used,eligible_count=sum(r["eligible"] for r in records))
 
     designs=[]
@@ -411,7 +482,8 @@ def execute(study,notify=None,store=None):
 
     pick=best if best is not None and best["feasible"] else None
     pareto=frontier(designs)
-    return dict(cases=records,solves=used,budget=study.budget,
+    return dict(cases=records,assessment=study_assessment(records),solves=used,budget=study.budget,
+        variable_classes={k:variable_class(k) for k in study.bounds}, allow_non_design=study.allow_non_design,
         designs=designs,rejected=rejected,pareto=pareto,
         goals=[g.model_dump() for g in study.goals],scenarios=[s.model_dump() for s in loads],
         constraints=[c.model_dump() for c in study.constraints],aggregation="worst_per_metric",

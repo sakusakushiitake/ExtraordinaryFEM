@@ -61,7 +61,7 @@ class Jobs:
                 shutil.copyfile(parent,path/"checkpoint.npz")
                 spec=spec|{"resume":True}
             write_json(path/"request.json",spec)
-            info=dict(id=key,kind=spec["kind"],state="queued",created=time.time(),elapsed=0.,peak_rss_bytes=0,
+            info=dict(id=key,kind=spec["kind"],state="queued",assessment=None,exit_code=None,created=time.time(),elapsed=0.,peak_rss_bytes=0,
                 timeout=min(self.timeout,timeout or self.timeout),memory_mb=min(self.memory,memory_mb or self.memory))
             write_json(path/"status.json",info)
             self.active[key]=info.copy()
@@ -126,13 +126,17 @@ class Jobs:
                     if info["state"]!="running":terminate(process);return
                     save()
                     event.wait(.15)
+                info["exit_code"]=process.returncode
                 info["state"]="completed" if process.returncode==0 else "failed"
+                if info["state"]=="completed" and info["kind"] in ("solve","refinement","wave","sweep","optimization"):
+                    info["assessment"]=read_json(path/"summary.json").get("assessment")
                 if (path/"error.json").is_file():info["error"]=read_json(path/"error.json")
                 elif process.returncode:info["error"]={"type":"WorkerError","message":f"Exit {process.returncode}"}
         except Exception as e:
             if process and process.poll() is None:terminate(process)
             info.update(state="failed",error={"type":type(e).__name__,"message":str(e)})
         finally:
+            if process is not None:info["exit_code"]=process.returncode
             try:save()
             finally:
                 with self.lock:

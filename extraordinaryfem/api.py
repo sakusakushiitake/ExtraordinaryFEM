@@ -25,8 +25,8 @@ from .config import Model, Strict
 from .geometry import dxf_regions,fillet
 from .jobs import Jobs,read_json
 from .project import Project,VERSION,capabilities,TEMPLATES
-from .result import Result
-from .studies import Sweep,Optimization
+from .result import Result, WARNING_CATEGORY
+from .studies import Sweep,Optimization,VARIABLE_CLASSES
 from .refinement import Refinement
 from .network import Mechanism
 from .microwave import FeedScan
@@ -125,7 +125,9 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     @app.exception_handler(OverflowError)
     async def busy(req,exc):return JSONResponse({"detail":str(exc)},status_code=429)
     @app.get("/v1/capabilities")
-    def info():return capabilities()|{"limits":{"workers":workers,"memory_mb":memory_mb,"timeout":timeout}}
+    def info():
+        return capabilities()|dict(warning_categories=WARNING_CATEGORY,variable_classes=VARIABLE_CLASSES,
+                                   limits=dict(workers=workers,memory_mb=memory_mb,timeout=timeout))
     @app.post("/v1/projects")
     def new(body:Template):return Project.from_template(body.template).set_parameters(**body.parameters).model
     @app.post("/v1/normalize")

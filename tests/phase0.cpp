@@ -108,6 +108,26 @@ void topology_test(){
     assert(other.pattern.at(1,2)>=0);
 }
 
+void certification_test(){
+    assert(!energy_converged(.001,.0001,true));
+    assert(!energy_converged(0.,.0001,true));
+    assert(energy_converged(.001,1.e-8,true));
+    assert(!energy_converged(.001,1.e-8,false));
+    assert(energy_converged(1.e-7,1.e-8,false));
+    for(auto [key,limit]:Values{{"em_error",.005},{"rf_charge_error",1.e-5},{"energy_error",.01},
+                             {"particle_error",.01},{"current_divergence",.01},{"element_local_error",.01}}){
+        Output out;
+        out.stats={{"converged",1.},{key,-limit}};
+        certify_final(out);
+        assert(out.stats["converged"]==1. && out.stats["post_finish_check_failed"]==0.);
+        out.stats[key]=-1.001*limit;
+        certify_final(out);
+        assert(!out.stats["converged"] && out.stats["post_finish_check_failed"]==1.);
+        assert(out.stats.at("post_finish_failed_"+key)==1.);
+        assert(out.warnings.back()=="post_finish_check_failed");
+    }
+}
+
 void mixed_fallback_test(const Gas& g){
     // A triangular system whose off-node entry exceeds FP32's range.
     // Its double solution and residual are both exactly representable.
@@ -300,6 +320,7 @@ int main(int argc,char** argv){
     else if(test=="qr")qr_test();
     else if(test=="nd")nd_test();
     else if(test=="schur")schur_test(gas);
+    else if(test=="certification")certification_test();
     else if(test=="topology")topology_test();
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else return 2;

@@ -23,6 +23,23 @@ def capabilities():
                           "steady_stokes","trace_species","two_term_or_maxwellian"],
                 data=chemistry.metadata(),benchmark={"speedup":None,"peak_memory_ratio":None})
 
+def record_execution(result):
+    p, s = result.model.parameters, result.stats
+    precision = int(s.get("charge_factor_precision", 0)) or None
+    actual = {name: ("nd" if s[name+"_nd"] else "amd")
+              for name in ("gas", "wave", "stokes") if name+"_nd" in s}
+    result.metadata["execution_profile"] = dict(
+        charge_solver=p.charge_solver if s.get("charge_active") or precision else None,
+        factor_precision=precision, charge_double_fallbacks=int(s.get("charge_double_fallbacks",0)),
+        schur_fallbacks=int(s.get("schur_fallbacks",0)),
+        ordering=p.ordering, ordering_used=actual, parallel_front=p.parallel_front,
+        front_workers={k:int(s[k+"_front_workers"]) for k in actual if k+"_front_workers" in s},
+        fmg_requested=p.fmg, fmg=bool(result.metadata.get("fmg_levels")),
+        avx2=bool(_core.avx2), transport_relaxed_iters=int(s.get("transport_relaxed_iters",0)))
+    result.metadata["backend"] = ("C++20 CPU FP64 + FP32 charge factors" if precision == 32
+                                  else "C++20 CPU FP64")
+
+
 class Project:
     def __init__(self,model=None):
         self.model=Model.model_validate(model or {}) if not isinstance(model,Model) else model.model_copy(deep=True)
@@ -74,6 +91,7 @@ class Project:
         if self.model.parameters.sheath_domain!="fixed":
             from .sheath_domain import solve
             result=solve(self,**kw)
+            record_execution(result)
         else:
             result=self._single(**kw)
         if self.model.discharge:
@@ -245,10 +263,15 @@ class Project:
             meta["total_seconds"]=time.perf_counter()-begin
         from .power import audit
         audit(result)
+        # The assembled power ledger is available only after Python postprocessing.
+        if result.stats.get("converged") and result.stats.get("worst_power_error",0.)>.01:
+            result.stats.update(converged=0.,post_finish_check_failed=1.,post_finish_failed_power_ledger=1.)
+            result.warnings.append("post_finish_check_failed")
         if p.mode in ("swp","microwave"):
             from .resonance import attach
             attach(result)
         meta["total_seconds"]=time.perf_counter()-begin
+        record_execution(result)
         return result
 
     def microwave_response(self,fields=None):

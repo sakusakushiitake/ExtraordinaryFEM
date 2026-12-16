@@ -53,13 +53,17 @@ def solve(project,*,progress=None,checkpoint=None,resume=False,initial=None,fiel
     total=0
     last=initial
     for size in levels:
-        opts=dict(size=size,tolerance=max(.005,p.tolerance),
+        # Nested Maxwell marks are local to the destination mesh. Never
+        # prolongate them or charge a coarse level for fine-grid refinement.
+        opts=dict(size=size,refine=[],wave_refinements=0,tolerance=max(.005,p.tolerance),
                   sheath_tolerance=max(.10,p.sheath_tolerance))
         for key in ("wafer_spacing","interface_spacing"):
             if getattr(model.mesh,key):opts[key]=getattr(model.mesh,key)*size/model.mesh.size
         coarse=Project(model).set_parameters(**opts)
         r=_level(coarse,progress,None,False,last,None,shared,total,last is not None)
         stages.append(dict(size=size,nodes=len(r.mesh.points),iterations=int(r.stats["iterations"]),
+                           wave_refinements=r.model.parameters.wave_refinements,
+                           refine_count=len(r.model.mesh.refine),
                            converged=r.convergence["converged"],**r.metadata["sheath_domain"]))
         total+=int(r.stats["iterations"])
         if not r.convergence["converged"] or r.convergence["extinct"]:
@@ -82,7 +86,7 @@ def solve(project,*,progress=None,checkpoint=None,resume=False,initial=None,fiel
 def coarse_sizes(model):
     p,m=model.parameters,model.mesh
     if (p.mode!="swp" or not p.sheath_inexact or m.size>=.0035 or p.electron_samples or p.ion_samples
-            or p.wave_refinements or m.refine or m.generator=="gmsh"):
+            or m.generator=="gmsh" or (m.refine and m.generator!="mapped")):
         return []
     # On the 300 mm geometry a 4.8 mm mesh has ~3100 nodes. Limit the
     # coarsest spacing to 32 free-space cells/wavelength for GHz branches.

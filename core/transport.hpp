@@ -43,10 +43,11 @@ struct Operator {
     size_t factorizations=0;
     void factor(){a.factor();++factorizations;}
     // Valid only until the next matrix change.
-    Vec solve_factored(const Vec& source)const;
-    Vec solve(const Vec& source);
+    // rel_tol is the squared relative residual threshold.
+    Vec solve_factored(const Vec& source,double rel_tol=1.e-19)const;
+    Vec solve(const Vec& source,double rel_tol=1.e-19);
     Vec transport(const Vec& diff,const Vec& source,const Vec& sink,const Vec* log_pressure=nullptr,
-                  bool use_wind=false,const Vec*extra=nullptr);
+                  bool use_wind=false,const Vec*extra=nullptr,double rel_tol=1.e-19);
     Vec flux(const Vec& u)const;
     Vec edge_flux(const Vec& u)const;
 };

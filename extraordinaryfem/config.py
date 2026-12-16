@@ -148,6 +148,8 @@ class Controls(Strict):
     rf_field_mode: Literal["exact","fixed","adaptive"]="adaptive"
     rf_field_tolerance: float=Field(default=.03,ge=0.,le=.1)
     energy_adaptive: bool=True
+    transport_adaptive: bool | None = Field(default=None,
+        description="Auto for local-rate SWP without vibrational transport. False forces strict BiCGStab.")
     sheath_inexact: bool=True
     fmg: bool=True
     charge_stage_reuse: bool=True
@@ -549,6 +551,8 @@ class Model(Strict):
         vals["continuous_e"]=float(p.electron_field=="continuous")
         vals["edge_e"]=float(p.electron_field=="edge")
         vals["gas_mu"]=self.materials[0].mu_r
+        vals["transport_adaptive"]=float(p.transport_adaptive if p.transport_adaptive is not None else
+            p.mode=="swp" and p.rate_model=="local" and p.vibration_model!="transport")
         vals["rf_field_adaptive"]=float(p.rf_field_mode=="adaptive")
         if p.rf_field_mode=="exact":vals["rf_field_tolerance"]=0.
         vals["rf_field"]=float(p.rf_bulk_model=="distributed")

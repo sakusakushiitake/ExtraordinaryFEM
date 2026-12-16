@@ -34,6 +34,10 @@ UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q
              k_Ar_charge="m³/s",eedf_extrapolation="1")
 UNITS.update(drude_physical_Te="eV",wave_power_W="W")
 WARNINGS={
+    "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
+    "mixture_limited":"混合気体の成分比に範囲制限が適用されました。",
+    "thermal_limited":"ガス温度に範囲制限が適用されました。",
+    "rf_profile":"周期シースの電荷分布が収束しませんでした。",
     "resonance_thin":"臨界密度面で推定した共鳴層幅を3分割できていない領域があります。通過加熱の指標と電磁場の細分化結果を確認してください。",
     "transit_kick":"臨界密度面で線形近似による電子の速度変化が熱速度の20%を超える領域があります。固定場の電子軌道と比較してください。", 
     "power_ledger":"電力収支に1%を超える残差があります。制御領域ごとの入出力と反復残差を確認してください。",
@@ -72,7 +76,6 @@ WARNINGS={
     "nonlocal":"電子の平均自由行程またはエネルギー緩和長がギャップの10%を超えています。非局所輸送を要検証。",
     "thick_sheath":"推定シース幅がギャップの10%を超えています。バルク近似の適用性を要検証。",
     "sheath_collapse":"RF周期中にシース崩壊が発生しました。低電圧で線形化したモデルを使用しています。",
-    "rf_periodic":"RF周期の終始で電荷残差が残っています。",
     "rf_time_resolution":"RF回路の収支誤差が1%を超えています。RF位相分割を増やしてください。",
     "reservoir_limited":"中性基底種の枯渇で密度制限が働きました。希薄近似の適用範囲外です。",
     "not_converged":"反復上限に到達しました。残差履歴を確認し、緩和係数や初期密度を調整してください。",
@@ -119,6 +122,72 @@ WARNINGS={
     "high_frequency_ccp":"バイアスに対する集中定数近似を要確認。",
     "underresolved":"局所スケールに対してメッシュが粗い可能性があります。細分化で収束性を確認してください。"
 }
+
+# Eligibility is for numerical screening. Applicability, mesh, branch and
+# experimental evidence remain independent, and are never inferred from exit 0.
+WARNING_GROUPS = {
+    "numerical_invalid": frozenset("""
+        not_converged post_finish_check_failed mesh_unconverged power_ledger em_balance
+        charge_residual rate_range rate_grid ionization_range mesh_transmissibility
+        mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
+        weak_ionization hybrid_invalid hybrid_iteration ion_missing longitudinal_resolution
+        wave_nonlinear wave_budget sheath_iteration eigen_convergence dc_range dc_step
+        pic_periodic pic_resolution pic_energy_balance rf_conservation rf_eedf_clipped
+        mcc_empty mcc_truncation mcc_dc_step mcc_timestep rf_profile
+    """.split()),
+    "model_applicability": frozenset("""
+        nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
+        strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
+        underresolved vibration_thermal vibration_tail hybrid_clipped mcc_power mcc_noise
+        mcc_recovery mcc_sparse mcc_transient ion_sampling ion_return ion_mix port_non_tem
+        sheath_collapse dc_floor rf_ion_time rf_harmonics broadening sealed outside_range
+        thin_window rf_regularization rf_background high_incident_power
+    """.split()),
+    "advisory": frozenset("""
+        geometry_approximation scalar_amg_fallback pic_planar rf_planar lossless_cavity
+        mcc_frozen mode_conversion dc_lfa unpowered open_load extinction wave_pressure
+        kinetic_pressure rf_becker rf_time_refined
+    """.split()),
+}
+WARNING_CATEGORY = {code: group for group, codes in WARNING_GROUPS.items() for code in codes}
+if set(WARNING_CATEGORY) != set(WARNINGS) or sum(map(len, WARNING_GROUPS.values())) != len(WARNINGS):
+    raise RuntimeError("Each warning must have exactly one classification")
+
+
+def warning_category(code):
+    # Unrecognized diagnostics from older files require review before ranking.
+    return WARNING_CATEGORY.get(code, "numerical_invalid")
+
+
+BALANCE_LIMITS = dict(em_error=.005, rf_charge_error=1.e-5, worst_power_error=.01,
+    energy_error=.01, gas_energy_error=.01, rf_balance_error=.01, particle_error=.01,
+    N_balance_error=.01, element_error=.01, element_local_error=.01, vibration_error=.01,
+    poisson_error=.01, current_divergence=.01, ion_local_error=.01)
+BALANCE_WARNINGS = {"em_balance","charge_residual","power_ledger","rf_time_resolution",
+                    "rf_conservation","pic_energy_balance"}
+
+
+def assessment(convergence, warnings, stats, metadata):
+    codes = {w["code"] if isinstance(w, dict) else w for w in warnings}
+    for flag in ("thermal_limited", "mixture_limited", "reservoir_limited", "post_finish_check_failed"):
+        if stats.get(flag):
+            codes.add(flag)
+    excluded = sorted(k for k in codes if warning_category(k) == "numerical_invalid")
+    caution = sorted(k for k in codes if warning_category(k) == "model_applicability")
+    checks = {k: abs(stats[k]) <= limit for k, limit in BALANCE_LIMITS.items() if k in stats}
+    failed = sorted(k for k, passed in checks.items() if not passed)
+    conserved = not (failed or codes & BALANCE_WARNINGS) if checks or codes & BALANCE_WARNINGS else None
+    exact = all(stats.get(k, 1) == 1 for k in ("rf_exact_at_exit", "bias_field_exact",
+                                              "energy_exact_at_exit", "transport_exact_at_exit"))
+    converged = bool(convergence["converged"] and exact and not stats.get("post_finish_check_failed"))
+    eligible = bool(converged and not convergence.get("extinct") and not convergence.get("unpowered")
+                    and not excluded and conserved is not False)
+    return dict(numerical_converged=converged, conservation_passed=conserved,
+                failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
+                within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
+                experimentally_validated=metadata.get("experimentally_validated") is True,
+                design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
+                advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
 
 def units(name):
     if name.startswith("resonance_"):
@@ -285,10 +354,14 @@ class Result:
     def power_ledger(self):
         from .power import ledger
         return ledger(self.stats) if self.model.parameters.mode in ("swp","icp","ccp") else {}
+    @property
+    def assessment(self):
+        return assessment(self.convergence, self.warnings, self.stats, self.metadata)
+
     def summary(self):
-        return dict(name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
+        return dict(assessment=self.assessment,name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
                     convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
-                    ring=self.ring.summary(),warnings=[dict(code=w,message=WARNINGS.get(w,w)) for w in self.warnings],
+                    ring=self.ring.summary(),warnings=[dict(code=w,category=warning_category(w),message=WARNINGS.get(w,w)) for w in self.warnings],
                     mesh=self.mesh.quality,metadata=self.metadata,
                     fields={k:{name:units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells)]})
     def as_dict(self,include=None):
