@@ -1,6 +1,6 @@
 import {useState,useRef,useEffect,useMemo,lazy,Suspense} from 'react'
 import {Box,Camera,Focus,Grid2x2,Maximize,Minus,Plus,Waypoints,ArrowUpRight,ScanLine} from "lucide-react"
-import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,fields,save,Region,Edge,hasField,fieldLocation} from './types'
+import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isBoundaryField} from './types'
 import {VectorLayer,vectorChoices,vectorData} from "./VectorLayer"
 import {createRenderer,type FieldRenderer,type View} from "./WebGLRenderer"
 import {spatialIndex} from "./SpatialIndex"
@@ -120,12 +120,13 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  const choices=useMemo(()=>vectorChoices(res),[res])
  const selected=choices.find(v=>v.id===vectorId)??choices[0]
  const drag=useRef<Point|null>(null)
- const where=fieldLocation(res,field)
+ // Boundary-only fields are never drawn as a volume colour map.
+ const where=isBoundaryField(res,field)?undefined:fieldLocation(res,field)
  const wanted:[ "nodes"|"cells",string][]=[]
  if(res&&where)wanted.push([where,field])
  if(res&&vec&&selected)wanted.push([selected.location,selected.r],[selected.location,selected.z])
  const {version,error:loadError}=useFields(res,wanted)
- const f=useMemo(()=>range(res,field,log),[res,field,log,version])
+ const f=useMemo(()=>range(res,isBoundaryField(res,field)?"":field,log),[res,field,log,version])
  const vectors=useMemo(()=>res&&vec&&selected?vectorData(res,selected):undefined,[res,vec,selected,version])
  const showSketch=tool!==""
  const fit=()=>{Z(1);P([0,0])}
@@ -134,7 +135,8 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  useEffect(()=>{fit();S(false)},[fitKey])
  // Build the hit-test index off the critical path once a mesh is shown.
  useEffect(()=>{if(!mesh?.elements)return;const t=setTimeout(()=>spatialIndex(mesh),250);return()=>clearTimeout(t)},[mesh])
- useEffect(()=>{setLog(false)},[field,res?.mode])
+ // Start in the scale the API recommends (log for densities), linear otherwise.
+ useEffect(()=>{setLog(preferLog(res,field))},[field,res?.mode])
  // One renderer per canvas element; a lost/broken GPU context remounts the
  // canvas (new key) so the CPU raster can take over without exceptions.
  useEffect(()=>{
@@ -195,11 +197,11 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
   c.drawImage(top,0,0)
   out.toBlob(b=>b&&save(field+".png",b))
  }
- const keys=[...new Set([...Object.keys(fields),...Object.keys(res?.fields.nodes||{}),...Object.keys(res?.fields.cells||{})])].filter(k=>hasField(res,k))
+ const keys=useMemo(()=>volumeKeys(res),[res])
  const zoomBy=(by:number)=>Z(Math.max(.4,Math.min(12,zoom*by)))
  return <div className="viewport" ref={frame}>
   <div className="bar viewBar">
-   <div className="fieldName"><span className="rampIcon"/>{res&&keys.length?<select aria-label="表示する物理量" value={field} onChange={e=>setField(e.target.value)}>{keys.map(k=><option key={k} value={k}>{label(k)}</option>)}</select>:<b>断面形状</b>}</div>
+   <div className="fieldName"><span className="rampIcon"/>{res&&keys.length?<select aria-label="表示する物理量" value={field} onChange={e=>setField(e.target.value)}>{keys.map(k=><option key={k} value={k}>{label(k,res)}</option>)}</select>:<b>断面形状</b>}</div>
    {res&&<button className={"logButton "+(f.log?"active":"")} onClick={()=>setLog(!log)} title="対数表示">Log</button>}
    <div className="spacer"/>
    <div className="segmented">

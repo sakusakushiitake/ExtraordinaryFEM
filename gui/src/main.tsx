@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef} from "react"
 import {createRoot} from "react-dom/client"
 import {ArrowDownToLine,BookOpen,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
-import {api,Config,download,errText,finalStates,fmt,hasCell,hasField,hasNode,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates} from "./types"
+import {api,Config,download,errText,finalStates,fmt,hasCell,hasField,hasNode,isBoundaryField,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates,volumeKeys} from "./types"
 import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
 import type {Spectrum} from "./SpectrumPanel"
@@ -12,9 +12,10 @@ import {AssessmentBar} from "./AssessmentBar"
 import {loadComparison,loadResult} from "./resultStore"
 import "./style.css"
 
-// Default display quantity for a newly loaded result.
+// Default display quantity for a newly loaded result. Boundary-only fields
+// (alpha_s) are never chosen for the cross-section colour map.
 function pickField(r:Result,current:string){
- return hasField(r,current)?current:hasNode(r,"ne")?"ne":hasCell(r,"E_rms")&&r.mode!=="magnetic"?"E_rms":hasCell(r,"B")?"B":hasNode(r,"potential")?"potential":Object.keys(r.fields.cells)[0]
+ return hasField(r,current)&&!isBoundaryField(r,current)?current:hasNode(r,"ne")?"ne":hasCell(r,"E_rms")&&r.mode!=="magnetic"?"E_rms":hasCell(r,"B")?"B":hasNode(r,"potential")?"potential":Object.keys(r.fields.cells)[0]??volumeKeys(r)[0]
 }
 function App(){
  const [config,set]=useState<Config>(),[mesh,M]=useState<Mesh|null>(null),[res,R]=useState<Result|null>(null)
@@ -105,7 +106,7 @@ function App(){
   if(!live())return false
   stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
   F(current=>pickField(r,current))
-  V(current=>r.wafer[current]?current:"ion_flux")
+  V(current=>r.wafer[current]||r.series[current]?current:r.wafer.ion_flux?"ion_flux":Object.keys(r.wafer)[0]??"ion_flux")
   const shape=r.project.geometry
   const z=shape.gap>.055?shape.gap-.055:shape.gap*.5
   Q([[0,z],[Math.min(shape.wafer_radius,shape.radius),z]])

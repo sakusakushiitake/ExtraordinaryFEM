@@ -8,6 +8,10 @@ type Props={r:Pick<Summary,"assessment"|"warnings"|"metadata">,open:(modal:strin
 type Tone="assessPass"|"assessWarn"|"assessFail"|"assessMuted"
 type Item={id:string,label:string,state:string,tone:Tone,hint:string}
 
+// Readable names of model-applicability codes. The judgement itself always comes
+// from the server assessment; the GUI never adds its own physics criteria.
+const applicabilityNames:Record<string,string>={oxygen_transport:"酸素輸送・縮約反応系の適用性",electronegative_edge:"シース端の負イオン比 αₛ ≥ 1"}
+const codes=(list:string[])=>list.map(c=>applicabilityNames[c]?c+"（"+applicabilityNames[c]+"）":c).join(", ")
 const yes=(ok:boolean,pass:string,miss:string,missTone:Tone,hint:string):[string,Tone,string]=>[ok?pass:miss,ok?"assessPass":missTone,hint]
 // Four branch states: multiple solutions found, checked and unique, unchecked
 // (no independent start was compared) and, implicitly, not applicable = unchecked.
@@ -26,7 +30,7 @@ export function assessmentItems(r:Props["r"]):Item[]{
   ["数値収束",yes(a.numerical_converged,"合格","未達","assessFail","離散方程式の数値判定。実測との一致を示すものではありません")],
   ["保存則",conserved],
   ["格子検証",yes(a.mesh_verified,"検証済","未検証","assessMuted","細分化による格子収束の確認")],
-  ["モデル適用性",yes(a.within_model_applicability,"範囲内","要注意","assessWarn",a.applicability_warnings.length?"注意: "+a.applicability_warnings.join(", "):"モデルの適用範囲内")],
+  ["モデル適用性",yes(a.within_model_applicability,"範囲内","要注意","assessWarn",a.applicability_warnings.length?"注意: "+codes(a.applicability_warnings):"モデルの適用範囲内")],
   ["",branchState(a)],
   ["実験検証",yes(a.experimentally_validated,"検証済","未検証","assessMuted","実測データとの比較による検証")],
   ["設計適格",yes(a.design_eligible,"適格","不適格","assessFail",a.excluded_warnings.length?"除外理由: "+a.excluded_warnings.join(", "):"設計比較に使用できるか")],

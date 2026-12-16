@@ -223,6 +223,147 @@ def read_series(file,names=None):
     return model,series
 
 
+# Field metadata ---------------------------------------------------------------
+# Compact, deterministic description of every node, cell and wafer quantity of
+# a result, derived from its actual keys and units (extraordinaryfem.result.UNITS
+# via the summary "fields" block). Chemical species are recognised by name, so
+# new mechanisms (Ar/O2, SiH4/PECVD, ...) need no change here or in result.py.
+_SUB=str.maketrans("0123456789","₀₁₂₃₄₅₆₇₈₉")
+_ELEMENT=r"(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*"
+_SPECIES=re.compile(rf"(?:{_ELEMENT})+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?")
+_STATES={"plus":"⁺","minus":"⁻","2plus":"²⁺","meta":"*","D":"(¹D)","a":"(a¹Δg)","b":"(b¹Σg⁺)"}
+# Stored on nodes, but defined only on boundary nodes (interior values are 0).
+# Interpolating them over triangles would draw fake interior gradients.
+BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop"})
+# Quantities solved only in the plasma gas (material 0), besides species densities.
+GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge eedf_extrapolation nu_ac ac_inertia
+ space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
+ O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
+ q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
+ sheath_drop""".split())
+_LABELS={
+    "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
+    "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
+    "ion_z2_density":"イオン ΣZ²n","O2_equivalent":"酸素の供給換算比","N2_equivalent":"窒素の供給換算比",
+    "space_charge":"空間電荷密度","velocity_r":"ガス流速 r","velocity_z":"ガス流速 z","pressure_delta":"圧力変動",
+    "E_rms":"電場強度 (RMS)","H_rms":"磁場強度 (RMS)","B":"磁束密度","Poynting":"電力流の大きさ",
+    "Poynting_r":"半径方向の電力流","Poynting_z":"軸方向の電力流","ions":"陽イオン密度",
+    "ion_flux":"総イオン束","ne_flux":"電子束","ion_heat_flux":"イオン熱流束","N_recombined":"N 壁面再結合",
+    "deposition_rate":"堆積速度","etch_rate":"エッチング速度","growth_rate":"成長速度"}
+_QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potential","W/m³":"power_density",
+           "m/s":"velocity","Pa":"pressure","C/m³":"charge_density","1":"ratio","V/m":"electric_field",
+           "A/m":"magnetic_field","T":"magnetic_flux_density","T m":"vector_potential","W/m²":"energy_flux",
+           "var/m²":"reactive_power_flux","m⁻² s⁻¹":"particle_flux","m⁻³ s⁻¹":"volumetric_rate","s⁻¹":"frequency",
+           "m":"length","Td":"reduced_field","A/m²":"current_density","C/m²":"surface_charge_density",
+           "rad/m":"wavenumber","m³/s":"rate_coefficient"}
+_SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alpha_s":"electronegativity",
+                   "sheath_drop":"sheath_voltage","ne":"number_density"}
+# Wafer series that are not particle fluxes (C4 deposition, etch, ...).
+_WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield")
+_WAFER_SKIP=("ring_","electrode_","history_","wave_level_","rf_","pic_","mc_","sheath_","iedf","iadf")
+
+
+def species_label(name):
+    """Readable formula of a species key (O2_plus -> O₂⁺), None if not a species."""
+    if name=="ne":return "e⁻"
+    if not _SPECIES.fullmatch(name):return None
+    base,_,state=name.partition("_")
+    return base.translate(_SUB)+(_STATES.get(state,f"({state})") if state else "")
+
+
+def _density_label(name,formula):
+    state=name.partition("_")[2]
+    return formula+(" イオン密度" if state in ("plus","2plus") else " 負イオン密度" if state=="minus" else
+                    " 準安定密度" if state=="meta" else " 密度")
+
+
+def _describe(name,unit,location,nodes):
+    formula=species_label(name)
+    is_species=formula is not None and name!="ne" and location=="node" and unit in ("m⁻³","")
+    if is_species and not unit:unit="m⁻³"
+    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else
+              "velocity" if name.endswith(("_ur","_uz")) else _QUANTITY.get(unit,"scalar"))
+    species=name if is_species or name=="ne" else None
+    if name.endswith(("_ur","_uz")) and species_label(name[:-3]):species=name[:-3]
+    gas=(name=="potential" and "ne" in nodes) or name in GAS_FIELDS or name.endswith(("_ur","_uz")) or \
+        name.startswith(("rate_","mc_","kin_","bias_")) or is_species
+    boundary=location=="node" and name in BOUNDARY_NODE_FIELDS
+    label=_LABELS.get(name) or (_density_label(name,formula) if is_species else
+          f"{species_label(name[:-3])} 速度 {name[-1]}" if species and quantity=="velocity" else name)
+    nonnegative=quantity in ("number_density","electron_temperature","temperature","electronegativity") or \
+        name in ("E_rms","H_rms","B","Poynting","mfp","lambda_D","nu_m","nu_ei","ionization_fraction")
+    return dict(label=label,quantity=quantity,species=species,phase="gas" if gas else "all",
+                location="boundary_node" if boundary else location,domain="plasma_gas" if gas else "all",
+                unit=unit,nonnegative=nonnegative,
+                preferred_scale="log" if quantity in ("number_density","volumetric_rate") and nonnegative else "linear",
+                is_boundary=boundary)
+
+
+def _wafer_entry(name,unit):
+    stem=name.removesuffix("_flux")
+    formula=None if stem==name else species_label(stem)
+    heat=name=="ion_heat_flux"
+    if not unit:unit="W/m²" if heat else "m⁻² s⁻¹" if name.endswith(("_flux","_recombined")) else ""
+    quantity="heat_flux" if heat else "particle_flux" if name.endswith(("_flux","_recombined")) else \
+             _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar")
+    label=_LABELS.get(name) or (f"{formula} 束" if formula else name)
+    return dict(label=label,quantity=quantity,species=stem if formula else None,phase="surface",location="wafer",
+                domain="wafer",unit=unit,nonnegative=quantity in ("particle_flux","heat_flux"),
+                preferred_scale="linear",is_boundary=False)
+
+
+def wafer_series_names(file):
+    """Names of the radial wafer series stored in a result file (shape only)."""
+    import h5py
+    try:
+        with h5py.File(file,"r") as h:
+            group=h.get("series")
+            if not isinstance(group,h5py.Group) or not isinstance(group.get("r"),h5py.Dataset):return []
+            shape=group["r"].shape
+            return sorted(name for name in group if name not in ("r","area") and not name.startswith(_WAFER_SKIP)
+                          and name.endswith(_WAFER_SUFFIX) and isinstance(group.get(name),h5py.Dataset)
+                          and group[name].shape==shape)
+    except (OSError,KeyError,ValueError):
+        return []
+
+
+def field_metadata(summary,wafer_names=()):
+    """{name: metadata} for every node, cell and wafer quantity of a summary.
+
+    A name stored both on nodes and on cells is listed once with every
+    location in "locations"; "location" is the one the GUI draws (the nodal
+    field, except q_mw which is the exact cell average)."""
+    from .result import units
+    fields=summary.get("fields")
+    if not isinstance(fields,dict):return {}
+    nodes=fields.get("nodes") or {}
+    cells=fields.get("cells") or {}
+    out={}
+    for location,block in (("node",nodes),("cell",cells)):
+        for name in sorted(block):
+            unit=block[name] if isinstance(block[name],str) else units(name)
+            entry=_describe(name,unit,location,nodes)
+            if name in out:
+                out[name]["locations"].append(entry["location"])
+                if location=="cell" and name=="q_mw":out[name]=entry|{"locations":out[name]["locations"]}
+            else:
+                out[name]=entry|{"locations":[entry["location"]]}
+    wafer=sorted(set(summary.get("wafer") or {})|set(wafer_names))
+    for name in wafer:
+        entry=_wafer_entry(name,units(name))
+        if name in out:out[name]["locations"].append("wafer")
+        else:out[name]=entry|{"locations":["wafer"]}
+    return {k:out[k] for k in sorted(out)}
+
+
+def with_field_metadata(data,file=None):
+    """Attach field_metadata to a single-result summary or full result."""
+    if isinstance(data,dict) and isinstance(data.get("fields"),dict):
+        names=wafer_series_names(file) if file is not None and Path(file).is_file() else ()
+        data=dict(data,field_metadata=field_metadata(data,names))
+    return data
+
+
 def report_file():
     docs=Path(__file__).resolve().parents[1]/"docs"
     files=sorted(docs.glob(REPORT_GLOB)) if docs.is_dir() else []
@@ -374,10 +515,10 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         file=getfile(key,case)
         if case is None and not summary and (file.parent/"edge.json").exists():
             return FileResponse(file.parent/"edge.json",media_type="application/json")
-        if case is None and (summary or not file.exists()):return read_json(file.parent/"summary.json")
+        if case is None and (summary or not file.exists()):return with_field_metadata(read_json(file.parent/"summary.json"),file)
         if not file.is_file():raise HTTPException(404,"Missing case")
         result=Result.load(file)
-        return result.summary() if summary else result.as_dict(fields.split(",") if fields else None)
+        return with_field_metadata(result.summary() if summary else result.as_dict(fields.split(",") if fields else None),file)
     def resultfile(key,case):
         file=getfile(key,case)
         if not file.is_file():raise HTTPException(404,"No field result for this job or case")

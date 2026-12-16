@@ -37,6 +37,6 @@ export function Probe({id,which,field,endpoints,setPoints,res}:ProbeProps&{res:R
    <span>r, z [mm]</span><label><input type="checkbox" checked={gas} onChange={e=>G(e.target.checked)}/>気相のみ</label>
    <div className="spacer"/><button disabled={!trace} onClick={csv} title="測定線を保存"><Download/>CSV</button>
   </div>
-  {data&&trace?<Chart lines={[{x:data.distance.map(x=>1000*Number(x)),y:trace.map(x=>x??NaN),label:label(field)}]} unit={label(field)+" ["+unit+"]"} xunit="mm"/>:<div className="empty">{error||"測定中…"}</div>}
+  {data&&trace?<Chart lines={[{x:data.distance.map(x=>1000*Number(x)),y:trace.map(x=>x??NaN),label:label(field,res)}]} unit={label(field,res)+" ["+unit+"]"} xunit="mm"/>:<div className="empty">{error||"測定中…"}</div>}
  </div>
 }
