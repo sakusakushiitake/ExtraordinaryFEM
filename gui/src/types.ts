@@ -37,7 +37,7 @@ export const fields:Labels={
  bias_potential_re:"RF 電位・実部",bias_potential_im:"RF 電位・虚部",q_bias_bulk:"RF バルク吸収",
  Tv:"N₂ 振動温度",vibration_energy:"N₂ 振動エネルギー",N2_vibrational:"振動励起 N₂ 密度",q_vt:"振動から並進への移行",q_ev:"振動への電子正味電力",k_Ar_charge:"Ar⁺ 電荷移行係数",eedf_extrapolation:"EEDF の外挿割合",
  Ar_plus_ur:"Ar⁺ 速度 r",Ar_plus_uz:"Ar⁺ 速度 z",N2_plus_ur:"N₂⁺ 速度 r",N2_plus_uz:"N₂⁺ 速度 z",N_plus_ur:"N⁺ 速度 r",N_plus_uz:"N⁺ 速度 z",
- alpha:"電気陰性度 α = n₋/nₑ",alpha_s:"壁面電気陰性度 αₛ（境界節点のみ）",sheath_drop:"シース電圧降下（境界節点のみ）",ion_z2_density:"イオン ΣZ²n",O2_equivalent:"酸素の供給換算比",
+ alpha:"電気陰性度 α = n₋/nₑ",alpha_s:"壁面電気陰性度 αₛ（境界節点のみ）",sheath_drop:"シース電圧降下（境界節点のみ）",window_drop:"誘電体窓シース電圧降下（境界節点のみ）",ground_drop:"接地壁シース電圧降下（境界節点のみ）",ion_z2_density:"イオン ΣZ²n",O2_equivalent:"酸素の供給換算比",
  O2:"O₂ 密度",O:"O 原子密度",O2_plus:"O₂⁺ 密度",O_plus:"O⁺ 密度",O_minus:"O⁻ 負イオン密度",O2_a:"O₂(a¹Δg) 密度",O_D:"O(¹D) 密度",
  N2_equivalent:"窒素の供給換算比",ground_N2_fraction:"基底状態の N₂ 比率",element_divergence:"窒素元素の収支残差",N:"N 原子密度",Ar:"Ar 密度",N2:"N₂ 密度",Ar_plus:"Ar⁺ 密度",N2_plus:"N₂⁺ 密度",N_plus:"N⁺ 密度",
  Ar_meta:"Ar 準安定密度",N2_A:"N₂(A) 密度",N2_B:"N₂(B) 密度",N2_C:"N₂(C) 密度",q_radiation:"放射電力密度",Tg:"ガス温度",velocity_r:"ガス流速 r",velocity_z:"ガス流速 z",
@@ -70,7 +70,7 @@ export const fieldMeta=(res:HasMeta,key:string):FieldMeta|undefined=>res?.field_
 export const label=(key:string,res?:HasMeta)=>fields[key]??fieldMeta(res,key)?.label??(formula(key)&&key!=="ne"?formula(key)+" 密度":key)
 // Boundary-only nodal fields (alpha_s, sheath_drop): zero in the interior, so a
 // triangle colour map would show fake gradients. They are reported as numbers.
-const BOUNDARY=["alpha_s","sheath_drop"]
+const BOUNDARY=["alpha_s","sheath_drop","window_drop","ground_drop"]
 export const isBoundaryField=(res:HasMeta,key:string)=>{const m=fieldMeta(res,key);return m?m.is_boundary||m.location==="boundary_node":BOUNDARY.includes(key)}
 // Wafer series of a result: the uniformity summary plus every wafer series the
 // API reports (non-flux surface series such as deposition_rate included).

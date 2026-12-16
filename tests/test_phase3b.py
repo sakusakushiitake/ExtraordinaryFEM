@@ -87,7 +87,7 @@ def test_summary_field_metadata_icp_ar_o2(client,oxygen):
         assert meta[name]["domain"]=="plasma_gas" and meta[name]["species"]==name
     assert meta["alpha"]["quantity"]=="electronegativity" and meta["alpha"]["location"]=="node"
     assert meta["alpha"]["is_boundary"] is False and meta["alpha"]["domain"]=="plasma_gas"
-    for name in ("alpha_s","sheath_drop"):
+    for name in ("alpha_s","sheath_drop","window_drop","ground_drop"):
         assert meta[name]["location"]=="boundary_node" and meta[name]["is_boundary"] is True,name
     assert meta["ion_z2_density"]["unit"]=="m⁻³" and meta["O2_equivalent"]["quantity"]=="ratio"
     assert meta["q_mw"]["location"]=="cell" and meta["q_mw"]["locations"]==["node","cell"]
@@ -327,7 +327,7 @@ def test_gui_icp_ar_o2(tmp_path,monkeypatch):
             values=select.locator("option").evaluate_all("o=>o.map(x=>x.value)")
             labels=select.locator("option").evaluate_all("o=>o.map(x=>x.textContent)")
             assert {"O_minus","O2_plus","O_plus","O2","O","O2_a","O_D","Ar_meta","alpha","ion_z2_density","O2_equivalent"}<=set(values)
-            assert "alpha_s" not in values and "sheath_drop" not in values
+            assert not {"alpha_s","sheath_drop","window_drop","ground_drop"}&set(values)
             assert "O⁻ 負イオン密度" in labels and "電気陰性度 α = n₋/nₑ" in labels
             select.select_option("O_minus")
             expect(page.locator(".legend")).to_contain_text("m⁻³")

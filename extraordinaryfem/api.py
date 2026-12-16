@@ -234,16 +234,17 @@ _SPECIES=re.compile(rf"(?:{_ELEMENT})+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?")
 _STATES={"plus":"⁺","minus":"⁻","2plus":"²⁺","meta":"*","D":"(¹D)","a":"(a¹Δg)","b":"(b¹Σg⁺)"}
 # Stored on nodes, but defined only on boundary nodes (interior values are 0).
 # Interpolating them over triangles would draw fake interior gradients.
-BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop"})
+BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop","window_drop","ground_drop"})
 # Quantities solved only in the plasma gas (material 0), besides species densities.
 GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge eedf_extrapolation nu_ac ac_inertia
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
  O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
  q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
- sheath_drop""".split())
+ sheath_drop window_drop ground_drop""".split())
 _LABELS={
     "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
     "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
+    "window_drop":"誘電体窓シース電圧降下（境界節点のみ）","ground_drop":"接地壁シース電圧降下（境界節点のみ）",
     "ion_z2_density":"イオン ΣZ²n","O2_equivalent":"酸素の供給換算比","N2_equivalent":"窒素の供給換算比",
     "space_charge":"空間電荷密度","velocity_r":"ガス流速 r","velocity_z":"ガス流速 z","pressure_delta":"圧力変動",
     "E_rms":"電場強度 (RMS)","H_rms":"磁場強度 (RMS)","B":"磁束密度","Poynting":"電力流の大きさ",
@@ -257,7 +258,8 @@ _QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potent
            "m":"length","Td":"reduced_field","A/m²":"current_density","C/m²":"surface_charge_density",
            "rad/m":"wavenumber","m³/s":"rate_coefficient"}
 _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alpha_s":"electronegativity",
-                   "sheath_drop":"sheath_voltage","ne":"number_density"}
+                   "sheath_drop":"sheath_voltage","window_drop":"sheath_voltage","ground_drop":"sheath_voltage",
+                   "ne":"number_density"}
 # Wafer series that are not particle fluxes (C4 deposition, etch, ...).
 _WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield")
 _WAFER_SKIP=("ring_","electrode_","history_","wave_level_","rf_","pic_","mc_","sheath_","iedf","iadf")

@@ -51,7 +51,7 @@ KEY_STATS=("incident","absorbed","reflected","efficiency","net_power","ne_avg","
 # GeneralPlasma (electronegative Ar/O2 ICP) and C2 EEDF moment cache metrics,
 # reported in 'stats' and grouped in 'diagnostics' whenever a result has them.
 ELECTRONEGATIVE_STATS=("alpha_0","alpha_inventory","alpha_local_avg","alpha_s","alpha_s_max","front_position","front_detected")
-C2_STATS=("witness_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes","witness_checks")
+C2_STATS=("witness_error","witness_mobility_error","witness_diffusion_error","witness_conductivity_error","witness_major_error","witness_loss_error","witness_growth_error","witness_trace_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes","witness_checks")
 CURRENT_STATS=("ground_current_A","dielectric_current_A","positive_current_A","wall_O2_recombined_s")
 KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS
 # Radial wafer series: particle fluxes and general surface series such as a
@@ -85,6 +85,8 @@ def plasma_diagnostics(stats,meta):
         temps={s.get("Tminus_K") for s in stages if isinstance(s,dict)}
         out["continuation_stages"]=len(stages)
         out["temperature_ladder_used"]=len(temps)>1
+    for key in ("effective_initial","parent_discarded","branch_independent"):
+        if key in meta:out[key]=meta[key]
     return out
 
 
