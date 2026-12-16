@@ -1,6 +1,6 @@
 import {useState,useRef,useEffect,useMemo,lazy,Suspense} from 'react'
 import {Box,Camera,Focus,Grid2x2,Maximize,Minus,Plus,Waypoints,ArrowUpRight,ScanLine} from "lucide-react"
-import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isBoundaryField} from './types'
+import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isVolumeField} from './types'
 import {VectorLayer,vectorChoices,vectorData} from "./VectorLayer"
 import {createRenderer,type FieldRenderer,type View} from "./WebGLRenderer"
 import {spatialIndex} from "./SpatialIndex"
@@ -120,13 +120,15 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  const choices=useMemo(()=>vectorChoices(res),[res])
  const selected=choices.find(v=>v.id===vectorId)??choices[0]
  const drag=useRef<Point|null>(null)
- // Boundary-only fields are never drawn as a volume colour map.
- const where=isBoundaryField(res,field)?undefined:fieldLocation(res,field)
+ // Boundary-only, surface quadrature and internal (Y6..Y14) fields are never
+ // drawn as a volume colour map.
+ const drawable=isVolumeField(res,field)
+ const where=drawable?fieldLocation(res,field):undefined
  const wanted:[ "nodes"|"cells",string][]=[]
  if(res&&where)wanted.push([where,field])
  if(res&&vec&&selected)wanted.push([selected.location,selected.r],[selected.location,selected.z])
  const {version,error:loadError}=useFields(res,wanted)
- const f=useMemo(()=>range(res,isBoundaryField(res,field)?"":field,log),[res,field,log,version])
+ const f=useMemo(()=>range(res,drawable?field:"",log),[res,field,log,version,drawable])
  const vectors=useMemo(()=>res&&vec&&selected?vectorData(res,selected):undefined,[res,vec,selected,version])
  const showSketch=tool!==""
  const fit=()=>{Z(1);P([0,0])}

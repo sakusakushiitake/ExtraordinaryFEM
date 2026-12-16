@@ -311,3 +311,10 @@ button.assessWarnings:hover{filter:brightness(.97)}
 /* Electronegative / C2 diagnostics: spacing between the sub-blocks. */
 .plasmaDiagnostics h4:not(:first-child){margin-top:14px}
 .plasmaDiagnostics .note{display:block;margin-top:4px}
+/* Phase 3B-2 · PECVD deposition panel (no .green: the convergence tag owns it) */
+.pecvdNotice{display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:9px 10px;border-radius:6px;background:#fff6e8;border:1px solid #f1d3a2;color:#7a4a0c;font-size:12px}
+.pecvdNotice>svg{width:16px;height:16px;flex:none;margin-top:1px}
+.pecvdNotice>div{display:grid;gap:4px;flex:1;min-width:0}
+.pecvdNotice b{color:#5c3707;font-weight:600}
+.pecvdPanel h4+.powerBar{margin-top:10px}
+.pecvdPanel .values+h4{margin-top:16px}

@@ -7,7 +7,13 @@ type Local={Tv_K?:number,cold_extension?:boolean,energy_ev:number[],eedf:number[
 type Props={id:string,which?:number,res:Result}
 export function Distribution({id,which,res}:Props){
  // Volume-averaged and electron-density-weighted EEDFs; either may be stored alone.
- const [average,A]=useState(res.series.eedf?"eedf":"eedf_density")
+ const initial=res.series.eedf?"eedf":"eedf_density"
+ // SiH₄/Ar (PECVD) results: a local EEDF needs the original collision manifest,
+ // so only the stored averages are offered (the API refuses /eedf for them).
+ const stored=!!res.project.parameters.gas&&"SiH4" in res.project.parameters.gas
+ const [chosen,A]=useState(initial)
+ const average=stored&&chosen==="point"?initial:chosen
+ useEffect(()=>{if(stored&&chosen==="point")A(initial)},[stored,chosen,initial])
  const [at,B]=useState([0,res.project.geometry.gap*.7])
  const [data,D]=useState<Local>()
  const [error,E]=useState("")
@@ -42,7 +48,7 @@ export function Distribution({id,which,res}:Props){
   <div className="probeControls">
    <select aria-label="EEDF の評価範囲" value={average} onChange={e=>A(e.target.value)}>
     {d.eedf&&<option value="eedf">体積平均</option>}
-    {d.eedf_density&&<><option value="eedf_density">電子数加重</option>{d.eedf&&<option value="both">体積平均と電子数加重</option>}<option value="point">局所再計算</option></>}
+    {d.eedf_density&&<><option value="eedf_density">電子数加重</option>{d.eedf&&<option value="both">体積平均と電子数加重</option>}{!stored&&<option value="point">局所再計算</option>}</>}
    </select>
    {local&&<>{at.map((v,i)=><label key={i}>{i?"z":"r"}<input aria-label={"EEDF "+(i?"z":"r")} type="number" min={i?undefined:0} step=".1" value={+(v*1e3).toPrecision(8)}
      onChange={e=>B(at.map((w,j)=>i===j?Number(e.target.value)*.001:w))}/></label>)}<span>mm</span>
