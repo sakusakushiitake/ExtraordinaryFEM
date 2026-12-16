@@ -30,6 +30,7 @@ UNITS = {
     "displacement_current":"A","sheath_width":"m","generator_voltage":"V","r":"m","area":"m²","N_recombined":"m⁻² s⁻¹","dissociation":"1",
     "ion_flux":"m⁻² s⁻¹","N_flux":"m⁻² s⁻¹","Ar_meta_flux":"m⁻² s⁻¹"
 }
+UNITS.update(deposition_rate="m/s",Si_atoms_m2_s="m⁻² s⁻¹")
 UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
 UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a")})
@@ -126,6 +127,13 @@ WARNINGS={
     "overlap":"シース幅が放電空間を超えています。この電圧予測は適用範囲外です。",
     "powered_ring":"周辺リングはウェハと面一の同電位導体として電極に含めています。リングの絶縁膜、隙間、段差と端部でのイオン軌道の曲がりはモデル外です。",
     "high_frequency_ccp":"バイアスに対する集中定数近似を要確認。",
+    "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
+    "silicon_budget":"定常シリコン利用率を認証できません。",
+    "outlet_backflow":"圧力出口で逆流が発生しました。",
+    "surface_nonunique":"サイト方程式が特異です。被覆率の履歴依存性を確認してください。",
+    "knudsen_transition":"中性ガスが遷移流域に入っています。",
+    "knudsen_invalid":"連続体近似または局所勾配の評価範囲外です。",
+    "knudsen_slip":"すべり境界条件への感度を確認してください。",
     "underresolved":"局所スケールに対してメッシュが粗い可能性があります。細分化で収束性を確認してください。"
 }
 
@@ -133,6 +141,7 @@ WARNINGS={
 # experimental evidence remain independent, and are never inferred from exit 0.
 WARNING_GROUPS = {
     "numerical_invalid": frozenset("""
+        feed_flux_mismatch silicon_budget outlet_backflow surface_nonunique
         not_converged inverse_sheath post_finish_check_failed mesh_unconverged power_ledger em_balance
         charge_residual rate_range rate_grid rate_cache_accuracy ionization_range mesh_transmissibility
         mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
@@ -142,6 +151,7 @@ WARNING_GROUPS = {
         mcc_empty mcc_truncation mcc_dc_step mcc_timestep rf_profile
     """.split()),
     "model_applicability": frozenset("""
+        knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
         electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
         underresolved vibration_thermal vibration_tail hybrid_clipped mcc_power mcc_noise
@@ -186,13 +196,14 @@ def assessment(convergence, warnings, stats, metadata):
     exact = all(stats.get(k, 1) == 1 for k in ("rf_exact_at_exit", "bias_field_exact",
                                               "energy_exact_at_exit", "transport_exact_at_exit"))
     converged = bool(convergence["converged"] and exact and not stats.get("post_finish_check_failed"))
-    eligible = bool(converged and not convergence.get("extinct") and not convergence.get("unpowered")
+    synthetic=metadata.get("data_fidelity")=="synthetic"
+    eligible = bool(not synthetic and converged and not convergence.get("extinct") and not convergence.get("unpowered")
                     and not excluded and conserved is not False)
     out = dict(numerical_converged=converged, conservation_passed=conserved,
                failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
                within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
                multiple_solutions=metadata.get("multiple_solutions") is True,
-               experimentally_validated=metadata.get("experimentally_validated") is True,
+               experimentally_validated=not synthetic and metadata.get("experimentally_validated") is True,
                design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
                advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
     out["recommendation_eligible"] = recommendation_eligible(out)

@@ -25,6 +25,7 @@ AMU = 1.66053906660e-27
 
 class Species(Strict):
     id: Name
+    display_name: str | None = Field(default=None,max_length=64,exclude_if=lambda x:x is None)
     phase: Literal["gas","surface","solid"] = "gas"
     composition: dict[Name,Count] = Field(default_factory=dict)
     charge: int = Field(default=0,strict=True,ge=-100,le=100)
@@ -60,7 +61,9 @@ class Reaction(Strict):
     orders: dict[Name,Nonnegative] | None = None
     third_body: dict[Name,Nonnegative] = Field(default_factory=dict)
     prefactor: Nonnegative
-    temperature: Literal["gas","electron"] = "gas"
+    event: Literal["capture","neutralization","reflection","impact_assisted","thermal_desorption","incorporation"] | None = Field(default=None,exclude_if=lambda x:x is None)
+    impact_energy_reference: Positive | None = Field(default=None,exclude_if=lambda x:x is None)
+    temperature: Literal["gas","electron","wall"] = "gas"
     exponent: float = 0.
     activation_ev: float = 0.
     reference: Positive | None = None
@@ -83,9 +86,22 @@ class Reaction(Strict):
         if not self.products and not self.electrode:raise ValueError("Missing products")
         if self.electrode and self.location!="surface":raise ValueError("Electrode charge is a wall transfer")
         if self.external_flux and not self.incident:raise ValueError("External flux requires an incident species")
-        if self.moment and (self.location!="volume" or self.temperature!="electron"):
+        if self.location!="surface" and (self.event or self.temperature=="wall" or self.impact_energy_reference):
+            raise ValueError("Wall event outside surface")
+        trigger=self.event in ("impact_assisted","reflection")
+        if trigger and (not self.external_flux or self.reactants.get(self.incident)!=1 or self.products.get(self.incident)!=1):
+            raise ValueError("A non-consuming trigger must return the incident species unchanged")
+        if self.impact_energy_reference and not self.external_flux:
+            raise ValueError("An energy yield requires an external flux")
+        if self.event=="thermal_desorption" and self.incident:
+            raise ValueError("Thermal desorption has no incident particle")
+        if self.event=="neutralization" and (not self.external_flux or not self.electrode):
+            raise ValueError("Neutralization requires incident and electrode charge")
+        if self.incident and not trigger and self.products.get(self.incident,0)>=self.reactants.get(self.incident,0):
+            raise ValueError("Use impact_assisted or reflection for a non-consuming projectile")
+        if self.moment and self.temperature!="electron":
             raise ValueError("Expected electron impact volume process")
-        if self.incident and (self.incident not in self.reactants or self.prefactor>1
+        if self.incident and (self.incident not in self.reactants or (self.prefactor>1 and self.event!="impact_assisted")
                               or (not self.external_flux and self.reactants[self.incident]!=1)
                               or (self.orders or self.reactants).get(self.incident)!=1):
             raise ValueError("Specify a single incident particle and sticking probability")
@@ -107,6 +123,7 @@ class Compiled:
         phases = ("gas","surface","solid")
         species = sorted(model.species,key=lambda x:phases.index(x.phase))
         self.names = tuple(s.id for s in species)
+        self.display_names = {s.id:s.display_name or s.id for s in species}
         self.gas,self.surface,self.solid = (tuple(s.id for s in species if s.phase==p) for p in phases)
         if not self.gas or len(set(self.names))!=len(species):
             raise ValueError("Gas phase required, species IDs must be unique")
@@ -161,6 +178,9 @@ class Compiled:
                                        r.activation_ev,*r.energy.model_dump().values()],
                                flags=[int(r.location=="surface"),int(electron),
                                       self.names.index(r.incident) if r.incident else -1,int(r.desorption)]))
+            if r.event or r.impact_energy_reference or r.temperature=="wall":
+                events[-1].update(event=r.event or "capture",wall_temperature=r.temperature=="wall",
+                                  energy_reference=r.impact_energy_reference or 0.)
             if r.moment or r.external_flux or r.electrode:
                 events[-1].update(moment=r.moment or "",electrode=r.electrode,external=r.external_flux)
         self.thermo_complete = all(s.formation_ev is not None for s in species)
@@ -186,10 +206,19 @@ class Compiled:
         return self.native.context(self.vector(densities,self.gas),Tg,Te,moments or {},derivatives or {},
             [] if incident is None else self.vector(incident,self.gas))
 
-    def wall(self, densities, coverage=None, dt=0., Tg=300., Te=1.):
+    def boundary(self,densities,coverage=None,*,dt=0.,Te=1.,Tg=300.,Tw=300.,phi=0.,drop=0.,
+                 incident=None,energy=None,dGamma=(),dEnergy=(),moments=None,derivatives=None):
+        """Fluxes in particles/m²/s, E in eV. Extra derivatives are row-major."""
+        return self.native.boundary(self.vector(densities,self.gas),self.vector(coverage or {},self.surface),dt,
+            dict(Te=Te,Tg=Tg,Tw=Tw,phi=phi,drop=drop),
+            dict(incident=self.vector(incident or {},self.gas),energy=self.vector(energy or {},self.gas),
+                 dGamma=dGamma,dEnergy=dEnergy),moments or {},derivatives or {})
+
+    def wall(self, densities, coverage=None, dt=0., Tg=300., Te=1., **boundary):
         """dt=0 solves stationary sites. Positive dt is backward Euler.
         coverage contains occupied activities only; vacancies are eliminated.
         """
+        if boundary:return self.boundary(densities,coverage,dt=dt,Tg=Tg,Te=Te,**boundary)
         return self.native.wall(self.vector(densities,self.gas),self.vector(coverage or {},self.surface),dt,Tg,Te)
 
 

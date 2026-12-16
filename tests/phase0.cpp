@@ -2,6 +2,7 @@
 #include "../core/plasma.cpp"
 #include "../core/boltzmann.hpp"
 #include "../core/charged_transport.hpp"
+#include "../core/reacting_domain.hpp"
 #include "../core/spacecharge.cpp"
 #include "../core/flight.cpp"
 #include "../core/rf_fluid.cpp"
@@ -519,13 +520,111 @@ void charge_rows(){
     std::cout<<"storage "<<r[1]<<" "<<steady.accumulation<<" "<<steady.charge<<"\n";
 }
 
+void c4_checks(){
+    using namespace ef::chem;
+    Mesh m({{0,0},{1,0},{2,0},{0,1},{1,1},{2,1},{0,2},{1,2},{2,2}},
+           {{0,1,3},{1,4,3},{1,2,4},{2,5,4},{3,4,6},{4,7,6},{4,5,7},{5,8,7}},
+           Int(8),{{0,1,Wafer},{1,2,Ground},{2,5,Ground},{5,8,Ground},
+                   {8,7,Exhaust},{7,6,Inlet},{6,3,Axis},{3,0,Axis}});
+    DomainGeometry d(m,{1,2,2,2,0,0,0,0});
+    double area_error=0.,anti=0.,closure=0.;
+    for(int e=0;e<6;++e)for(int a=0;a<2;++a){
+        double v=0.;
+        for(auto& pt:d.boundary)if(pt.edge==e)v+=pt.area*pt.shape[a];
+        auto& b=m.bd[e];double ref=m.side(b,a?b.b:b.a);
+        area_error=std::max(area_error,std::abs(v/ref-1.));
+    }
+    assert(area_error<1.e-13);
+    for(double ion:{0.,.035}){
+        auto f=corrected_flux({.2,.7,.1},{-.3,.2,.06},.8,ion);
+        auto r=corrected_flux({.2,.7,.1},{.3,-.2,-.06},-.8,-ion);
+        for(int i=0;i<3;++i)anti=std::max(anti,std::abs(f.total[i]+r.total[i]));
+        closure=std::max(closure,std::abs(std::accumulate(f.diff.begin(),f.diff.end(),ion)));
+        closure=std::max(closure,std::abs(std::accumulate(f.total.begin(),f.total.end(),ion)-.8));
+    }
+    assert(anti<1.e-13 && closure<1.e-13);
+    Network net;
+    net.nel=2;net.gas=3;net.surf=2;
+    net.invariants={{1,0,0,0,1,1},{0,1,1,0,0,0},{0,1,0,0,0,0},{0,0,0,1,1,0}};
+    net.sites={1.};net.vacancies={3};net.mass={amu,40*amu-me,40*amu,0.,amu,amu};
+    net.cv=net.formation=Vec(6);net.validate();
+    BoundaryRateContext context;
+    context.Te=2.;context.Tg=310.;context.Tw=350.;context.phi=8.;context.drop=4.;
+    context.incident={0.,.6,0.};context.energy={0.,5.,0.};
+    int w=context.width();
+    context.dEnergy=Vec(3*w);context.dEnergy[w+6]=.2;context.dEnergy[w+7]=.7;
+    Vec gas={.01,.002,.01},initial={0.,.3};
+    auto dead=net.wall(gas,initial,0.,context);
+    assert(dead.at("diagnostics")[2]==1 && dead.at("diagnostics")[3]==1 && dead.at("coverage")[1]==.3);
+    Network degenerate=net;
+    for(int s:{1,-1}){
+        Int a={1,0,0,1,0,0},b={0,0,0,0,1,0};
+        if(s<0)a.swap(b);
+        degenerate.add(a,b,Vec(6),Vec(6),{1.,0.,1.,0.,0.,0.,0.,0.},{1,0,-1,0});
+    }
+    auto rank=degenerate.wall(gas,initial,0.,context);
+    assert(rank.at("diagnostics")[2] && !rank.at("diagnostics")[3]);
+    net.add({1,0,0,1,0,0},{0,0,0,0,1,0},{1,0,0,1,0,0},Vec(6),
+            {.2,.2,300.,0.,0.,0.,0.,0.},{1,0,0,0});
+    net.add({0,0,0,0,1,0},{1,0,0,1,0,0},{0,0,0,0,1,0},Vec(6),
+            {.8,.6,300.,0.,0.,0.,0.,0.},{1,0,-1,1});
+    net.events.back().wall_temperature=true;
+    net.add({0,0,0,0,1,0},{0,0,0,1,0,1},{0,0,0,0,1,0},Vec(6),
+            {.7,0.,1.,0.,0.,0.,0.,0.},{1,0,-1,0});
+    net.add({0,1,0,0,1,0},{1,1,0,1,0,0},{0,1,0,0,1,0},Vec(6),
+            {2.,.8,2.,0.,0.,0.,0.,0.},{1,1,1,0},"",0,true);
+    net.events.back().kind=WallEvent::impact_assisted;
+    net.events.back().energy_reference=4.;
+    auto trigger=net.wall(gas,initial,0.,context);
+    assert(trigger.at("taken")[1]==0. && trigger.at("net_gas_flux")[1]==0.);
+    net.add({0,1,0,0,0,0},{0,0,1,0,0,0},{0,1,0,0,0,0},Vec(6),
+            {1.,0.,1.,0.,0.,0.,0.,0.},{1,0,1,0},"",1,true);
+    auto a=net.wall(gas,initial,0.,context);
+    assert(a.at("taken")[1]==.6 && a.at("mass")[3]==-.6*me);
+    double jac_error=0.,off=0.;
+    auto eval=[&](int j,double h){
+        auto b=context;Vec c=gas;
+        if(j<3)c[j]+=h;
+        else if(j==3)b.Te+=h;
+        else if(j==4)b.Tg+=h;
+        else if(j==5)b.Tw+=h;
+        else if(j==6)b.phi+=h;
+        else if(j==7)b.drop+=h;
+        else if(j<11)b.incident[j-8]+=h;
+        else b.energy[j-11]+=h;
+        b.energy[1]+=b.dEnergy[w+j]*h;
+        return net.wall(c,initial,0.,b).at("net_gas_flux");
+    };
+    for(int j=0;j<w;++j){
+        if(j==8 || j==10 || j==11 || j==13)continue;
+        double h=1.e-5*(j<3?.01:j==4 || j==5?300.:1.);
+        auto x=eval(j,h),y=eval(j,-h);
+        for(int k=0;k<3;++k){
+            double fd=(x[k]-y[k])/(2*h),exact=a.at("jacobian")[k*w+j];
+            jac_error=std::max(jac_error,std::abs(fd-exact)/std::max(1.e-9,std::abs(exact)));
+        }
+    }
+    for(auto& pt:d.boundary)if(!pt.edge){
+        scatter_wall(pt,a.at("jacobian")[0],[&](int i,int j,double v){
+            if(i==j)return;
+            double h=1.e-7;
+            double fd=pt.area*pt.shape[i]*(eval(0,h*pt.shape[j])[0]-eval(0,-h*pt.shape[j])[0])/(2*h);
+            off=std::max(off,std::abs(fd/v-1.));
+        });
+    }
+    assert(jac_error<1.e-6 && off<1.e-6);
+    std::cout<<"c4 "<<area_error<<" "<<anti<<" "<<closure<<" "<<jac_error<<" "<<off<<" "
+             <<trigger.at("taken")[1]<<" "<<a.at("mass")[3]<<"\n";
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
     Mesh mesh({{0,0},{1,0},{0,1}},{{0,1,2}},{0},{});
     Gas gas(mesh,{{"pressure",10},{"gas_temperature",300}});
     std::string test=argv[1];
-    if(test=="heat")heat_test();
+    if(test=="c4")c4_checks();
+    else if(test=="heat")heat_test();
     else if(test=="barrier")barrier_test(mesh);
     else if(test=="transport")transport_test(gas);
     else if(test=="mixture")mixture_test(gas);

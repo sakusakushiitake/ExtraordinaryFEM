@@ -399,3 +399,150 @@ class BranchMap:
                 "closure_invalid" if self.invalid else "unreachable_energy" if self.quantity=="temperature" else "no_crossing")
         return dict(status=status,candidates=found,folds=self.folds,invalid_samples=self.invalid.copy(),
                     complete=not self.invalid,branches=len(self.arcs))
+
+# C4 manifest boundary. Numerical data belong to the caller and are never
+# exported by the registration object, committed, or fetched by the solver.
+from typing import Literal
+from pydantic import Field, model_validator
+from .config import Strict
+
+
+class ProductBranch(Strict):
+    products: dict[str,int]  # including outgoing electrons
+    probability: list[float]
+
+    @model_validator(mode="after")
+    def valid(self):
+        if not self.products or any(v<=0 for v in self.products.values()):
+            raise ValueError("Missing products")
+        if not self.probability or any(not 0<=v<=1 for v in self.probability):
+            raise ValueError("Invalid branching fraction")
+        return self
+
+
+class CollisionChannel(Strict):
+    id: str=Field(min_length=1)
+    target: str=Field(min_length=1)
+    block: int=Field(ge=0)
+    kind: Literal["ELASTIC","EFFECTIVE","EXCITATION","IONIZATION","ATTACHMENT","ROTATION"]
+    threshold_ev: float=Field(ge=0)
+    units: Literal["eV,m2","eV,cm2"]="eV,m2"
+    inclusion: Literal["exclusive","inclusive","total","partial"]="exclusive"
+    energy_ev: list[float]=Field(default_factory=list)
+    branches: list[ProductBranch]=Field(default_factory=list)
+    energy_partition: str=Field(min_length=1)
+    source: str=Field(min_length=1)
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.kind=="EFFECTIVE" and self.inclusion!="inclusive":
+            raise ValueError("Declare the EFFECTIVE inclusion policy")
+        if self.kind=="IONIZATION" and self.inclusion not in ("total","partial"):
+            raise ValueError("Declare total or partial ionization")
+        if self.kind in ("IONIZATION","ATTACHMENT") and not self.branches:
+            raise ValueError("Unassigned electron-changing channel")
+        if self.branches:
+            if not self.energy_ev or self.energy_ev[0]<self.threshold_ev or any(
+                    b<=a for a,b in zip(self.energy_ev,self.energy_ev[1:])):
+                raise ValueError("Invalid branching energy grid")
+            for b in self.branches:
+                if len(b.probability)!=len(self.energy_ev):raise ValueError("Missing branching data")
+                if b.products.get("e",0)!={"IONIZATION":2,"ATTACHMENT":0}.get(self.kind,1):
+                    raise ValueError("Electron multiplicity mismatch")
+            for row in zip(*(b.probability for b in self.branches)):
+                if abs(math.fsum(row)-1.)>1.e-12:raise ValueError("Branches must sum to one at every knot")
+        return self
+
+
+class CollisionDataset(Strict):
+    dataset_id: str=Field(min_length=1)
+    version: str=Field(min_length=1)
+    source: str=Field(min_length=1)
+    doi: str | None=None
+    license: str=Field(min_length=1)
+    origin: Literal["synthetic_ci","user_local","open_verified"]
+    sha256: str=Field(pattern="^[0-9a-f]{64}$")
+    channels: list[CollisionChannel]=Field(min_length=1,max_length=4096)
+    parser_version: Literal["c4-1"]="c4-1"
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.origin!="synthetic_ci" and not (self.doi or self.source.startswith("https://")):
+            raise ValueError("Supply DOI or source URL")
+        if len(set(c.id for c in self.channels))!=len(self.channels) or len(
+                set((c.target,c.block) for c in self.channels))!=len(self.channels):
+            raise ValueError("Repeated channel or block")
+        for target in set(c.target for c in self.channels):
+            ion=[c for c in self.channels if c.target==target and c.kind=="IONIZATION"]
+            if any(c.inclusion=="total" for c in ion) and len(ion)>1:
+                raise ValueError("Total and partial ionization overlap")
+        return self
+
+    @property
+    def data_fidelity(self):
+        return "synthetic" if self.origin=="synthetic_ci" else "unvalidated"
+
+    def compile(self,network):
+        # Require an explicit connection to the conserved species catalogue.
+        for channel in self.channels:
+            for branch in channel.branches:
+                for row in network.A+[network.z]:
+                    total=sum(row[network.gas.index(k)]*v for k,v in branch.products.items())
+                    if total!=row[network.gas.index(channel.target)]+row[network.gas.index("e")]:
+                        raise ValueError("Nonconservative electron collision branch")
+        return self
+
+    def verify(self,raw):
+        import json
+        if hashlib.sha256(raw).hexdigest()!=self.sha256:raise ValueError("SHA-256 mismatch")
+        targets=sorted({c.target for c in self.channels})
+        rows=parse(raw.decode("utf-8-sig"),targets)
+        manifest={(c.target,c.block):c for c in self.channels}
+        if len(rows)!=len(manifest):raise ValueError("Incomplete block manifest")
+        checked=[]
+        for b in rows:
+            c=manifest.get((b.target,b.index))
+            if not c or b.kind!=c.kind or not math.isclose(c.threshold_ev,b.threshold,abs_tol=1.e-10):
+                raise ValueError("Collision block metadata mismatch")
+            if len(c.energy_ev)>1 and (c.energy_ev[0]>max(b.energy[0],b.threshold) or c.energy_ev[-1]<b.energy[-1]):
+                raise ValueError("Incomplete branching support")
+            sigma=b.sigma*(1.e-4 if c.units=="eV,cm2" else 1.)
+            sigma.setflags(write=False)
+            checked.append((c.id,b.energy,sigma))
+        digest=hashlib.sha256(json.dumps(self.model_dump(mode="json"),sort_keys=True,
+                                         separators=(",",":"),allow_nan=False).encode())
+        for _,x,y in checked:
+            digest.update(x.astype("<f8").tobytes())
+            digest.update(y.astype("<f8").tobytes())
+        return digest.hexdigest(),tuple(checked)
+
+    def register_local(self,path,network):
+        if self.origin!="user_local":raise ValueError("Only user_local accepts an external file")
+        p=Path(path).resolve(strict=True)
+        if p.is_relative_to(Path(__file__).resolve().parents[1]) or not p.is_file():
+            raise ValueError("Use a regular file outside the repository")
+        with p.open("rb") as f:raw=f.read(32*1024*1024+1)
+        if len(raw)>32*1024*1024:raise ValueError("Collision file exceeds registration limit")
+        return self.compile(network).verify(raw)
+
+
+def synthetic_ci():
+    """Dimensioned analytic test curves only. No empirical SiH4 dataset.
+    Inelastic shape sigma=1e-20*t/(1+t)^2, t=(E-Eth)/Eth above Eth.
+    """
+    channels=[]
+    parts=[]
+    for i,(kind,eth) in enumerate((("ELASTIC",0.),("IONIZATION",12.))):
+        x=np.linspace(0.,120.,121)
+        t=np.maximum(x-eth,0.)/(eth or 1.)
+        y=1.e-20*t/(1+t)**2 if i else 1.e-20/(1+x/100.)
+        block="\n".join(f"{u:.12g} {v:.12g}" for u,v in zip(x,y))
+        parts.append(f"{kind}\nSiH4\n{eth}\n-----\n{block}\n-----\n")
+        channels.append(CollisionChannel(id=f"synthetic_{i}",target="SiH4",block=i,kind=kind,
+             threshold_ev=eth,source="analytic fixture",energy_partition="equal" if i else "elastic",
+             inclusion="total" if i else "exclusive",energy_ev=[12.,120.] if i else [],
+             branches=[ProductBranch(products=dict(e=2,SiH3_plus=1,H=1),probability=[1.,1.])] if i else []))
+    raw="".join(parts).encode()
+    return CollisionDataset(dataset_id="synthetic_ci",version="1",source="analytic fixture",
+        license="project test fixture",origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),
+        channels=channels),raw

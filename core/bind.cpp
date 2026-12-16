@@ -4,6 +4,7 @@
 #include <pybind11/complex.h>
 #include "fields.hpp"
 #include "reaction_network.hpp"
+#include "reacting_domain.hpp"
 #include "window.hpp"
 #include "submesh.hpp"
 #include "coulomb.hpp"
@@ -85,10 +86,22 @@ PYBIND11_MODULE(_core, m){
                    {"electrons",{e}},{"current",{wall.current(pos,e,b)}}};
         return out;
     });
+    using ef::chem::BoundaryRateContext;
+    using ef::chem::WallEvent;
+    m.def("reacting_flow_2d",&ef::chem::reacting_flow_2d,py::call_guard<py::gil_scoped_release>());
+    m.def("diffusion_mms",&ef::chem::diffusion_mms,py::call_guard<py::gil_scoped_release>());
     py::class_<Network>(m,"CompiledNetwork")
         .def("context",&Network::context,py::call_guard<py::gil_scoped_release>())
         .def("evaluate",&Network::bulk,py::call_guard<py::gil_scoped_release>())
-        .def("wall",&Network::wall,py::call_guard<py::gil_scoped_release>())
+        .def("wall",[](const Network& net,const Vec& c,Vec x,double dt,double tg,double te){
+            return net.wall(c,x,dt,tg,te);
+        },py::call_guard<py::gil_scoped_release>())
+        .def("boundary",[](const Network& net,const Vec& c,Vec x,double dt,const Values& p,const Fields& data,
+                           const Values& moments,const Values& deriv){
+            BoundaryRateContext ctx{p.at("Te"),p.at("Tg"),p.at("Tw"),p.at("phi"),p.at("drop"),
+                data.at("incident"),data.at("energy"),data.at("dGamma"),data.at("dEnergy"),moments,deriv};
+            return net.wall(c,x,dt,ctx);
+        },py::call_guard<py::gil_scoped_release>())
         .def("reactor",&ef::chem::reactor,py::call_guard<py::gil_scoped_release>())
         .def("flow",&ef::chem::reacting_flow,py::call_guard<py::gil_scoped_release>());
     m.def("compile_network",[](py::dict data){
@@ -107,6 +120,16 @@ PYBIND11_MODULE(_core, m){
                   e.contains("moment")?e["moment"].cast<std::string>():"",
                   e.contains("electrode")?e["electrode"].cast<int>():0,
                   e.contains("external") && e["external"].cast<bool>());
+            if(e.contains("event")){
+                static const std::map<std::string,WallEvent> types={
+                    {"capture",WallEvent::capture},{"neutralization",WallEvent::neutralization},
+                    {"reflection",WallEvent::reflection},{"impact_assisted",WallEvent::impact_assisted},
+                    {"thermal_desorption",WallEvent::thermal_desorption},{"incorporation",WallEvent::incorporation}};
+                auto& event=s.events.back();
+                event.kind=types.at(e["event"].cast<std::string>());
+                event.wall_temperature=e["wall_temperature"].cast<bool>();
+                event.energy_reference=e["energy_reference"].cast<double>();
+            }
         }
         return s;
     });

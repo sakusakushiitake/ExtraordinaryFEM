@@ -57,6 +57,15 @@ struct RateContext {
     const Values &moments,&dTe;
     const Vec& incident;
 };
+enum class WallEvent { capture,neutralization,reflection,impact_assisted,thermal_desorption,incorporation };
+// Independent boundary columns: n[gas], Te,Tg,Tw,phi,drop,Gamma[gas],E[gas].
+// dGamma,dEnergy contain additional trace sensitivities, e.g. dE/ddrop.
+struct BoundaryRateContext {
+    double Te=1.,Tg=300.,Tw=300.,phi=0.,drop=0.;
+    Vec incident,energy,dGamma,dEnergy;
+    Values moments,dTe;
+    int width()const{return 3*int(incident.size())+5;}
+};
 struct Event {
     bool wall,electron,desorption;
     int incident;
@@ -66,6 +75,9 @@ struct Event {
     std::string moment;
     int electrode=0;
     bool external=false;
+    WallEvent kind=WallEvent::capture;
+    bool wall_temperature=false;
+    double energy_reference=0.;
 };
 struct Rates {
     double electrode=0.;
@@ -192,7 +204,7 @@ struct Network {
             require(rate>=0 && std::isfinite(rate),"Invalid event rate");
             v.rates[j]=rate;
             v.electrode+=e.electrode*rate;
-            if(e.incident>=0){
+            if(e.incident>=0 && e.kind!=WallEvent::impact_assisted && e.kind!=WallEvent::reflection){
                 double count=1.;
                 if(e.external)for(auto [i,d]:e.delta)if(i==e.incident && d<0)count=-d;
                 v.taken[e.incident]+=count*rate;
@@ -243,6 +255,7 @@ struct Network {
         return {{"source",a.source},{"production",a.production},{"loss",a.loss},{"rates",a.rates},
                 {"jacobian",a.jac},{"energy_ev",a.energy}};
     }
+    Fields wall(const Vec& c,Vec initial,double dt,const BoundaryRateContext& ctx)const;
     Fields wall(const Vec& c,Vec initial,double dt,double Tg,double Te)const{
         nonnegative(c,gas);nonnegative(initial,surf);
         require(dt>=0 && std::isfinite(dt),"Invalid site time step");
