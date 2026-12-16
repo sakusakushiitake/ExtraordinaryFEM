@@ -30,6 +30,8 @@ UNITS = {
     "displacement_current":"A","sheath_width":"m","generator_voltage":"V","r":"m","area":"m²","N_recombined":"m⁻² s⁻¹","dissociation":"1",
     "ion_flux":"m⁻² s⁻¹","N_flux":"m⁻² s⁻¹","Ar_meta_flux":"m⁻² s⁻¹"
 }
+UNITS.update({k:"m⁻³" for k in ("SiH4","SiH3","SiH2","SiH","Si2H6","H","H2","SiH3_plus","SiH2_plus","SiH3_minus","H3_plus")})
+UNITS.update(ion_energy_eV="eV",stefan_velocity="m/s",drop="V",mass_flux="kg m⁻² s⁻¹")
 UNITS.update(deposition_rate="m/s",Si_atoms_m2_s="m⁻² s⁻¹")
 UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
@@ -127,6 +129,7 @@ WARNINGS={
     "overlap":"シース幅が放電空間を超えています。この電圧予測は適用範囲外です。",
     "powered_ring":"周辺リングはウェハと面一の同電位導体として電極に含めています。リングの絶縁膜、隙間、段差と端部でのイオン軌道の曲がりはモデル外です。",
     "high_frequency_ccp":"バイアスに対する集中定数近似を要確認。",
+    "synthetic_plasma":"合成断面積・縮約機構を含む数値検証用の解です。設計・実験予測には使用できません。",
     "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
     "silicon_budget":"定常シリコン利用率を認証できません。",
     "outlet_backflow":"圧力出口で逆流が発生しました。",
@@ -153,7 +156,7 @@ WARNING_GROUPS = {
     "model_applicability": frozenset("""
         knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
-        electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
+        synthetic_plasma electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
         underresolved vibration_thermal vibration_tail hybrid_clipped mcc_power mcc_noise
         mcc_recovery mcc_sparse mcc_transient ion_sampling ion_return ion_mix port_non_tem
         sheath_collapse dc_floor rf_ion_time rf_harmonics broadening sealed outside_range
@@ -287,6 +290,7 @@ def units(name):
     if name.endswith("iadf"):return "deg⁻¹"
     if name in ("iedf_energy","iedf_width","ion_phase_energy"):return "eV"
     if name in ("iadf_angle","ion_impact_phase"):return "°"
+    if name=="mass_flux":return "kg m⁻² s⁻¹"
     if name.endswith("_flux"):return "m⁻² s⁻¹"
     base=name.removesuffix("_re").removesuffix("_im")
     if base in ("chi_inner","chi_outer"):return "V/√W"
@@ -398,7 +402,8 @@ class Result:
         self.nodes=raw["nodes"];self.cells=raw["cells"];self.series=raw["series"];self.stats=raw["stats"]
         self.warnings=list(dict.fromkeys(raw["warnings"]))
         self.metadata=metadata or {}
-        for block in (self.nodes,self.cells,self.series,self.stats):
+        self.surface=raw.get("surface",{})
+        for block in (self.nodes,self.cells,self.series,self.surface,self.stats):
             for key,value in block.items():
                 if not np.isfinite(value).all():
                     exc=FloatingPointError(f"Non-finite result: {key}")
@@ -451,10 +456,12 @@ class Result:
                     convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
                     ring=self.ring.summary(),warnings=[dict(code=w,category=warning_category(w),message=WARNINGS.get(w,w)) for w in self.warnings],
                     mesh=self.mesh.quality,metadata=self.metadata,
-                    fields={k:{name:units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells)]})
+                    fields={k:{name:units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells),
+                            *([("surface",self.surface)] if self.surface else [])]})
     def as_dict(self,include=None):
         return self.summary()|{"mesh":self.mesh.json(),"project":self.model.model_dump(mode="json"),
-            "series":{k:v.tolist() for k,v in self.series.items()}}|{k:{name:v.tolist() for name,v in a.items()
+            "series":{k:v.tolist() for k,v in self.series.items()}}|(
+            {"surface":{k:v.tolist() for k,v in self.surface.items()}} if self.surface else {})|{k:{name:v.tolist() for name,v in a.items()
             if include is None or name in include} for k,a in (("nodes",self.nodes),("cells",self.cells))}
     def solution_id(self):
         """Content identifier of the model, mesh and calculated fields.
@@ -466,7 +473,7 @@ class Result:
         digest=hashlib.sha256()
         digest.update(self.model.model_dump_json().encode())
         digest.update(self.mesh.digest.encode("ascii"))
-        for group in [self.nodes,self.cells,self.series]:
+        for group in [self.nodes,self.cells,self.series,self.surface]:
             for name,data in sorted(group.items()):
                 if name.startswith("history_"):continue
                 digest.update(name.encode()+bytes(1))
@@ -486,6 +493,9 @@ class Result:
         if not self.convergence["converged"] or self.model.parameters.mode not in ("swp","icp","ccp"):
             raise ValueError("A converged RF or microwave discharge is required")
         cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
+        if "SiH4" in self.model.parameters.gas:
+            from .silane import SPECIES
+            cols={k:k for k in (*SPECIES,"potential","Te","Tg",*(f"Y{i}" for i in range(6,15)))}
         if "O2" in self.model.parameters.gas:
             cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
                                  "O","Ar_meta","O2_a","O_D","O2_equivalent")}
@@ -614,6 +624,8 @@ class Result:
         p=self.model.parameters
         if p.mode not in ("swp","icp","ccp") or "Te" not in self.nodes:
             raise ValueError("A sustained microwave or RF fluid discharge is required")
+        if "SiH4" in p.gas:
+            raise ValueError("Use the stored EEDF averages; local evaluation requires the original collision manifest")
         if "O2" in p.gas:
             from .oxygen import local_eedf
             return local_eedf(self,r,z)
@@ -667,7 +679,9 @@ class Result:
                 h.attrs["model"]=self.model.model_dump_json()
                 h.attrs["summary"]=json.dumps(self.summary(),ensure_ascii=False)
                 h.attrs["version"]=1
-                for section,block in (("mesh",self.mesh.arrays()),("nodes",self.nodes),("cells",self.cells),("series",self.series)):
+                sections=dict(mesh=self.mesh.arrays(),nodes=self.nodes,cells=self.cells,series=self.series)
+                if self.surface:sections["surface"]=self.surface
+                for section,block in sections.items():
                     obj=h.create_group(section)
                     for k,a in block.items():
                         obj.create_dataset(k,data=a,compression="lzf",shuffle=True).attrs["unit"]=units(k)
@@ -712,8 +726,11 @@ class Result:
             data=json.loads(h.attrs["summary"])
             def read(section):return {k:a[:] for k,a in h[section].items()}
             result=cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
-                       dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),stats=data["stats"],
+                       dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),surface=read("surface") if "surface" in h else {},stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
+            if "SiH4" in result.model.parameters.gas:
+                from .silane import certify
+                certify(result,loading=True)
             if "O2" in result.model.parameters.gas:
                 from .oxygen import certify
                 certify(result)

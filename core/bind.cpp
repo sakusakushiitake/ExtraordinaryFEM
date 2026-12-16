@@ -21,6 +21,7 @@
 
 namespace py=pybind11;
 namespace ef {
+namespace coupled {Output discharge(const Mesh&,const Values&,const Media&,const chem::Network&,const Fields&,moment::Provider&,Progress);}
 Output general_plasma(const Mesh&,const Values&,const Media&,const chem::Network&,const Fields&,moment::Provider&,Progress);
 // Keep immutable quadrature channels at the binding, not per query. No
 // EEPF crosses the Python boundary unless explicitly requested.
@@ -400,6 +401,23 @@ PYBIND11_MODULE(_core, m){
                 py::gil_scoped_acquire lock;cb(i,v);
             };
             {py::gil_scoped_release unlock;out=general_plasma(mesh,p,materials(mesh,mt),net,init,provider,progress);}
+            return result(out);
+        })
+        .def("coupled_plasma",[](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
+                                   const chem::Network& net,const Fields& init,py::object prepare,py::object cb){
+            moment::Provider provider;
+            provider.axes=prepare.attr("axes").cast<moment::Axes>();
+            moment::validate_axes(provider.axes);
+            provider.prepare=[&](const std::vector<Vec>& rows){
+                py::gil_scoped_acquire lock;
+                return prepare.attr("prepare_icp")(rows).cast<moment::View>();
+            };
+            Output out;
+            Progress progress;
+            if(!cb.is_none())progress=[&](int i,const Values& v,const Fields*){
+                py::gil_scoped_acquire lock;cb(i,v);
+            };
+            {py::gil_scoped_release unlock;out=coupled::discharge(mesh,p,materials(mesh,mt),net,init,provider,progress);}
             return result(out);
         })
         .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,

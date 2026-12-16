@@ -12,7 +12,7 @@ from .config import Model, changed
 from .geometry import topology,partition
 from .mesh import build
 from .result import Result,WARNINGS
-TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","icp_ar_o2","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
+TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","icp_ar_o2","icp_sih4_ar","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
 VERSION="0.1.0"
 
 def capabilities():
@@ -44,6 +44,14 @@ class Project:
     def __init__(self,model=None):
         self.model=Model.model_validate(model or {}) if not isinstance(model,Model) else model.model_copy(deep=True)
         self._mesh=None
+        self._local_collisions=None
+
+    def with_collision_dataset(self,manifest,file):
+        """Resolve approved local bytes only during solve. No paths in the project or HDF5."""
+        if "SiH4" not in self.model.parameters.gas:raise ValueError("Expected a silane project")
+        self._local_collisions=(manifest,Path(file))
+        return self
+
     @classmethod
     def from_template(cls,name="swp_300mm"):
         return cls(Model.template(name))
@@ -123,6 +131,18 @@ class Project:
         if p.mode=="icp":
             meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
                         icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
+        if "SiH4" in p.gas:
+            from . import silane,power
+            if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
+                raise ValueError("Supply a certified silane Result for continuation")
+            raw,details=silane.solve(model,mesh,initial,progress,self._local_collisions)
+            raw["warnings"].extend(warnings)
+            meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
+            result=Result(model,mesh,raw,meta)
+            power.audit(result)
+            silane.certify(result)
+            record_execution(result)
+            return result
         if "O2" in p.gas:
             from . import oxygen,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):

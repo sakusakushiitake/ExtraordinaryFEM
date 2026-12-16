@@ -97,7 +97,7 @@ VARIABLE_GROUPS = {
     "operating": """
         microwave_frequency microwave_power inner_power_fraction coherent matching matching_limit
         matching_inner matching_outer rf_current_density phase_deg bias_frequency bias_mode bias_power
-        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2 gas.O2
+        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2 gas.O2 gas.SiH4
         gas_temperature wall_temperature
     """,
     "uncertainty": """
@@ -111,7 +111,7 @@ VARIABLE_GROUPS = {
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
         rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
         stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer
-        vt_atoms vt_molecules binary_diffusion gamma_O negative_ion_temperature wall_n_recombination secondary_emission collision_frequency
+        vt_atoms vt_molecules binary_diffusion film_density gamma_O negative_ion_temperature wall_n_recombination secondary_emission collision_frequency
         wave_pressure nonlocal_broadening
     """,
     "evaluation": "edge_exclusion microwave_reference icp_power_plane",
@@ -213,6 +213,7 @@ def lookup(summary,key):
 # Floors keep a vanishing bias or a missing trace species from defining
 # a separate operating state by roundoff alone. No stability test is implied.
 RESPONSE={
+    "stats.deposition_A_min":1.e-6,"stats.Si_utilization":1.e-8,"wafer.SiH3_flux.mean":1.e12,
     "stats.alpha_inventory":1.e-8,"stats.alpha_0":1.e-8,"stats.alpha_s_max":1.e-8,
     "stats.O_avg":1.e10,"wafer.O_flux.mean":1.e12,
     "stats.ne_avg":1.e10,"stats.absorbed":1.,"stats.dc_bias":1.,
@@ -312,7 +313,7 @@ def summarize_paths(study,records):
 
 def compatible(a,b):
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
-    if a.parameters.gas!=b.parameters.gas and not all("O2" in m.parameters.gas for m in (a,b)):return False
+    if a.parameters.gas!=b.parameters.gas and not any(all(k in m.parameters.gas for m in (a,b)) for k in ("O2","SiH4")):return False
     if a.parameters.sheath_domain!="fixed" and a.parameters.sheath_domain==b.parameters.sheath_domain:
         return a.geometry.model_copy(update={"sheath_height":b.geometry.sheath_height})==b.geometry
     return a.geometry==b.geometry

@@ -23,7 +23,10 @@ struct DomainGeometry {
     std::map<int,Vec> patch_area;
     int nr,nz;
     double dr,dz;
+    // Mapped chambers use gas-local indices. mesh.node maps them to
+    // global field nodes. The uniform C1 reference keeps its own MAC layout.
     DomainGeometry(const Mesh&,const Int& materials);
+    explicit DomainGeometry(const Mesh&);
 };
 struct SpeciesLayout {
     Int neutral,charged,z;

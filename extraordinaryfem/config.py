@@ -251,10 +251,11 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
+    film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
-    gas: dict[Literal["Ar","N2","O2"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
+    gas: dict[Literal["Ar","N2","O2","SiH4"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
     rate_model: Literal["inlet","local"]="inlet"
     rate_tg_grid: list[Annotated[float,Field(ge=100,le=6000)]]=Field(default_factory=list,max_length=10)
     rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
@@ -303,6 +304,16 @@ class Controls(Strict):
     def composition(self):
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")
+        if "SiH4" in self.gas:
+            if (set(self.gas)-{"Ar","SiH4"} or self.mode!="icp" or self.bias_mode!="off" or
+                    self.sheath_domain!="fixed" or self.eedf!="two_term" or self.secondary_emission or
+                    self.coulomb!="off" or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
+                    or not self.flow_sccm or self.electron_samples or self.hybrid_iterations or self.microwave_power<=0):
+                raise ValueError("R1 requires unbiased two-term ICP with screened ports and no secondary emission")
+            self.electron_transport="eedf"
+            self.rate_cache="adaptive"
+            self.gas_model="mixture"
+            self.rate_model="local"
         if "O2" in self.gas:
             self.electron_transport="eedf"
             if (self.mode!="icp" or "N2" in self.gas or self.bias_mode!="off" or self.sheath_domain!="fixed"
@@ -407,7 +418,7 @@ class Model(Strict):
     @model_validator(mode="after")
     def consistent(self):
         g,p=self.geometry,self.parameters
-        if "O2" in p.gas and (g.template!="icp_300mm" or g.regions or g.boundaries or g.powered_ring_width
+        if ("O2" in p.gas or "SiH4" in p.gas) and (g.template!="icp_300mm" or g.regions or g.boundaries or g.powered_ring_width
                               or g.sheath_height or self.chemistry!="iaa-2023" or self.mechanism!=Mechanism()):
             raise ValueError("GeneralPlasma requires the built-in ICP geometry and IAA oxygen mechanism")
         if g.template=="circular" and (p.port_model!="modal" or p.mode!="microwave"):
@@ -446,8 +457,15 @@ class Model(Strict):
         g=obj["geometry"]
         p=obj["parameters"]
         if name in ("swp_300mm","swp_nested","swp_50ohm","swp_2ghz","swp_915_ring","ccp_300mm","icp_300mm"):p["rf_harmonics"]=9
-        if name in ("icp_300mm","kang_2011","shin_2022","icp_ar_o2"):
+        if name in ("icp_300mm","kang_2011","shin_2022","icp_ar_o2","icp_sih4_ar"):
             p.update(mode="icp",microwave_frequency=13.56e6,wall_conductivity=0.)
+            if name=="icp_sih4_ar":
+                g.update(radius=.2,gap=.085,stage_height=.015,window=.018,shield_height=.05,
+                         rings=[.035,.080,.125,.170],coil_width=.01,coil_height=.01)
+                p.update(microwave_power=50.,bias_mode="off",pressure=6.6661,gas={"Ar":.1,"SiH4":.9},
+                         icp_power_plane="coil",charge_solver="mixed",flow_sccm=5.,secondary_emission=0.,
+                         ne_initial=1.e16,te_initial=3.5,gas_temperature=300.,wall_temperature=300.,fmg=False)
+                obj["mesh"].update(size=.0035,generator="mapped",interface_spacing=.001,wafer_spacing=.001)
             if name=="icp_ar_o2":
                 g.update(radius=.30,gap=.15,stage_height=.05,window=.03,shield_height=.07,
                          rings=[.035,.080,.125,.170],coil_width=.01,coil_height=.01)
@@ -566,7 +584,7 @@ class Model(Strict):
             p.update(mode="magnetic",bias_mode="off")
         elif name!="swp_300mm":
             raise ValueError("Unknown template")
-        g["template"]="parallel_plate" if name.startswith(("pic_ar_","rf_becker_")) or name=="rf_argon_1torr" else {"icp_ar_o2":"icp_300mm","kang_2011":"icp_300mm","shin_2022":"icp_300mm","magnetic":"icp_300mm","dc_glow":"ccp_300mm","cavity":"parallel_plate","swp_nested":"swp_300mm","swp_50ohm":"swp_300mm","swp_2ghz":"swp_300mm","swp_915_ring":"swp_300mm","yasaka_2013":"swp_300mm","nagatsu_1999":"swp_300mm"}.get(name,name)
+        g["template"]="parallel_plate" if name.startswith(("pic_ar_","rf_becker_")) or name=="rf_argon_1torr" else {"icp_sih4_ar":"icp_300mm","icp_ar_o2":"icp_300mm","kang_2011":"icp_300mm","shin_2022":"icp_300mm","magnetic":"icp_300mm","dc_glow":"ccp_300mm","cavity":"parallel_plate","swp_nested":"swp_300mm","swp_50ohm":"swp_300mm","swp_2ghz":"swp_300mm","swp_915_ring":"swp_300mm","yasaka_2013":"swp_300mm","nagatsu_1999":"swp_300mm"}.get(name,name)
         obj["name"]=name.replace("_"," ").upper()
         return cls.model_validate(obj)
 
@@ -669,11 +687,11 @@ def changed(model: Model, params):
         if key in ("gamma_O","negative_ion_temperature","sr_dissociation"):
             data["parameters"][key]=value
             continue
-        if key in ("gas.N2","gas.Ar","gas.O2"):
+        if key in ("gas.N2","gas.Ar","gas.O2","gas.SiH4"):
             species=key.split(".")[1]
             x=quantity("mole_fraction",value)
             if not isinstance(x,(float,int)):raise ValueError("Invalid mole fraction")
-            other="O2" if "O2" in data["parameters"]["gas"] else "N2"
+            other="SiH4" if "SiH4" in data["parameters"]["gas"] else "O2" if "O2" in data["parameters"]["gas"] else "N2"
             data["parameters"]["gas"]={species:x,other if species=="Ar" else "Ar":1.-x}
             continue
         if key.startswith("mechanism."):

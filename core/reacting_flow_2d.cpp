@@ -3,6 +3,57 @@
 #include <set>
 
 namespace ef::chem {
+DomainGeometry::DomainGeometry(const Mesh& m):mesh(m),volume(m.volumes),nr(0),nz(0),dr(0.),dz(0.){
+    // A P1 meridian can be a staircase, e.g. around the pedestal.
+    std::map<std::pair<int,int>,std::pair<int,double>> cells;
+    std::set<double> radii,heights;
+    for(int i:m.node){radii.insert(m.x[i][0]);heights.insert(m.x[i][1]);}
+    nr=int(radii.size());nz=int(heights.size());
+    require(nr>1 && nz>1,"Missing mapped gas domain");
+    for(const auto& t:m.tri)if(!t.mat)for(int k=0;k<3;++k){
+        int l=(k+1)%3,i=m.gas[t.v[k]],j=m.gas[t.v[l]];
+        auto& [owner,w]=cells[std::minmax(i,j)];
+        require(owner>=0,"Nonmanifold gas edge");
+        owner=owner?-1:t.v[(k+2)%3]+1;
+        w-=t.vol*(t.dr[k]*t.dr[l]+t.dz[k]*t.dz[l]);
+    }
+    for(auto& [edge,info]:cells){
+        auto [i,j]=edge;
+        auto a=m.x[m.node[i]],b=m.x[m.node[j]];
+        bool radial=a[1]==b[1],axial=a[0]==b[0];
+        require(info.second>=0.,"Negative gas transmissibility");
+        if(!radial && !axial){
+            require(info.second==0. && info.first==-1,"Nonorthogonal gas link");continue;
+        }
+        double dx=std::hypot(b[0]-a[0],b[1]-a[1]);
+        require(info.second>0 && dx>0,"Zero mapped face");
+        interior.push_back({i,j,radial?0:1,{.5*(a[0]+b[0]),.5*(a[1]+b[1])},dx*info.second,dx});
+    }
+    for(int k:{Wafer,Ground,Interface,Inlet,Exhaust,Axis})patch_area[k].resize(m.node.size());
+    for(int e=0;e<int(m.bd.size());++e){
+        auto& f=m.bd[e];
+        int i=m.gas[f.a],j=m.gas[f.b];
+        auto it=cells.find(std::minmax(i,j));
+        if(i<0 || j<0 || it==cells.end())continue;
+        int& owner=it->second.first;
+        require(owner>0,"Boundary is not an exterior gas edge");
+        auto a=m.x[f.a],b=m.x[f.b],inside=m.x[owner-1];
+        owner=0;
+        int tag=f.tag==Insulator?Interface:f.tag;
+        require(patch_area.contains(tag),"Unsupported gas boundary tag");
+        if(tag==Axis)continue;
+        int k=a[0]==b[0]?0:1;
+        Point normal{};normal[k]=a[k]>inside[k]?1.:-1.;
+        for(double t:{.5-.5/std::sqrt(3.),.5+.5/std::sqrt(3.)}){
+            Point x={(1.-t)*a[0]+t*b[0],(1.-t)*a[1]+t*b[1]};
+            double area=pi*f.length*x[0];
+            boundary.push_back({e,tag,tag==Wafer?0:tag==Interface?2:1,{i,j},{1.-t,t},x,normal,area});
+            patch_area[tag][i]+=area*(1.-t);patch_area[tag][j]+=area*t;
+        }
+    }
+    for(auto& [edge,v]:cells)require(v.first<=0,"Missing gas boundary tag");
+}
+
 DomainGeometry::DomainGeometry(const Mesh& m,const Int& materials):mesh(m),volume(m.n){
     require(int(materials.size())==int(m.bd.size()) && m.n==int(m.node.size()),"Invalid gas domain");
     std::set<double> r,z;

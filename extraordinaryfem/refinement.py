@@ -49,6 +49,9 @@ def defaults(r):
     keys=["stats."+k for k in fields[mode] if k in s and abs(s[k])>1.e-16]
     if mode in ("swp","icp","ccp") and r.model.parameters.bias_mode!="off" and abs(s.get("dc_bias",0))>.01:
         keys.append("stats.dc_bias")
+    if "SiH4" in r.model.parameters.gas:
+        keys.extend(["stats.alpha_inventory","stats.deposition_A_min","wafer.SiH3_flux.mean","wafer.SiH2_flux.mean"])
+        if "deposition_cv" in s:keys.append("stats.deposition_cv")
     if "O2" in r.model.parameters.gas:
         keys.extend(["stats.alpha_inventory","stats.alpha_0","stats.alpha_s_max","stats.O_avg","wafer.O_flux.mean"])
     for name,v in r.wafer.summary().items():

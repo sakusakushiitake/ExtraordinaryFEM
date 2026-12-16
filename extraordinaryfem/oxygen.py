@@ -583,7 +583,7 @@ class ClosureInvalid(ValueError):
         super().__init__(f"closure_invalid ({self.warning}): {reason}")
 
 
-def icp(model,mesh,initial,progress):
+def icp(model,mesh,initial,progress,*,coupled=False):
     p=model.parameters
     network=mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile()
     native=model.native()
@@ -635,7 +635,8 @@ def icp(model,mesh,initial,progress):
         def notify(i,v):
             progress(i+used,v|dict(continuation_Tminus=temperature))
         try:
-            out=mesh.kernel.general_plasma(opts,[x.numeric() for x in model.materials],network.native,start,
+            engine=mesh.kernel.coupled_plasma if coupled else mesh.kernel.general_plasma
+            out=engine(opts,[x.numeric() for x in model.materials],network.native,start,
                                            provider,notify if progress else None)
         except (ValueError,RuntimeError) as exc:
             if any(k in str(exc) for k in ("inverse sheath","closure_invalid","branch_conflict","needs_refinement")):
@@ -703,7 +704,7 @@ def icp(model,mesh,initial,progress):
     if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
     raw["warnings"].append("oxygen_transport")
     discarded=initial is not None and effective=="temperature_ladder_restart"
-    return raw,dict(plasma_model="GeneralPlasma",chemistry_digest=network.digest,
+    return raw,dict(plasma_model="CoupledDriver" if coupled else "GeneralPlasma",chemistry_digest=network.digest,
         requested_initial=requested,effective_initial=effective,parent_discarded=discarded,
         effective_initial_hash=start_hash,branch_independent=effective!="temperature_ladder_restart",
         moment_witness_worst=getattr(provider,"worst",None),
