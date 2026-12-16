@@ -1,13 +1,13 @@
 import {useEffect,useState} from "react"
 import {Download} from "lucide-react"
-import {api,Point,Result,label,range,errText,save} from "./types"
+import {api,Point,Result,label,range,errText,save,hasNode} from "./types"
 import {Chart} from "./Chart"
 export type ProbeProps={id:string,which?:number,field:string,endpoints:Point[],setPoints:(points:Point[])=>void}
 type Profile=Record<string,(number|null)[]>
 export function Probe({id,which,field,endpoints,setPoints,res}:ProbeProps&{res:Result}){
  const [data,D]=useState<Profile>()
  const [error,E]=useState("")
- const [gas,G]=useState(!!res.nodes.ne)
+ const [gas,G]=useState(hasNode(res,"ne"))
  const {unit,cell}=range(res,field,false)
  const key=(cell?"cells.":"nodes.")+field
  useEffect(()=>{

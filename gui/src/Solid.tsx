@@ -15,7 +15,7 @@ export default function Solid({mesh:m,field:f,gasOnly}:{mesh:Mesh,field:ReturnTy
   const positions:number[]=[],colors:number[]=[]
   const center=(zmax+zmin)/2
   const point=(i:number,e:number,angle:number)=>{
-   const [r,z]=m.points[i]
+   const r=m.xy[2*i],z=m.xy[2*i+1]
    positions.push(Math.cos(angle)*r,z-center,Math.sin(angle)*r)
    const base=(!f.values||gasOnly&&m.material[e])?[87,118,148]:rgb(f.scale(f.values[f.cell?e:i]))
    colors.push(...base.map(v=>Math.pow(v/255,2.2)))
@@ -23,14 +23,16 @@ export default function Solid({mesh:m,field:f,gasOnly}:{mesh:Mesh,field:ReturnTy
   const cell=new Map<string,number>()
   const id=(a:number,b:number)=>Math.min(a,b)+"_"+Math.max(a,b)
   const start=2.12,end=2*Math.PI-.02
-  m.triangles.forEach((t,e)=>{
+  for(let e=0;e<m.elements;e++){
+   const t=[m.tri[3*e],m.tri[3*e+1],m.tri[3*e+2]]
    for(let j=0;j<3;j++){
     point(t[j],e,start);cell.set(id(t[j],t[(j+1)%3]),e)
    }
    for(const i of t)point(i,e,end)
-  })
+  }
   const steps=64
-  for(const [a,b,tag] of m.boundary){
+  for(let k=0;k+2<m.boundary.length;k+=m.bcols){
+   const a=m.boundary[k],b=m.boundary[k+1],tag=m.boundary[k+2]
    if(tag===1||tag===6)continue
    const e=cell.get(id(a,b))??0
    for(let j=0;j<steps;j++){

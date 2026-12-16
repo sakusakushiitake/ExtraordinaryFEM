@@ -1,18 +1,26 @@
 import {useEffect,useState,useRef} from "react"
 import {createRoot} from "react-dom/client"
-import {ArrowDownToLine,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
-import {api,Config,download,errText,finalStates,fmt,Job,Mesh,Point,Result,save,stateNames,Study,templates} from "./types"
+import {ArrowDownToLine,BookOpen,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
+import {api,Config,download,errText,finalStates,fmt,hasCell,hasField,hasNode,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates} from "./types"
 import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
 import type {Spectrum} from "./SpectrumPanel"
 import {Controls} from "./Controls"
 import {Diagnostics,LowerPanel} from "./Diagnostics"
 import {Viewport} from "./Viewport"
+import {AssessmentBar} from "./AssessmentBar"
+import {loadComparison,loadResult} from "./resultStore"
 import "./style.css"
 
+// Default display quantity for a newly loaded result.
+function pickField(r:Result,current:string){
+ return hasField(r,current)?current:hasNode(r,"ne")?"ne":hasCell(r,"E_rms")&&r.mode!=="magnetic"?"E_rms":hasCell(r,"B")?"B":hasNode(r,"potential")?"potential":Object.keys(r.fields.cells)[0]
+}
 function App(){
  const [config,set]=useState<Config>(),[mesh,M]=useState<Mesh|null>(null),[res,R]=useState<Result|null>(null)
  const [key,K]=useState(""),[which,W]=useState<number>(),[other,compare]=useState<Result|null>(null)
+ // Summary of a result whose arrays are still streaming in (shown immediately).
+ const [head,Hd]=useState<Summary|null>(null)
  const [panel,P]=useState("physics"),[tab,T]=useState("wafer"),[field,F]=useState("ne"),[flux,V]=useState("ion_flux")
  const [job,J]=useState<Job|null>(null),[jobs,List]=useState<Job[]>([]),[error,E]=useState(""),[notice,N]=useState("")
  const [pending,B]=useState(true),[modal,O]=useState(""),[fit,H]=useState(0)
@@ -24,7 +32,8 @@ function App(){
  const [study,S]=useState<Study|null>(null),[studyKey,sk]=useState("")
  const [probe,Q]=useState<Point[]>([[0,.075],[.15,.075]])
  const [ready,up]=useState(false)
- const file=useRef<HTMLInputElement>(null),stamp=useRef(0)
+ const file=useRef<HTMLInputElement>(null),stamp=useRef(0),loading=useRef(0),fieldNow=useRef(field)
+ fieldNow.current=field
  const busy=pending||!!job&&!finalStates.includes(job.state)
  const stale=!!res&&JSON.stringify(config)!==JSON.stringify(res.project)
  const report=(error:unknown)=>{E(errText(error));B(false)}
@@ -38,9 +47,10 @@ function App(){
   const i=++stamp.current
   B(true);E("")
   try{
-   const m=await api<Mesh>("mesh",c)
+   const m=meshFromJson(await api<JsonMesh>("mesh",c))
    if(i!==stamp.current)return
-   M(m);R(null);K("");W(undefined);H(x=>x+1);A("");D([])
+   loading.current++
+   M(m);R(null);Hd(null);K("");W(undefined);H(x=>x+1);A("");D([])
   }catch(e){report(e)}finally{if(i===stamp.current)B(false)}
  }
  async function template(template:string){
@@ -53,25 +63,34 @@ function App(){
  }
  async function choose(id:string,isComparison=false,caseNo?:number){
   B(true);E("")
+  const ticket=++loading.current
   try{
-   const r=await api<Result|Study|Spectrum|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+(caseNo==null?"":"?case="+caseNo))
-   if("kind" in r){
+   // Summary first: diagnostics, warnings and the assessment bar appear before any array arrives.
+   const s=await api<Summary|Study|Spectrum|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
+   if("kind" in s){
+    const r=s.kind==="edge"?await api<Edge>("results/"+id):s
     if(r.kind==="swarm"){SwarmView(r);T("swarm");return}
     if(r.source!==key||(r.case??undefined)!==which)await choose(r.source,false,r.case??undefined)
     if(r.kind==="launchers"){Launch(r);T("launchers");return}
     if(r.kind==="edge"){EdgeView(r);T("edge");return}
     Spec(r);T("spectrum");return
    }
-   if("cases" in r){S(r);sk(id);T("study");return}
-   if(isComparison){if(!r.wafer[flux])throw new Error("比較するウェハ分布がありません。");compare(r);T("wafer");return}
-   stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);K(id);W(caseNo);A("");D([]);compare(null)
-   F(current=>r.nodes[current]||r.cells[current]?current:r.nodes.ne?"ne":r.cells.E_rms&&r.mode!=="magnetic"?"E_rms":r.cells.B?"B":r.nodes.potential?"potential":Object.keys(r.cells)[0])
+   if("cases" in s){S(s);sk(id);T("study");return}
+   if(isComparison){if(!s.wafer[flux])throw new Error("比較するウェハ分布がありません。");compare(await loadComparison(id,caseNo,s));T("wafer");return}
+   // Show the new summary at once and retire the previous result's views, so no
+   // tab or control of the old result stays interactive while arrays stream in.
+   Hd(s);R(null)
+   // Mesh (binary), series and only the displayed field(s) in parallel.
+   const r=await loadResult(id,caseNo,s,res=>[pickField(res,fieldNow.current),...(res.series.rf_z?["ne","Ar_plus"]:[])].filter(Boolean))
+   if(ticket!==loading.current)return
+   stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
+   F(current=>pickField(r,current))
    V(current=>r.wafer[current]?current:"ion_flux")
    const shape=r.project.geometry
    const z=shape.gap>.055?shape.gap-.055:shape.gap*.5
    Q([[0,z],[Math.min(shape.wafer_radius,shape.radius),z]])
    T(r.metadata.frozen_wave?"waves":r.metadata.refinement?"grid":r.series.r?"wafer":(r.series.pic_ni||r.series.rf_ni)?"slab":"jobs");H(x=>x+1)
-  }catch(e){report(e)}finally{B(false)}
+  }catch(e){if(ticket===loading.current)Hd(null);report(e)}finally{B(false)}
  }
  async function watch(id:string){
   for(;;){
@@ -132,7 +151,8 @@ function App(){
  const frozen=res?.metadata.frozen_wave
  const q=mesh?.quality
  const status=job&&jobs.find(j=>j.id===key)
- return <div className="app">
+ const shown=head||res
+ return <div className={"app"+(shown?" withAssess":"")}>
   <header className="mainHeader">
    <div className="brand"><img src="/mark.svg" alt=""/>Extraordinary<span>FEM</span></div>
    <span className="delimiter"/>
@@ -154,6 +174,7 @@ function App(){
     frozen?<button className="primary" title="固定した分布を含む結果は HDF5 で保存できます" onClick={()=>choose(frozen.job_id,false,frozen.case??undefined)}>元の計算に戻る</button>:
     <button className="primary run" onClick={()=>solve(config)}><Play fill="currentColor"/>解析実行</button>}
   </header>
+  {shown&&<AssessmentBar r={shown} open={O}/>}
   <main>
    <fieldset disabled={busy||!!frozen} className="panelWrap"><Controls config={config} set={setConfig} panel={panel} setPanel={P} mesh={mesh} draft={draft} tool={tool}
       setDraft={D} setTool={A} rebuild={()=>preview(config)} report={report} busy={busy} study={submit}/></fieldset>
@@ -162,7 +183,7 @@ function App(){
      pick={p=>D(a=>tool==="edit"||tool==="line"&&a.length===2?a:[...a,p.map(v=>Math.round(v*1000)/1000) as Point])} fitKey={fit} busy={busy}/>
     <LowerPanel swarm={swarm} launchers={launchers} applyLauncher={c=>{setConfig(c);P("geometry");alert("選んだ寸法を基準解の入力に反映しました。解析実行で連成状態を再計算します。")}} edge={edge} spectrum={spectrum} submit={submit} applyFeed={params=>{setConfig({...config,parameters:{...config.parameters,...params}});P("physics");alert("給電条件を入力に反映しました。解析実行で再計算します。")}} probe={{id:key,which,field,endpoints:probe,setPoints:Q}} res={res} other={other} flux={flux} setFlux={V} tab={tab} change={T} jobs={jobs} choose={choose} resume={resume} busy={busy} study={study} studyKey={studyKey} clearCompare={()=>compare(null)}/>
    </div>
-   <Diagnostics r={res} job={job} flux={flux} setFlux={V} open={O}/>
+   <Diagnostics r={shown} job={job} flux={flux} setFlux={V} open={O}/>
   </main>
   <footer>
    <span><i className={"connection "+(ready?"on":"")}/>ローカル接続</span>
@@ -180,18 +201,20 @@ function App(){
      <button className="icon" title="閉じる" onClick={()=>O("")}><X/></button></div>
     <div className="dialogBody">
      {modal==="new"&&<>{Object.entries(templates).map(([k,v])=><button className="dialogItem" key={k} onClick={()=>template(k)}><FilePlus2/>{v}<span className="spacer"/><small>{k}</small></button>)}<p className="note">現在の未保存の入力はテンプレートで置き換えられます。</p></>}
-     {modal==="warnings"&&res&&<>{res.warnings.map(x=><div key={x.code} className="warningBox"><TriangleAlert/><div><b>{x.code}</b><p>{x.message}</p></div></div>)}<p>「収束」は離散化された方程式の数値判定です。実測との一致を示すものではありません。</p></>}
+     {modal==="warnings"&&shown&&<>{shown.warnings.map(x=><div key={x.code} className="warningBox"><TriangleAlert/><div><b>{x.code}</b><p>{x.message}</p></div></div>)}<p>「収束」は離散化された方程式の数値判定です。実測との一致を示すものではありません。</p></>}
      {modal==="export"&&<>{stale&&<p className="note">変更前の解析結果が対象です。</p>}
        {Object.entries({h5:"HDF5 · 全データ",xdmf:"XDMF · HDF5 と同じフォルダーに保存",vtu:"VTU · ParaView",vtk:"VTK",csv:"CSV · ウェハ分布 / 節点値",json:"JSON · 全データ"}).map(([k,v])=><button className="dialogItem" key={k} onClick={()=>download(key,k,which).then(()=>O("")).catch(report)}><ArrowDownToLine/>{v}</button>)}</>}
-     {modal==="metrics"&&res&&<><p>ソルバー {res.metadata.backend}　{res.metadata.version}</p>
-      <p className="note">{res.metadata.plasma_model} {res.metadata.eedf}　実機検証・同等精度での高速化率は未確定です。</p>
-      <div className="values">{Object.entries(res.stats).map(([k,v])=><div className="row" key={k}><span>{k}</span><b>{fmt(v,7)}</b></div>)}</div>
-      <pre>{JSON.stringify(res.metadata,null,2)}</pre></>}
+     {modal==="metrics"&&shown&&<><p>ソルバー {shown.metadata.backend}　{shown.metadata.version}</p>
+      <p className="note">{shown.metadata.plasma_model} {shown.metadata.eedf}　実機検証・同等精度での高速化率は未確定です。</p>
+      <div className="values">{Object.entries(shown.stats).map(([k,v])=><div className="row" key={k}><span>{k}</span><b>{fmt(v,7)}</b></div>)}</div>
+      <pre>{JSON.stringify(shown.metadata,null,2)}</pre></>}
      {modal==="guide"&&<>
       <h4>モデルと解析</h4><p>新規モデルから放電方式を選び、左側で物理条件・形状・材料を設定します。寸法変更後はメッシュ生成で形状を確認できます。解析実行時は自動で再生成します。</p>
       <h4>表示と比較</h4><p>断面上でホイール拡大、ドラッグ移動、ダブルクリックで全体表示。履歴で別の結果を選んでウェハ分布を比較できます。面積重みは 2πr です。</p>
       <h4>モデルの限界</h4><p>研究用。軸対称の等価環状スロット、バルクのPoisson輸送または両極性拡散、近似シース回路、希薄反応種を仮定します。低圧・厚いシース・強い整合時の適用性には注意してください。3D は周方向の回転表示です。</p>
       <p>停止時は直近のチェックポイントから再開できます。設定 JSON と計算結果は別々に保存します。</p>
+      <h4>技術資料</h4><p>実装・数値手法・検証状況の詳細は技術レポートにまとめています。</p>
+      <a className="reportLink" href="/report" target="_blank" rel="noopener noreferrer"><BookOpen/>技術レポートを開く</a>
      </>}
     </div>
    </div>

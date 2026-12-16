@@ -10,9 +10,15 @@ def emit(data,stream=None):
     print(json.dumps(data,ensure_ascii=False,allow_nan=False),file=stream or sys.stdout,flush=True)
 
 def main(argv=None):
+    argv=sys.argv[1:] if argv is None else list(argv)
+    if argv[:1]==["mcp"]:
+        # Model Context Protocol server on stdio. It owns stdout for JSON-RPC frames.
+        from .mcp_server import main as mcp
+        return mcp(argv[1:])
     parser=argparse.ArgumentParser(prog="efem",description="ExtraordinaryFEM | axisymmetric discharge workbench")
     cmd=parser.add_subparsers(dest="action",required=True)
     cmd.add_parser("capabilities")
+    cmd.add_parser("mcp",add_help=False,help="Model Context Protocol (MCP) stdio server for AI agents; see 'efem mcp --help'")
     t=cmd.add_parser("new");t.add_argument("template",choices=TEMPLATES);t.add_argument("file")
     for name in ["solve","mesh","validate"]:
         p=cmd.add_parser(name);p.add_argument("file",help="Template name or JSON path")
@@ -163,3 +169,6 @@ def main(argv=None):
     except Exception as e:
         emit({"error":type(e).__name__,"message":str(e)},sys.stderr);return 2
     return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())
