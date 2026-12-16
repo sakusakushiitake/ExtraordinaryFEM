@@ -51,7 +51,7 @@ CHECKS = """absorbed reflected ne_avg Te_volume_average dc_bias element_error
     element_local_error energy_error gas_energy_error particle_error residual""".split()
 
 
-def profile(template, settings):
+def profile(template, settings, *, inspect_result=None):
     import numpy as np
     import psutil
     sys.path.insert(0, str(ROOT))
@@ -72,6 +72,8 @@ def profile(template, settings):
         r = project.solve()
         elapsed = perf_counter() - start
     peak = psutil.Process().memory_info().peak_wset / 2**20
+    if inspect_result is not None:
+        inspect_result(r)
     stats = r.stats
     physics = {k: stats[k] for k in CHECKS}
     for name in ("ion_flux", "N_flux"):
@@ -84,6 +86,10 @@ def profile(template, settings):
         metrics[key] = sum(m[key] for _, m, _ in steps)
     for key in TIMERS + COUNTS:
         metrics[key] = sum(s[key] for _, _, s in steps)
+    for k in ("seconds_bias_batch", "seconds_neutral_batch", "charge_refined"):
+        metrics[k] = sum(s.get(k, 0) for _, _, s in steps)
+    for k in ("neutral_workers", "bias_workers_max", "parallel_workspace_estimate", "charge_linear_error_max"):
+        metrics[k] = max(s.get(k, 0) for _, _, s in steps)
     metrics["energy_early_exits"] = sum(s.get("energy_early_exits", 0) for _, _, s in steps)
     metrics["charge_double_fallbacks"] = sum(s.get("charge_double_fallbacks", 0) for _, _, s in steps)
     metrics["solve_ms_per_iter"] = 1000*metrics["solve_seconds"]/metrics["iterations"]

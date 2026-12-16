@@ -23,7 +23,9 @@ struct ChargeSolve::Impl {
     System A;
     Momentum momentum;
     double cross_section;
-    Vec length;
+    Vec length,products;
+    std::vector<std::array<EdgeTransport,4>> transport;
+    Int begin,incident;
     Vector x;
     int gauge=-1;
     bool reuse,mixed,prepared=false;
@@ -32,9 +34,21 @@ struct ChargeSolve::Impl {
            cross_section(get(p,"ion_cx_cross_section",5e-19)),x(g.n){
         reuse=get(p,"charge_reuse",1.)>0;
         mixed=reuse && get(p,"charge_mixed")>0;
+        A.clear();
+        products.resize(g.n);
+        transport.resize(g.links.size());
+        begin.resize(g.n+1);
         for(auto [i,j,di,dj,k,w]:g.links){
+            ++begin[i+1];++begin[j+1];
             auto a=g.m.x[g.m.node[i]],b=g.m.x[g.m.node[j]];
             length.push_back(std::hypot(a[0]-b[0],a[1]-b[1]));
+        }
+        std::partial_sum(begin.begin(),begin.end(),begin.begin());
+        incident.resize(begin.back());
+        Int next=begin;
+        for(int e=0;e<(int)g.links.size();++e){
+            incident[next[g.links[e].i]++]=e;
+            incident[next[g.links[e].j]++]=e;
         }
     }
     void start(const BulkState&u,const Continuity&c){
@@ -82,10 +96,12 @@ struct ChargeSolve::Impl {
         const int maxits=std::clamp(3+g.pattern.start.back()/g.n/8,4,10);
         const double weight=production/number;
         auto product=[&](const Vector& a,const Vector& b) {
-            double sum=0.;
+            // Evaluate independent terms in parallel, then sum in node
+            // order to retain the FP64 reference rounding at every team size.
+            #pragma omp parallel for schedule(static) if(g.n>=4096)
             for(int i=0;i<g.n;++i)
-                sum+=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
-            return sum;
+                products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
+            return std::accumulate(products.begin(),products.end(),0.);
         };
         auto residual=[&](const Vector& a){
             double p=0.,e=0.,h=0.;
@@ -107,6 +123,7 @@ struct ChargeSolve::Impl {
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
                 double a=product(v,images[j]);
+                #pragma omp parallel for schedule(static) if(g.n>=4096)
                 for(int i=0;i<g.n;++i){
                     z[i]-=a*basis[j][i];
                     v[i]-=a*images[j][i];
@@ -116,6 +133,7 @@ struct ChargeSolve::Impl {
             if(!(den>0. && std::isfinite(den)))break;
             const double scale=1./den;
             const double alpha=product(r,v)*scale;
+            #pragma omp parallel for schedule(static) if(g.n>=4096)
             for(int i=0;i<g.n;++i){
                 z[i]*=scale;v[i]*=scale;
                 x[i]+=alpha*z[i];
@@ -125,6 +143,7 @@ struct ChargeSolve::Impl {
             if(now<=cutoff){
                 if(mixed){
                     auto exact=A.apply(x);
+                    #pragma omp parallel for schedule(static) if(g.n>=4096)
                     for(int i=0;i<g.n;++i)exact[i]=A.b[i]-exact[i];
                     now=residual(exact);
                     if(!(now<=cutoff))break;
@@ -155,45 +174,11 @@ struct ChargeSolve::Impl {
         // equations (ion minus electron), rows 2..4 = individual ion balances.
         // No sheath nodes: a matched sheath takes the Bohm flux and returns
         // the same cycle-averaged net electron flux on each wall face.
-        if(jac)A.clear();
-        for(int i=0;i<g.n;++i){
-            auto& r=A.b[i];auto& d=A.diagonal[i];
-            r.setZero();
-            double volume=g.vol[i];
-            r[phi]=volume*y[i][electron];
-            if(jac)d(phi,electron)=volume;
-            for(int s=0;s<3;++s){
-                double wall=g.wall[i]*std::sqrt(q*c.temperature[i]/masses[s])+volume*c.chemical[s][i];
-                double loss=c.loss[s][i]*volume;
-                double v=y[i][ion+s];
-                r[phi]-=volume*v;
-                r[ion+s]+=(wall+loss)*v-volume*c.source[s][i]/scale;
-                if(s!=1)r[ion+1]-=loss*v;
-                if(jac){
-                    d(phi,ion+s)=-volume;
-                    d(ion+s,ion+s)+=wall+loss;
-                    if(s!=1)d(ion+1,ion+s)-=loss;
-                }
-            }
-        }
         double displacement=eps0/(q*scale);
+        #pragma omp parallel for schedule(static) if(g.n>=4096)
         for(size_t edge=0;edge<g.links.size();++edge){
             auto [i,j,di,dj,k,w]=g.links[edge];
             double dv=y[i][phi]-y[j][phi];
-            auto& r=A.b[i];auto& t=A.b[j];
-            auto add=[&](int row,int col,double a,double b,double d){
-                A.diagonal[i](row,col)+=a;
-                A.above[k](row,col)-=b;
-                A.below[k](row,col)-=a;
-                A.diagonal[j](row,col)+=b;
-                A.diagonal[i](row,phi)+=d;
-                A.above[k](row,phi)-=d;
-                A.below[k](row,phi)-=d;
-                A.diagonal[j](row,phi)+=d;
-            };
-            double gcap=w*displacement;
-            r[phi]+=gcap*dv;t[phi]-=gcap*dv;
-            if(jac)add(phi,phi,gcap,gcap,0.);
             fi[edge]=0.;
             double neutral=.5*(c.neutral[i]+c.neutral[j]);
             for(int h=electron;h<5;++h){
@@ -221,16 +206,65 @@ struct ChargeSolve::Impl {
                     deriv=0.;
                 }
                 auto f=sg(y[i][h],y[j][h],w,z,effective,ti,tj,mobility,deriv);
+                transport[edge][h-1]=f;
                 double flux=f.value(y[i][h],y[j][h]);
                 if(e)fe[edge]=flux*scale;
                 else{
                     if(species)(*species)[h-ion][edge]=flux*scale;
                     fi[edge]+=flux*scale;
-                    r[h]+=flux;t[h]-=flux;
-                    if(jac)add(h,h,f.to,f.from,f.derivative);
                 }
-                r[electron]+=z*flux;t[electron]-=z*flux;
-                if(jac)add(electron,h,z*f.to,z*f.from,z*f.derivative);
+            }
+        }
+        #pragma omp parallel for schedule(static) if(g.n>=4096)
+        for(int i=0;i<g.n;++i){
+            auto& r=A.b[i];auto& d=A.diagonal[i];
+            r.setZero();
+            if(jac)d.setZero();
+            double volume=g.vol[i];
+            r[phi]=volume*y[i][electron];
+            if(jac)d(phi,electron)=volume;
+            for(int s=0;s<3;++s){
+                double wall=g.wall[i]*std::sqrt(q*c.temperature[i]/masses[s])+volume*c.chemical[s][i];
+                double loss=c.loss[s][i]*volume;
+                double v=y[i][ion+s];
+                r[phi]-=volume*v;
+                r[ion+s]+=(wall+loss)*v-volume*c.source[s][i]/scale;
+                if(s!=1)r[ion+1]-=loss*v;
+                if(jac){
+                    d(phi,ion+s)=-volume;
+                    d(ion+s,ion+s)+=wall+loss;
+                    if(s!=1)d(ion+1,ion+s)-=loss;
+                }
+            }
+            // Incident edges are in the original order. The endpoint
+            // owning this row writes its own off-diagonal block only.
+            for(int pos=begin[i];pos<begin[i+1];++pos){
+                int edge=incident[pos];
+                auto [left,right,di,dj,k,w]=g.links[edge];
+                bool first=i==left;
+                double cap=w*displacement;
+                double dv=y[left][phi]-y[right][phi];
+                auto& off=first?A.above[k]:A.below[k];
+                r[phi]+=first?cap*dv:-cap*dv;
+                if(jac){
+                    off.setZero();
+                    d(phi,phi)+=cap;off(phi,phi)=-cap;
+                }
+                for(int h=electron;h<5;++h){
+                    auto f=transport[edge][h-1];
+                    double flux=f.value(y[left][h],y[right][h]);
+                    if(!first)flux=-flux;
+                    auto add=[&](int row,double sign){
+                        r[row]+=sign*flux;
+                        if(!jac)return;
+                        d(row,h)+=sign*(first?f.to:f.from);
+                        off(row,h)-=sign*(first?f.from:f.to);
+                        d(row,phi)+=sign*f.derivative;
+                        off(row,phi)-=sign*f.derivative;
+                    };
+                    if(h!=electron)add(h,1.);
+                    add(electron,h==electron?-1.:1.);
+                }
             }
         }
         Norms norm;

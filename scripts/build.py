@@ -33,15 +33,27 @@ def source(name,url,digest,folder):
     run("tar.exe","-xf",file,"-C",TOOLS)
     if not (TOOLS/folder).is_dir():raise RuntimeError(f"Missing path after extraction: {folder}")
 
+def host_avx2():
+    # NumPy's dispatcher checks CPU and OS vector-state support. An older
+    # runtime without this information should still build the portable core.
+    try:
+        from numpy._core._multiarray_umath import __cpu_features__ as features
+    except ImportError:
+        return False
+    return bool(features.get("AVX2") and features.get("FMA3"))
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--setup",action="store_true")
     parser.add_argument("--skip-mfem",action="store_true")
     parser.add_argument("--skip-gui",action="store_true")
-    parser.add_argument("--avx2",action="store_true")
+    parser.add_argument("--avx2",action=argparse.BooleanOptionalAction,default=None,
+                        help="Default: detect local AVX2/FMA support. Use --no-avx2 for portable builds.")
     parser.add_argument("-j","--jobs",type=int,default=min(6,os.cpu_count() or 2))
     parser.add_argument("--test",action="store_true")
     args=parser.parse_args()
+    if args.avx2 is None:args.avx2=host_avx2()
     os.chdir(ROOT)
     if not 1<=args.jobs<=128:raise SystemExit("Invalid job count")
     TOOLS.mkdir(exist_ok=True)

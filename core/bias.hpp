@@ -84,7 +84,7 @@ struct BiasField {
         ++reused;
         return true;
     }
-    void solve(const Vec& n,const Vec& nu,double omega,int index=0,double tolerance=0.){
+    CVec conductivity(const Vec& n,const Vec& nu,double omega){
         const auto& mesh=g.m;
         Stopwatch clock;
         CVec node(g.n);
@@ -97,13 +97,21 @@ struct BiasField {
             for(int j:t.v)sigma+=node[mesh.gas[j]]/3.;
             cond[e]=sigma;
         }
-        if(tolerance>0.){
-            if(index>=int(cache.size()))cache.resize(index+1);
-            assemble_seconds+=clock.lap();
-            bool accepted=try_lift(cache[index],tolerance);
-            lift_seconds+=clock.lap();
-            if(accepted)return;
-        }
+        assemble_seconds+=clock.lap();
+        return node;
+    }
+    bool lift(const Vec& n,const Vec& nu,double omega,const Reference& ref,double tolerance){
+        if(ref.potential.empty())return false;
+        conductivity(n,nu,omega);
+        Stopwatch clock;
+        bool accepted=try_lift(ref,tolerance);
+        lift_seconds+=clock.lap();
+        return accepted;
+    }
+    void solve(const Vec& n,const Vec& nu,double omega,Reference* ref=nullptr){
+        const auto& mesh=g.m;
+        auto node=conductivity(n,nu,omega);
+        Stopwatch clock;
         ++exact;
         for(int i=0;i<g.n;++i)voltage[i]=g.wafer[i]>0?1.:0.;
         matrix.clear();
@@ -140,7 +148,7 @@ struct BiasField {
         }
         require(admittance.real()>0.,"Open RF bulk current path");
         mismatch=std::abs(admittance-terminal)/std::abs(admittance);
-        if(tolerance>0. && mismatch<1.e-8)cache[index]={std::move(node),voltage};
+        if(ref && mismatch<1.e-8)*ref={std::move(node),voltage};
         impedance=1./admittance;
         for(int i=0;i<g.n;++i){
             voltage[i]*=impedance;

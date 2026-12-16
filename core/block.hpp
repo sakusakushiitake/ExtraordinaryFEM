@@ -29,6 +29,11 @@ template<int N> struct Blocks {
         size_t bytes()const{return (L.size()+U.size())*N*N*sizeof(T);}
     };
     Int slots;
+    // The transpose adjacency lets each thread gather one complete row.
+    // Keep column order identical to the original triangular scatter.
+    struct Upper {int col,slot;};
+    Int upper_begin;
+    std::vector<Upper> upper;
     std::vector<M> diagonal,inverse;
     EdgeBlocks below,above;
     Factors<double> full;
@@ -40,6 +45,18 @@ template<int N> struct Blocks {
         for(int j=0,k=0;j<s.n;++j)
             for(int e=s.addr[j];e<s.addr[j+1];++e,++k)
                 slots[k]=s.addr[e]==j?-1:k-j;
+        if constexpr(N==5){
+            upper_begin.resize(s.n+1);
+            for(int j=0;j<s.n;++j)
+                for(int e=s.addr[j];e<s.addr[j+1];++e)
+                    if(s.addr[e]!=j)++upper_begin[s.addr[e]+1];
+            std::partial_sum(upper_begin.begin(),upper_begin.end(),upper_begin.begin());
+            upper.resize(upper_begin.back());
+            Int next=upper_begin;
+            for(int j=0;j<s.n;++j)
+                for(int e=s.addr[j];e<s.addr[j+1];++e)
+                    if(s.addr[e]!=j)upper[next[s.addr[e]]++]={j,e-s.n-1};
+        }
     }
     void clear(){
         for(auto &v:diagonal)v.setZero();
@@ -115,6 +132,20 @@ template<int N> struct Blocks {
     }
     Vector apply(const Vector&x)const {
         Vector f(s.n);
+        if constexpr(N==5){
+            #pragma omp parallel for schedule(static) if(s.n>=4096)
+            for(int i=0;i<s.n;++i){
+                V v=diagonal[i]*x[i];
+                for(int e=s.addr[i];e<s.addr[i+1];++e)
+                    if(s.addr[e]!=i)v.noalias()+=below[e-s.n-1]*x[s.addr[e]];
+                for(int e=upper_begin[i];e<upper_begin[i+1];++e){
+                    auto [j,k]=upper[e];
+                    v.noalias()+=above[k]*x[j];
+                }
+                f[i]=v;
+            }
+            return f;
+        }
         for(int i=0;i<s.n;++i)f[i].noalias()=diagonal[i]*x[i];
         for(int j=0,k=0;j<s.n;++j){
             for(int e=s.addr[j];e<s.addr[j+1];++e,++k){

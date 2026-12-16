@@ -8,6 +8,8 @@
 #include <chrono>
 #include <map>
 #include <deque>
+#include <omp.h>
+#include <utility>
 
 namespace ef {
 namespace {
@@ -374,6 +376,28 @@ struct Anderson {
         if((int)history.size()>depth)history.pop_front();
     }
 };
+// Exceptions may not escape an OpenMP region. Each job has its own result
+// and exception slot, read in deterministic order after the implicit barrier.
+template<class F> void parallel_jobs(int count,int workers,F run){
+    if(workers<=1){
+        for(int i=0;i<count;++i)run(i,0);
+        return;
+    }
+    std::vector<std::exception_ptr> errors(count);
+    #pragma omp parallel for schedule(static,1) num_threads(workers)
+    for(int i=0;i<count;++i){
+        try{run(i,omp_get_thread_num());}
+        catch(...){errors[i]=std::current_exception();}
+    }
+    for(auto& e:errors)if(e)std::rethrow_exception(e);
+}
+
+struct TransportWork {
+    Operator op;
+    Vec D,sink,source;
+    explicit TransportWork(const Gas& g):op(g),D(g.n),sink(g.n),source(g.n){}
+};
+
 struct Plasma {
     const Mesh&m;
     const Values&p;
@@ -384,7 +408,12 @@ struct Plasma {
     std::unique_ptr<NestedTM> nested;
     std::unique_ptr<ChargeSolve> charge;
     std::unique_ptr<BiasField> bias;
-    Operator op;
+    std::vector<std::unique_ptr<BiasField>> bias_extra;
+    std::vector<std::unique_ptr<TransportWork>> neutral_extra;
+    TransportWork primary;
+    Operator& op=primary.op;
+    Vec &D=primary.D,&sink=primary.sink,&source=primary.source;
+    int rf_workers=1,neutral_workers=1;
     Rates rates;
     Mechanism rx;
     State u;
@@ -411,7 +440,7 @@ struct Plasma {
         }
         return k;
     }
-    Vec ne,nu,Ar,N2,neutral,Q,Qrf,Qi,loss,bohm,D,sink,source,drift,ac_loss,ac_mass;
+    Vec ne,nu,Ar,N2,neutral,Q,Qrf,Qi,loss,bohm,drift,ac_loss,ac_mass;
     Triple surface;
     Vec enthalpy,electric_work,ion_work;
     int mode;
@@ -422,8 +451,8 @@ struct Plasma {
     Output result;
     Values v;
     Plasma(const Mesh&mesh,const Values&cfg,const Media&data,const Fields&coeff,const Fields&init)
-        :m(mesh),p(cfg),mat(data),g(m,cfg),n(g.n),op(g),rates(coeff,p),rx(n,coeff,p),u(n,p,init,rx),gas_mix(g,p),vib(n,coeff,p),
-         ne(n),nu(n),Ar(n),N2(n),neutral(n),Q(n),Qrf(n),Qi(n),loss(n),bohm(n),D(n),sink(n),source(n),drift(n),ac_loss(n),ac_mass(n){
+        :m(mesh),p(cfg),mat(data),g(m,cfg),n(g.n),primary(g),rates(coeff,p),rx(n,coeff,p),u(n,p,init,rx),gas_mix(g,p),vib(n,coeff,p),
+         ne(n),nu(n),Ar(n),N2(n),neutral(n),Q(n),Qrf(n),Qi(n),loss(n),bohm(n),drift(n),ac_loss(n),ac_mass(n){
         mode=(int)get(p,"discharge");
         if(rates.local || rates.X.size()>1 || vib.active)stencils.resize(n);
         full_rf=get(p,"rf_harmonics",1)<=1 || !get(p,"bias_type") || mode==4 || init.contains("Te");
@@ -443,6 +472,27 @@ struct Plasma {
             read("kin_N2_A",&Factor::n2A);read("kin_loss",&Factor::loss);
         }
         if(get(p,"rf_field") && mode!=4 && get(p,"bias_type")!=0)bias=std::make_unique<BiasField>(g);
+        // Limit additional private matrices, transient solves and frontal
+        // arenas together. The primary operators are required even at 1T.
+        auto info=g.pattern.info();
+        size_t entries=g.pattern.start.back()+g.pattern.addr.size()+get(info,"arena");
+        size_t rf_bytes=sizeof(C)*(entries+8*n+m.tri.size());
+        size_t neutral_bytes=sizeof(double)*(entries+22*n+2*g.links.size());
+        size_t budget=64u<<20;
+        int threads=omp_in_parallel()?1:std::min(omp_get_max_threads(),6);
+        int orders=bias?int(get(p,"rf_harmonics",1)):1;
+        // Reserve a second transport slot if both pools fit. Three slots
+        // schedule the six standard neutral jobs in two equal waves.
+        size_t reserve=threads>1 && budget>=neutral_bytes+rf_bytes?neutral_bytes:0;
+        while(rf_workers<std::min({3,threads,orders}) && budget>=rf_bytes+reserve){
+            ++rf_workers;budget-=rf_bytes;
+        }
+        while(neutral_workers<std::min(threads,3) && budget>=neutral_bytes){
+            ++neutral_workers;budget-=neutral_bytes;
+            neutral_extra.emplace_back(std::make_unique<TransportWork>(g));
+        }
+        v["parallel_workspace_estimate"]=(64u<<20)-budget;
+        v["neutral_workers"]=neutral_workers;
         if(!u.electron.empty())charge=std::make_unique<ChargeSolve>(g,p);
         require(mode>=1 && mode<=4,"Unknown discharge");
         fraction=get(p,"fraction_n2");pressure=get(p,"pressure");Tin=get(p,"gas_temperature");
@@ -589,14 +639,51 @@ struct Plasma {
         if(get(p,"rf_field_adaptive"))tol=std::min({tol,.06*std::sqrt(residual),2.*residual});
         if(full || strict_inner || residual<1.6*get(p,"tolerance",.001))tol=0.;
         int old_reuses=bias?bias->reused:0;
-        for(int h=H-1;h>=0;--h){
-            if(bias){
-                bias->solve(ne,nu,(h+1)*w,h,tol);
-                Z[h]=bias->impedance;
-                if(h)harmonics[h-1]=bias->power;
-            }else Z[h]=C(resistance,(h+1)*w*induct);
-        }
-        if(bias){
+        if(!bias){
+            for(int h=0;h<H;++h)Z[h]=C(resistance,(h+1)*w*induct);
+        }else{
+            Stopwatch batch;
+            CVec fundamental;
+            Vec heating;
+            double mismatch=0.;
+            auto save=[&](int h,const BiasField& field){
+                Z[h]=field.impedance;
+                if(h)harmonics[h-1]=field.power;
+                else{
+                    fundamental=field.voltage;
+                    heating=field.power;
+                    mismatch=field.mismatch;
+                }
+            };
+            // Resolve all lifts before assigning exact work. Never resize the
+            // cache while workers hold references to its disjoint entries.
+            if(tol>0.)bias->cache.resize(H);
+            Int pending;
+            for(int h=0;h<H;++h){
+                if(tol>0. && bias->lift(ne,nu,(h+1)*w,bias->cache[h],tol))save(h,*bias);
+                else pending.push_back(h);
+            }
+            int workers=std::min(rf_workers,(int)pending.size());
+            v["bias_workers_max"]=std::max(v["bias_workers_max"],double(workers));
+            while((int)bias_extra.size()+1<workers)
+                bias_extra.emplace_back(std::make_unique<BiasField>(g));
+            parallel_jobs((int)pending.size(),workers,[&](int j,int worker){
+                int h=pending[j];
+                auto& field=worker?*bias_extra[worker-1]:*bias;
+                field.solve(ne,nu,(h+1)*w,tol>0.?&bias->cache[h]:nullptr);
+                save(h,field);
+            });
+            for(auto& field:bias_extra){
+                bias->exact+=std::exchange(field->exact,0);
+                bias->assemble_seconds+=std::exchange(field->assemble_seconds,0.);
+                bias->factor_seconds+=std::exchange(field->factor_seconds,0.);
+                bias->solve_seconds+=std::exchange(field->solve_seconds,0.);
+            }
+            bias->voltage.swap(fundamental);
+            bias->power.swap(heating);
+            bias->mismatch=mismatch;
+            bias->impedance=Z[0];
+            v["seconds_bias_batch"]+=batch.lap();
             rf_reused=bias->reused!=old_reuses;
             v["bias_field_solves"]=bias->exact;
             v["bias_field_reuse"]=bias->reused;
@@ -708,6 +795,7 @@ struct Plasma {
         v["energy_error"]=(power-inelastic-wall)/std::max(1e-15,power);
         for(int it=0;it<14;++it){
             Stopwatch clock;
+            #pragma omp parallel for schedule(static) if(n>=1024)
             for(int i=0;i<n;++i){
                 double t=T[i],dh=t*.002;
                 double kappa=q*t/(me*nu[i]);
@@ -852,7 +940,18 @@ struct Plasma {
         double path=get(p,"sheath_height")/diffusivity(j,u.Tg[i]);
         return speed*(density+path*wall_return(0,j,i))/(1.+speed*rx.probability(j,0)*path);
     }
-    Vec heavy(int j,bool diagnostics=false) {
+    struct NeutralResult {
+        Vec density,flux;
+        Values stats;
+        double ar=0.,nitrogen=0.,seconds=0.;
+    };
+    void collect(const NeutralResult& r){
+        if(!r.flux.empty())gas_mix.add(r.flux,r.ar,r.nitrogen);
+        for(auto& [key,value]:r.stats)v[key]=value;
+    }
+    Vec heavy(int j,TransportWork& work,NeutralResult& result,bool diagnostics=false) const{
+        auto& [op,D,sink,source]=work;
+        auto& v=result.stats;
         int id=j==2?Mechanism::Atom:j<2?Mechanism::ArMeta+j:Mechanism::Count+j-3;
         bool extra=j>=3;
         double mass=extra?rx.tracers[j-3].mass():masses[j];
@@ -903,7 +1002,8 @@ struct Plasma {
             op.assemble(D,sink,nullptr,false,&gas_mix.convection);
             double ar=extra?rx.tracers[j-3].ar:(j==0?1.:0.);
             double nitrogen=extra?.5*rx.tracers[j-3].nitrogen:(j==0?0.:(j==1?1.:.5));
-            gas_mix.add(op.edge_flux(concentration),ar,nitrogen);
+            result.flux=op.edge_flux(concentration);
+            result.ar=ar;result.nitrogen=nitrogen;
         }
         if(j==2)v["N_balance_error"]=(gen-cons)/std::max({gen,cons,1.});
         if(diagnostics){
@@ -1020,7 +1120,8 @@ struct Plasma {
         for(double& x:next)x=std::clamp(x,1.e-20,vib.E.back());
         return next;
     }
-    Vec heat(){
+    Vec heat(TransportWork& work,Values& v){
+        auto& [op,D,sink,source]=work;
         if(!get(p,"gas_heat"))return Vec(n,Tin);
         double cp=kb*(2.5+fraction)*pressure/(kb*Tin);
         double inlet_heat=flow>0?flow/sum(g.inlet)*Tin:0.;
@@ -1073,13 +1174,22 @@ struct Plasma {
         }else ni=particles(T);
         timer("seconds_continuity");
         Stopwatch neutral_timer;
-        Vec N=heavy(2),ar=heavy(0),a=heavy(1);
-        v["seconds_neutral_heavy"]+=neutral_timer.lap();
-        Vec gasT=heat();
-        v["seconds_neutral_heat_eq"]+=neutral_timer.lap();
-        std::vector<Vec> aux;
-        for(int j=0;j<(int)u.aux.size();++j)aux.emplace_back(heavy(3+j));
-        v["seconds_neutral_heavy"]+=neutral_timer.lap();
+        // Fixed order matches the serial elemental balance: N, Ar*, N2(A),
+        // gas temperature, then tracers in reaction-network order.
+        int jobs=4+(int)u.aux.size();
+        std::vector<NeutralResult> results(jobs);
+        parallel_jobs(jobs,neutral_workers,[&](int job,int worker){
+            auto& work=worker?*neutral_extra[worker-1]:primary;
+            auto& r=results[job];
+            Stopwatch clock;
+            r.density=job==3?heat(work,r.stats):heavy(job==0?2:job-1,work,r);
+            r.seconds=clock.lap();
+        });
+        for(int j=0;j<jobs;++j){
+            collect(results[j]);
+            v[j==3?"seconds_neutral_heat_eq":"seconds_neutral_heavy"]+=results[j].seconds;
+        }
+        v["seconds_neutral_batch"]+=neutral_timer.lap();
         auto mixture=gas_mix.solve(op,Ar,N2,u.Tg,flow,v);
         v["seconds_neutral_mixture"]+=neutral_timer.lap();
         Vec vib_energy=vibration();
@@ -1126,9 +1236,11 @@ struct Plasma {
             blend(u.ev,vib_energy,relax,.001);
             err=std::max(err,std::abs(v["vibration_error"]));
         }
-        blend(u.Te,T,relax,1.);blend(u.Tg,gasT,relax,100.);
-        blend(u.N,N,relax,1e8);blend(u.ArM,ar,relax,1e8);blend(u.N2A,a,relax,1e8);
-        for(size_t j=0;j<aux.size();++j)blend(u.aux[j],aux[j],relax,1e8);
+        blend(u.Te,T,relax,1.);blend(u.Tg,results[3].density,relax,100.);
+        blend(u.N,results[0].density,relax,1e8);
+        blend(u.ArM,results[1].density,relax,1e8);
+        blend(u.N2A,results[2].density,relax,1e8);
+        for(size_t j=0;j<u.aux.size();++j)blend(u.aux[j],results[j+4].density,relax,1e8);
         v["density_ratio"]=ratio;
         v["ne_avg"]=amount/sum(g.vol);v["Te_max"]=maximum(u.Te);
         v["absorbed"]=dot(Q,g.vol);v["dc_bias"]=rf.dc;
@@ -1257,7 +1369,7 @@ struct Plasma {
         update();excitation(true);project_current(true);
         // Include the final energy solve in both parent and child timings.
         last_tick=Steady::now();
-        heat();
+        heat(primary,v);
         v["seconds_neutral_heat_eq"]+=std::chrono::duration<double>(Steady::now()-last_tick).count();
         timer("seconds_neutral_heat");
         energy(true);
@@ -1267,7 +1379,11 @@ struct Plasma {
         if(!extinct){
             balances();
             if(gas_mix.active && !charge)particles(u.Te);
-            for(int j=0;j<3+(int)u.aux.size();++j)heavy(j,true);
+            for(int j=0;j<3+(int)u.aux.size();++j){
+                NeutralResult r;
+                heavy(j,primary,r,true);
+                collect(r);
+            }
             if(gas_mix.active){
                 gas_mix.solve(op,Ar,N2,u.Tg,flow,v,true);
                 result.nodes["element_divergence"]=m.extend(gas_mix.local);

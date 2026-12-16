@@ -71,8 +71,9 @@ def test_reporting_both_wafer_windows():
 
 
 def test_mixed_factor_has_double_checked_residual():
-    p=Project.from_template("swp_50ohm").set_parameters(size=.006)
+    p=Project.from_template("swp_50ohm").set_parameters(size=.006,charge_solver="krylov")
     a=p.solve()
+    assert a.convergence["converged"] and a.stats["charge_factor_precision"]==64
     b=p.set_parameters(charge_solver="mixed").solve()
     assert b.convergence["converged"]
     assert b.stats["charge_factor_precision"]==32

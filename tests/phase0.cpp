@@ -1,5 +1,6 @@
 // Exercise internal solver state without exporting test hooks in the Python module.
 #include "../core/plasma.cpp"
+#include "../core/spacecharge.cpp"
 #include "../core/flight.cpp"
 #include "../core/rf_fluid.cpp"
 #include <cassert>
@@ -67,6 +68,24 @@ void transport_test(const Gas& g){
     op.adv[0]=-.5;
     op.a(0,0)=2.5;op.a(0,1)=.5;op.a(1,1)=-.5;
     breakdown({1,1,0},"dot(t,t)");
+}
+
+void mixed_fallback_test(const Gas& g){
+    // A triangular system whose off-node entry exceeds FP32's range.
+    // Its double solution and residual are both exactly representable.
+    Values stats;
+    ChargeSolve::Impl solver(g,{{"charge_mixed",1.}});
+    auto& A=solver.A;
+    for(auto& d:A.diagonal)d.setIdentity();
+    for(auto& b:A.b)b.setZero();
+    A.above[g.pattern.at(0,1)](0,0)=1.e40;
+    A.b[1][0]=1.;
+    solver.number=solver.production=1.;
+    auto x=solver.direction(1.,1.e-8,stats);
+    assert(!solver.mixed && stats["charge_double_fallbacks"]==1.);
+    assert(stats["charge_factor_precision"]==64.);
+    auto check=A.apply(x);
+    for(int i=0;i<g.n;++i)assert((check[i]-A.b[i]).isZero());
 }
 
 void mixture_test(const Gas& g){
@@ -167,5 +186,6 @@ int main(int argc,char** argv){
     else if(test=="jacobian")jacobian_test();
     else if(test=="anderson")anderson_test();
     else if(test=="qr")qr_test();
+    else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else return 2;
 }

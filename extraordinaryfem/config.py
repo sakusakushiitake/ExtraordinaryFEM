@@ -467,6 +467,10 @@ class Model(Strict):
                 p.update(matching="off",sheath_model="periodic_ions",max_iterations=360,
                          tolerance=.0002,charge_solver="krylov")
                 obj["mesh"].update(size=.005)
+            # Mixed off-node factors are qualified on the 915 MHz SWP family.
+            # Existing saved models with an explicit solver keep their setting.
+            if name in ("swp_50ohm","swp_915_ring"):
+                p.update(charge_solver="mixed")
             if name=="swp_915_ring":
                 g.update(powered_ring_width=.008)
                 p.update(gas_model="mixture",rate_model="local",sheath_domain="mean",

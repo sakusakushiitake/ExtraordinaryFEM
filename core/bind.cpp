@@ -37,6 +37,11 @@ Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table)
 }
 PYBIND11_MODULE(_core, m){
     m.doc()="ExtraordinaryFEM double precision axisymmetric kernels (SI units)";
+#ifdef __AVX2__
+    m.attr("avx2")=true;
+#else
+    m.attr("avx2")=false;
+#endif
     m.def("bernoulli",py::vectorize(&bernoulli));
     m.def("rf_circuit",[](const Values &cfg,const Vec& wafer,const Vec& ground,const CVec& Z){
         auto electrode=[&](const Vec& a){

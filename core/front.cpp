@@ -142,12 +142,18 @@ template<class T> void factor_front(Sym<T>& sys){
     const FrontPlan& plan=*sys.s.front;
     const auto& nodes=plan.panel;
     // All needed elements are overwritten before read.
-    std::unique_ptr<T[]> scratch=std::make_unique_for_overwrite<T[]>(plan.arena);
+    // Eigen peels unaligned entries before its vector updates. Fix the
+    // arena alignment so allocation order cannot move the scalar/AVX split.
+    constexpr size_t alignment=64;
+    auto storage=std::make_unique_for_overwrite<T[]>(plan.arena+alignment/sizeof(T));
+    void* base=storage.get();
+    size_t bytes=plan.arena*sizeof(T)+alignment;
+    auto* scratch=static_cast<T*>(std::align(alignment,plan.arena*sizeof(T),base,bytes));
     constexpr int block=32;
     for(int b:plan.order){
         const auto& node=nodes[b];
         int n=node.height,w=node.count;
-        auto* data=scratch.get()+node.read;
+        auto* data=scratch+node.read;
         Eigen::Map<Matrix> A(data,n,n);
         A.setZero();
         for(int i=node.entries;i<nodes[b+1].entries;++i){
@@ -157,7 +163,7 @@ template<class T> void factor_front(Sym<T>& sys){
         for(int j=node.children;j<nodes[b+1].children;++j){
             const auto& child=nodes[plan.child[j]];
             int m=child.height-child.count;
-            auto* source=scratch.get()+child.write;
+            auto* source=scratch+child.write;
             auto* idx=plan.inject.data()+child.inject;
             for(int y=0;y<m;++y){
                 auto* col=data+idx[y]*n;
@@ -198,7 +204,7 @@ template<class T> void factor_front(Sym<T>& sys){
                 A.block(j,j,n-j,cols).noalias()-=A.block(j,begin,n-j,width)*scaled;
             }
         }
-        T* out=scratch.get()+node.write;
+        T* out=scratch+node.write;
         for(int j=w;j<n;++j){
             std::memmove(out,data+j*n+j,(n-j)*sizeof(T));
             out+=n-j;

@@ -13,18 +13,23 @@ def native(tmp_path_factory):
     target = tmp_path_factory.mktemp("native") / "phase0.exe"
     compiler = ROOT / ".tools/mingw64/bin/g++.exe"
     objects = ROOT / "build/CMakeFiles/_core.dir/core"
-    # Three translation units are included directly for anonymous-namespace access.
-    excluded = {"bind", "reference", "flight", "plasma", "rf_fluid"}
+    # Four translation units are included directly for anonymous-namespace access.
+    excluded = {"bind", "reference", "flight", "plasma", "rf_fluid", "spacecharge"}
     linked = [p for p in sorted(objects.glob("*.cpp.obj")) if p.name.split(".")[0] not in excluded]
     env = os.environ.copy()
     env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     command = [compiler, "-std=c++20", "-fopenmp", "-static", "-Wa,-mbig-obj",
                "-DEIGEN_DONT_PARALLELIZE", "-I.tools/eigen-3.4.0",
                "tests/phase0.cpp", *linked, "-ldl", "-o", target]
+    # Match the optimized Eigen AVX calling convention of the linked objects.
+    # Keep assertions enabled (no -DNDEBUG).
+    from extraordinaryfem import _core
+    if _core.avx2:
+        command[1:1] = ["-O3", "-mavx2", "-mfma", "-ffp-contract=off"]
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     return target
 
 
-@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr"])
+@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr", "mixed_fallback"])
 def test_native(native, case):
     subprocess.run([native, case], check=True)
