@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef} from "react"
 import {createRoot} from "react-dom/client"
 import {ArrowDownToLine,BookOpen,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
-import {api,Config,download,errText,finalStates,fmt,hasCell,hasField,hasNode,isBoundaryField,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates,volumeKeys} from "./types"
+import {api,Config,download,errText,finalStates,fmt,hasCell,hasNode,isVolumeField,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates,volumeKeys} from "./types"
 import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
 import type {Spectrum} from "./SpectrumPanel"
@@ -13,9 +13,10 @@ import {loadComparison,loadResult} from "./resultStore"
 import "./style.css"
 
 // Default display quantity for a newly loaded result. Boundary-only fields
-// (alpha_s) are never chosen for the cross-section colour map.
+// (alpha_s), surface quadrature data and internal mass fractions (Y6..Y14) are
+// never chosen for the cross-section colour map.
 function pickField(r:Result,current:string){
- return hasField(r,current)&&!isBoundaryField(r,current)?current:hasNode(r,"ne")?"ne":hasCell(r,"E_rms")&&r.mode!=="magnetic"?"E_rms":hasCell(r,"B")?"B":hasNode(r,"potential")?"potential":Object.keys(r.fields.cells)[0]??volumeKeys(r)[0]
+ return isVolumeField(r,current)?current:hasNode(r,"ne")?"ne":hasCell(r,"E_rms")&&r.mode!=="magnetic"?"E_rms":hasCell(r,"B")?"B":hasNode(r,"potential")?"potential":Object.keys(r.fields.cells)[0]??volumeKeys(r)[0]
 }
 function App(){
  const [config,set]=useState<Config>(),[mesh,M]=useState<Mesh|null>(null),[res,R]=useState<Result|null>(null)

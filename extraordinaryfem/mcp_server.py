@@ -51,12 +51,19 @@ KEY_STATS=("incident","absorbed","reflected","efficiency","net_power","ne_avg","
 # GeneralPlasma (electronegative Ar/O2 ICP) and C2 EEDF moment cache metrics,
 # reported in 'stats' and grouped in 'diagnostics' whenever a result has them.
 ELECTRONEGATIVE_STATS=("alpha_0","alpha_inventory","alpha_local_avg","alpha_s","alpha_s_max","front_position","front_detected")
-C2_STATS=("witness_error","witness_mobility_error","witness_diffusion_error","witness_conductivity_error","witness_major_error","witness_loss_error","witness_growth_error","witness_trace_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes","witness_checks")
+C2_STATS=("witness_error","witness_mobility_error","witness_diffusion_error","witness_conductivity_error","witness_major_error","witness_loss_error","witness_growth_error","witness_trace_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes","witness_checks","witness_regions")
 CURRENT_STATS=("ground_current_A","dielectric_current_A","positive_current_A","wall_O2_recombined_s")
-KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS
-# Radial wafer series: particle fluxes and general surface series such as a
-# future deposition_rate (C4). ring_* copies belong to the powered ring.
-WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield")
+# Self-consistent SiH4/Ar ICP PECVD (CoupledDriver, C4a-2): deposition, Si
+# element ledger and conservation metrics.
+PECVD_STATS=("deposition_A_min","deposition_cv","Si_utilization","Si_feed_error","Si_ledger_error","mass_error",
+             "element_error","site_error","promotions")
+KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS+PECVD_STATS
+# Radial wafer series: particle fluxes and general surface series such as
+# deposition_rate, Si_atoms_m2_s and theta_* coverages (C4). ring_* copies
+# belong to the powered ring; history_* are iteration histories.
+WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
+WAFER_PREFIX=("theta_",)
+WAFER_SKIP=("ring_","history_")
 POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restricts WHICH variables efem_optimize may vary "
              "(design and operating classes; numerical, evaluation and calibration variables are refused). It is not a "
              "quality judgement of any result. recommendation_eligible is a per-result / per-design gate that requires "
@@ -66,19 +73,60 @@ POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restric
 # Rough GeneralPlasma (Ar/O2 ICP) cost measured on the Phase 2B-3B host
 # (AVX2, 1 worker): (nodes, seconds, peak RSS MiB).
 GENERAL_PLASMA_CALIBRATION=((4100,5.4,115),(15400,30.,246),(38700,100.,542))
+# Self-consistent SiH4/Ar ICP PECVD (CoupledDriver, icp_sih4_ar) measured in
+# Phase 2B-4A2 (1 worker, including the two-stage witness continuation):
+# (nodes, seconds, peak RSS MiB).
+COUPLED_DRIVER_CALIBRATION=((3460,14.0,133),(14768,46.2,335),(39861,132.9,823))
+# Bounded surface quadrature summary (efem_inspect_result include=["deposition"]).
+SURFACE_QUANTITIES=("deposition_rate","theta_H_ads","ion_energy_eV","stefan_velocity")
+MAX_SURFACE_POINTS=1_000_000
+MAX_PATCHES=16
 
 
 def is_wafer_series(name):
-    return not name.startswith("ring_") and name not in ("r","area") and name.endswith(WAFER_SUFFIX)
+    return not name.startswith(WAFER_SKIP) and name not in ("r","area") and \
+        (name.endswith(WAFER_SUFFIX) or name.startswith(WAFER_PREFIX))
+
+
+def _interpolate(nodes,table,column,log):
+    """Piecewise interpolation through calibration rows (exact at every row),
+    extrapolated with the end segments; log-log for times, linear for memory."""
+    x=max(float(nodes),1.)
+    rows=sorted(table)
+    pairs=list(zip(rows,rows[1:]))
+    (a,b)=next(((a,b) for a,b in pairs if x<=b[0]),pairs[-1])
+    if log:
+        t=(math.log(x)-math.log(a[0]))/(math.log(b[0])-math.log(a[0]))
+        return math.exp(math.log(a[column])+t*(math.log(b[column])-math.log(a[column])))
+    t=(x-a[0])/(b[0]-a[0])
+    return max(a[column]+t*(b[column]-a[column]),.5*rows[0][column])
+
+
+def _plain(value):
+    """Short text without local filesystem paths (None if it looks like one)."""
+    if not isinstance(value,str):return value
+    if re.match(r"^(?:[A-Za-z]:[\\/]|[\\/]|~|\.{1,2}[\\/]|file:)",value) or "\\" in value:return None
+    return value[:200]
 
 
 def plasma_diagnostics(stats,meta):
-    """Grouped electronegative / C2 / current metrics; empty for other models."""
+    """Grouped electronegative / C2 / current / PECVD metrics; empty for other models."""
     out={}
     for key,names in (("electronegativity",ELECTRONEGATIVE_STATS),("c2_cache",C2_STATS),("currents",CURRENT_STATS)):
         block={k:stats[k] for k in names if k in stats}
         if block:out[key]=block
+    # element_error / mass_error alone are generic: only a deposition result gets a PECVD block.
+    if meta.get("plasma_model")=="CoupledDriver" or any(k in stats for k in ("deposition_A_min","Si_utilization")):
+        block={k:stats[k] for k in PECVD_STATS if k in stats}
+        if block:out["pecvd"]=block
     if meta.get("plasma_model"):out["plasma_model"]=meta["plasma_model"]
+    if meta.get("data_fidelity") is not None:out["data_fidelity"]=_plain(meta["data_fidelity"])
+    if isinstance(meta.get("thermochemistry_complete"),bool):out["thermochemistry_complete"]=meta["thermochemistry_complete"]
+    partners=meta.get("active_collision_partners")
+    if isinstance(partners,list):out["active_collision_partners"]=[_plain(str(x)) for x in partners[:32]]
+    excluded=meta.get("excluded_reactions")
+    if isinstance(excluded,list):
+        out["excluded_reactions"]=dict(count=len(excluded),items=[_plain(str(x)) for x in excluded[:16]])
     if meta.get("discharge_state") is not None:out["discharge_state"]=meta["discharge_state"]
     stages=meta.get("continuation_stages")
     if isinstance(stages,list):
@@ -179,7 +227,14 @@ def estimate(mode,nodes,parameters=None):
     about 5.4 / 30 / 100 s and 115 / 246 / 542 MiB (Phase 2B-3B host)."""
     p=parameters or {}
     general="O2" in (p.get("gas") or {}) and mode=="icp"
-    if general:
+    coupled="SiH4" in (p.get("gas") or {}) and mode=="icp"
+    if coupled:
+        # Log-log through the Phase 2B-4A2 timings (exact at the calibration
+        # points), piecewise-linear memory. The two-stage continuation (C2
+        # witness promotion) is included in the measured times.
+        seconds=_interpolate(nodes,COUPLED_DRIVER_CALIBRATION,1,True)
+        ram=_interpolate(nodes,COUPLED_DRIVER_CALIBRATION,2,False)
+    elif general:
         # Power law through the timing points (exponent 1.30), linear memory fit.
         n0,s0,_=GENERAL_PLASMA_CALIBRATION[0]
         n2,s2,_=GENERAL_PLASMA_CALIBRATION[-1]
@@ -202,7 +257,16 @@ def estimate(mode,nodes,parameters=None):
     out=dict(time_s_range=[round(seconds*.5,1),round(seconds*3,1)],time_category=category,
              ram_mb_estimate=round(ram),ram_category=memory,
              basis="heuristic for 1 worker on an AVX2 CPU; expect ±3x across machines and operating points")
-    if general:
+    if coupled:
+        out.update(model="CoupledDriver (self-consistent SiH4/Ar ICP PECVD)",time_s_estimate=round(seconds,1),
+                   time_s_range=[round(seconds/3,1),round(seconds*3,1)],data_fidelity="synthetic",
+                   calibration=[dict(nodes=n,seconds=t,peak_rss_mib=m) for n,t,m in COUPLED_DRIVER_CALIBRATION],
+                   basis="rough ±3x estimate for 1 worker: log-log interpolation through measured CoupledDriver solves "
+                         "(3460 nodes ~14.0 s / 133 MiB, 14768 ~46.2 s / 335 MiB, 39861 ~132.9 s / 823 MiB) on the "
+                         "Phase 2B-4A2 host, including the C2 witness continuation (promotion) stage; extra continuation "
+                         "stages or a non-default collision manifest take longer. The R1 chemistry is synthetic "
+                         "(data_fidelity=synthetic): results are never design recommendations")
+    elif general:
         out.update(model="GeneralPlasma (electronegative Ar/O2 ICP)",time_s_estimate=round(seconds,1),
                    calibration=[dict(nodes=n,seconds=t,peak_rss_mib=m) for n,t,m in GENERAL_PLASMA_CALIBRATION],
                    basis="rough ±3x estimate for 1 worker: power law through measured GeneralPlasma solves "
@@ -472,10 +536,10 @@ class Server:
              "inputSchema":obj(model|{"estimate":{"type":"boolean","description":"Mesh the domain for a node-count based estimate (default true)."}}),
              "annotations":ro},
             {"name":"efem_estimate_cost","title":"Estimate cost",
-             "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) models use a separate calibration; all estimates are rough (±3x).",
+             "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) and SiH4/Ar PECVD (CoupledDriver, icp_sih4_ar) models use separate calibrations; all estimates are rough (±3x).",
              "inputSchema":obj(model|{"max_nodes":limits["max_nodes"]}),"annotations":ro},
             {"name":"efem_solve","title":"Solve",
-             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. Never returns nodal arrays.",
+             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions. Never returns nodal arrays.",
              "inputSchema":obj(model|limits|{
                  "output":{"type":"string","maxLength":200,"pattern":OUTPUT_NAME.pattern+r"\.h5",
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
@@ -511,12 +575,12 @@ class Server:
                  required=["bounds"]),
              "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
-             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate), power ledger, field names, point samples or a 1D line cut.",
+             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature; never raw arrays), power ledger, field names, point samples or a 1D line cut.",
              "inputSchema":obj({
                  "file":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                  "job_id":{"type":"string","pattern":JOB_ID.pattern},
                  "case":{"type":"integer","minimum":0,"maximum":127},
-                 "include":{"type":"array","maxItems":8,"items":{"type":"string","enum":["summary","assessment","wafer","wafer_profile","power","fields","stats"]}},
+                 "include":{"type":"array","maxItems":8,"items":{"type":"string","enum":["summary","assessment","wafer","wafer_profile","deposition","power","fields","stats"]}},
                  "points":{"type":"array","maxItems":64,"items":point,"description":"(r, z) sample points in m."},
                  "fields":{"type":"array","maxItems":16,"items":{"type":"string","maxLength":96},"description":"Field names for points/line (prefix nodes. or cells. to disambiguate)."},
                  "line":obj({"start":point,"end":point,"count":{"type":"integer","minimum":2,"maximum":201},
@@ -1012,6 +1076,101 @@ class Server:
         return summary,model,series
 
     @staticmethod
+    def surface_patches(file):
+        """Per-patch (wafer / side / window ...) area-weighted mean, min and max
+        of a few boundary quadrature quantities. Reads only the surface group,
+        after the same hard-link / no-external-storage checks as
+        inspect_structure; never returns the quadrature arrays."""
+        import h5py
+        import numpy as np
+        from .pecvd import PATCH
+        try:
+            with h5py.File(file,"r") as h:
+                link=h.get("surface",getlink=True)
+                if link is None:return None
+                if not isinstance(link,h5py.HardLink) or not isinstance(h["surface"],h5py.Group):
+                    raise ToolError("Unsupported HDF5 surface group")
+                group=h["surface"]
+                data={}
+                for name in ("patch","area",*SURFACE_QUANTITIES):
+                    item=group.get(name,getlink=True)
+                    if item is None:continue
+                    if isinstance(item,h5py.ExternalLink):raise ToolError("Result files with HDF5 external links are not accepted")
+                    if isinstance(item,h5py.SoftLink):raise ToolError("Result files with HDF5 soft links are not accepted")
+                    if not isinstance(item,h5py.HardLink):raise ToolError("Unsupported HDF5 link type")
+                    obj=group[name]
+                    if not isinstance(obj,h5py.Dataset) or obj.external or obj.is_virtual:
+                        raise ToolError("Result files with external or virtual datasets are not accepted")
+                    if obj.ndim!=1 or obj.size>MAX_SURFACE_POINTS or obj.dtype.kind not in "iuf":
+                        raise ToolError("Surface datasets must be bounded 1D numeric arrays")
+                    data[name]=np.asarray(obj[:],dtype=float)
+        except OSError as ex:
+            raise ToolError("Not a readable ExtraordinaryFEM result: "+str(ex)[:300]) from ex
+        if "patch" not in data:return None
+        n=len(data["patch"])
+        if any(len(v)!=n for v in data.values()):raise ToolError("Inconsistent surface quadrature lengths")
+        codes=np.unique(data["patch"][np.isfinite(data["patch"])]).astype(int)
+        if len(codes)>MAX_PATCHES:raise ToolError("Too many surface patches")
+        area=data.get("area")
+        out={}
+        for code in codes:
+            pick=data["patch"]==code
+            w=area[pick] if area is not None else np.ones(int(pick.sum()))
+            row=dict(patch=int(code),points=int(pick.sum()))
+            if area is not None:row["area_m2"]=float(w.sum())
+            for name in SURFACE_QUANTITIES:
+                if name not in data:continue
+                v=data[name][pick]
+                ok=np.isfinite(v)
+                if not ok.any():continue
+                ww=w[ok]
+                mean=float(ww@v[ok]/ww.sum()) if ww.sum()>0 else float(v[ok].mean())
+                row[name]=dict(mean=mean,min=float(v[ok].min()),max=float(v[ok].max()))
+                if name=="deposition_rate":row[name]["mean_A_min"]=mean*60.e10
+            out[PATCH.get(int(code),f"patch_{int(code)}")]=row
+        return out
+
+    @staticmethod
+    def deposition(summary,patches):
+        """Compact PECVD deposition and element-ledger report (metadata only,
+        plus the bounded per-patch surface summary). No local paths, no raw
+        cross sections, no quadrature arrays."""
+        meta=summary.get("metadata") or {}
+        stats=summary.get("stats") or {}
+        wafer=meta.get("wafer_deposition")
+        ledger=meta.get("ledger")
+        if not isinstance(wafer,dict) and not isinstance(ledger,dict) and not patches:
+            return dict(available=False,message="This result has no PECVD deposition data")
+        keys=("mean_A_min","mean_m_s","minimum_m_s","maximum_m_s","cv","area_m2","integral_atoms_s","underflow","edge_exclusion")
+        out=dict(available=True)
+        if isinstance(wafer,dict):
+            out["wafer_deposition"]={part:{k:wafer[part].get(k) for k in keys if k in wafer[part]}
+                                     for part in ("full","edge_excluded") if isinstance(wafer.get(part),dict)}
+        if isinstance(ledger,dict):
+            fields=("inlet","exhaust","wafer","chamber","storage","residual","nominal","nominal_limit_A_min")
+            book={}
+            for element,row in ledger.items():
+                if not isinstance(row,dict):continue
+                item={k:row[k] for k in fields if isinstance(row.get(k),(int,float)) and not isinstance(row.get(k),bool)}
+                if isinstance(row.get("fractions"),dict):
+                    item["fractions"]={str(k):v for k,v in row["fractions"].items() if isinstance(v,(int,float))}
+                book[_plain(str(element))]=item
+            out["ledger"]=book
+        out.update({k:stats[k] for k in PECVD_STATS if k in stats})
+        library=meta.get("collision_library") if isinstance(meta.get("collision_library"),dict) else {}
+        out.update(data_fidelity=_plain(meta.get("data_fidelity")),
+                   experimentally_validated=bool(meta.get("experimentally_validated")),
+                   thermochemistry_complete=meta.get("thermochemistry_complete"),
+                   collision_manifest_sha256=_plain(meta.get("collision_manifest_sha256")),
+                   collision_library={k:_plain(library[k]) for k in ("dataset_id","version","origin","license","doi")
+                                      if library.get(k) is not None},
+                   active_collision_partners=[_plain(str(x)) for x in (meta.get("active_collision_partners") or [])[:32]],
+                   excluded_reactions=len(meta.get("excluded_reactions") or []),
+                   recommendation_eligible=(summary.get("assessment") or {}).get("recommendation_eligible") is True)
+        if patches:out["patches"]=patches
+        return out
+
+    @staticmethod
     def general_wafer(series,edge,known):
         """Uniformity of wafer series that the stored summary does not cover
         (non-flux surface quantities such as deposition_rate)."""
@@ -1057,6 +1216,7 @@ class Server:
             step=max(1,math.ceil(len(order)/200))
             keep=order[::step]
             out["wafer_profile"]={"r_m":series["r"][keep]}|{k:v[keep] for k,v in series.items() if k!="r"}
+        if "deposition" in include:out["deposition"]=self.deposition(summary,self.surface_patches(file))
         if "power" in include:out["power"]=dict(balance=summary.get("power_balance"),ledger=summary.get("power_ledger"))
         if "fields" in include:out["fields"]=summary.get("fields")
         fields=args.get("fields")

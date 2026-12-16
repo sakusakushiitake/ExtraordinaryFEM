@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef} from "react"
-import {Activity,ArrowRight,Atom,CheckCircle2,ChevronRight,Clock3,Info,RotateCw,Target,TriangleAlert,Zap} from "lucide-react"
+import {Activity,ArrowRight,Atom,CheckCircle2,ChevronRight,Clock3,Info,Layers,RotateCw,ShieldAlert,Target,TriangleAlert,Zap} from "lucide-react"
 import {StudyTable} from "./StudyTable"
 import {Power} from "./Power"
 import {Distribution} from "./Distribution"
@@ -64,6 +64,53 @@ function PlasmaDiagnostics({s,meta}:{s:Record<string,number>,meta:Record<string,
   </div></>}
  </section>
 }
+type Deposition={mean_A_min?:number,mean_m_s?:number,cv?:number,area_m2?:number,integral_atoms_s?:number,underflow?:boolean,edge_exclusion?:number}
+type SiLedger={nominal_limit_A_min?:number,nominal?:number,inlet?:number,residual?:number,fractions?:Record<string,number>}
+const fidelityNames:Record<string,string>={synthetic:"合成データ（設計適用外）",unvalidated:"未検証データ（設計適用外）"}
+// Si atoms leaving the gas: deposited film, chamber walls, pump, surface storage.
+const siSinks:[string,string,string][]=[["wafer","ウェハ","#2f6fdc"],["chamber","チャンバー壁・窓","#e0a03a"],["exhaust","排気","#8f7bd6"],["storage","表面吸着の蓄積","#4fb3c8"]]
+// PECVD deposition and Si element ledger (C4a CoupledDriver). Every number comes
+// from the solver's metadata (wafer_deposition, ledger.Si); nothing is
+// recomputed from nodal values here.
+function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
+ const meta=r.metadata||{}
+ const dep=(meta.wafer_deposition||{}) as {full?:Deposition,edge_excluded?:Deposition}
+ const si=(meta.ledger?.Si||{}) as SiLedger
+ const full=dep.full,cut=dep.edge_excluded,frac=si.fractions||{}
+ const partners:string[]=Array.isArray(meta.active_collision_partners)?meta.active_collision_partners:[]
+ // Neutral species solved in the gas (denominator of the active partners).
+ const neutrals=Object.keys(r.fields.nodes).filter(k=>k!=="ne"&&!!formula(k)&&!/_(plus|minus|2plus)$/.test(k))
+ const fidelity=meta.data_fidelity as string|undefined
+ const total=siSinks.reduce((a,[k])=>a+Math.max(0,frac[k]||0),0)
+ const A=(x?:number)=>x==null?"—":fmt(x,4)+" Å/min"
+ return <section className="rightSection pecvdPanel" aria-label="PECVD 成膜・Si 元素収支">
+  <h4><Layers/>PECVD 成膜・Si 元素収支</h4>
+  <div className="pecvdNotice" role="note" aria-label="データの適用範囲">
+   <ShieldAlert/>
+   <div>
+    <div className="row" title={"data_fidelity: "+(fidelity??"—")}>データ品質<b>{fidelity?fidelityNames[fidelity]??fidelity:"—"}</b></div>
+    {meta.thermochemistry_complete!=null&&<div className="row" title="thermochemistry_complete">熱化学データ<b>{meta.thermochemistry_complete?"完全":"不完全"}</b></div>}
+    {partners.length>0&&<div className="row" title={"active_collision_partners: "+partners.map(k=>formula(k)??k).join(", ")}>電子衝突の相手種<b>{partners.length}{neutrals.length?" / "+neutrals.length:""} 種</b></div>}
+    {Array.isArray(meta.excluded_reactions)&&meta.excluded_reactions.length>0&&<div className="row" title={meta.excluded_reactions.join("\n")}>対象外の反応群<b>{meta.excluded_reactions.length} 件</b></div>}
+   </div>
+  </div>
+  <div className="metrics">
+   <div title="wafer_deposition.full.mean_A_min · 面積平均"><small>平均堆積速度（全面）</small><b>{full?.mean_A_min!=null?fmt(full.mean_A_min,4):"—"} <em>Å/min</em></b></div>
+   <div title="ledger.Si.fractions.wafer · ウェハに堆積した Si / 供給 Si"><small>Si 利用率</small><b>{frac.wafer!=null?(frac.wafer*100).toFixed(2):"—"} <em>%</em></b></div>
+  </div>
+  <div className="values">
+   {full&&<div className="row" title="wafer_deposition.full.cv">全面 CV<b>{full.cv!=null?pc(full.cv):"—"}</b></div>}
+   {cut&&<div className="row" title="wafer_deposition.edge_excluded.mean_A_min">端部除外 平均{cut.edge_exclusion!=null?" ("+fmt(cut.edge_exclusion*1000)+" mm)":""}<b>{A(cut.mean_A_min)}</b></div>}
+   {cut&&<div className="row" title="wafer_deposition.edge_excluded.cv">端部除外 CV<b>{cut.cv!=null?pc(cut.cv):"—"}</b></div>}
+   {si.nominal_limit_A_min!=null&&<div className="row" title="ledger.Si.nominal_limit_A_min · 供給 Si が全てウェハに堆積した場合">Si 供給上限<b>{A(si.nominal_limit_A_min)}</b></div>}
+   {(full?.underflow||cut?.underflow)&&<small className="note">堆積速度が表示精度を下回る領域があります（underflow）。</small>}
+  </div>
+  {total>0&&<><h4>Si の行き先</h4>
+   <div className="powerBar siBar" aria-label="Si の行き先の内訳">{siSinks.map(([k,t,color])=><span title={t+" "+pc(frac[k]||0)} key={k} style={{backgroundColor:color,width:Math.max(0,frac[k]||0)/total*100+"%"}}/>)}</div>
+   <div className="values">{siSinks.map(([k,t,color])=>frac[k]!=null&&<div className="row" key={k} title={"ledger.Si.fractions."+k}><span><i style={{background:color}}/>{t}</span><b>{pc(frac[k])}</b></div>)}
+    {si.residual!=null&&<div className="row" title="ledger.Si.residual">Si 収支残差<b>{fmt(si.residual,2)}</b></div>}</div></>}
+ </section>
+}
 export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
  const [all,setAll]=useState(false)
  const s=r?.stats,q=r?.convergence,u=all&&r?.wafer_full?r.wafer_full[flux]:r?.wafer[flux],warn=r?.warnings||[]
@@ -109,6 +156,7 @@ export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
     {r.ring?.[flux]&&<div className="row">リング平均束<b>{fmt(r.ring[flux].mean,4)} m⁻² s⁻¹</b></div>}
     {r.stats.ring_ion_fraction!=null&&<div className="row">リングのイオン捕集率<b>{pc(r.stats.ring_ion_fraction)}</b></div>}</div>
   </section>}
+  {r&&(r.metadata?.wafer_deposition||r.metadata?.ledger?.Si)&&<PecvdPanel r={r}/>}
   {s&&r&&<PlasmaDiagnostics s={s} meta={r.metadata||{}}/>}
   {s&&ions.length>0&&<section className="rightSection" aria-label="粒子種の体積平均">
    <h4><Atom/>粒子種の体積平均</h4>
@@ -126,10 +174,13 @@ export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
 type TabsProps=SweepUI&LauncherUI&{swarm:Swarm|null,edge:Edge|null,applyFeed:(settings:Record<string,any>)=>void,probe:ProbeProps,res:Result|null,other:Result|null,flux:string,setFlux:(k:string)=>void,tab:string,change:(k:string)=>void,
  jobs:Job[],choose:(id:string,compare?:boolean,which?:number)=>void,resume:(id:string)=>void,
  study:Study|null,studyKey:string,busy:boolean,clearCompare:()=>void}
+// Deposition rates are stored in m/s and plotted in Å/min (60 s × 10¹⁰ Å/m).
+const ANGSTROM_PER_MIN=60e10
 function profile(r:Result,key:string){
  const data=r.series
  const ids=data.r?.map((_,i)=>i).sort((a,b)=>data.r[a]-data.r[b])||[]
- return {x:ids.map(i=>data.r[i]*1000),y:ids.map(i=>data[key][i]),label:waferLabel(key,r)}
+ const scale=key==="deposition_rate"?ANGSTROM_PER_MIN:1
+ return {x:ids.map(i=>data.r[i]*1000),y:ids.map(i=>data[key][i]*scale),label:waferLabel(key,r)}
 }
 type MeshLevel={level:number,nodes:number,seconds:number,values?:Record<string,number|number[]>,changes?:Record<string,number>,convergence:{converged:boolean}}
 type Front={iteration:number,height:number,predicted:number,residual:number,nodes:number,ion_flux:number,N_flux:number,dc_bias:number}
@@ -187,7 +238,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
  let unit="",xunit="",log=false
  if(active==="wafer"&&res&&d[flux]){
   const q=fieldMeta(res,flux)?.quantity
-  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"||q==="heat_flux"?"熱流束 [W/m²]":flux.endsWith("_flux")||q==="particle_flux"?"粒子束 [m⁻² s⁻¹]":waferLabel(flux,res)+" ["+(waferUnit(flux,res)||"—")+"]";xunit="mm"
+  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"||q==="heat_flux"?"熱流束 [W/m²]":flux==="deposition_rate"?"堆積速度 [Å/min]":flux.endsWith("_flux")||q==="particle_flux"?"粒子束 [m⁻² s⁻¹]":waferLabel(flux,res)+" ["+(waferUnit(flux,res)||"—")+"]";xunit="mm"
   if(d.ring_r&&d["ring_"+flux])lines.push({label:"周辺リング",x:d.ring_r.map(x=>x*1000),y:d["ring_"+flux],color:"#8753cf"})
   if(other?.series[flux])lines.push({...profile(other,flux),label:"比較 · "+other.name,color:"#e98a2c"})
  }else if(active==="slab"&&d.rf_z&&res){

@@ -62,6 +62,7 @@ API はループバックのみで待ち受け、起動ごとに生成される�
 | `GET /v1/results/{id}/series` | プロジェクトと 1D 系列（ウェハ分布・EEDF・RF 波形など） |
 | `GET /v1/results/{id}/mesh.bin` | メッシュのみのバイナリ（下記） |
 | `GET /v1/results/{id}/field/{nodes\|cells}/{name}.bin` | 1 つの場を float32 LE で返す（`X-EFEM-Count/Min/Max/Unit/Dtype`） |
+| `GET /v1/results/{id}/surface[?names=a,b&patch=wafer,side]` | PECVD（`icp_sih4_ar`）の境界ガウス点データ（HDF5 `surface/` のみ。堆積速度・被覆率・入射エネルギーなど）。`surface/` が無い結果は 404。ソフト・外部リンク、外部・仮想データセットは拒否 |
 | `GET /v1/report` | 技術レポート（読み取り専用。ブラウザ用の別名 `/report`） |
 
 `mesh.bin`（`X-EFEM-Mesh-Format: EFEMMSH1`）はリトルエンディアンで、32 バイトのヘッダー（`"EFEMMSH1"`, `uint32` version, n_points, n_triangles, n_boundary, boundary_cols, reserved）の後に `float32 points[2n]`（r, z [m]）、`int32 triangles[3m]`、`int32 material[m]`、`int32 boundary[b×cols]` が続きます。各区間は 4 バイト境界で、そのまま TypedArray として参照できます。単位ヘッダーは UTF-8 のパーセントエンコードです。GUI は要約 → メッシュ＋系列 → 表示中の場だけ、の順に取得し、結果 ID ごとにキャッシュします。
@@ -96,9 +97,11 @@ MCP クライアントの設定例（`.cmd` を直接起動できないクライ
 | `efem_solve` | 節点数・時間・メモリ上限付きで求解し、`convergence`・`assessment`・`execution_profile`・電力収支・ウェハ均一性・警告・主要指標を返す（節点配列は返さない）。`output` は `<root>/runs` 以下の `.h5` のみ |
 | `efem_sweep` | 有界の掃引。`paths` で複数初期値・往復掃引による分岐確認 |
 | `efem_optimize` | 設計・運転変数のみの最適化（`edge_exclusion`・`size`・`tolerance`・`mechanism.*` などは既定で拒否）。`best`・`pareto` を返す |
-| `efem_inspect_result` | 既存 `.h5` の要約・均一性・電力収支・点サンプル・線上分布（件数上限あり） |
+| `efem_inspect_result` | 既存 `.h5` の要約・均一性・電力収支・点サンプル・線上分布（件数上限あり）。`include=["deposition"]` で PECVD の堆積速度（Å/min）、Si/H/Ar 元素収支、データ品質、衝突データのハッシュ、ウェハ・側壁・窓ごとの境界ガウス点の要約を返す（配列・ローカルパス・断面積表は返さない） |
 
 リソース: `efem://capabilities`、`efem://templates`。重い計算は REST API と同じ隔離ワーカー（`extraordinaryfem.jobs`）で実行し、キャンセル（`notifications/cancelled`）と進捗通知（`_meta.progressToken`）に対応します。ファイル参照はワークスペース root 内に限定されます。
+
+SiH₄/Ar ICP PECVD（`icp_sih4_ar`、CoupledDriver）の結果は `diagnostics.pecvd`（`deposition_A_min`・`deposition_cv`・`Si_utilization`・Si 収支誤差など）と `data_fidelity` を返します。反応系・断面積は合成データ（`data_fidelity=synthetic`）のため `recommendation_eligible` は常に `false` です。`film_density` は校正変数、`gas.SiH4` は運転変数です。GUI では Ar/SiH₄ 混合比と膜密度を編集でき、右パネルに PECVD 成膜・Si 元素収支（メタデータの値のみ）を表示します。
 
 `--strict-design-only` を付けると `efem_optimize` の `allow_non_design=true` を常に拒否します（既定は従来どおり許可）。`max_nodes` は `min(サーバー上限, 要求値, model.mesh.max_nodes)` としてワーカーへ渡す全モデル（`seed_mesh`・`via`・最適化範囲の角を含む）に適用され、1 リクエストの最大求解回数は `--max-solves`（既定 64）で制限されます。設計候補の `branch_checked`・`multiple_solutions`・`recommendation_eligible` を確認し、分岐未確認・複数解の「最良」を唯一の最適解とみなさないでください。
 

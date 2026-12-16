@@ -39,6 +39,7 @@ from .spectra import Spectrum, WaveStudy
 from .swarm import SwarmStudy
 from .edge import EdgeStudy
 from .launcher import LauncherOptions
+from .pecvd import PATCH as SURFACE_PATCHES
 
 class LoadRef(Strict):
     id:str=Field(pattern=r"^[0-9a-f]{32}$")
@@ -223,6 +224,80 @@ def read_series(file,names=None):
     return model,series
 
 
+# Boundary Gauss-quadrature data (C4a PECVD) -----------------------------------
+# GET /v1/results/{id}/surface reads only the HDF5 "surface" group. Every member
+# must be a hard-linked, contiguous/chunked 1D numeric dataset stored in the file
+# itself: soft, external and virtual storage is refused before any data is read.
+MAX_SURFACE_POINTS=1_000_000
+MAX_SURFACE_FIELDS=128
+
+
+class NoSurface(LookupError):
+    """The result file has no surface group (not a PECVD/C4a result)."""
+
+
+def _surface_group(h):
+    import h5py
+    link=h.get("surface",getlink=True)
+    if link is None:raise NoSurface("This result has no surface quadrature data")
+    if isinstance(link,h5py.ExternalLink):raise ValueError("Result files with HDF5 external links are not accepted")
+    if isinstance(link,h5py.SoftLink):raise ValueError("Result files with HDF5 soft links are not accepted")
+    if not isinstance(link,h5py.HardLink) or not isinstance(h["surface"],h5py.Group):
+        raise ValueError("Unsupported HDF5 surface group")
+    group=h["surface"]
+    if len(group)>MAX_SURFACE_FIELDS:raise ValueError("Surface group has too many datasets")
+    shape=None
+    for name in group:
+        if not FIELD_NAME.fullmatch(name):raise ValueError("Invalid surface dataset name")
+        item=group.get(name,getlink=True)
+        if isinstance(item,h5py.ExternalLink):raise ValueError("Result files with HDF5 external links are not accepted")
+        if isinstance(item,h5py.SoftLink):raise ValueError("Result files with HDF5 soft links are not accepted")
+        if not isinstance(item,h5py.HardLink):raise ValueError("Unsupported HDF5 link type")
+        data=group[name]
+        if not isinstance(data,h5py.Dataset):raise ValueError("Unexpected object in the surface group")
+        if data.external or data.is_virtual:raise ValueError("Result files with external or virtual datasets are not accepted")
+        if data.ndim!=1 or data.dtype.kind not in "iuf" or data.size>MAX_SURFACE_POINTS:
+            raise ValueError("Surface datasets must be bounded 1D numeric arrays")
+        if shape is not None and data.shape!=shape:raise ValueError("Inconsistent surface quadrature lengths")
+        shape=data.shape
+    return group
+
+
+def _patch_codes(values):
+    """Patch filter: names (wafer, side, window, ...) or integer codes."""
+    by_name={v:k for k,v in SURFACE_PATCHES.items()}
+    codes=set()
+    for item in values:
+        if item in by_name:codes.add(by_name[item])
+        elif item.isdigit() and len(item)<4:codes.add(int(item))
+        else:raise ValueError("Unknown surface patch "+repr(item[:32])+"; use "+", ".join(by_name)+" or a patch number")
+    return codes
+
+
+def read_surface(file,names=None,patches=None):
+    """(surface arrays, units) of the boundary quadrature points. Non-finite
+    values become None (JSON). patches filters the rows by patch code."""
+    import h5py
+    import numpy as np
+    with h5py.File(file,"r") as h:
+        if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+        group=_surface_group(h)
+        keep=None
+        if patches:
+            if "patch" not in group:raise ValueError("This surface has no patch column")
+            keep=np.isin(np.asarray(group["patch"][:]).astype(np.int64),sorted(patches))
+        out,units={},{}
+        for name in group:
+            if names is not None and name not in names:continue
+            data=np.asarray(group[name][:],dtype=np.float64)
+            if keep is not None:data=data[keep]
+            out[name]=[float(x) if math.isfinite(x) else None for x in data.tolist()]
+            unit=group[name].attrs.get("unit","")
+            unit=unit.decode() if isinstance(unit,bytes) else str(unit)
+            units[name]=unit or _fallback_unit(name)
+    return {k:out[k] for k in sorted(out)},{k:units[k] for k in sorted(units)}
+
+
 # Field metadata ---------------------------------------------------------------
 # Compact, deterministic description of every node, cell and wafer quantity of
 # a result, derived from its actual keys and units (extraordinaryfem.result.UNITS
@@ -232,6 +307,9 @@ _SUB=str.maketrans("0123456789","₀₁₂₃₄₅₆₇₈₉")
 _ELEMENT=r"(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*"
 _SPECIES=re.compile(rf"(?:{_ELEMENT})+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?")
 _STATES={"plus":"⁺","minus":"⁻","2plus":"²⁺","meta":"*","D":"(¹D)","a":"(a¹Δg)","b":"(b¹Σg⁺)"}
+# Internal continuation state of the C4a driver (species mass fractions Y6..Y14
+# by solver index). Stored for restarts, never a display quantity.
+INTERNAL_FIELD=re.compile(r"Y\d+")
 # Stored on nodes, but defined only on boundary nodes (interior values are 0).
 # Interpolating them over triangles would draw fake interior gradients.
 BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop","window_drop","ground_drop"})
@@ -240,7 +318,7 @@ GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
  O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
  q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
- sheath_drop window_drop ground_drop""".split())
+ sheath_drop window_drop ground_drop Kn_gap rho mean_free_path""".split())
 _LABELS={
     "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
     "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
@@ -250,19 +328,49 @@ _LABELS={
     "E_rms":"電場強度 (RMS)","H_rms":"磁場強度 (RMS)","B":"磁束密度","Poynting":"電力流の大きさ",
     "Poynting_r":"半径方向の電力流","Poynting_z":"軸方向の電力流","ions":"陽イオン密度",
     "ion_flux":"総イオン束","ne_flux":"電子束","ion_heat_flux":"イオン熱流束","N_recombined":"N 壁面再結合",
-    "deposition_rate":"堆積速度","etch_rate":"エッチング速度","growth_rate":"成長速度"}
+    "deposition_rate":"堆積速度","etch_rate":"エッチング速度","growth_rate":"成長速度",
+    # C4a SiH4/Ar PECVD (CoupledDriver): gas, wafer series and boundary quadrature.
+    "Kn_gap":"クヌーセン数 Kn（ギャップ基準）","rho":"ガス質量密度","mean_free_path":"中性粒子の平均自由行程",
+    "H":"H 原子密度","SiH3":"SiH₃ ラジカル密度","SiH2":"SiH₂ ラジカル密度","SiH":"SiH ラジカル密度",
+    "Si2H6":"Si₂H₆（ジシラン）密度","H2":"H₂ 密度",
+    "Si_atoms_m2_s":"Si 原子堆積束","theta_vacant":"空きサイト被覆率 θᵥ","theta_H_ads":"吸着 H 被覆率 θ_H",
+    "stefan_velocity":"Stefan 流速（壁面法線）","ion_energy_eV":"イオン入射エネルギー","mass_flux":"壁面質量流束",
+    "site_residual":"サイト収支残差","drop":"シース電圧降下","Tw":"壁温度","area":"求積点の面積",
+    "patch":"境界パッチ番号","material":"材料番号","edge":"境界辺番号","electrode":"電極区分",
+    "r":"半径位置 r","z":"軸位置 z"}
 _QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potential","W/m³":"power_density",
            "m/s":"velocity","Pa":"pressure","C/m³":"charge_density","1":"ratio","V/m":"electric_field",
            "A/m":"magnetic_field","T":"magnetic_flux_density","T m":"vector_potential","W/m²":"energy_flux",
            "var/m²":"reactive_power_flux","m⁻² s⁻¹":"particle_flux","m⁻³ s⁻¹":"volumetric_rate","s⁻¹":"frequency",
            "m":"length","Td":"reduced_field","A/m²":"current_density","C/m²":"surface_charge_density",
-           "rad/m":"wavenumber","m³/s":"rate_coefficient"}
+           "rad/m":"wavenumber","m³/s":"rate_coefficient","m²":"area","kg/m³":"mass_density",
+           "kg m⁻² s⁻¹":"mass_flux"}
 _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alpha_s":"electronegativity",
                    "sheath_drop":"sheath_voltage","window_drop":"sheath_voltage","ground_drop":"sheath_voltage",
-                   "ne":"number_density"}
-# Wafer series that are not particle fluxes (C4 deposition, etch, ...).
-_WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield")
+                   "ne":"number_density","Kn_gap":"knudsen_number","rho":"mass_density",
+                   "theta_vacant":"surface_coverage","theta_H_ads":"surface_coverage","deposition_rate":"deposition_rate",
+                   "site_residual":"residual","patch":"index","material":"index","edge":"index","electrode":"index",
+                   "drop":"sheath_voltage","ion_energy_eV":"energy"}
+# Units for datasets stored without one (dimensionless ratios, coordinates).
+_UNIT_FALLBACK={"z":"m","Tw":"K","theta_vacant":"1","theta_H_ads":"1","site_residual":"1","Kn_gap":"1",
+                "rho":"kg/m³"}
+_NONNEGATIVE_QUANTITY=("number_density","electron_temperature","temperature","electronegativity","surface_coverage",
+                       "knudsen_number","mass_density","mass_fraction","area")
+
+
+def _fallback_unit(name):
+    return _UNIT_FALLBACK.get(name) or ("1" if INTERNAL_FIELD.fullmatch(name) else "")
+# Wafer series that are not particle fluxes (C4 deposition, etch, coverage ...).
+_WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
+_WAFER_PREFIX=("theta_",)
 _WAFER_SKIP=("ring_","electrode_","history_","wave_level_","rf_","pic_","mc_","sheath_","iedf","iadf")
+
+
+def is_wafer_name(name):
+    """Radial wafer series by name (fluxes, deposition_rate, Si_atoms_m2_s,
+    theta_* coverages); never r/area, ring_ copies or histories."""
+    return name not in ("r","area") and not name.startswith(_WAFER_SKIP) and \
+        (name.endswith(_WAFER_SUFFIX) or name.startswith(_WAFER_PREFIX))
 
 
 def species_label(name):
@@ -283,16 +391,18 @@ def _describe(name,unit,location,nodes):
     formula=species_label(name)
     is_species=formula is not None and name!="ne" and location=="node" and unit in ("m⁻³","")
     if is_species and not unit:unit="m⁻³"
-    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else
+    internal=INTERNAL_FIELD.fullmatch(name) is not None
+    unit=unit or _fallback_unit(name)
+    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else "mass_fraction" if internal else
               "velocity" if name.endswith(("_ur","_uz")) else _QUANTITY.get(unit,"scalar"))
     species=name if is_species or name=="ne" else None
     if name.endswith(("_ur","_uz")) and species_label(name[:-3]):species=name[:-3]
     gas=(name=="potential" and "ne" in nodes) or name in GAS_FIELDS or name.endswith(("_ur","_uz")) or \
-        name.startswith(("rate_","mc_","kin_","bias_")) or is_species
+        name.startswith(("rate_","mc_","kin_","bias_")) or is_species or internal
     boundary=location=="node" and name in BOUNDARY_NODE_FIELDS
-    label=_LABELS.get(name) or (_density_label(name,formula) if is_species else
+    label=_LABELS.get(name) or (_density_label(name,formula) if is_species else f"内部質量分率 {name}" if internal else
           f"{species_label(name[:-3])} 速度 {name[-1]}" if species and quantity=="velocity" else name)
-    nonnegative=quantity in ("number_density","electron_temperature","temperature","electronegativity") or \
+    nonnegative=quantity in _NONNEGATIVE_QUANTITY or \
         name in ("E_rms","H_rms","B","Poynting","mfp","lambda_D","nu_m","nu_ei","ionization_fraction")
     return dict(label=label,quantity=quantity,species=species,phase="gas" if gas else "all",
                 location="boundary_node" if boundary else location,domain="plasma_gas" if gas else "all",
@@ -301,17 +411,22 @@ def _describe(name,unit,location,nodes):
                 is_boundary=boundary)
 
 
-def _wafer_entry(name,unit):
+def _wafer_entry(name,unit,location="wafer"):
     stem=name.removesuffix("_flux")
     formula=None if stem==name else species_label(stem)
     heat=name=="ion_heat_flux"
-    if not unit:unit="W/m²" if heat else "m⁻² s⁻¹" if name.endswith(("_flux","_recombined")) else ""
+    if not unit:unit="W/m²" if heat else "m⁻² s⁻¹" if name.endswith(("_flux","_recombined")) else _fallback_unit(name)
     quantity="heat_flux" if heat else "particle_flux" if name.endswith(("_flux","_recombined")) else \
-             _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar")
+             _SPECIAL_QUANTITY.get(name) or _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar")
     label=_LABELS.get(name) or (f"{formula} 束" if formula else name)
-    return dict(label=label,quantity=quantity,species=stem if formula else None,phase="surface",location="wafer",
-                domain="wafer",unit=unit,nonnegative=quantity in ("particle_flux","heat_flux"),
-                preferred_scale="linear",is_boundary=False)
+    return dict(label=label,quantity=quantity,species=stem if formula else None,phase="surface",location=location,
+                domain="wafer",unit=unit,nonnegative=quantity in ("particle_flux","heat_flux",*_NONNEGATIVE_QUANTITY),
+                preferred_scale="linear",is_boundary=location!="wafer")
+
+
+def _surface_entry(name,unit):
+    """Boundary Gauss-quadrature quantity (wafer, side wall and window points)."""
+    return _wafer_entry(name,unit,"surface_quadrature")
 
 
 def wafer_series_names(file):
@@ -322,19 +437,21 @@ def wafer_series_names(file):
             group=h.get("series")
             if not isinstance(group,h5py.Group) or not isinstance(group.get("r"),h5py.Dataset):return []
             shape=group["r"].shape
-            return sorted(name for name in group if name not in ("r","area") and not name.startswith(_WAFER_SKIP)
-                          and name.endswith(_WAFER_SUFFIX) and isinstance(group.get(name),h5py.Dataset)
-                          and group[name].shape==shape)
+            return sorted(name for name in group if is_wafer_name(name)
+                          and isinstance(group.get(name,getlink=True),h5py.HardLink)
+                          and isinstance(group.get(name),h5py.Dataset) and group[name].shape==shape)
     except (OSError,KeyError,ValueError):
         return []
 
 
 def field_metadata(summary,wafer_names=()):
-    """{name: metadata} for every node, cell and wafer quantity of a summary.
+    """{name: metadata} for every node, cell, wafer and surface quantity of a summary.
 
-    A name stored both on nodes and on cells is listed once with every
-    location in "locations"; "location" is the one the GUI draws (the nodal
-    field, except q_mw which is the exact cell average)."""
+    A name stored in several places is listed once with every location in
+    "locations"; "location" is the one the GUI draws (the nodal field, except
+    q_mw which is the exact cell average; the wafer series before the boundary
+    quadrature). Surface quadrature fields (location "surface_quadrature") and
+    internal mass fractions Y<n> (quantity "mass_fraction") are never volume maps."""
     from .result import units
     fields=summary.get("fields")
     if not isinstance(fields,dict):return {}
@@ -355,6 +472,11 @@ def field_metadata(summary,wafer_names=()):
         entry=_wafer_entry(name,units(name))
         if name in out:out[name]["locations"].append("wafer")
         else:out[name]=entry|{"locations":["wafer"]}
+    surface=fields.get("surface") or {}
+    for name in sorted(surface if isinstance(surface,dict) else ()):
+        entry=_surface_entry(name,surface[name] if isinstance(surface[name],str) else units(name))
+        if name in out:out[name]["locations"].append("surface_quadrature")
+        else:out[name]=entry|{"locations":["surface_quadrature"]}
     return {k:out[k] for k in sorted(out)}
 
 
@@ -558,6 +680,20 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
             if not all(FIELD_NAME.fullmatch(n) for n in wanted):raise HTTPException(400,"Invalid series name")
         project,series=read_series(resultfile(key,case),wanted)
         return {"project":project,"series":series}
+    @app.get("/v1/results/{key}/surface")
+    def surface_data(key:str,case:int|None=Query(None,ge=0,le=127),names:str|None=Query(None,max_length=8192),
+                     patch:str|None=Query(None,max_length=256)):
+        """Boundary Gauss-quadrature points of a PECVD result (HDF5 surface group only)."""
+        wanted=None
+        if names:
+            wanted={n for n in names.split(",") if n}
+            if not all(FIELD_NAME.fullmatch(n) for n in wanted):raise HTTPException(400,"Invalid surface name")
+        patches=_patch_codes([x for x in patch.split(",") if x]) if patch else None
+        try:surface,units=read_surface(resultfile(key,case),wanted,patches)
+        except NoSurface as ex:raise HTTPException(404,str(ex)) from ex
+        count=len(next(iter(surface.values()))) if surface else 0
+        return {"surface":surface,"units":units,"count":count,
+                "patches":{str(k):v for k,v in sorted(SURFACE_PATCHES.items())}}
     @app.get("/v1/report")
     def technical_report():return report_response()
     def microwave_response(key,case):

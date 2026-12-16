@@ -4,12 +4,13 @@ import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh} f
 import {Chart} from "./Chart"
 import {CrossSections} from "./CrossSections"
 type SelectProps={label:string,options:Record<string,string>,value:string,onChange:(x:string)=>void}
-// Gas mixture helpers. The model allows Ar with one molecular partner (N2 or O2;
-// "O2" in gas selects the electronegative GeneralPlasma solver). Editing the
-// mixture must keep the partner that is present, even at a zero fraction.
-export const gasNames:Record<string,string>={Ar:"Ar",N2:"N₂",O2:"O₂"}
+// Gas mixture helpers. The model allows Ar with one molecular partner (N2, O2
+// or SiH4; "O2" selects the electronegative GeneralPlasma solver, "SiH4" the
+// self-consistent PECVD CoupledDriver). Editing the mixture must keep the
+// partner that is present, even at a zero fraction.
+export const gasNames:Record<string,string>={Ar:"Ar",N2:"N₂",O2:"O₂",SiH4:"SiH₄"}
 export function partnerGas(gas:Record<string,number>){
- return "O2" in gas?"O2":"N2" in gas?"N2":Object.keys(gas).find(k=>k!=="Ar")??"N2"
+ return "SiH4" in gas?"SiH4":"O2" in gas?"O2":"N2" in gas?"N2":Object.keys(gas).find(k=>k!=="Ar")??"N2"
 }
 export function mixGas(gas:Record<string,number>,ar:number){
  const partner=partnerGas(gas)
@@ -181,8 +182,8 @@ function RefinementForm({config,busy,study,report}:Pick<Props,"config"|"busy"|"s
 function StudyForm({study,busy,report,config}:Pick<Props,"study"|"busy"|"report"|"config">){
  const [axis,A]=useState("inner_power_fraction"),[values,V]=useState("0.3, 0.5, 0.7"),[method,M]=useState("sweeps")
  const [objective,O]=useState("wafer.ion_flux.cv"),[budget,B]=useState(9),[limit,L]=useState(0)
- const oxygen="O2" in config.parameters.gas
- const axes:Record<string,[string,string]>={powered_ring_width:["外周電極幅 [m]","0.004, 0.008, 0.016"],...(oxygen?{"gas.O2":["O₂ モル分率","0.8, 0.9, 0.95"]}:{"gas.N2":["N₂ モル分率","0.05, 0.1, 0.15"]}),slot_width:["スロット幅 [m]","0.015, 0.018, 0.021"],"slot_radii.0":["内側スロット半径 [m]","0.05, 0.06, 0.07"],"slot_radii.1":["外側スロット半径 [m]","0.15, 0.16, 0.17"],wall_n_recombination:["窒素再結合確率","0.01, 0.02, 0.05"],inner_power_fraction:["内側比率","0.3, 0.5, 0.7"],pressure:["圧力 [Pa]","5, 10, 20"],microwave_power:["主電力 [W]","250, 500, 750"],microwave_frequency:["主周波数 [Hz]","915e6, 2e9"],bias_power:["RF 電力 [W]","10, 30, 50"],gap:["ギャップ [m]","0.10, 0.13, 0.16"],window:["窓厚 [m]","0.01, 0.02, 0.03"],phase_deg:["位相差 [°]","0, 90, 180"],size:["要素寸法 [m]","0.006, 0.004, 0.003"]}
+ const oxygen="O2" in config.parameters.gas,silane="SiH4" in config.parameters.gas
+ const axes:Record<string,[string,string]>={powered_ring_width:["外周電極幅 [m]","0.004, 0.008, 0.016"],...(silane?{"gas.SiH4":["SiH₄ モル分率","0.8, 0.9, 0.95"]}:oxygen?{"gas.O2":["O₂ モル分率","0.8, 0.9, 0.95"]}:{"gas.N2":["N₂ モル分率","0.05, 0.1, 0.15"]}),slot_width:["スロット幅 [m]","0.015, 0.018, 0.021"],"slot_radii.0":["内側スロット半径 [m]","0.05, 0.06, 0.07"],"slot_radii.1":["外側スロット半径 [m]","0.15, 0.16, 0.17"],wall_n_recombination:["窒素再結合確率","0.01, 0.02, 0.05"],inner_power_fraction:["内側比率","0.3, 0.5, 0.7"],pressure:["圧力 [Pa]","5, 10, 20"],microwave_power:["主電力 [W]","250, 500, 750"],microwave_frequency:["主周波数 [Hz]","915e6, 2e9"],bias_power:["RF 電力 [W]","10, 30, 50"],gap:["ギャップ [m]","0.10, 0.13, 0.16"],window:["窓厚 [m]","0.01, 0.02, 0.03"],phase_deg:["位相差 [°]","0, 90, 180"],size:["要素寸法 [m]","0.006, 0.004, 0.003"]}
  const [axis2,A2]=useState(""),[values2,V2]=useState("400, 650"),[search,Search]=useState("coordinate")
  const [nWeight,NW]=useState(1),[minIon,MI]=useState(0),[minN,MN]=useState(0)
  const [variation,W]=useState("single"),[band,BW]=useState(10),[pathPoints,PP]=useState("0.5, 0.425, 0.35")
@@ -301,7 +302,7 @@ export function Controls(props:Props){
  }
  const pic=p.mode==="pic",fluid=p.mode==="rf_fluid",planar=pic||fluid
  const gas=["swp","icp","ccp","dc_glow"].includes(p.mode),wave=["swp","microwave","edge"].includes(p.mode)
- const partner=partnerGas(p.gas),oxygen="O2" in p.gas
+ const partner=partnerGas(p.gas),oxygen="O2" in p.gas,silane="SiH4" in p.gas
  return <aside className="leftPanel">
   <nav>{panels.map(([id,title,Icon])=><button key={id} aria-label={title} title={title} className={id===panel?"active":""} onClick={()=>{setPanel(id);end()}}><Icon/><span>{title}</span></button>)}</nav>
   <div className="optionPanel" key={panel}>
@@ -441,6 +442,10 @@ export function Controls(props:Props){
     <NumberBox label="負イオン温度" unit="K" value={p.negative_ion_temperature??0} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
     <small>γ_O は 0〜1。負イオン温度 0 K は局所ガス温度に追従します。どちらも校正変数で、設計最適化の対象外です。</small>
    </Group>}
+   {silane&&<Group name="PECVD 成膜" icon={<Layers/>}>
+    <NumberBox label="膜密度 (Si 基準)" unit="kg/m³" value={p.film_density??2329} min={1} max={30000} onChange={v=>update({film_density:v})}/>
+    <small>堆積速度 [Å/min] と Si 供給上限の換算に使う膜の質量密度です（結晶 Si は 2329 kg/m³）。校正変数で、設計最適化の対象外です。SiH₄/Ar の反応系と断面積は合成データで、結果は設計に使用できません。</small>
+   </Group>}
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
     {p.vibration_model==="transport"&&<>
@@ -499,7 +504,7 @@ export function Controls(props:Props){
    </Group>}
    {gas&&<Group name="熱・壁面反応" icon={<Atom/>} closed>
     {options("gas_heat","ガス熱連成",{"true":"有効","false":"等温"})}
-    {number("wall_temperature","壁温度","K")}{!oxygen&&number("wall_n_recombination","N 再結合確率")}{number("secondary_emission","二次電子放出率")}
+    {number("wall_temperature","壁温度","K")}{!oxygen&&!silane&&number("wall_n_recombination","N 再結合確率")}{number("secondary_emission","二次電子放出率")}
     {options("sheath_model","シース",{composite:"衝突補正あり",collisionless:"無衝突",periodic_ions:"周期平均イオン運動"})}
    {p.sheath_model==="periodic_ions"&&number("sheath_cells","シース電荷分割","",1,32,1024)}
    {["swp","icp","ccp"].includes(p.mode)&&["swp_300mm","icp_300mm","ccp_300mm"].includes(g.template)&&<>
