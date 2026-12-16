@@ -12,7 +12,7 @@ export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}
 export type Mesh={xy:Float32Array,tri:Uint32Array,material:Int32Array,boundary:Int32Array,bcols:number,nodes:number,elements:number,quality:Numbers,hash:string,bounds:Bounds}
 export type JsonMesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
 export type Warning={code:string,message:string,category?:string}
-export type Assessment={numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,experimentally_validated:boolean,design_eligible:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
+export type Assessment={numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
 export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
 export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
 type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
@@ -23,7 +23,7 @@ export type FieldData=Record<string,Float32Array|number[]>
 export type Result=Omit<Summary,"mesh">&{id:string,case?:number,mesh:Mesh,project:Config,series:Data,nodes:FieldData,cells:FieldData}
 export type Job={id:string,state:string,kind:string,elapsed:number,created:number,checkpoint:boolean,peak_rss_bytes:number,error?:{message:string},progress?:{case:number,cases:number,iteration:number,metrics:Numbers}}
 export type StudyCase={scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
-export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean}
+export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean,branch_checked?:boolean,multiple_solutions?:boolean,diagnostics?:string[],recommendation_eligible?:boolean}
 export type Study={designs?:Design[],goals?:{metric:string,direction:string}[],pareto?:number[],best_design?:number|null,feasible_design_count?:number,solves?:number,multiple_solutions?:boolean,secants?:{axis:string,path:number,start:number,end:number,first:number,last:number,derivative:Numbers,elasticity:Numbers}[],cases:StudyCase[],best_index:number|null,eligible_count:number}
 export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
 export const modes:Labels={rf_fluid:"1D · RF 流体",pic:"1D3V · PIC/MCC",surface_mode:"表面波・固有密度",cavity_tm:"共振器・TM 固有値",cavity_te:"共振器・TE 固有値",swp:"マイクロ波プラズマ",microwave:"マイクロ波電磁場",edge:"辺要素・電磁場",icp:"誘導結合プラズマ",ccp:"容量結合プラズマ",dc_glow:"DC グロー放電",electrostatic:"静電場",conduction:"DC 導電",magnetic:"静磁場・渦電流"}
@@ -90,17 +90,31 @@ export function meshFromJson(m:JsonMesh):Mesh{
 }
 // EFEMMSH1 layout, see extraordinaryfem/api.py: 32 byte header, then f32 points,
 // i32 triangles, i32 material, i32 boundary. All sections are 4-byte aligned.
+// Same limits as the server (api.py MAX_MESH_*). Every size is checked before a
+// TypedArray view is created, so a corrupt header cannot allocate or overrun.
+export const MESH_LIMITS={nodes:4_000_000,elements:8_000_000,boundary:2_000_000}
 export function meshFromBinary(buffer:ArrayBuffer,quality:Numbers,hash:string):Mesh{
+ if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<32)throw new Error("メッシュデータが短すぎます")
  const head=new DataView(buffer,0,32)
- const magic=new TextDecoder().decode(new Uint8Array(buffer,0,8))
- if(magic!=="EFEMMSH1"||head.getUint32(8,true)!==1)throw new Error("メッシュ形式が不正です")
- const n=head.getUint32(12,true),m=head.getUint32(16,true),b=head.getUint32(20,true),bcols=head.getUint32(24,true)||3
+ const magic=String.fromCharCode(...new Uint8Array(buffer,0,8))
+ if(magic!=="EFEMMSH1")throw new Error("メッシュ形式が不正です")
+ if(head.getUint32(8,true)!==1||head.getUint32(28,true)!==0)throw new Error("メッシュ形式の版が不正です")
+ const n=head.getUint32(12,true),m=head.getUint32(16,true),b=head.getUint32(20,true),bcols=head.getUint32(24,true)
+ if(bcols!==3)throw new Error("メッシュ境界の列数が不正です")
+ if(n>MESH_LIMITS.nodes||m>MESH_LIMITS.elements||b>MESH_LIMITS.boundary)throw new Error("メッシュが大きすぎます")
+ // All terms are below 2^31 after the bounds above: no overflow in the sum.
+ const expected=32+8*n+12*m+4*m+12*b
+ if(expected!==buffer.byteLength)throw new Error("メッシュのデータ長が一致しません")
  let at=32
  const xy=new Float32Array(buffer,at,2*n);at+=8*n
+ const triSigned=new Int32Array(buffer,at,3*m)
  const tri=new Uint32Array(buffer,at,3*m);at+=12*m
  const material=new Int32Array(buffer,at,m);at+=4*m
- const boundary=new Int32Array(buffer,at,b*bcols);at+=4*b*bcols
- if(at!==buffer.byteLength)throw new Error("メッシュのデータ長が一致しません")
+ const boundary=new Int32Array(buffer,at,3*b)
+ for(let i=0;i<xy.length;i++)if(!Number.isFinite(xy[i]))throw new Error("メッシュ座標に有限でない値があります")
+ for(let i=0;i<triSigned.length;i++){const v=triSigned[i];if(v<0||v>=n)throw new Error("要素の節点番号が範囲外です")}
+ for(let i=0;i<m;i++)if(material[i]<0)throw new Error("材料番号が不正です")
+ for(let i=0;i<b;i++){const p=boundary[3*i],q=boundary[3*i+1];if(p<0||p>=n||q<0||q>=n)throw new Error("境界の節点番号が範囲外です")}
  return {xy,tri,material,boundary,bcols,nodes:n,elements:m,quality,hash,bounds:extent(xy)}
 }
 export const emptyMesh:Mesh={xy:new Float32Array(0),tri:new Uint32Array(0),material:new Int32Array(0),boundary:new Int32Array(0),bcols:3,nodes:0,elements:0,quality:{},hash:"",bounds:{xmin:0,xmax:0,zmin:0,zmax:0}}
@@ -116,6 +130,15 @@ export function rgb(t:number){
  return colors[i].map((v,k)=>Math.round(v+(colors[i+1][k]-v)*(a-i)))
 }
 export function gasOnly(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
+// Normalized colour coordinate in [0, 1]. A constant field, or a span that has
+// no width at this precision (|min| ~ 1e17 in float32), maps to 0.5, never NaN.
+export function normalize(v:number,min:number,max:number,log:boolean,constant=false){
+ if(constant)return .5
+ const a=log?Math.log(min):min,b=log?Math.log(max):max,span=b-a
+ if(!(span>0)||!Number.isFinite(span))return .5
+ const t=((log?Math.log(Math.max(min,v)):v)-a)/span
+ return Number.isFinite(t)?t:.5
+}
 export function range(res:Result|null,key:string,log:boolean){
  const location=fieldLocation(res,key),cell=location==="cells"
  const values=res&&location?res[location][key]:undefined
@@ -140,9 +163,12 @@ export function range(res:Result|null,key:string,log:boolean){
  if(log&&min>=0&&minPositive<max)min=minPositive
  if(!Number.isFinite(min))min=0
  if(!Number.isFinite(max))max=1
- if(max===min)max=min+1
- const useLog=log&&min>0
+ // Constant field: "max = min + 1" is lost to rounding for |min| >~ 1e16. Keep the
+ // constant flag (colour 0.5) and a scale-relative display span that is nonzero
+ // in float32 as well (relative 1e-6 is ~8 float32 ulps).
+ const constant=!(max>min)
+ if(constant)max=min+Math.max(Math.abs(min)*1e-6,1e-30)
+ const useLog=log&&min>0&&!constant
  if(useLog)min=Math.max(min,max*1e-6)
- const a=useLog?Math.log(min):min,b=useLog?Math.log(max):max
- return {cell,gas,values,available:!!location,min,max,log:useLog,unit:location&&res?res.fields[location][key]||"":"",scale:(v:number)=>useLog?(Math.log(Math.max(min,v))-a)/(b-a):(v-min)/(max-min)}
+ return {cell,gas,values,available:!!location,min,max,log:useLog,constant,unit:location&&res?res.fields[location][key]||"":"",scale:(v:number)=>normalize(v,min,max,useLog,constant)}
 }

@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field,model_validator
 from .config import Model,Strict,changed,quantity
 from .project import Project
-from .result import assessment
+from .result import assessment,recommendation_eligible
 
 class Start(Strict):
     """One path through the same operating points, optionally in reverse order."""
@@ -275,7 +275,7 @@ def summarize_paths(study,records):
             for i in group:
                 records[i].update(solution=index+1,solutions=len(groups))
                 if "assessment" in records[i]:
-                    records[i]["assessment"].update(branch_checked=checked,multiple_solutions=multiple)
+                    _branch(records[i]["assessment"],checked,multiple)
         summaries.append(dict(parameters=dict(point),groups=groups,pairs=pairs,distinct=len(groups),
                               attempted=len(items),eligible=len(ids),branch_checked=checked,multiple_solutions=multiple))
     # Secants only along the same path with all other control variables
@@ -349,12 +349,20 @@ def score_design(study,records,point,design):
                     multiple.update([a["index"],b["index"]])
         for r in records:
             if "assessment" in r:
-                r["assessment"].update(branch_checked=r["index"] in verified,
-                                       multiple_solutions=r["index"] in multiple)
+                _branch(r["assessment"],r["index"] in verified,r["index"] in multiple)
         checked=valid and len(verified)==len(records)
         diagnostics=[] if checked else ["branch_unchecked"]
         if multiple:diagnostics.append("multiple_solutions")
         entry.update(branch_checked=checked,multiple_solutions=bool(multiple),diagnostics=diagnostics)
+    else:
+        # No independent starts exist for these solvers. Report the status
+        # explicitly so that no consumer mistakes absence for a check.
+        checked=valid and all((r.get("assessment") or {}).get("branch_checked") is True for r in records)
+        multiple=any((r.get("assessment") or {}).get("multiple_solutions") is True for r in records)
+        diagnostics=([] if checked else ["branch_unchecked"])+(["multiple_solutions"] if multiple else [])
+        entry.update(branch_checked=checked,multiple_solutions=multiple,diagnostics=diagnostics)
+    entry["recommendation_eligible"]=bool(valid and entry["branch_checked"] and not entry["multiple_solutions"]
+        and all((r.get("assessment") or {}).get("recommendation_eligible") is True for r in records))
     if not valid:return entry
     goals=study.goals
     worst={g.metric:max(records,key=lambda r:g.score(r["objectives"][g.metric])) for g in goals}
@@ -375,6 +383,11 @@ def score_design(study,records,point,design):
     return entry
 
 
+def _branch(a,checked,multiple):
+    a.update(branch_checked=bool(checked),multiple_solutions=bool(multiple))
+    a["recommendation_eligible"]=recommendation_eligible(a)
+
+
 def frontier(designs):
     valid=[r for r in designs if r["feasible"]]
     def dominates(x,y):
@@ -389,13 +402,55 @@ def study_assessment(records):
     return dict(scope="study", cases=len(records),
                 branch_checked=bool(records) and all(r.get("assessment",{}).get("branch_checked") for r in records),
                 multiple_solutions=any(r.get("assessment",{}).get("multiple_solutions") for r in records),
+                recommendation_eligible=bool(records) and all(r.get("assessment",{}).get("recommendation_eligible") is True
+                                                              for r in records),
+                recommendation_eligible_count=sum(r.get("assessment",{}).get("recommendation_eligible") is True
+                                                  for r in records),
                 assessed=sum("assessment" in item for item in records),
                 numerical_converged_count=sum(item.get("assessment",{}).get("numerical_converged",False)
                                               for item in records),
                 design_eligible_count=sum(item["eligible"] for item in records))
 
 
-def execute(study,notify=None,store=None):
+FINAL_KEYS=("solution","solutions","design","scenario","path","solution_id","mesh_hash")
+
+
+def manifest(report):
+    """Finalized per-case status, keyed by case index and solution ID."""
+    rows=[]
+    for r in report.get("cases",[]):
+        a=r.get("assessment") or {}
+        rows.append({"index":r["index"],"file":f"case-{r['index']}.h5",
+                     **{k:r[k] for k in FINAL_KEYS if r.get(k) is not None},
+                     "parameters":r.get("parameters"),"eligible":r.get("eligible",False),"error":r.get("error"),
+                     "branch_checked":a.get("branch_checked") is True,
+                     "multiple_solutions":a.get("multiple_solutions") is True,
+                     "recommendation_eligible":a.get("recommendation_eligible") is True})
+    return dict(finalized=True,branch_tolerance=report.get("branch_tolerance"),
+                branch_checked=report.get("assessment",{}).get("branch_checked"),
+                multiple_solutions=report.get("assessment",{}).get("multiple_solutions"),
+                best_design=report.get("best_design"),best_index=report.get("best_index"),cases=rows)
+
+
+def finalize_cases(report,finalize):
+    """Pass the finalized branch status of every case to `finalize(index,
+    metadata, study)`, e.g. to rewrite stored case files (the callback skips
+    cases that were never stored). Results are stored before the paths of a
+    study are compared, so this must run afterwards."""
+    for r in report["cases"]:
+        a=r.get("assessment") or {}
+        flags=dict(branch_checked=a.get("branch_checked") is True,multiple_solutions=a.get("multiple_solutions") is True)
+        finalize(r["index"],flags,dict(flags,finalized=True,**{k:r[k] for k in FINAL_KEYS if r.get(k) is not None}))
+
+
+def execute(study,notify=None,store=None,finalize=None):
+    report=_execute(study,notify,store)
+    if finalize is not None:finalize_cases(report,finalize)
+    report["finalized"]=True
+    return report
+
+
+def _execute(study,notify=None,store=None):
     records=[]
     opt=isinstance(study,Optimization)
     total=study.budget if opt else study.count
@@ -459,7 +514,8 @@ def execute(study,notify=None,store=None):
             if store:store(i,r)
             item.update(stats=r.stats,convergence=r.convergence,wafer=summary["wafer"],
                         wafer_full=summary["wafer_full"],warnings=r.warnings,mesh_hash=r.mesh.digest,
-                        solution_id=r.metadata.get("solution_id"),initialization=r.metadata.get("initialization"))
+                        solution_id=r.metadata.get("solution_id") or r.solution_id(),
+                        initialization=r.metadata.get("initialization"))
             assess_case(summary,item,study if opt else None)
         except (ValueError,RuntimeError,FloatingPointError) as e:
             item.update(error=str(e),eligible=False)

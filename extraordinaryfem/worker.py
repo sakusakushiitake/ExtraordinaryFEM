@@ -5,7 +5,13 @@ import json
 import os
 import time
 from .project import Project
-from .studies import Sweep, Optimization, execute
+from .studies import Sweep, Optimization, execute, manifest
+
+def finalize_case(folder,i,meta,info):
+    """Write the finalized branch status into a stored case file."""
+    from .result import update_metadata
+    file=Path(folder)/f"case-{int(i)}.h5"
+    if file.is_file():update_metadata(file,meta,info)
 
 def write_json(path,value):
     temp=path.with_suffix(".tmp")
@@ -95,7 +101,9 @@ def work(path):
         study=(Sweep if kind=="sweep" else Optimization).model_validate(spec["study"])
         def store(i,r):
             r.export(path/f"case-{i}.h5")
-        write_json(path/"summary.json",execute(study,notify=event,store=store))
+        report=execute(study,notify=event,store=store,finalize=lambda i,meta,info:finalize_case(path,i,meta,info))
+        write_json(path/"manifest.json",manifest(report))
+        write_json(path/"summary.json",report)
     else:raise ValueError("Unknown job")
 if __name__=="__main__":
     try:work(Path(sys.argv[1]))

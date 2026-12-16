@@ -61,36 +61,56 @@ function App(){
    await preview(c)
   }catch(e){report(e)}
  }
+ // The newest choose() owns the view: every await below is followed by a ticket
+ // check, so a superseded request never touches state, clears `busy` or reports
+ // an error. A newer preview() (loading.current++) supersedes it as well, and
+ // stamp.current++ here retires a preview that started earlier.
  async function choose(id:string,isComparison=false,caseNo?:number){
-  B(true);E("")
   const ticket=++loading.current
-  try{
-   // Summary first: diagnostics, warnings and the assessment bar appear before any array arrives.
-   const s=await api<Summary|Study|Spectrum|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
-   if("kind" in s){
-    const r=s.kind==="edge"?await api<Edge>("results/"+id):s
-    if(r.kind==="swarm"){SwarmView(r);T("swarm");return}
-    if(r.source!==key||(r.case??undefined)!==which)await choose(r.source,false,r.case??undefined)
-    if(r.kind==="launchers"){Launch(r);T("launchers");return}
-    if(r.kind==="edge"){EdgeView(r);T("edge");return}
-    Spec(r);T("spectrum");return
-   }
-   if("cases" in s){S(s);sk(id);T("study");return}
-   if(isComparison){if(!s.wafer[flux])throw new Error("比較するウェハ分布がありません。");compare(await loadComparison(id,caseNo,s));T("wafer");return}
-   // Show the new summary at once and retire the previous result's views, so no
-   // tab or control of the old result stays interactive while arrays stream in.
-   Hd(s);R(null)
-   // Mesh (binary), series and only the displayed field(s) in parallel.
-   const r=await loadResult(id,caseNo,s,res=>[pickField(res,fieldNow.current),...(res.series.rf_z?["ne","Ar_plus"]:[])].filter(Boolean))
-   if(ticket!==loading.current)return
-   stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
-   F(current=>pickField(r,current))
-   V(current=>r.wafer[current]?current:"ion_flux")
-   const shape=r.project.geometry
-   const z=shape.gap>.055?shape.gap-.055:shape.gap*.5
-   Q([[0,z],[Math.min(shape.wafer_radius,shape.radius),z]])
-   T(r.metadata.frozen_wave?"waves":r.metadata.refinement?"grid":r.series.r?"wafer":(r.series.pic_ni||r.series.rf_ni)?"slab":"jobs");H(x=>x+1)
-  }catch(e){if(ticket===loading.current)Hd(null);report(e)}finally{B(false)}
+  stamp.current++
+  B(true);E("")
+  try{await open(id,isComparison,caseNo,ticket)}
+  catch(e){if(ticket===loading.current){Hd(null);report(e)}}
+  finally{if(ticket===loading.current)B(false)}
+ }
+ // Returns false as soon as a newer request has taken over.
+ async function open(id:string,isComparison:boolean,caseNo:number|undefined,ticket:number):Promise<boolean>{
+  const live=()=>ticket===loading.current
+  // Summary first: diagnostics, warnings and the assessment bar appear before any array arrives.
+  const s=await api<Summary|Study|Spectrum|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
+  if(!live())return false
+  if("kind" in s){
+   const r=s.kind==="edge"?await api<Edge>("results/"+id):s
+   if(!live())return false
+   if(r.kind==="swarm"){SwarmView(r);T("swarm");return true}
+   // Derived results open their source result first, under the same ticket.
+   if(r.source!==key||(r.case??undefined)!==which){if(!await open(r.source,false,r.case??undefined,ticket))return false}
+   if(!live())return false
+   if(r.kind==="launchers"){Launch(r);T("launchers");return true}
+   if(r.kind==="edge"){EdgeView(r);T("edge");return true}
+   Spec(r);T("spectrum");return true
+  }
+  if("cases" in s){S(s);sk(id);T("study");return true}
+  if(isComparison){
+   if(!s.wafer[flux])throw new Error("比較するウェハ分布がありません。")
+   const c=await loadComparison(id,caseNo,s)
+   if(!live())return false
+   compare(c);T("wafer");return true
+  }
+  // Show the new summary at once and retire the previous result's views, so no
+  // tab or control of the old result stays interactive while arrays stream in.
+  Hd(s);R(null)
+  // Mesh (binary), series and only the displayed field(s) in parallel.
+  const r=await loadResult(id,caseNo,s,res=>[pickField(res,fieldNow.current),...(res.series.rf_z?["ne","Ar_plus"]:[])].filter(Boolean))
+  if(!live())return false
+  stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
+  F(current=>pickField(r,current))
+  V(current=>r.wafer[current]?current:"ion_flux")
+  const shape=r.project.geometry
+  const z=shape.gap>.055?shape.gap-.055:shape.gap*.5
+  Q([[0,z],[Math.min(shape.wafer_radius,shape.radius),z]])
+  T(r.metadata.frozen_wave?"waves":r.metadata.refinement?"grid":r.series.r?"wafer":(r.series.pic_ni||r.series.rf_ni)?"slab":"jobs");H(x=>x+1)
+  return true
  }
  async function watch(id:string){
   for(;;){

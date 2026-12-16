@@ -9,10 +9,10 @@
 //
 // CPU path: identical pixel-centre rasterization on a 2D canvas, used whenever
 // WebGL2 is unavailable (headless software browsers, blocked drivers).
-import type {Mesh} from "./types"
+import {normalize,type Mesh} from "./types"
 
 export type View={width:number,height:number,dpr:number,k:number,x0:number,y0:number,mirror:boolean}
-export type Paint={values?:ArrayLike<number>,cell:boolean,gasOnly:boolean,plain:boolean,min:number,max:number,log:boolean}
+export type Paint={values?:ArrayLike<number>,cell:boolean,gasOnly:boolean,plain:boolean,min:number,max:number,log:boolean,constant?:boolean}
 export interface FieldRenderer{
  readonly kind:"webgl2"|"canvas2d"
  setMesh(mesh:Mesh):void
@@ -57,13 +57,20 @@ flat in int v_material;
 uniform sampler2D u_colormap;
 uniform int u_mode;
 uniform int u_log;
+uniform int u_constant;
 uniform float u_min;
 uniform float u_max;
 uniform vec3 u_mats[5];
 out vec4 color;
 void main(){
  if(u_mode==0||(u_mode==2&&v_material!=0)){color=vec4(u_mats[v_material%5],1.);return;}
- float t=u_log==1?(log(max(u_min,v_value))-log(u_min))/(log(u_max)-log(u_min)):(v_value-u_min)/(u_max-u_min);
+ // A constant field or a span lost to float32 rounding maps to mid-scale, not NaN.
+ float lo=u_log==1?log(u_min):u_min,hi=u_log==1?log(u_max):u_max,span=hi-lo;
+ float t=.5;
+ if(u_constant==0&&span>0.){
+  t=((u_log==1?log(max(u_min,v_value)):v_value)-lo)/span;
+  if(!(t==t))t=.5;
+ }
  color=vec4(texelFetch(u_colormap,ivec2(int(floor(1023.*clamp(t,0.,1.)+.5)),0),0).rgb,1.);
 }`
 
@@ -92,7 +99,7 @@ class GLRenderer implements FieldRenderer{
   gl.attachShader(program,compile(gl,gl.FRAGMENT_SHADER,fragment))
   gl.linkProgram(program)
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)&&!gl.isContextLost())throw new Error(gl.getProgramInfoLog(program)||"link")
-  for(const name of ["u_xy","u_value","u_material","u_width","u_cell","u_size","u_origin","u_k","u_sign","u_colormap","u_mode","u_log","u_min","u_max","u_mats"])
+  for(const name of ["u_xy","u_value","u_material","u_width","u_cell","u_size","u_origin","u_k","u_sign","u_colormap","u_mode","u_log","u_constant","u_min","u_max","u_mats"])
    this.loc[name]=gl.getUniformLocation(program,name)
   this.width=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
   this.vao=gl.createVertexArray()!
@@ -157,6 +164,7 @@ class GLRenderer implements FieldRenderer{
   gl.uniform1f(u.u_k,view.k)
   gl.uniform1i(u.u_mode,paint.plain||!paint.values?0:paint.gasOnly?2:1)
   gl.uniform1i(u.u_log,paint.log?1:0)
+  gl.uniform1i(u.u_constant,paint.constant||!(paint.max>paint.min)?1:0)
   gl.uniform1f(u.u_min,paint.min);gl.uniform1f(u.u_max,paint.max)
   gl.uniform3fv(u.u_mats,materialColors.flat().map(v=>v/255))
   for(const sign of view.mirror?[1,-1]:[1]){
@@ -185,8 +193,8 @@ class CanvasRenderer implements FieldRenderer{
   const c=canvas.getContext("2d")
   if(!c||!m||!(view.k>0)||!Number.isFinite(view.k))return
   const image=c.createImageData(w,h),pix=image.data,{xy,tri,material}=m
-  const v=paint.plain?undefined:this.values,a0=paint.log?Math.log(paint.min):paint.min,b0=paint.log?Math.log(paint.max):paint.max
-  const scale=(x:number)=>paint.log?(Math.log(Math.max(paint.min,x))-a0)/(b0-a0):(x-paint.min)/(paint.max-paint.min)
+  const v=paint.plain?undefined:this.values,constant=!!paint.constant||!(paint.max>paint.min)
+  const scale=(x:number)=>normalize(x,paint.min,paint.max,paint.log,constant)
   const color=(x:number)=>palette[Math.round(1023*Math.max(0,Math.min(1,scale(x))))]
   const sx=new Float32Array(m.nodes),sy=new Float32Array(m.nodes)
   for(const sign of view.mirror?[1,-1]:[1]){

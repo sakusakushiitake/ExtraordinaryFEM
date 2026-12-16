@@ -100,6 +100,8 @@ MCP クライアントの設定例（`.cmd` を直接起動できないクライ
 
 リソース: `efem://capabilities`、`efem://templates`。重い計算は REST API と同じ隔離ワーカー（`extraordinaryfem.jobs`）で実行し、キャンセル（`notifications/cancelled`）と進捗通知（`_meta.progressToken`）に対応します。ファイル参照はワークスペース root 内に限定されます。
 
+`--strict-design-only` を付けると `efem_optimize` の `allow_non_design=true` を常に拒否します（既定は従来どおり許可）。`max_nodes` は `min(サーバー上限, 要求値, model.mesh.max_nodes)` としてワーカーへ渡す全モデル（`seed_mesh`・`via`・最適化範囲の角を含む）に適用され、1 リクエストの最大求解回数は `--max-solves`（既定 64）で制限されます。設計候補の `branch_checked`・`multiple_solutions`・`recommendation_eligible` を確認し、分岐未確認・複数解の「最良」を唯一の最適解とみなさないでください。
+
 ## 構成
 
 ```

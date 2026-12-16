@@ -6,9 +6,16 @@ import type {Summary} from "./types"
 
 type Props={r:Pick<Summary,"assessment"|"warnings"|"metadata">,open:(modal:string)=>void}
 type Tone="assessPass"|"assessWarn"|"assessFail"|"assessMuted"
-type Item={label:string,state:string,tone:Tone,hint:string}
+type Item={id:string,label:string,state:string,tone:Tone,hint:string}
 
 const yes=(ok:boolean,pass:string,miss:string,missTone:Tone,hint:string):[string,Tone,string]=>[ok?pass:miss,ok?"assessPass":missTone,hint]
+// Four branch states: multiple solutions found, checked and unique, unchecked
+// (no independent start was compared) and, implicitly, not applicable = unchecked.
+export function branchState(x:{branch_checked?:boolean,multiple_solutions?:boolean}|undefined):[string,Tone,string]{
+ if(x?.multiple_solutions===true)return ["複数解検出","assessWarn","異なる初期条件から別の解に収束しました。どの解が実機に対応するかは未確定です"]
+ if(x?.branch_checked===true)return ["分岐確認済","assessPass","独立した初期条件で同じ解に収束しました"]
+ return ["分岐未確認","assessMuted","複数の初期条件による解の分岐を確認していません"]
+}
 export function assessmentItems(r:Props["r"]):Item[]{
  const a=r.assessment
  if(!a)return []
@@ -20,11 +27,20 @@ export function assessmentItems(r:Props["r"]):Item[]{
   ["保存則",conserved],
   ["格子検証",yes(a.mesh_verified,"検証済","未検証","assessMuted","細分化による格子収束の確認")],
   ["モデル適用性",yes(a.within_model_applicability,"範囲内","要注意","assessWarn",a.applicability_warnings.length?"注意: "+a.applicability_warnings.join(", "):"モデルの適用範囲内")],
-  ["分岐確認",yes(a.branch_checked,"確認済","未確認","assessMuted","複数の初期条件による解の分岐の確認")],
+  ["",branchState(a)],
   ["実験検証",yes(a.experimentally_validated,"検証済","未検証","assessMuted","実測データとの比較による検証")],
   ["設計適格",yes(a.design_eligible,"適格","不適格","assessFail",a.excluded_warnings.length?"除外理由: "+a.excluded_warnings.join(", "):"設計比較に使用できるか")],
+  ["推奨",recommendation(a)],
  ]
- return rows.map(([label,[state,tone,hint]])=>({label,state,tone,hint}))
+ return rows.map(([label,[state,tone,hint]],i)=>({id:label||"branch"+i,label,state,tone,hint}))
+}
+// recommendation_eligible requires every independent check, including the
+// experimental validation. Older results without the field count as not eligible.
+function recommendation(a:NonNullable<Props["r"]["assessment"]>):[string,Tone,string]{
+ if(a.recommendation_eligible===true)return ["可","assessPass","設計適格・適用範囲内・格子検証・分岐確認（唯一解）・実験検証をすべて満たします"]
+ const missing=[!a.design_eligible&&"設計適格",!a.within_model_applicability&&"適用範囲",!a.mesh_verified&&"格子検証",
+  a.multiple_solutions===true?"複数解":!a.branch_checked&&"分岐確認",!a.experimentally_validated&&"実験検証"].filter(Boolean)
+ return ["不可","assessMuted","設計推奨には未達: "+(missing.join("・")||"判定情報なし")]
 }
 
 export function AssessmentBar({r,open}:Props){
@@ -36,7 +52,7 @@ export function AssessmentBar({r,open}:Props){
  const severe=counts.numerical_invalid>0
  return <div className="assessBar" role="status" aria-label="解析結果の信頼性">
   <span className="assessTitle"><ShieldCheck/>信頼性</span>
-  {items.length?items.map(x=><span key={x.label} className={"assessPill "+x.tone} title={x.label+": "+x.state+" · "+x.hint}><i/>{x.label}<b>{x.state}</b></span>):
+  {items.length?items.map(x=><span key={x.id} className={"assessPill "+x.tone} data-assess={x.id} title={(x.label?x.label+": ":"")+x.state+" · "+x.hint}><i/>{x.label}<b>{x.state}</b></span>):
    <span className="assessPill assessMuted" title="この結果には信頼性評価が含まれていません"><i/>評価情報なし</span>}
   <span className="assessSpacer"/>
   <span className={"assessPill "+(fp32?"assessWarn":"assessMuted")} title={fp32?"電荷輸送の前処理因子を単精度で計算 · 反復は倍精度で収束判定":"倍精度で計算"}>{fp32?"FP32因子":"FP64"}</span>

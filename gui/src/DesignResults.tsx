@@ -53,6 +53,13 @@ function Frontier({study,show}:Props) {
    <div><span>● 最良</span><span>● パレート</span><span>● その他</span></div>
  </div>
 }
+// Branch status of a candidate. An unchecked or multi-branch "最良" is not a
+// verified unique optimum. Uses the assess* tones only (never .green).
+function Status({d}:{d:Design}){
+ if(d.multiple_solutions)return <span className="designBadge assessWarn" title="同じ設計で初期条件により別の解に収束しました。評価は解の選び方に依存します">複数解</span>
+ if(!d.branch_checked)return <span className="designBadge assessMuted" title="独立した初期条件による解の一意性を確認していません">分岐未確認</span>
+ return <span className="designBadge assessPass" title="独立した初期条件で同じ解を確認しました">分岐確認済</span>
+}
 export function DesignResults({study,show}:Props){
  const goals=study.goals??[]
  const rows=[...(study.designs??[])].sort((a,b)=>Number(b.feasible)-Number(a.feasible)||(a.score??Infinity)-(b.score??Infinity))
@@ -63,8 +70,8 @@ export function DesignResults({study,show}:Props){
   <Frontier study={study} show={show}/>
   <table><thead><tr><th>案</th><th>判定</th><th>入力</th>{goals.map(g=><th key={g.metric}>{labels[g.metric]??g.metric} {g.direction==="min"?"↓":"↑"}</th>)}<th>評価</th></tr></thead>
    <tbody>{rows.map(d=><tr key={d.design}>
-    <td>{d.design+1}</td><td>{d.eligible?<button className={study.best_design===d.design?"best":""} onClick={()=>show(d.indices[0],false)}>
-    {study.best_design===d.design?"最良":study.pareto?.includes(d.design)?"パレート":d.feasible?"適合":"制約外"} ↗</button>:"対象外"}</td>
+    <td>{d.design+1}</td><td>{d.eligible?<><button className={study.best_design===d.design?"best":""} onClick={()=>show(d.indices[0],false)}>
+    {study.best_design===d.design?"最良":study.pareto?.includes(d.design)?"パレート":d.feasible?"適合":"制約外"} ↗</button><Status d={d}/></>:"対象外"}</td>
     <td>{Object.entries(d.parameters).map(([k,v])=><div key={k} title={k}>{names[k]??k} {fmt(v,5)}</div>)}</td>
     {goals.map(({metric:k})=><td key={k}>{d.objectives&&d.limiting_case?
      <button onClick={()=>show(d.limiting_case![k],false)} title="この目的量が最も厳しい条件を開く">{pretty(k,d.objectives[k])}<small>{title(d.limiting_case[k])} ↗</small></button>:"—"}</td>)}
@@ -72,5 +79,5 @@ export function DesignResults({study,show}:Props){
    </tr>)}</tbody>
   </table>
   </div>
-  <p>各目的量は指定した全条件のうち最も厳しい値です。評価は重み付きで小さいほど良好です。判定欄で標準条件、数値で対応する条件を開きます。パレート候補はある目的量を改善するには別の目的量を悪化させる必要がある適合案です。</p></>
+  <p>各目的量は指定した全条件のうち最も厳しい値です。評価は重み付きで小さいほど良好です。判定欄で標準条件、数値で対応する条件を開きます。パレート候補はある目的量を改善するには別の目的量を悪化させる必要がある適合案です。「分岐未確認」「複数解」の候補は唯一の最適解として検証されていません。</p></>
 }
