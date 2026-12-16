@@ -27,6 +27,8 @@ struct ChargeSolve {
     const Vec& kinetic_divergence()const;
     explicit ChargeSolve(const Gas&,const Values&);
     ~ChargeSolve();
+    void restore(StageCache&,Values&);
+    void save(StageCache&);
     void project(Vec& phi,const Vec& electrons,const Triple& ions,const Continuity&,Values&,bool final=false);
     BulkState solve(const BulkState&,const Continuity&,Values&,int steps);
     void fields(Output&,const BulkState&,const Continuity&);

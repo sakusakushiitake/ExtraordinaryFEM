@@ -15,7 +15,24 @@ static std::vector<std::pair<int,int>> adjacency(const Mesh&m,int blocks=1){
     }
     return graph;
 }
-Gas::Gas(const Mesh& mesh,const Values&p):m(mesh),n((int)m.node.size()),pattern(n,adjacency(m)),
+static Pattern gas_pattern(const Mesh& m,StageCache* cache,bool& reused){
+    auto edges=adjacency(m);
+    if(cache){
+        // Exact ordered comparison, including the global-to-local indexing.
+        // Equal node counts or a hash alone would not establish compatibility.
+        if(cache->pattern && cache->nodes==m.node && cache->edges==edges){
+            reused=true;
+            auto stored=std::move(cache->pattern);
+            return std::move(*stored);
+        }
+        cache->factors.reset();
+        cache->pattern.reset();
+        cache->nodes=m.node;
+        cache->edges=edges;
+    }
+    return Pattern((int)m.node.size(),edges);
+}
+Gas::Gas(const Mesh& mesh,const Values&p,StageCache* cache):m(mesh),n((int)m.node.size()),pattern(gas_pattern(m,cache,reused_pattern)),
     vol(m.volumes),wafer(n),ground(n),window(n),inlet(n),exit(n),wall(n),ur(n),uz(n),pressure(n){
     require(n>0,"No gas cells");
     std::map<std::pair<int,int>,double> weights;
@@ -29,6 +46,19 @@ Gas::Gas(const Mesh& mesh,const Values&p):m(mesh),n((int)m.node.size()),pattern(
         auto [i,j]=ij;
         links.push_back({i,j,pattern.at(i,i),pattern.at(j,j),pattern.at(i,j),std::max(0.,c)});
         total+=std::abs(c);clipped+=std::max(0.,-c);
+    }
+    if(cache){
+        std::vector<std::pair<int,int>> active;
+        active.reserve(links.size());
+        for(auto& link:links)active.emplace_back(link.i,link.j);
+        if(reused_pattern && active!=cache->active){
+            // Edge cancellation can change the gas stencil even on the
+            // same triangles. Rebuild the deterministic symbolic order.
+            cache->factors.reset();
+            pattern=Pattern(n,cache->edges);
+            reused_pattern=false;
+        }
+        cache->active=std::move(active);
     }
     clipped/=std::max(1e-30,total);
     for(auto &b:m.bd){

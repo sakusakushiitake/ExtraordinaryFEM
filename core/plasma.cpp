@@ -450,8 +450,8 @@ struct Plasma {
     Vec wafer_history,ground_history;
     Output result;
     Values v;
-    Plasma(const Mesh&mesh,const Values&cfg,const Media&data,const Fields&coeff,const Fields&init)
-        :m(mesh),p(cfg),mat(data),g(m,cfg),n(g.n),primary(g),rates(coeff,p),rx(n,coeff,p),u(n,p,init,rx),gas_mix(g,p),vib(n,coeff,p),
+    Plasma(const Mesh&mesh,const Values&cfg,const Media&data,const Fields&coeff,const Fields&init,StageCache* cache=nullptr)
+        :m(mesh),p(cfg),mat(data),g(m,cfg,get(cfg,"charge_stage_reuse")?cache:nullptr),n(g.n),primary(g),rates(coeff,p),rx(n,coeff,p),u(n,p,init,rx),gas_mix(g,p),vib(n,coeff,p),
          ne(n),nu(n),Ar(n),N2(n),neutral(n),Q(n),Qrf(n),Qi(n),loss(n),bohm(n),drift(n),ac_loss(n),ac_mass(n){
         mode=(int)get(p,"discharge");
         if(rates.local || rates.X.size()>1 || vib.active)stencils.resize(n);
@@ -494,6 +494,16 @@ struct Plasma {
         v["parallel_workspace_estimate"]=(64u<<20)-budget;
         v["neutral_workers"]=neutral_workers;
         if(!u.electron.empty())charge=std::make_unique<ChargeSolve>(g,p);
+        if(cache){
+            v["charge_pattern_reused"]=g.reused_pattern;
+            if(charge && get(p,"charge_stage_reuse"))charge->restore(*cache,v);
+            if(get(p,"fmg_transfer") && !cache->wafer.empty() && init.contains("Te")){
+                wafer_history=cache->wafer;ground_history=cache->ground;
+                rf.spectrum=cache->spectrum;
+                if(!rf.spectrum.empty())rf.amp=rf.spectrum[0];
+                v["rf_profile_transferred"]=1.;
+            }
+        }
         require(mode>=1 && mode<=4,"Unknown discharge");
         fraction=get(p,"fraction_n2");pressure=get(p,"pressure");Tin=get(p,"gas_temperature");
         emit=get(p,"secondary_emission");
@@ -1477,14 +1487,15 @@ struct Plasma {
     }
 };
 } // namespace
-Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,Progress callback){
+Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,Progress callback,StageCache* cache){
     using Clock=std::chrono::steady_clock;
     auto t=Clock::now();
     if(get(p,"glow_lfa"))return glow(m,p,r,init,callback);
-    Plasma a(m,p,mat,r,init);
+    Plasma a(m,p,mat,r,init,cache);
     int limit=(int)get(p,"max_iterations",120);
     int it=0;
     double relax=get(p,"relaxation",.35);
+    bool warm=get(p,"fmg_transfer") && init.contains("Te");
     bool ok=false,extinct=a.unpowered();
     Fields trace;
     Anderson accel;
@@ -1523,7 +1534,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 a.v["anderson_fallback_iteration"]=it;
             }
         }
-        if(e>=get(p,"tolerance",1e-3) && it<limit && it>=6 && depth>0){
+        if(e>=get(p,"tolerance",1e-3) && it<limit && it>=(warm?1:6) && depth>0){
             double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
             accel.mix(a.u,before,e,depth,qr,profiles,beta);
         }
@@ -1536,6 +1547,10 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         ok=e<get(p,"tolerance",1.e-3);
         extinct=a.v["ne_avg"]<1.e10 || get(a.v,"extinct")>0.;
         ok=ok && !a.energy_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
+        // A transferred gas field can still be cooling when the plasma
+        // residual crosses tolerance. Keep iterating with exact inner solves.
+        if(ok && get(p,"fmg_fine") && std::abs(get(a.v,"gas_energy_error"))>=get(p,"tolerance",1e-3))
+            ok=false;
         bool refined=false;
         if(a.nested){
             trace["history_wave_nodes"].push_back(a.v["wave_nodes"]);
@@ -1559,6 +1574,17 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     a.v["energy_exact_at_exit"]=!a.energy_inexact;
     a.v["rf_exact_at_exit"]=a.full_rf && !a.rf_reused;
     auto o=extinct?a.vacuum(it,a.unpowered()):a.finish(it,ok,false);
+    if(cache && ok){
+        if(get(p,"charge_stage_reuse")){
+            if(a.charge)a.charge->save(*cache);
+            cache->pattern=std::make_unique<Pattern>(std::move(a.g.pattern));
+        }
+        if(get(p,"fmg_transfer")){
+            cache->wafer=std::move(a.wafer_history);
+            cache->ground=std::move(a.ground_history);
+            cache->spectrum=std::move(a.rf.spectrum);
+        }
+    }
     o.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-t).count();
     o.stats["anderson_calls"]=accel.calls;
     o.stats["anderson_resets"]=accel.resets;

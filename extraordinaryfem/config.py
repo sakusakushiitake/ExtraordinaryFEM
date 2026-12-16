@@ -149,6 +149,9 @@ class Controls(Strict):
     rf_field_tolerance: float=Field(default=.03,ge=0.,le=.1)
     energy_adaptive: bool=True
     sheath_inexact: bool=True
+    fmg: bool=True
+    charge_stage_reuse: bool=True
+    fast_rates: bool=True
     anderson_qr: bool=True
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
     sheath_domain: Literal["fixed","mean","maximum"]="fixed"

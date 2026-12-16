@@ -70,6 +70,43 @@ void transport_test(const Gas& g){
     breakdown({1,1,0},"dot(t,t)");
 }
 
+void topology_test(){
+    // Identical gas node indices and counts, different off-diagonal pattern.
+    Mesh a({{0,0},{1,0},{0,1}},{{0,1,2}},{0},{});
+    Mesh b({{0,0},{1,0},{1,1}},{{0,1,2}},{0},{});
+    StageCache cache;
+    Values p{{"pressure",10},{"gas_temperature",300},{"charge_mixed",1.}},stats;
+    Gas first(a,p,&cache);
+    ChargeSolve charge(first,p);
+    auto& s=*charge.solver;
+    s.gauge=0;
+    for(auto& block:s.A.diagonal)block.setIdentity();
+    s.A.factor(true);s.prepared=true;
+    charge.save(cache);
+    cache.pattern=std::make_unique<Pattern>(std::move(first.pattern));
+    Gas same(a,p,&cache);
+    ChargeSolve reused(same,p);
+    reused.restore(cache,stats);
+    assert(same.reused_pattern && reused.solver->prepared);
+    assert(reused.solver->gauge==0 && reused.solver->A.tree);
+    // The old identity factor is only a preconditioner for the new operator.
+    auto& carried=*reused.solver;
+    carried.number=carried.production=1.;
+    for(auto& d:carried.A.diagonal){d.setIdentity();d*=2.;}
+    for(auto& rhs:carried.A.b)rhs.setOnes();
+    auto correction=carried.direction(1.,1.e-8,stats);
+    assert(stats["charge_refined"]==1. && stats["charge_factorizations"]==0.);
+    for(auto& x:correction)assert((x.array()-.5).abs().maxCoeff()<1.e-12);
+    reused.save(cache);
+    cache.pattern=std::make_unique<Pattern>(std::move(same.pattern));
+    Gas other(b,p,&cache);
+    ChargeSolve fresh(other,p);
+    fresh.restore(cache,stats);
+    assert(!other.reused_pattern && !fresh.solver->prepared && !cache.factors);
+    assert(fresh.solver->A.reduced.L.empty());
+    assert(other.pattern.at(1,2)>=0);
+}
+
 void mixed_fallback_test(const Gas& g){
     // A triangular system whose off-node entry exceeds FP32's range.
     // Its double solution and residual are both exactly representable.
@@ -186,6 +223,7 @@ int main(int argc,char** argv){
     else if(test=="jacobian")jacobian_test();
     else if(test=="anderson")anderson_test();
     else if(test=="qr")qr_test();
+    else if(test=="topology")topology_test();
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else return 2;
 }

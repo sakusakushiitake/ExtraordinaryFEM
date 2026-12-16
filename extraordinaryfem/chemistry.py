@@ -327,15 +327,18 @@ class CrossSections:
         diffusion=GAMMA/3*np.sum(f*self.u/sc,axis=1)*self.du
         return mobility,diffusion
 
-    def _swarm(self,mixture,omega_n):
-        from ._core import Swarm
+    def _swarm_inputs(self,mixture,omega_n):
         if not set(mixture)<=self.gases or abs(sum(mixture.values())-1)>1e-8:
             raise ValueError("No complete cross sections for the specified gas")
         mt=sum(self.mt[k]*v for k,v in mixture.items())
         recoil=sum(self.elastic[k]*(v*ME/(MASSES[k]*1.6605390666e-27)) for k,v in mixture.items())
         active=[(e,m,s*mixture[g]) for g,e,m,s in self.processes if mixture.get(g,0)>0]
         if not active:raise ValueError("No inelastic channels")
-        return Swarm(self.du,self.tg,omega_n,mt,recoil,*zip(*active))
+        return self.du,self.tg,omega_n,mt,recoil,*zip(*active)
+
+    def _swarm(self,mixture,omega_n):
+        from ._core import Swarm
+        return Swarm(*self._swarm_inputs(mixture,omega_n))
 
     def solve(self,mixture,td,omega_n=0):
         sw=self._swarm(mixture,omega_n)
@@ -444,7 +447,7 @@ def for_model(model):
         if p.vibration_model=="transport":
             from .vibration import heavy_table
             grid=tuple(p.vibration_grid or [100.,1400.,2400.,3400.,4500.,5500.,7000.,8500.,10500.,13500.,18000.,27000.])
-        table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,p.rate_model=="local")
+        table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,p.rate_model=="local",p.fast_rates)
         if grid:table=table|heavy_table(model.chemistry)
     else:
         table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,

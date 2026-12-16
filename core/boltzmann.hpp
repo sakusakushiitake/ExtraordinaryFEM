@@ -10,40 +10,45 @@ struct Swarm {
     double du, temperature, omega_n;
     Vec momentum,elastic,ion,loss;
     std::vector<std::vector<std::pair<int,double>>> gain;
+    template<class Rows>
     Swarm(double du,double tg,double omega_n,const Vec &mt,const Vec &recoil,
-          const Vec &thresholds,const Int &multiplicity,const std::vector<Vec>& cross)
+          const Vec &thresholds,const Int &multiplicity,const Rows& cross)
         :n((int)mt.size()),du(du),temperature(tg*kb/q),omega_n(omega_n),momentum(mt),elastic(recoil),
          ion(n),loss(n),gain(n){
         require(n>=16 && n<=12000 && du>0 && tg>0 && omega_n>=0 && (int)recoil.size()==n,"Invalid energy grid");
         require(thresholds.size()==cross.size() && multiplicity.size()==cross.size(),"Invalid collision set");
         for(size_t j=0;j<cross.size();++j){
             require((int)cross[j].size()==n && std::isfinite(thresholds[j]) && (multiplicity[j]==1 || (multiplicity[j]==2 && thresholds[j]>=0)),"Invalid reaction");
-            for(int i=0;i<n;++i){
-                double e=(i+.5)*du;
+        }
+        std::vector<std::pair<int,double>> row;
+        row.reserve(2*cross.size());
+        for(int i=0;i<n;++i){
+            row.clear();
+            double e=(i+.5)*du;
+            for(size_t j=0;j<cross.size();++j){
                 if(e<thresholds[j] || cross[j][i]==0.)continue;
                 double v=e*cross[j][i];
-                require(v>=0,"Negative cross section");
+                if(!(v>=0))throw std::invalid_argument("Negative cross section");
                 if(multiplicity[j]==2)ion[i]+=v;
                 loss[i]+=v;
                 double x=std::clamp((e-thresholds[j])/(du*multiplicity[j])-.5,0.,double(n-1));
                 if(std::abs(x-std::round(x))<1.e-10)x=std::round(x);
                 if(x>i)last_up=std::max(last_up,int(std::ceil(x)));
                 int k=(int)std::floor(x);
-                gain[i].emplace_back(k,v*multiplicity[j]*(1-(x-k)));
-                if(x>k)gain[i].emplace_back(k+1,v*multiplicity[j]*(x-k));
+                row.emplace_back(k,v*multiplicity[j]*(1-(x-k)));
+                if(x>k)row.emplace_back(k+1,v*multiplicity[j]*(x-k));
             }
-        }
-        require(last_up<=3500,"Reversible part of energy grid exceeds memory budget");
-        // Merge coincident gain destinations once per cross-section table.
-        for(auto& row:gain){
+            // Keep only the compressed entries, not the capacity of the
+            // unmerged scratch row, in the hot inverse-sweep working set.
             std::sort(row.begin(),row.end());
             size_t nused=0;
             for(auto [dest,v]:row){
                 if(nused && dest==row[nused-1].first)row[nused-1].second+=v;
                 else row[nused++]={dest,v};
             }
-            row.resize(nused);
+            gain[i].assign(row.begin(),row.begin()+nused);
         }
+        require(last_up<=3500,"Reversible part of energy grid exceeds memory budget");
     }
     Vec reversible_solve(double td) const;
     Vec solve(double townsend) const {

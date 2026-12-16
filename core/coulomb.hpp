@@ -61,13 +61,16 @@ struct InverseSwarm {
     int n;
     double h,theta,ratio,ne,logL,scale,ei;
     Coulomb ee;
-    Vec F,y,b,c,qf,qb,qc,u,z,root;
+    Vec F,y,b,c,u,z,root;
+    // Pack the incoming flux and its two sensitivities into one SIMD update.
+    using Incoming=std::array<double,4>;
+    std::vector<Incoming> incoming;
     double lambda=0,field2=0;
     const double gamma=std::sqrt(2*q/me);
     InverseSwarm(const Swarm& sw,double T,double frac,double density,bool electron_ion):
      s(sw),n(sw.n),h(sw.du),theta(T),ratio(frac),ne(density),
      logL(Coulomb::logarithm(T,ne)),scale(4*pi/3*sq(q/(4*pi*eps0))*logL*ratio),
-     ei(electron_ion?.75*scale:0),ee(n,h),F(n),y(n),b(n),c(n),qf(n),qb(n),qc(n),u(n),z(n),root(n){
+     ei(electron_ion?.75*scale:0),ee(n,h),F(n),y(n),b(n),c(n),u(n),z(n),root(n),incoming(n){
         require(T>0 && T*1.5>h*.5 && T*1.5<h*(n-.5) && ne>0 && frac>=0 && frac<1.,"Invalid swarm ionization or temperature");
         double norm=0.;
         for(int i=0;i<n;++i){
@@ -93,6 +96,7 @@ struct InverseSwarm {
         lambda=h*dot(s.ion,F);
         // Initial heating estimate from the first moment.
         double heat=0,cost=0;
+        const double initial_weight=Coulomb::delta(h/T);
         for(int i=0;i<n;++i){
             double a=s.loss[i]*u[i]+lambda*root[i]*u[i];
             for(auto [k,v]:s.gain[i])a-=u[k]*v;
@@ -103,20 +107,20 @@ struct InverseSwarm {
             double w=s.omega_n/(gamma*std::sqrt(e));
             heat+=e*m/(3*(m*m+w*w))*(F[i-1]-F[i]);
             cost+=h*d*.5*(F[i-1]+F[i])*(1.-s.temperature/T);
-            ee.weight[i]=Coulomb::delta(h/T);
+            ee.weight[i]=initial_weight;
         }
         field2=std::max(1e-54,cost/heat);
     }
     // Downward recurrence plus analytic sensitivities to growth b
     // and to (E/N)^2 c. All three are rescaled together.
     void shoot(){
-        std::fill(qf.begin(),qf.end(),0.);std::fill(qb.begin(),qb.end(),0.);std::fill(qc.begin(),qc.end(),0.);
+        std::fill(incoming.begin(),incoming.end(),Incoming{});
         y.back()=1.e-50;b.back()=c.back()=0.;
         double g=0,gb=0,gc=0;
         for(int i=n-1;i>0;--i){
             if(y[i]>1e70){
                 for(int j=i;j<n;++j){y[j]*=1e-125;b[j]*=1e-125;c[j]*=1e-125;}
-                for(int j=0;j<=i;++j){qf[j]*=1e-125;qb[j]*=1e-125;qc[j]*=1e-125;}
+                for(int j=0;j<=i;++j)for(auto& x:incoming[j])x*=1e-125;
                 g*=1e-125;gb*=1e-125;gc*=1e-125;
             }
             double e=i*h,r=std::sqrt(e),m=.5*(s.momentum[i]+s.momentum[i-1])+lambda/r+ei/(e*e);
@@ -134,14 +138,14 @@ struct InverseSwarm {
                 left+=ee.D[i]*bernoulli(x)/h;
                 W+=ee.W[i];
             }
-            require(left>0 && std::isfinite(left),"Invalid energy diffusion coefficient");
-            for(auto [idx,v]:s.gain[i]){
-                qf[idx]+=v*y[i];qb[idx]+=v*b[i];qc[idx]+=v*c[i];
-            }
+            if(!(left>0 && std::isfinite(left)))throw std::invalid_argument("Invalid energy diffusion coefficient");
+            Incoming values{y[i],b[i],c[i],0.};
+            for(auto [idx,v]:s.gain[i])
+                for(int k=0;k<4;++k)incoming[idx][k]+=v*values[k];
             double a=s.loss[i]+lambda*root[i];
-            g+=h*(a*y[i]-qf[i]);
-            gb+=h*(a*b[i]-qb[i]+root[i]*y[i]);
-            gc+=h*(a*c[i]-qc[i]);
+            g+=h*(a*y[i]-incoming[i][0]);
+            gb+=h*(a*b[i]-incoming[i][1]+root[i]*y[i]);
+            gc+=h*(a*c[i]-incoming[i][2]);
             double jump=(W*y[i]+g)/left;
             y[i-1]=y[i]+jump;
             b[i-1]=b[i]+(W*b[i]+gb-jump*dleft*field2*dh)/left;

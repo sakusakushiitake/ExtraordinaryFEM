@@ -18,6 +18,12 @@ struct Norms {
     }
 };
 }
+struct ChargeFactors {
+    System::Factors<float> reduced;
+    std::vector<System::M> inverse;
+    std::shared_ptr<const Pattern::Dependencies> tree;
+    int gauge;
+};
 struct ChargeSolve::Impl {
     const Gas& g;
     System A;
@@ -34,6 +40,7 @@ struct ChargeSolve::Impl {
            cross_section(get(p,"ion_cx_cross_section",5e-19)),x(g.n){
         reuse=get(p,"charge_reuse",1.)>0;
         mixed=reuse && get(p,"charge_mixed")>0;
+        if(get(p,"charge_stage_reuse"))A.plan_solve();
         A.clear();
         products.resize(g.n);
         transport.resize(g.links.size());
@@ -98,7 +105,7 @@ struct ChargeSolve::Impl {
         auto product=[&](const Vector& a,const Vector& b) {
             // Evaluate independent terms in parallel, then sum in node
             // order to retain the FP64 reference rounding at every team size.
-            #pragma omp parallel for schedule(static) if(g.n>=4096)
+            #pragma omp parallel for schedule(static) if(g.n>=(A.split?32768:4096))
             for(int i=0;i<g.n;++i)
                 products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
             return std::accumulate(products.begin(),products.end(),0.);
@@ -123,7 +130,7 @@ struct ChargeSolve::Impl {
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
                 double a=product(v,images[j]);
-                #pragma omp parallel for schedule(static) if(g.n>=4096)
+                #pragma omp parallel for schedule(static) if(g.n>=(A.split?16384:4096))
                 for(int i=0;i<g.n;++i){
                     z[i]-=a*basis[j][i];
                     v[i]-=a*images[j][i];
@@ -143,7 +150,7 @@ struct ChargeSolve::Impl {
             if(now<=cutoff){
                 if(mixed){
                     auto exact=A.apply(x);
-                    #pragma omp parallel for schedule(static) if(g.n>=4096)
+                    #pragma omp parallel for schedule(static) if(g.n>=(A.split?32768:4096))
                     for(int i=0;i<g.n;++i)exact[i]=A.b[i]-exact[i];
                     now=residual(exact);
                     if(!(now<=cutoff))break;
@@ -284,6 +291,33 @@ ChargeSolve::ChargeSolve(const Gas&gas,const Values&p):g(gas),params(p),
     if(get(p,"reactive_mixture") || solver->momentum.active)for(auto& v:individual)v.resize(g.links.size());
 }
 ChargeSolve::~ChargeSolve()=default;
+void ChargeSolve::restore(StageCache& cache,Values& stats){
+    auto prior=std::move(cache.factors);
+    auto& s=*solver;
+    if(!prior || !g.reused_pattern || !s.mixed || prior->gauge<0 || prior->gauge>=g.n)return;
+    s.A.reduced.exchange(prior->reduced);
+    s.A.inverse.swap(prior->inverse);
+    s.A.tree=std::move(prior->tree);
+    s.gauge=prior->gauge;
+    // This only seeds the right preconditioner. assemble() still rebuilds
+    // every numeric entry and mixed GCR checks b-A*x in double.
+    s.prepared=true;
+    stats["charge_stage_reused"]=1.;
+    stats["charge_factor_bytes"]=double(s.A.bytes());
+    stats["charge_factor_precision"]=32.;
+    stats["charge_factorizations"]=0.;
+}
+void ChargeSolve::save(StageCache& cache){
+    auto& s=*solver;
+    cache.factors.reset();
+    if(!s.prepared || !s.mixed)return;
+    auto prior=std::make_shared<ChargeFactors>();
+    prior->reduced.exchange(s.A.reduced);
+    prior->inverse.swap(s.A.inverse);
+    prior->tree=std::move(s.A.tree);
+    prior->gauge=s.gauge;
+    cache.factors=std::move(prior);
+}
 const Vec& ChargeSolve::kinetic_divergence()const{return solver->momentum.moment_energy;}
 
 // A scalar current-continuity projection at the current temperatures. A

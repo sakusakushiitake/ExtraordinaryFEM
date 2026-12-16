@@ -40,6 +40,42 @@ template<int N> struct Blocks {
     Factors<float> reduced;
     size_t bytes()const{return full.bytes()+reduced.bytes()+inverse.size()*sizeof(M);}
     Vector b;
+    // Split the elimination forest at large subtrees. Each leaf group writes
+    // only its own descendants; edges into the separator are deferred and
+    // replayed in source-column order. parent indices increase monotonically.
+    Int separator,cut,updates;
+    std::vector<Int> leaves;
+    bool split=false;
+    void plan_solve(){
+        if(split || s.n<4096)return;
+        split=true;
+        Int size(s.n,1),group(s.n,-1);
+        for(int i=0;i<s.n;++i)if(s.parent[i]>=0)size[s.parent[i]]+=size[i];
+        for(int i=s.n-1;i>=0;--i){
+            int parent=s.parent[i];
+            if(size[i]>s.n/32){separator.push_back(i);continue;}
+            if(parent<0 || group[parent]<0){
+                group[i]=(int)leaves.size();
+                leaves.emplace_back();
+            }else group[i]=group[parent];
+            leaves[group[i]].push_back(i);
+        }
+        // Many AMD roots are singleton leaves. Pack them into coarse jobs
+        // so scheduling costs do not dominate the two triangular sweeps.
+        std::vector<Int> jobs;
+        for(auto& leaf:leaves){
+            if(jobs.empty() || jobs.back().size()+leaf.size()>size_t(s.n/32))jobs.emplace_back();
+            jobs.back().insert(jobs.back().end(),leaf.begin(),leaf.end());
+        }
+        leaves.swap(jobs);
+        cut.resize(s.n);
+        for(int i=0;i<s.n;++i){
+            int j=s.start[i];
+            while(j<s.start[i+1] && group[s.index[s.p.back()+j]]>=0)++j;
+            cut[i]=j;
+            if(j<s.start[i+1])updates.push_back(i);
+        }
+    }
     Blocks(const Pattern&p):s(p),slots(p.addr.size()-p.n-1),diagonal(s.n),
         below(slots,int(slots.size())-s.n),above(slots,int(slots.size())-s.n),b(s.n){
         for(int j=0,k=0;j<s.n;++j)
@@ -115,7 +151,46 @@ template<int N> struct Blocks {
         if constexpr(N==5)if(!reduced.L.empty())return solve_impl(rhs,reduced);
         return solve_impl(rhs,full);
     }
+    template<class T> Vector split_solve(const Vector& rhs,const Factors<T>& store)const{
+        Vector y(s.n),out(s.n);
+        int base=s.p.back();
+        auto forward=[&](int i,int first,int end){
+            for(int e=first;e<end;++e)
+                y[s.index[base+e]].noalias()-=store.L[e].template cast<double>()*y[i];
+        };
+        auto backward=[&](int i){
+            for(int e=s.start[i];e<s.start[i+1];++e)
+                y[i].noalias()-=store.U[e].template cast<double>()*y[s.index[base+e]];
+            out[s.perm[i]]=y[i];
+        };
+        for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];
+        #pragma omp parallel
+        {
+            #pragma omp for schedule(dynamic)
+            for(int j=0;j<(int)leaves.size();++j){
+                const auto& group=leaves[j];
+                for(auto it=group.rbegin();it!=group.rend();++it)
+                    forward(*it,s.start[*it],cut[*it]);
+            }
+            #pragma omp single
+            {
+                for(int i:updates)forward(i,cut[i],s.start[i+1]);
+                for(int i:separator){
+                    y[i]=(inverse[i]*y[i]).eval();
+                    backward(i);
+                }
+            }
+            #pragma omp for schedule(dynamic)
+            for(int j=0;j<(int)leaves.size();++j)
+                for(int i:leaves[j]){
+                    y[i]=(inverse[i]*y[i]).eval();
+                    backward(i);
+                }
+        }
+        return out;
+    }
     template<class T> Vector solve_impl(const Vector&rhs,const Factors<T>& store)const {
+        if constexpr(N==5)if(split)return split_solve(rhs,store);
         auto& [L,U]=store;
         Vector y(s.n),out(s.n);
         for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];

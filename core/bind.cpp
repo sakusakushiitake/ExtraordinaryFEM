@@ -6,11 +6,14 @@
 #include "window.hpp"
 #include "submesh.hpp"
 #include "coulomb.hpp"
+#include "rate_moments.hpp"
 #include "harmonics.hpp"
 #include "transport.hpp"
 #include "kinetic.hpp"
 #include "electron.hpp"
 #include "momentum.hpp"
+#include <omp.h>
+#include <span>
 
 namespace py=pybind11;
 namespace ef {
@@ -123,6 +126,57 @@ PYBIND11_MODULE(_core, m){
         return result(out);
     },py::arg("config"),py::arg("state"),py::arg("xs"),py::arg("progress")=py::none());
     m.def("landau_flux",[](const Vec& f,double h){return Coulomb((int)f.size(),h).flux(f);});
+    py::class_<StageCache>(m,"StageCache").def(py::init<>());
+    using Array=py::array_t<double,py::array::c_style|py::array::forcecast>;
+    m.def("local_moments",[](Array f,Array weights,Array u,Array face,Array mt,
+                              const std::vector<std::tuple<double,int,int>>& growth,
+                              Array ei,double omega,double gamma,double du){
+        int n=(int)u.size();
+        require(u.size()==n && n>=16 && n<=12000 && face.size()==n-1 && mt.size()==n &&
+                f.ndim()==2 && f.shape(1)==n && f.shape(0)==ei.size() &&
+                weights.ndim()==2 && weights.shape(1)==n && weights.shape(0)>0 &&
+                weights.size()<=64000000 && f.size()<=64000000,"Invalid moment arrays");
+        int rows=(int)f.shape(0),channels=(int)weights.shape(0);
+        for(auto [_,ion,di]:growth)
+            require(ion>=0 && ion<channels && di>=-1 && di<channels,"Invalid reaction index");
+        py::array_t<double> rates({rows,channels}),transport({rows,4});
+        {
+            py::gil_scoped_release unlock;
+            moments(f.data(),n,weights.data(),channels,u.data(),face.data(),mt.data(),growth,
+                    ei.data(),omega,gamma,du,rates.mutable_data(),transport.mutable_data(),rows);
+        }
+        return py::make_tuple(rates,transport);
+    });
+    m.def("rate_threads",[](){return omp_get_max_threads();});
+    // One gas composition per caller. The contiguous input and output buffers
+    // stay owned by Python for the lifetime of this GIL-free calculation.
+    m.def("local_inverse",[](double du,double tg,double omega,const Vec& mt,const Vec& recoil,
+                              const Vec& thresholds,const Int& mult,
+                              py::array_t<double,py::array::c_style|py::array::forcecast> cross,
+                              const Vec& te,const Vec& x,double density,bool ei){
+        require(mt.size()>=16 && mt.size()<=12000 && te.size()<=64000000/mt.size() &&
+                cross.ndim()==2 && cross.shape(1)==(py::ssize_t)mt.size() &&
+                cross.shape(0)==(py::ssize_t)thresholds.size() && !te.empty() && x.size()==te.size()
+                && density>0,"Invalid local inverse grid");
+        std::vector<std::span<const double>> rows;
+        for(py::ssize_t j=0;j<cross.shape(0);++j)rows.emplace_back(cross.data(j,0),mt.size());
+        py::array_t<double> out({te.size(),mt.size()});
+        py::array_t<double> field(te.size()),log_lambda(te.size());
+        auto* dst=out.mutable_data();
+        auto* td=field.mutable_data();
+        auto* logs=log_lambda.mutable_data();
+        {
+            py::gil_scoped_release unlock;
+            Swarm sw(du,tg,omega,mt,recoil,thresholds,mult,rows);
+            for(size_t i=0;i<te.size();++i){
+                auto row=InverseSwarm(sw,te[i],x[i],density*std::max(x[i],1.e-30),ei).solve();
+                std::copy_n(row.data(),mt.size(),dst+i*mt.size());
+                td[i]=row[mt.size()];
+                logs[i]=row[mt.size()+1];
+            }
+        }
+        return py::make_tuple(out,field,log_lambda);
+    });
     py::class_<Swarm>(m,"Swarm")
         .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&>())
         .def("inverse",&inverse_table<false>,py::call_guard<py::gil_scoped_release>())
@@ -158,7 +212,7 @@ PYBIND11_MODULE(_core, m){
             return result(out);
         })
         .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,
-                              const Fields& rates,const Fields& init,py::object callback){
+                              const Fields& rates,const Fields& init,py::object callback,StageCache* cache){
             Output out;
             Progress cb;
             if(!callback.is_none()) cb=[&](int i,const Values& v,const Fields *state) {
@@ -167,10 +221,15 @@ PYBIND11_MODULE(_core, m){
             };
             {
                 py::gil_scoped_release unlock;
-                out=discharge(mesh,p,materials(mesh,mt),rates,init,cb);
+                std::unique_lock<std::mutex> lock;
+                if(cache){
+                    lock=std::unique_lock(cache->mutex,std::try_to_lock);
+                    require(lock.owns_lock(),"Concurrent use of a sheath-stage cache");
+                }
+                out=discharge(mesh,p,materials(mesh,mt),rates,init,cb,cache);
             }
             return result(out);
-        },py::arg("parameters"),py::arg("media"),py::arg("rates"),py::arg("checkpoint")=Fields{},py::arg("progress")=py::none())
+        },py::arg("parameters"),py::arg("media"),py::arg("rates"),py::arg("checkpoint")=Fields{},py::arg("progress")=py::none(),py::arg("stage_cache")=nullptr)
         .def("recover_tm",[](const Mesh& mesh,const Values& cfg,const Fields& nodes,const Fields& cells){
             Output out;
             {py::gil_scoped_release unlock;out=kinetic::recover_tm(mesh,cfg,nodes,cells);}

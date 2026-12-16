@@ -60,6 +60,12 @@ def profile(template, settings, *, inspect_result=None):
     project = Project.from_template(template).set_parameters(**settings)
     single = Project._single
     steps = []
+    original = chemistry.for_model
+    rate_calls = []
+    def capture(model):
+        values = original(model)
+        rate_calls.append(values[0])
+        return values
 
     def record(self, **kwargs):
         result = single(self, **kwargs)
@@ -67,7 +73,7 @@ def profile(template, settings, *, inspect_result=None):
         steps.append((len(result.mesh.points), result.metadata.copy(), result.stats.copy()))
         return result
 
-    with patch.object(Project, "_single", record):
+    with patch.object(Project, "_single", record), patch.object(chemistry, "for_model", capture):
         start = perf_counter()
         r = project.solve()
         elapsed = perf_counter() - start
@@ -84,6 +90,10 @@ def profile(template, settings, *, inspect_result=None):
                    charge_factor_bytes=max(s["charge_factor_bytes"] for _, _, s in steps))
     for key in ("mesh_seconds", "coefficients_seconds", "solve_seconds"):
         metrics[key] = sum(m[key] for _, m, _ in steps)
+    histories = [*r.metadata.get("fmg_levels", []), r.metadata.get("sheath_domain", {})]
+    transfers = [row for level in histories for row in level.get("history", [])]
+    metrics["mesh_seconds"] += sum(row.get("transfer_mesh_seconds", 0) for row in transfers)
+    metrics["transfer_seconds"] = sum(row.get("transfer_seconds", 0) for row in transfers)
     for key in TIMERS + COUNTS:
         metrics[key] = sum(s[key] for _, _, s in steps)
     for k in ("seconds_bias_batch", "seconds_neutral_batch", "charge_refined"):
@@ -93,7 +103,10 @@ def profile(template, settings, *, inspect_result=None):
     metrics["energy_early_exits"] = sum(s.get("energy_early_exits", 0) for _, _, s in steps)
     metrics["charge_double_fallbacks"] = sum(s.get("charge_double_fallbacks", 0) for _, _, s in steps)
     metrics["solve_ms_per_iter"] = 1000*metrics["solve_seconds"]/metrics["iterations"]
-    rates = chemistry.for_model(project.model)[0]
+    rates = rate_calls[0]
+    metrics["rate_calls"] = len(rate_calls)
+    for k in ("charge_stage_reused", "charge_pattern_reused", "rf_profile_transferred"):
+        metrics[k] = sum(s.get(k, 0) for _, _, s in steps)
     digest = sha256()
     for key in sorted(rates):
         digest.update(key.encode())
@@ -106,6 +119,10 @@ def profile(template, settings, *, inspect_result=None):
                 bias_field_exact=stats["bias_field_exact"],
                 fallback_iterations=[s.get("anderson_fallback_iteration") for _, _, s in steps],
                 exact_steps=[{k: s[k] for k in exact} for _, _, s in steps],
+                fmg_levels=r.metadata.get("fmg_levels", []),
+                stage_stats=[{k: s.get(k,0) for k in ("charge_stage_reused","charge_pattern_reused",
+                              "rf_profile_transferred","charge_factorizations","charge_krylov_steps",
+                              "seconds_charge_factor","seconds_charge_krylov","core_seconds")} for _, _, s in steps],
                 sheath_history=r.metadata.get("sheath_domain", {}).get("history", []),
                 nodes=[n for n, _, _ in steps], iterations=[s["iterations"] for _, _, s in steps],
                 charge_solver=project.model.parameters.charge_solver,

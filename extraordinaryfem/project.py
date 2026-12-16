@@ -88,7 +88,7 @@ class Project:
                 result.metadata["initialization"]="checkpoint" if resume else "arrays" if initial else "cold"
         return result
 
-    def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None):
+    def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None,shared=None):
         begin=time.perf_counter()
         warnings=[x["code"] for x in self.validate()["warnings"]]
         model=self.model.model_copy(deep=True)
@@ -112,7 +112,13 @@ class Project:
                 meta.update(chemistry=becker.metadata(),eedf="tabulated eight-term Boltzmann moments",
                             experimentally_validated=False)
             else:
-                rates,u,f=chemistry.for_model(model)
+                if shared is None:
+                    rates,u,f=chemistry.for_model(model)
+                else:
+                    # A solve-local table. Only geometry, mesh and numerical
+                    # tolerances vary between free-boundary and FMG stages.
+                    if "rates" not in shared:shared["rates"]=chemistry.for_model(model)
+                    rates,u,f=shared["rates"]
                 meta.update(chemistry=chemistry.metadata(model.chemistry),eedf=p.eedf,coulomb=p.coulomb,
                             temperature_interval=[rates["temperature"][0],rates["temperature"][-1]],
                             plasma_model=p.transport_model+" bulk + two matched sheaths",experimentally_validated=False)
@@ -170,7 +176,17 @@ class Project:
             elif p.mode=="rf_fluid":
                 from . import rf_fluid
                 raw=rf_fluid.solve(model,init,rates,notify if checkpoint or progress else None)
-            else:raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None)
+            else:
+                cache=None if shared is None else shared.get("cache")
+                if shared and shared.get("transfer"):
+                    native["fmg_transfer"]=1.
+                    if shared.get("final_tolerance")==p.tolerance:
+                        native["fmg_fine"]=1.
+                if shared and shared.get("prolongation") and p.anderson_qr and p.anderson:
+                    # Use the QR corrector's effective damping from the first
+                    # smoothing step on an already converged coarse seed.
+                    native["relaxation"]=max(p.relaxation,min(.30,2*p.relaxation))
+                raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None,cache)
             if p.mode in ("swp","icp"):
                 raw["stats"]["critical_density"]=chemistry.ME*chemistry.EPS0*(2*np.pi*p.microwave_frequency/chemistry.EV)**2
             if p.mode not in ("pic","rf_fluid") and "Te" in raw["nodes"]:
