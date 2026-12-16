@@ -56,7 +56,7 @@ CURRENT_STATS=("ground_current_A","dielectric_current_A","positive_current_A","w
 # Self-consistent SiH4/Ar ICP PECVD (CoupledDriver, C4a-2): deposition, Si
 # element ledger and conservation metrics.
 PECVD_STATS=("deposition_A_min","deposition_cv","Si_utilization","Si_feed_error","Si_ledger_error","mass_error",
-             "element_error","site_error","promotions")
+             "element_error","site_error","promotions","unassigned_energy_W")
 KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS+PECVD_STATS
 # Radial wafer series: particle fluxes and general surface series such as
 # deposition_rate, Si_atoms_m2_s and theta_* coverages (C4). ring_* copies
@@ -121,6 +121,8 @@ def plasma_diagnostics(stats,meta):
         if block:out["pecvd"]=block
     if meta.get("plasma_model"):out["plasma_model"]=meta["plasma_model"]
     if meta.get("data_fidelity") is not None:out["data_fidelity"]=_plain(meta["data_fidelity"])
+    for key in ("electron_collision_fidelity","heavy_chemistry_fidelity","surface_kinetics_fidelity","transport_fidelity"):
+        if meta.get(key) is not None:out[key]=_plain(meta[key])
     if isinstance(meta.get("thermochemistry_complete"),bool):out["thermochemistry_complete"]=meta["thermochemistry_complete"]
     partners=meta.get("active_collision_partners")
     if isinstance(partners,list):out["active_collision_partners"]=[_plain(str(x)) for x in partners[:32]]

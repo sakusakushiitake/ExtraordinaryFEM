@@ -310,6 +310,7 @@ _STATES={"plus":"⁺","minus":"⁻","2plus":"²⁺","meta":"*","D":"(¹D)","a":"
 # Internal continuation state of the C4a driver (species mass fractions Y6..Y14
 # by solver index). Stored for restarts, never a display quantity.
 INTERNAL_FIELD=re.compile(r"Y\d+")
+INTERNAL_DIFFUSIVITY=re.compile(r"D\d+")
 # Stored on nodes, but defined only on boundary nodes (interior values are 0).
 # Interpolating them over triangles would draw fake interior gradients.
 BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop","window_drop","ground_drop"})
@@ -318,7 +319,7 @@ GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
  O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
  q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
- sheath_drop window_drop ground_drop Kn_gap rho mean_free_path""".split())
+ sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity""".split())
 _LABELS={
     "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
     "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
@@ -331,6 +332,7 @@ _LABELS={
     "deposition_rate":"堆積速度","etch_rate":"エッチング速度","growth_rate":"成長速度",
     # C4a SiH4/Ar PECVD (CoupledDriver): gas, wafer series and boundary quadrature.
     "Kn_gap":"クヌーセン数 Kn（ギャップ基準）","rho":"ガス質量密度","mean_free_path":"中性粒子の平均自由行程",
+    "mixture_conductivity":"混合ガス熱伝導率","mixture_viscosity":"混合ガス粘性係数",
     "H":"H 原子密度","SiH3":"SiH₃ ラジカル密度","SiH2":"SiH₂ ラジカル密度","SiH":"SiH ラジカル密度",
     "Si2H6":"Si₂H₆（ジシラン）密度","H2":"H₂ 密度",
     "Si_atoms_m2_s":"Si 原子堆積束","theta_vacant":"空きサイト被覆率 θᵥ","theta_H_ads":"吸着 H 被覆率 θ_H",
@@ -344,7 +346,7 @@ _QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potent
            "var/m²":"reactive_power_flux","m⁻² s⁻¹":"particle_flux","m⁻³ s⁻¹":"volumetric_rate","s⁻¹":"frequency",
            "m":"length","Td":"reduced_field","A/m²":"current_density","C/m²":"surface_charge_density",
            "rad/m":"wavenumber","m³/s":"rate_coefficient","m²":"area","kg/m³":"mass_density",
-           "kg m⁻² s⁻¹":"mass_flux"}
+           "kg m⁻² s⁻¹":"mass_flux","W/(m K)":"thermal_conductivity","Pa s":"viscosity","m²/s":"diffusivity"}
 _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alpha_s":"electronegativity",
                    "sheath_drop":"sheath_voltage","window_drop":"sheath_voltage","ground_drop":"sheath_voltage",
                    "ne":"number_density","Kn_gap":"knudsen_number","rho":"mass_density",
@@ -355,11 +357,11 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
 _UNIT_FALLBACK={"z":"m","Tw":"K","theta_vacant":"1","theta_H_ads":"1","site_residual":"1","Kn_gap":"1",
                 "rho":"kg/m³"}
 _NONNEGATIVE_QUANTITY=("number_density","electron_temperature","temperature","electronegativity","surface_coverage",
-                       "knudsen_number","mass_density","mass_fraction","area")
+                       "knudsen_number","mass_density","mass_fraction","area","thermal_conductivity","viscosity","diffusivity")
 
 
 def _fallback_unit(name):
-    return _UNIT_FALLBACK.get(name) or ("1" if INTERNAL_FIELD.fullmatch(name) else "")
+    return _UNIT_FALLBACK.get(name) or ("1" if INTERNAL_FIELD.fullmatch(name) else "m²/s" if INTERNAL_DIFFUSIVITY.fullmatch(name) else "")
 # Wafer series that are not particle fluxes (C4 deposition, etch, coverage ...).
 _WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
 _WAFER_PREFIX=("theta_",)
@@ -392,15 +394,17 @@ def _describe(name,unit,location,nodes):
     is_species=formula is not None and name!="ne" and location=="node" and unit in ("m⁻³","")
     if is_species and not unit:unit="m⁻³"
     internal=INTERNAL_FIELD.fullmatch(name) is not None
+    internal_d=INTERNAL_DIFFUSIVITY.fullmatch(name) is not None
     unit=unit or _fallback_unit(name)
-    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else "mass_fraction" if internal else
+    quantity=_SPECIAL_QUANTITY.get(name) or ("number_density" if is_species else "mass_fraction" if internal else "diffusivity" if internal_d else
               "velocity" if name.endswith(("_ur","_uz")) else _QUANTITY.get(unit,"scalar"))
     species=name if is_species or name=="ne" else None
     if name.endswith(("_ur","_uz")) and species_label(name[:-3]):species=name[:-3]
     gas=(name=="potential" and "ne" in nodes) or name in GAS_FIELDS or name.endswith(("_ur","_uz")) or \
-        name.startswith(("rate_","mc_","kin_","bias_")) or is_species or internal
+        name.startswith(("rate_","mc_","kin_","bias_")) or is_species or internal or internal_d
     boundary=location=="node" and name in BOUNDARY_NODE_FIELDS
     label=_LABELS.get(name) or (_density_label(name,formula) if is_species else f"内部質量分率 {name}" if internal else
+          f"内部拡散係数 {name}" if internal_d else
           f"{species_label(name[:-3])} 速度 {name[-1]}" if species and quantity=="velocity" else name)
     nonnegative=quantity in _NONNEGATIVE_QUANTITY or \
         name in ("E_rms","H_rms","B","Poynting","mfp","lambda_D","nu_m","nu_ei","ionization_fraction")

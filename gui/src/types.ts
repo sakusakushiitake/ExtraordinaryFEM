@@ -50,7 +50,7 @@ export const fields:Labels={
  // SiH₄/Ar PECVD (CoupledDriver)
  SiH4:"SiH₄ 密度",SiH3:"SiH₃ ラジカル密度",SiH2:"SiH₂ ラジカル密度",SiH:"SiH ラジカル密度",Si2H6:"Si₂H₆（ジシラン）密度",H2:"H₂ 密度",H:"H 原子密度",
  SiH3_plus:"SiH₃⁺ イオン密度",SiH2_plus:"SiH₂⁺ イオン密度",H3_plus:"H₃⁺ イオン密度",SiH3_minus:"SiH₃⁻ 負イオン密度",
- Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度"}
+ Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度",mixture_conductivity:"混合ガス熱伝導率",mixture_viscosity:"混合ガス粘性係数"}
 export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
  SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ"}
 export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
@@ -78,9 +78,9 @@ export const label=(key:string,res?:HasMeta)=>fields[key]??fieldMeta(res,key)?.l
 // triangle colour map would show fake gradients. They are reported as numbers.
 const BOUNDARY=["alpha_s","sheath_drop","window_drop","ground_drop"]
 export const isBoundaryField=(res:HasMeta,key:string)=>{const m=fieldMeta(res,key);return m?m.is_boundary||m.location==="boundary_node"||m.location==="surface_quadrature":BOUNDARY.includes(key)}
-// Internal continuation state of the PECVD driver (mass fractions Y6..Y14): stored
-// for restarts only, never offered as a display quantity.
-export const isInternalField=(res:HasMeta,key:string)=>/^Y\d+$/.test(key)||fieldMeta(res,key)?.quantity==="mass_fraction"
+// Internal continuation state of the PECVD driver (mass fractions Y6..Y14,
+// diffusivities D6..D14): stored for restarts/internal use only, never offered as a display quantity.
+export const isInternalField=(res:HasMeta,key:string)=>/^[YD]\d+$/.test(key)||fieldMeta(res,key)?.quantity==="mass_fraction"
 // A quantity that may be drawn as a volume (triangle) colour map.
 export const isVolumeField=(res:Result|null,key:string)=>hasField(res,key)&&!isBoundaryField(res,key)&&!isInternalField(res,key)
 // Wafer series of a result: the uniformity summary plus every wafer series the
