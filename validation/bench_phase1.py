@@ -51,7 +51,7 @@ CHECKS = """absorbed reflected ne_avg Te_volume_average dc_bias element_error
     element_local_error energy_error gas_energy_error particle_error residual""".split()
 
 
-def profile(template, settings, *, inspect_result=None):
+def profile(template, settings, *, inspect_result=None, inspect_stage=None):
     import numpy as np
     import psutil
     sys.path.insert(0, str(ROOT))
@@ -69,6 +69,8 @@ def profile(template, settings, *, inspect_result=None):
 
     def record(self, **kwargs):
         result = single(self, **kwargs)
+        if inspect_stage is not None:
+            inspect_stage(result)
         # The sheath loop overwrites iterations on the final result.
         steps.append((len(result.mesh.points), result.metadata.copy(), result.stats.copy()))
         return result

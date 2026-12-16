@@ -491,6 +491,7 @@ struct Plasma {
             ++neutral_workers;budget-=neutral_bytes;
             neutral_extra.emplace_back(std::make_unique<TransportWork>(g));
         }
+        g.pattern.extra_budget=budget;
         v["parallel_workspace_estimate"]=(64u<<20)-budget;
         v["neutral_workers"]=neutral_workers;
         if(!u.electron.empty())charge=std::make_unique<ChargeSolve>(g,p);
@@ -518,7 +519,10 @@ struct Plasma {
         ac_freq=mode<=2?get(p,"frequency"):get(p,"bias_frequency");
         if(mode==1 && get(p,"wave_refinements")>0.)nested=std::make_unique<NestedTM>(m,p,mat,true,init);
         else if(mode<=2){
-            pattern=std::make_unique<Pattern>(m,mode==1 && get(p,"modal_port")!=0,mode==1?pressure_fields(p):0);
+            pattern=std::make_unique<Pattern>(m,mode==1 && get(p,"modal_port")!=0,mode==1?pressure_fields(p):0,p);
+            // The independent RF/neutral pools remain resident during wave
+            // factorization. Account for them in the common front budget.
+            pattern->reserved_bytes=size_t(v["parallel_workspace_estimate"]);
             wave=std::make_unique<Wave>(m,*pattern,mode==1,get(p,"radial_basis"));
         }
         require(sum(g.wafer)>0 && sum(g.ground)>0,"Need a powered wafer and conducting return area");
@@ -1293,7 +1297,7 @@ struct Plasma {
         if(mode==1){
             if(nested){
                 nested.reset();
-                Pattern s(m,get(p,"modal_port")!=0,false);
+                Pattern s(m,get(p,"modal_port")!=0,false,p);
                 Wave vacuum(m,s,true,get(p,"radial_basis"));
                 o=vacuum.tm(p,mat,CVec(n));
             }else{
@@ -1586,6 +1590,8 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         }
     }
     o.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-t).count();
+    if(a.pattern)for(auto& [k,x]:a.pattern->info())o.stats["wave_"+k]=x;
+    if(a.wave)o.stats["seconds_wave_factor"]=a.wave->a.factor_seconds;
     o.stats["anderson_calls"]=accel.calls;
     o.stats["anderson_resets"]=accel.resets;
     o.stats["anderson_rejected"]=accel.rejected;

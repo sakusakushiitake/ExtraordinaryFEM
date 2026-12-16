@@ -1,4 +1,5 @@
 #include "transport.hpp"
+#include "timing.hpp"
 
 namespace ef {
 static std::vector<std::pair<int,int>> adjacency(const Mesh&m,int blocks=1){
@@ -15,12 +16,30 @@ static std::vector<std::pair<int,int>> adjacency(const Mesh&m,int blocks=1){
     }
     return graph;
 }
-static Pattern gas_pattern(const Mesh& m,StageCache* cache,bool& reused){
+static Pattern gas_matrix(const Mesh& m,const Values& p,int blocks,const std::vector<std::pair<int,int>>& edges){
+    int n=(int)m.node.size();
+    bool nd=use_nd(p,n,blocks==1?40000:20000);
+    Int order;
+    if(nd){
+        std::vector<Point> xy;
+        for(int id:m.node)xy.push_back(m.x[id]);
+        if(blocks==1)order=nd_order(xy,edges);
+        else {
+            std::vector<std::pair<int,int>> graph;
+            for(auto& t:m.tri)if(!t.mat)for(int i=0;i<3;++i)
+                graph.emplace_back(m.gas[t.v[i]],m.gas[t.v[(i+1)%3]]);
+            for(int i:nd_order(xy,graph))for(int d=0;d<blocks;++d)order.push_back(i+n*d);
+        }
+    }
+    return Pattern(n*blocks,edges,order,nd,get(p,"parallel_front")!=0);
+}
+static Pattern gas_pattern(const Mesh& m,const Values& p,StageCache* cache,bool& reused){
     auto edges=adjacency(m);
     if(cache){
         // Exact ordered comparison, including the global-to-local indexing.
         // Equal node counts or a hash alone would not establish compatibility.
-        if(cache->pattern && cache->nodes==m.node && cache->edges==edges){
+        if(cache->pattern && cache->pattern->nd==use_nd(p,(int)m.node.size(),40000) &&
+           cache->pattern->parallel==(get(p,"parallel_front")!=0) && cache->nodes==m.node && cache->edges==edges){
             reused=true;
             auto stored=std::move(cache->pattern);
             return std::move(*stored);
@@ -30,9 +49,9 @@ static Pattern gas_pattern(const Mesh& m,StageCache* cache,bool& reused){
         cache->nodes=m.node;
         cache->edges=edges;
     }
-    return Pattern((int)m.node.size(),edges);
+    return gas_matrix(m,p,1,edges);
 }
-Gas::Gas(const Mesh& mesh,const Values&p,StageCache* cache):m(mesh),n((int)m.node.size()),pattern(gas_pattern(m,cache,reused_pattern)),
+Gas::Gas(const Mesh& mesh,const Values&p,StageCache* cache):m(mesh),n((int)m.node.size()),pattern(gas_pattern(m,p,cache,reused_pattern)),
     vol(m.volumes),wafer(n),ground(n),window(n),inlet(n),exit(n),wall(n),ur(n),uz(n),pressure(n){
     require(n>0,"No gas cells");
     std::map<std::pair<int,int>,double> weights;
@@ -55,7 +74,7 @@ Gas::Gas(const Mesh& mesh,const Values&p,StageCache* cache):m(mesh),n((int)m.nod
             // Edge cancellation can change the gas stencil even on the
             // same triangles. Rebuild the deterministic symbolic order.
             cache->factors.reset();
-            pattern=Pattern(n,cache->edges);
+            pattern=gas_matrix(m,p,1,cache->edges);
             reused_pattern=false;
         }
         cache->active=std::move(active);
@@ -74,7 +93,9 @@ Gas::Gas(const Mesh& mesh,const Values&p,StageCache* cache):m(mesh),n((int)m.nod
         }
     }
     wind.assign(links.size(),0);
+    Stopwatch timer;
     flow(p);
+    profile["seconds_flow"]=timer.lap();
 }
 void Gas::flow(const Values&p){
     // Stabilized P1/P1 axisymmetric creeping flow. Dirichlet, uniform normal
@@ -88,7 +109,9 @@ void Gas::flow(const Values&p){
     double mu=(2.23e-5*(1-f)+1.78e-5*f)*std::pow(get(p,"gas_temperature")/300.,.7);
     double rho=get(p,"pressure")*(39.948*(1-f)+28.014*f)*amu/(kb*get(p,"gas_temperature"));
     max_reynolds=Qin/ain*rho*get(p,"gap")/mu;
-    Pattern pattern3(3*n,adjacency(m,3));
+    Stopwatch stokes;
+    Pattern pattern3=gas_matrix(m,p,3,adjacency(m,3));
+    for(auto& [key,value]:pattern3.info(sizeof(double)))profile["stokes_"+key]=value;
     Sym<double> A(pattern3);
     Int fixed(3*n);Vec v(3*n),rhs(3*n);
     // Orient inlet normals toward the center of their neighboring triangle.
@@ -131,7 +154,11 @@ void Gas::flow(const Values&p){
         }
     }
     A.dirichlet(fixed,v,rhs);
-    A.factor();auto x=A.solve(rhs);
+    Stopwatch factor;
+    A.factor();
+    profile["seconds_stokes_factor"]=factor.lap();
+    auto x=A.solve(rhs);
+    profile["seconds_stokes"]=stokes.lap();
     for(int i=0;i<n;++i){ur[i]=x[i];uz[i]=x[n+i];pressure[i]=x[2*n+i];}
     // Project edge fluxes onto the conservative subspace using a graph
     // pressure correction. Nodal inlet and outlet integrals are prescribed.
@@ -153,6 +180,9 @@ void Gas::flow(const Values&p){
     for(auto x:divergence)flux_error+=std::abs(x)/Qin;
 }
 void Gas::diagnose(Output&o)const{
+    o.stats.insert(profile.begin(),profile.end());
+    for(auto& [key,value]:pattern.info())o.stats["gas_"+key]=value;
+    o.stats["gas_real_workers"]=pattern.front_workers(sizeof(double));
     o.stats["gas_re"]=max_reynolds;o.stats["flow_mass_error"]=flux_error;
     o.stats["negative_edge_weight_fraction"]=clipped;
     if(max_reynolds>5)o.warnings.emplace_back("flow_inertia");

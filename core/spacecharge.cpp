@@ -2,6 +2,7 @@
 #include "timing.hpp"
 #include "momentum.hpp"
 #include "block.hpp"
+#include "schur.hpp"
 
 namespace ef {
 namespace {
@@ -27,6 +28,8 @@ struct ChargeFactors {
 struct ChargeSolve::Impl {
     const Gas& g;
     System A;
+    std::unique_ptr<ChargeSchur<System>> schur;
+    Fields trace;
     Momentum momentum;
     double cross_section;
     Vec length,products;
@@ -41,6 +44,7 @@ struct ChargeSolve::Impl {
         reuse=get(p,"charge_reuse",1.)>0;
         mixed=reuse && get(p,"charge_mixed")>0;
         if(get(p,"charge_stage_reuse"))A.plan_solve();
+        if(get(p,"schur_amg"))schur=std::make_unique<ChargeSchur<System>>(A);
         A.clear();
         products.resize(g.n);
         transport.resize(g.links.size());
@@ -60,7 +64,7 @@ struct ChargeSolve::Impl {
     }
     void start(const BulkState&u,const Continuity&c){
         auto it=std::max_element(u.electrons.begin(),u.electrons.end());
-        if(!prepared || !reuse)gauge=(int)(it-u.electrons.begin());
+        if(gauge<0 || (!prepared && !schur) || !reuse)gauge=(int)(it-u.electrons.begin());
         scale=*it;
         number=dot(g.vol,u.electrons)/scale;
         production=0.;
@@ -89,8 +93,14 @@ struct ChargeSolve::Impl {
             stats["charge_factor_precision"]=mixed?32.:64.;
             prepared=true;
         };
+        auto substitute=[&](const Vector& b){
+            Stopwatch clock;
+            auto x=A.solve(b);
+            stats["seconds_charge_substitution"]+=clock.lap();
+            return x;
+        };
         const bool cold=!prepared||!reuse;
-        if(cold){
+        if(cold && !schur){
             try{refactor();}
             catch(const std::runtime_error&){
                 if(!mixed)throw;
@@ -98,7 +108,7 @@ struct ChargeSolve::Impl {
                 stats["charge_double_fallbacks"]+=1.;
                 refactor();
             }
-            if(!mixed)return A.solve(A.b);
+            if(!mixed)return substitute(A.b);
         }
         const int maxits=std::clamp(3+g.pattern.start.back()/g.n/8,4,10);
         const double weight=production/number;
@@ -120,12 +130,73 @@ struct ChargeSolve::Impl {
             return std::max({p/number,e/production,h/production});
         };
         double cutoff=std::max(.15*goal,error*std::clamp(.05*std::sqrt(error),.001,.02));
+        if(schur){
+            stats.try_emplace("charge_factorizations",0.);
+            stats.try_emplace("charge_factor_bytes",0.);
+            stats.try_emplace("charge_factor_precision",0.);
+            stats.try_emplace("charge_krylov_steps",0.);
+            Stopwatch attempt;
+            stats["schur_basis_bytes"]=double(25*g.n)*sizeof(System::V);
+            stats["schur_local_bytes"]=double(g.n)*(sizeof(System::M)+sizeof(System::V));
+            bool retry=bool(schur->hierarchy);
+            for(int pass=0;pass<=(retry?1:0);++pass){
+                try{
+                    schur->update_local();
+                    if(!schur->hierarchy){
+                        Stopwatch setup;
+                        schur->setup(stats);
+                        stats["seconds_schur_setup"]+=setup.lap();
+                        stats["schur_setups"]+=1.;
+                    }else ++stats["schur_reuses"];
+                    ++stats["schur_attempts"];
+                    trace["schur_initial"].push_back(error);
+                    trace["schur_target"].push_back(cutoff/error);
+                    auto check=[&](const Vector& residual_vector){
+                        Norms seen;
+                        double wall=0.;int node=0;
+                        for(auto& v:residual_vector){
+                            if(g.wall[node++]>0.)wall+=std::abs(v[electron])/production;
+                            if(!v.allFinite())return false;
+                            seen.gauss+=std::abs(v[phi])/number;
+                            seen.charge+=std::abs(v[electron])/production;
+                            seen.ion_balance+=v.template tail<3>().cwiseAbs().sum()/production;
+                        }
+                        for(auto [key,value]:{std::pair{"schur_gauss",seen.gauss},
+                              {"schur_current",seen.charge},{"schur_ions",seen.ion_balance}})
+                            trace[key].push_back(value/error);
+                        trace["schur_current_wall"].push_back(wall/error);
+                        trace["schur_check_step"].push_back(stats["schur_iterations"]);
+                        if(seen.error()>cutoff)return false;
+                        ++stats["schur_accepted"];
+                        ++stats["charge_refined"];
+                        stats["schur_true_max"]=std::max(stats["schur_true_max"],seen.error()/cutoff);
+                        return true;
+                    };
+                    Vector candidate;
+                    if(flexible_gmres(A.b,candidate,[&](const Vector& a){return A.apply(a);},
+                        [&](const Vector& a){return schur->apply(a);},product,check,12,2,stats)){
+                        stats["seconds_schur"]+=attempt.lap();
+                        return candidate;
+                    }
+                    schur->hierarchy.reset();
+                }catch(const std::runtime_error&){
+                    ++stats["schur_setup_errors"];
+                    break;
+                }
+            }
+            // A failed fresh hierarchy is not useful for this stage. Free
+            // its storage before allocating mixed factors for the same RHS.
+            stats["seconds_schur"]+=attempt.lap();
+            ++stats["schur_fallbacks"];
+            schur.reset();prepared=false;
+            return direction(error,goal,stats);
+        }
         Vector x(g.n,System::V::Zero()),r=A.b;
         std::vector<Vector> basis,images;
         basis.reserve(maxits);images.reserve(maxits);
         double previous=error;
         for(int it=0;it<maxits;++it){
-            Vector z=A.solve(r);
+            Vector z=substitute(r);
             Vector v=A.apply(z);
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
@@ -174,7 +245,7 @@ struct ChargeSolve::Impl {
             return direction(error,goal,stats);
         }
         refactor();
-        return A.solve(A.b);
+        return substitute(A.b);
     }
     Norms assemble(const Vector&y,const Continuity&c,bool jac,Vec &fe,Vec&fi,Triple* species=nullptr){
         // Row 0 = integrated Poisson, row 1 = the difference of continuity
@@ -294,7 +365,7 @@ ChargeSolve::~ChargeSolve()=default;
 void ChargeSolve::restore(StageCache& cache,Values& stats){
     auto prior=std::move(cache.factors);
     auto& s=*solver;
-    if(!prior || !g.reused_pattern || !s.mixed || prior->gauge<0 || prior->gauge>=g.n)return;
+    if(s.schur || !prior || !g.reused_pattern || !s.mixed || prior->gauge<0 || prior->gauge>=g.n)return;
     s.A.reduced.exchange(prior->reduced);
     s.A.inverse.swap(prior->inverse);
     s.A.tree=std::move(prior->tree);
@@ -402,6 +473,7 @@ void ChargeSolve::fields(Output&o,const BulkState&u,const Continuity& c){
     s.start(u,c);
     auto norm=s.assemble(s.x,c,false,flux_e,flux_plus);
     norm.save(o.stats);s.momentum.record(o);
+    o.series.merge(s.trace);
     Vec rho(g.n),electron_div(g.n),ion_div(g.n);
     double power=0.,net=0.;
     for(int i=0;i<g.n;++i){

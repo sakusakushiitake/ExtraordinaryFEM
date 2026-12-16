@@ -104,7 +104,7 @@ Output driven_tm(const Mesh& m,const Values& p,const Media& mat,const Fields& fi
     double w=2*pi*get(p,"frequency"),gamma=get(p,"wave_pressure");
     require(w>0 && magnetic.size()==size_t(m.n) && indices.size()==trace.size(),"Invalid TM excitation");
     for(auto& b:m.bd)require(b.tag!=Inner && b.tag!=Outer,"Use closed-domain boundaries for prescribed TM traces");
-    Pattern s(m,false,pressure_fields(p));
+    Pattern s(m,false,pressure_fields(p),p);
     Wave wave(m,s,true,get(p,"radial_basis"));
     CVec sigma(m.node.size());
     for(const auto& [name,f]:fields)require(f.size()==sigma.size(),"Incorrect gas array size");

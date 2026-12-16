@@ -151,6 +151,8 @@ class Controls(Strict):
     sheath_inexact: bool=True
     fmg: bool=True
     charge_stage_reuse: bool=True
+    ordering: Literal["amd","nd","auto"]="amd"
+    parallel_front: bool=False
     fast_rates: bool=True
     anderson_qr: bool=True
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
@@ -268,7 +270,7 @@ class Controls(Strict):
     collision_frequency: Nonnegative = 0.
     transport_model: Literal["ambipolar","poisson"] = "poisson"
     electron_transport: Literal["einstein","eedf"] = "einstein"
-    charge_solver: Literal["krylov","direct","mixed"]="krylov"
+    charge_solver: Literal["krylov","direct","mixed","schur_amg"]="krylov"
     charge_iterations: int = Field(default=5,ge=1,le=30)
     conductivity_model: Literal["eedf","drude"] = "eedf"
     subcell: bool = True
@@ -555,8 +557,11 @@ class Model(Strict):
         vals["glow_lfa"]=float(p.mode=="dc_glow" and p.dc_model=="local_field")
         vals["townsend_fit"]=float(p.dc_ionization=="townsend")
         vals["surface_eigen"]=float(p.mode=="surface_mode")
+        vals["ordering_nd"]=float(p.ordering=="nd")
+        vals["ordering_auto"]=float(p.ordering=="auto")
         vals["charge_reuse"]=float(p.charge_solver!="direct")
-        vals["charge_mixed"]=float(p.charge_solver=="mixed")
+        vals["charge_mixed"]=float(p.charge_solver in ("mixed","schur_amg"))
+        vals["schur_amg"]=float(p.charge_solver=="schur_amg")
         vals["ion_momentum"]=float(p.ion_transport=="momentum")
         vals["space_charge"]=float(p.transport_model=="poisson")
         vals["swarm_transport"]=float(p.electron_transport=="eedf" and p.collision_frequency==0)

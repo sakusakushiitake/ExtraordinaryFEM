@@ -20,6 +20,7 @@ struct Gas {
     std::vector<Link> links;
     bool reused_pattern=false;
     Pattern pattern;
+    Values profile;
     const Vec &vol;
     Vec wafer,ground,window,inlet,exit,wall;
     Vec ur,uz,pressure,wind;

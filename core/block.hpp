@@ -81,7 +81,7 @@ template<int N> struct Blocks {
         for(int j=0,k=0;j<s.n;++j)
             for(int e=s.addr[j];e<s.addr[j+1];++e,++k)
                 slots[k]=s.addr[e]==j?-1:k-j;
-        if constexpr(N==5){
+        {
             upper_begin.resize(s.n+1);
             for(int j=0;j<s.n;++j)
                 for(int e=s.addr[j];e<s.addr[j+1];++e)

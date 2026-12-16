@@ -275,7 +275,7 @@ void NestedTM::build(){
     pattern.reset();
     const auto& m=grid.mesh();
     pattern=std::make_unique<Pattern>(m,get(settings,"modal_port")!=0,
-                              plasma?pressure_fields(settings):0);
+                              plasma?pressure_fields(settings):0,settings);
     wave=std::make_unique<Wave>(m,*pattern,true,get(settings,"radial_basis"));
 }
 

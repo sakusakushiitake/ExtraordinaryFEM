@@ -294,7 +294,7 @@ PYBIND11_MODULE(_core, m){
             {
                 py::gil_scoped_release release;
                 auto mat=materials(mesh,mt);
-                Pattern s(mesh,get(settings,"modal_port")!=0,plasma.contains("ne")?pressure_fields(settings):0);
+                Pattern s(mesh,get(settings,"modal_port")!=0,plasma.contains("ne")?pressure_fields(settings):0,settings);
                 Wave w(mesh,s,true,get(settings,"radial_basis"));
                 CVec sigma(mesh.node.size());
                 bool drude=plasma.contains("ne");
@@ -353,7 +353,7 @@ PYBIND11_MODULE(_core, m){
                     out=tm.solve(n,nu,te,true,false,actual);
                 }else{
                 Pattern s(mesh,kind=="tm" && get(p,"modal_port")!=0,
-                          kind=="tm" && data.contains("ne")?pressure_fields(p):0);
+                          kind=="tm" && data.contains("ne")?pressure_fields(p):0,p);
                 if(kind=="tm" || kind=="te"){
                     Wave w(mesh,s,kind=="tm",get(p,"radial_basis")); CVec sigma(mesh.node.size(),0);
                     double omega=2*pi*get(p,"frequency");

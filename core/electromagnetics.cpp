@@ -1,4 +1,5 @@
 #include "fields.hpp"
+#include "timing.hpp"
 #include "tm_shape.hpp"
 #include "reduced.hpp"
 #include <optional>
@@ -276,7 +277,9 @@ Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full){
     CVec eps,gas_sigma;
     std::array<CVec,2> rhs;
     assemble_tm(p,mat,sigma,amp,eps,gas_sigma,rhs,false);
+    Stopwatch timer;
     a.factor();
+    a.factor_seconds+=timer.lap();
     std::array<CVec,2> sol;
     Output o;
     auto &report=o.stats;

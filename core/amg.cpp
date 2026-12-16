@@ -1,4 +1,8 @@
 #include "numerics.hpp"
+#include "schur.hpp"
+#include <sstream>
+#include <cstring>
+#include <omp.h>
 #include <amgcl/backend/builtin.hpp>
 #include <amgcl/adapter/crs_tuple.hpp>
 #include <amgcl/amg.hpp>
@@ -8,6 +12,42 @@
 #include <amgcl/make_solver.hpp>
 
 namespace ef {
+namespace {
+using Backend=amgcl::backend::builtin<double>;
+using Hierarchy=amgcl::amg<Backend,amgcl::coarsening::smoothed_aggregation,amgcl::relaxation::spai0>;
+struct CurrentHierarchy final:PotentialAMG {
+    Hierarchy mg;
+    CurrentHierarchy(int n,const Int& ptr,const Int& col,const Vec& val)
+        :mg(std::tie(n,ptr,col,val),parameters()){}
+    static Hierarchy::params parameters(){
+        Hierarchy::params params;
+        params.coarse_enough=96;
+        params.pre_cycles=2;
+        return params;
+    }
+    void apply(const Vec& b,Vec& x)const override{mg.apply(b,x);}
+};
+}
+std::shared_ptr<PotentialAMG> potential_amg(int n,const Int& ptr,const Int& col,const Vec& val,Values& stats){
+    // Preserve the ordering of AMGCL's sparse products at setup.
+    struct SetupThreads {
+        int old=omp_get_max_threads();
+        SetupThreads(){omp_set_num_threads(1);}
+        ~SetupThreads(){omp_set_num_threads(old);}
+    } guard;
+    auto p=std::make_shared<CurrentHierarchy>(n,ptr,col,val);
+    stats["schur_amg_bytes"]=double(p->mg.bytes());
+    // The bundled version exposes these two ratios via its stream report.
+    std::ostringstream text;text<<p->mg;
+    auto summary=text.str();
+    for(auto [label,key]:{std::pair{"Number of levels:","schur_levels"},
+            {"Operator complexity:","schur_operator_complexity"},{"Grid complexity:","schur_grid_complexity"}}){
+        auto pos=summary.find(label);
+        if(pos!=std::string::npos)stats[key]=std::stod(summary.substr(pos+std::strlen(label)));
+    }
+    return p;
+}
+
 Vec amg_solve(const Sym<double>& a,const Vec &b,double tol, Values &report){
     using Backend=amgcl::backend::builtin<double>;
     using Solve=amgcl::make_solver<amgcl::amg<Backend,amgcl::coarsening::smoothed_aggregation,

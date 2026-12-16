@@ -36,26 +36,120 @@ static std::vector<std::pair<int,int>> connectivity(const Mesh&m,bool modal,int 
     }
     return edges;
 }
+// A cut is between coordinate lines. Remove the vertices on the left
+// incident to a crossing edge (also handles long edges and port cliques).
+// All ties use the original site id. Recursion is on sites, never on DOFs.
+Int nd_order(const std::vector<Point>& xy,const std::vector<std::pair<int,int>>& edges){
+    int n=(int)xy.size();
+    std::vector<Int> graph(n);
+    for(auto [i,j]:edges)if(i!=j){
+        graph[i].push_back(j);
+        graph[j].push_back(i);
+    }
+    for(auto& row:graph){
+        std::sort(row.begin(),row.end());
+        row.erase(std::unique(row.begin(),row.end()),row.end());
+    }
+    Int order,local(n,-1),sites(n);
+    order.reserve(n);
+    std::iota(sites.begin(),sites.end(),0);
+    auto leaf=[&](const Int& part){
+        int m=(int)part.size();
+        for(int k=0;k<m;++k)local[part[k]]=k;
+        // AMD on just the induced subgraph treats boundary sites as
+        // low-degree corners. Include the adjacent live separators as
+        // a dense border, then discard those auxiliary positions.
+        Int border;
+        for(int i:part)for(int j:graph[i])if(local[j]<0){
+            local[j]=m+(int)border.size();
+            border.push_back(j);
+        }
+        int total=m+(int)border.size();
+        std::vector<Eigen::Triplet<double>> entries;
+        for(int k=0;k<m;++k){
+            entries.emplace_back(k,k,1.);
+            for(int j:graph[part[k]]){
+                entries.emplace_back(k,local[j],1.);
+                if(local[j]>=m)entries.emplace_back(local[j],k,1.);
+            }
+        }
+        if(border.size()<=512){
+            for(int i=m;i<total;++i)for(int j=m;j<total;++j)entries.emplace_back(i,j,1.);
+        }else for(int i=m;i<total;++i)entries.emplace_back(i,i,1.);
+        Eigen::SparseMatrix<double> sub(total,total);
+        sub.setFromTriplets(entries.begin(),entries.end());
+        Eigen::PermutationMatrix<Eigen::Dynamic,Eigen::Dynamic,int> p;
+        Eigen::AMDOrdering<int> amd;amd(sub.selfadjointView<Eigen::Lower>(),p);
+        for(int k=0;k<total;++k)if(p.indices()[k]<m)order.push_back(part[p.indices()[k]]);
+        for(int i:border)local[i]=-1;
+        for(int i:part)local[i]=-1;
+    };
+    auto visit=[&](auto&& self,Int part)->void{
+        int m=(int)part.size();
+        if(m<=144){leaf(part);return;}
+        int axis=-1;
+        double line=0,score=1.e100;
+        for(int a:{0,1}){
+            std::sort(part.begin(),part.end(),[&](int i,int j){
+                return xy[i][a]!=xy[j][a]?xy[i][a]<xy[j][a]:i<j;
+            });
+            for(int k=0;k<m;++k)local[part[k]]=k;
+            Int events(m);
+            for(int k=0;k<m;++k){
+                int end=k;
+                for(int j:graph[part[k]])end=std::max(end,local[j]);
+                ++events[k];--events[end];
+            }
+            int border=0;
+            for(int k=0;k<m-1;++k){
+                border+=events[k];
+                if(xy[part[k]][a]==xy[part[k+1]][a])continue;
+                int balance=std::min(k+1-border,m-k-1);
+                if(balance<m/3)continue;
+                double cost=(1.+border)*(1.+sq(1.-2.*balance/m)*3.);
+                if(cost<score){axis=a;line=xy[part[k]][a];score=cost;}
+            }
+            for(int i:part)local[i]=-1;
+        }
+        if(axis<0){leaf(part);return;}
+        Int low,high,cut;
+        for(int i:part)if(xy[i][axis]>line)local[i]=1;
+        for(int i:part){
+            if(local[i]==1)high.push_back(i);
+            else if(std::any_of(graph[i].begin(),graph[i].end(),[&](int j){return local[j]==1;}))cut.push_back(i);
+            else low.push_back(i);
+        }
+        for(int i:high)local[i]=-1;
+        self(self,std::move(low));
+        self(self,std::move(high));
+        order.insert(order.end(),cut.begin(),cut.end());
+    };
+    visit(visit,std::move(sites));
+    return order;
+}
 // Computing AMD on the full star graph can eliminate many auxiliary
 // variables throughout the chamber before the common pressure field.
 // Keep all wave unknowns at a vertex together. The scalar graph has
 // exactly the spatial adjacency needed for this block ordering.
-static Int site_order(const Mesh& m,bool modal,int thermal){
+static Int site_order(const Mesh& m,bool modal,int thermal,bool nd){
     const auto* option=std::getenv("EFEM_WAVE_ORDER");
-    if(thermal<2 || (option && std::string(option)=="scalar"))return {};
-    Pattern base(m,modal);
+    if(!nd && (thermal<2 || (option && std::string(option)=="scalar")))return {};
+    Int base=nd?nd_order(m.x,connectivity(m,modal,0)):Pattern(m,modal).perm;
+    if(!thermal)return base;
     Int order;
     order.reserve(m.n+thermal*m.node.size());
-    for(int i:base.perm){
+    for(int i:base){
         order.push_back(i);
         if(m.gas[i]<0)continue;
         for(int j=thermal-1;j>=0;--j)order.push_back(m.n+m.gas[i]+j*int(m.node.size()));
     }
     return order;
 }
-Pattern::Pattern(const Mesh&m,bool mode,int thermal)
-    :Pattern(m.n+thermal*int(m.node.size()),connectivity(m,mode,thermal),site_order(m,mode,thermal)){modal=mode;}
-Pattern::Pattern(int n,const std::vector<std::pair<int,int>>&edges,const Int& order):n(n),p(n+1),perm(n),inv(n),parent(n,-1),start(n+1),addr(n+1){
+Pattern::Pattern(const Mesh&m,bool mode,int thermal,const Values& opts)
+    :Pattern(m.n+thermal*int(m.node.size()),connectivity(m,mode,thermal),
+        site_order(m,mode,thermal,use_nd(opts,m.n)),use_nd(opts,m.n),get(opts,"parallel_front")!=0){modal=mode;}
+Pattern::Pattern(int n,const std::vector<std::pair<int,int>>&edges,const Int& order,bool useND,bool par)
+    :nd(useND),parallel(par),n(n),p(n+1),perm(n),inv(n),parent(n,-1),start(n+1),addr(n+1){
     std::vector<Eigen::Triplet<double>> coo;
     for(int i=0;i<n;++i)coo.emplace_back(i,i,1.);
     for(auto [i,j]:edges){coo.emplace_back(i,j,1.);coo.emplace_back(j,i,1.);}
@@ -102,7 +196,7 @@ Pattern::Pattern(int n,const std::vector<std::pair<int,int>>&edges,const Int& or
     index.reserve(size_t(p.back())+start.back());
     for(auto& a:fill)index.insert(index.end(),a.begin(),a.end());
     fill.clear();fill.shrink_to_fit();
-    plan_front(!order.empty());
+    plan_front(!order.empty() && !nd);
     if(!front)deps=dependencies();
 }
 Pattern::Dependencies::Dependencies(const Pattern& pat):begin(pat.n+1),reach(pat.start.back()){

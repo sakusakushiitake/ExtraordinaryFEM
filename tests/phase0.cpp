@@ -4,6 +4,7 @@
 #include "../core/flight.cpp"
 #include "../core/rf_fluid.cpp"
 #include <cassert>
+#include <cstring>
 #include <iostream>
 #include <iomanip>
 
@@ -210,6 +211,80 @@ void qr_test(){
     assert(a.rejected_rank==1);
 }
 
+template<class T> void check_front(const Pattern& pattern,T diagonal,T edge){
+    Sym<T> a(pattern);
+    std::vector<T> exact(pattern.n);
+    for(int j=0,k=0;j<pattern.n;++j){
+        exact[j]=T(1.+(j%11)*.1);
+        for(int e=pattern.addr[j];e<pattern.addr[j+1];++e,++k)
+            a.a[k]=pattern.addr[e]==j?diagonal:edge;
+    }
+    auto b=a.apply(exact);
+    omp_set_num_threads(1);
+    a.factor();
+    auto l=a.l,d=a.d,x=a.solve(b);
+    for(int j=0;j<pattern.n;++j)assert(std::abs(x[j]-exact[j])<1.e-11);
+    omp_set_num_threads(6);
+    assert(pattern.front_workers(sizeof(T))>1);
+    a.factor();
+    auto y=a.solve(b);
+    assert(!std::memcmp(a.l.data(),l.data(),sizeof(T)*l.size()));
+    assert(!std::memcmp(a.d.data(),d.data(),sizeof(T)*d.size()));
+    assert(!std::memcmp(x.data(),y.data(),sizeof(T)*x.size()));
+}
+
+void nd_test(){
+    std::vector<Point> sites;
+    std::vector<std::pair<int,int>> edges;
+    constexpr int side=128;
+    for(int i=0;i<side*side;++i){
+        sites.push_back({double(i%side),double(i/side)});
+        if(i%side)edges.emplace_back(i-1,i);
+        if(i>=side)edges.emplace_back(i-side,i);
+    }
+    auto order=nd_order(sites,edges);
+    std::reverse(edges.begin(),edges.end());
+    assert(order==nd_order(sites,edges));
+    Pattern p((int)sites.size(),edges,order,true,true);
+    assert(p.front && !p.arena_fallback);
+    for(int i=0;i<p.n;++i)assert(p.perm[p.inv[i]]==i);
+    check_front(p,6.,-1.);
+    check_front(p,C(6.,.4),C(-1.,.3));
+    #pragma omp parallel num_threads(2)
+    {assert(p.front_workers(sizeof(C))==1);}
+    p.extra_budget=0;
+    assert(p.front_workers(sizeof(C))==1);
+}
+
+void schur_test(const Gas& g){
+    // Exact, well-scaled Gauss/current and species blocks. Verify a
+    // second Newton RHS reuses the hierarchy without a hidden LDU.
+    for(int fail:{0,1}){
+        Values stats;
+        ChargeSolve::Impl s(g,{{"charge_mixed",1.},{"schur_amg",1.}});
+        s.number=s.production=1.;
+        for(auto& d:s.A.diagonal){
+            d.setIdentity();
+            d.row(0).swap(d.row(1));
+            if(fail)d(1,0)=-1.; // invalid conductivity but nonsingular
+        }
+        for(int i=1;i<=2;++i){
+            for(auto& v:s.A.b)v.setConstant(double(i));
+            auto x=s.direction(1.,1.e-8,stats);
+            auto b=s.A.apply(x);
+            for(int j=0;j<g.n;++j)assert((b[j]-s.A.b[j]).norm()<1.e-10);
+        }
+        if(fail){
+            assert(!s.schur && stats["schur_fallbacks"]==1.);
+            assert(stats["charge_factorizations"]==1. && stats["charge_refined"]==2.);
+        }else{
+            assert(stats["schur_setups"]==1. && stats["schur_reuses"]==1.);
+            assert(stats["schur_accepted"]==2. && stats["schur_true_max"]<=1.);
+            assert(stats["charge_factorizations"]==0.);
+        }
+    }
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -223,6 +298,8 @@ int main(int argc,char** argv){
     else if(test=="jacobian")jacobian_test();
     else if(test=="anderson")anderson_test();
     else if(test=="qr")qr_test();
+    else if(test=="nd")nd_test();
+    else if(test=="schur")schur_test(gas);
     else if(test=="topology")topology_test();
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else return 2;
