@@ -1,5 +1,6 @@
 // Exercise internal solver state without exporting test hooks in the Python module.
 #include "../core/plasma.cpp"
+#include "../core/boltzmann.hpp"
 #include "../core/spacecharge.cpp"
 #include "../core/flight.cpp"
 #include "../core/rf_fluid.cpp"
@@ -399,6 +400,42 @@ void saved_state_test(){
     std::cout<<"saved "<<clean<<" "<<perturbed<<" "<<cancellation<<" "<<rejected<<" "<<int(unchanged)<<" "<<repeat<<"\n";
 }
 
+void signed_swarm_test(){
+    constexpr int n=32;
+    double worst=0.;
+    for(int m:{0,1,2}){
+        std::vector<Vec> cross{Vec(n,2.e-20)};
+        Swarm s(.1,300.,0.,Vec(n,1.e-19),Vec(n,1.e-24),{.3},{m},cross);
+        for(int i=3;i<n;++i){
+            double count=0.;
+            for(auto [k,v]:s.gain[i]){
+                assert(k>=0 && k<n);
+                count+=v;
+            }
+            worst=std::max(worst,std::abs(count/s.loss[i]-m));
+            if(!m){
+                assert(s.gain[i].empty() && s.attachment[i]==s.loss[i]);
+                assert(s.physical_cost[i]==((i+.5)*.1)*s.loss[i]);
+            }
+        }
+    }
+    assert(worst<1.e-12);
+    // A nearly zero pivot in a nonsingular anchored block must trigger
+    // the pivoting path. Compare the solution with the original two rows.
+    Swarm s(.1,300.,0.,Vec(n,1.e-19),Vec(n,1.e-24),{-.1},{1},std::vector<Vec>{Vec(n)});
+    s.last_up=2;
+    Reversible b(s);
+    b.col(1)[1]=-2.;b.col(1)[2]=-1.;b.col(2)[1]=-1.;b.col(2)[2]=-1.e-18;
+    assert(!b.factor());
+    b.pivoted=true;
+    b.pivot_factor();
+    Vec rhs{0.,5.,2.};
+    b.solve(rhs);
+    double defect=std::max(std::abs(2*rhs[1]+rhs[2]-5.),std::abs(rhs[1]+1.e-18*rhs[2]-2.));
+    assert(defect<1.e-14);
+    std::cout<<"multiplicity "<<worst<<" pivot "<<defect<<"\n";
+}
+
 int main(int argc,char** argv){
     assert(argc==2);
     std::cout<<std::setprecision(15);
@@ -419,5 +456,6 @@ int main(int argc,char** argv){
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else if(test=="swarm_kernel")swarm_kernel_test();
     else if(test=="saved_state")saved_state_test();
+    else if(test=="signed_swarm")signed_swarm_test();
     else return 2;
 }

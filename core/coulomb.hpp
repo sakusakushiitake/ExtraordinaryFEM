@@ -19,6 +19,12 @@ struct Coulomb {
         double l=std::sqrt(eps0*T/(q*ne));
         return std::log(std::hypot(1.,12*pi*eps0*T*l/q));
     }
+    struct Strength { double ee,ei,logL; };
+    static Strength strength(double T,double density,double ne,double ion_z2_density){
+        double logL=logarithm(T,ne);
+        double c=pi*sq(q/(4*pi*eps0))*logL/density;
+        return {(4./3.)*c*ne,c*ion_z2_density,logL};
+    }
     static double delta(double p){
         return std::abs(p)<.005?.5-p*(1./12.-p*p/720.):1./p-(p>75?0.:1./std::expm1(p));
     }
@@ -181,6 +187,7 @@ struct InverseSwarm {
         solver.apply<true>(lambda,root,L,R,dB,dC,y,b,c);
     }
     Vec solve(bool mark_cold=false){
+        if(s.signed_growth)throw std::invalid_argument("Signed inversion requires explicit forward branch selection");
         std::unique_ptr<Reversible> rev;
         Vec L,R,dB,dC;
         if(s.last_up){
@@ -213,7 +220,10 @@ struct InverseSwarm {
             double relax=1.;
             if(dc>3*field2)relax=3*field2/dc;
             if(dc<-.9*field2)dc=-.9*field2;
-            db=std::max(-lambda,db*relax);dc*=relax;
+            db*=relax;dc*=relax;
+            // Legacy ionization-only inverse. Attaching mixtures use
+            // log-field continuation of the signed forward problem.
+            if(lambda+db<0.)db=-lambda;
             double norm=0.;
             for(int i=0;i<n;++i){
                 F[i]=std::max(0.,y[i]+b[i]*db+c[i]*dc);
@@ -260,16 +270,13 @@ template<bool mark_cold>
 inline std::vector<Vec> inverse_table(const Swarm& s,const Vec& te,const Vec& x,double density,bool ei){
     require(x.size()==te.size() && density>0,"Invalid inverse swarm axes");
     std::vector<Vec> out(te.size());
-    std::string error;
+    std::vector<std::exception_ptr> errors(te.size());
     #pragma omp parallel for schedule(dynamic) if(te.size()>2)
     for(int i=0;i<(int)te.size();++i){
         try{out[i]=InverseSwarm(s,te[i],x[i],density*std::max(x[i],1.e-30),ei).solve(mark_cold);}
-        catch(std::exception &e){
-            #pragma omp critical
-            {if(error.empty())error=e.what();}
-        }
+        catch(...){errors[i]=std::current_exception();}
     }
-    if(!error.empty())throw std::runtime_error(error);
+    for(auto& error:errors)if(error)std::rethrow_exception(error);
     return out;
 }
 } // namespace ef

@@ -1,24 +1,59 @@
 #pragma once
 #include "mesh.hpp"
+#include <exception>
 
 namespace ef {
 // Two-term, spatially uniform Boltzmann equation. Energy is in eV.
 // F is normalized by integral sqrt(u) F du = 1. Constant cell widths,
 // number-conserving remap of secondaries, equal energy sharing on ionization.
+struct GrowthMoments {
+    double ionization_N,attachment_N,net_N,lambda,attachment_energy_N;
+};
+struct MomentRecord {
+    Values stats;
+    Vec rates,costs,F;
+    std::string status="ok";
+};
 struct Swarm {
     int n,last_up=0;
     double du, temperature, omega_n;
-    Vec momentum,elastic,ion,loss;
+    Vec momentum,elastic,ion,loss,attachment,physical_cost;
+    bool signed_growth=false;
+    int subgrid_transitions=0;
+    // Interpolate the electron-removal *frequency* at faces. A uniform
+    // attachment hazard must cancel its temporal growth shift exactly.
+    double face_mt(int i)const{
+        double mt=.5*(momentum[i-1]+momentum[i]);
+        if(!signed_growth)return mt;
+        double l=(i-.5)*du,r=(i+.5)*du;
+        return mt-.5*(attachment[i-1]/l+attachment[i]/r)
+            +.5*(attachment[i-1]/std::sqrt(l)+attachment[i]/std::sqrt(r))/std::sqrt(i*du);
+    }
+    GrowthMoments growth(const Vec& f)const{
+        double gamma=std::sqrt(2*q/me);
+        double pos=du*dot(f,ion),neg=du*dot(f,attachment),energy=0.;
+        for(int i=0;i<n;++i)energy+=f[i]*attachment[i]*((i+.5)*du);
+        return {gamma*pos,gamma*neg,gamma*(pos-neg),pos-neg,gamma*du*energy};
+    }
+    MomentRecord direct(double td,double density,double ne,double nz2,bool retain,
+                        const std::vector<Vec>& cross={},const Vec& thresholds={},const Int& mult={},
+                        bool coupled=false)const;
+    Vec signed_solution(double td)const;
     std::vector<std::vector<std::pair<int,double>>> gain;
     template<class Rows>
     Swarm(double du,double tg,double omega_n,const Vec &mt,const Vec &recoil,
           const Vec &thresholds,const Int &multiplicity,const Rows& cross)
         :n((int)mt.size()),du(du),temperature(tg*kb/q),omega_n(omega_n),momentum(mt),elastic(recoil),
-         ion(n),loss(n),gain(n){
-        require(n>=16 && n<=12000 && du>0 && tg>0 && omega_n>=0 && (int)recoil.size()==n,"Invalid energy grid");
+         ion(n),loss(n),attachment(n),physical_cost(n),gain(n){
+        require(n>=16 && n<=12000 && du>0 && tg>0 && omega_n>=0 && std::isfinite(du+tg+omega_n) && (int)recoil.size()==n,"Invalid energy grid");
+        for(int i=0;i<n;++i)require(mt[i]>=0 && recoil[i]>=0 && std::isfinite(mt[i]+recoil[i]),"Invalid momentum data");
         require(thresholds.size()==cross.size() && multiplicity.size()==cross.size(),"Invalid collision set");
         for(size_t j=0;j<cross.size();++j){
-            require((int)cross[j].size()==n && std::isfinite(thresholds[j]) && (multiplicity[j]==1 || (multiplicity[j]==2 && thresholds[j]>=0)),"Invalid reaction");
+            require((int)cross[j].size()==n && std::isfinite(thresholds[j]) && (multiplicity[j]==1 || ((multiplicity[j]==2 || multiplicity[j]==0) && thresholds[j]>=0)),"Invalid reaction");
+        }
+        for(size_t j=0;j<cross.size();++j){
+            if(!multiplicity[j])signed_growth=true;
+            if(multiplicity[j]==1 && thresholds[j]!=0 && std::abs(thresholds[j])<du)++subgrid_transitions;
         }
         std::vector<std::pair<int,double>> row;
         row.reserve(2*cross.size());
@@ -28,9 +63,15 @@ struct Swarm {
             for(size_t j=0;j<cross.size();++j){
                 if(e<thresholds[j] || cross[j][i]==0.)continue;
                 double v=e*cross[j][i];
-                if(!(v>=0))throw std::invalid_argument("Negative cross section");
+                if(!(v>=0 && std::isfinite(v)))throw std::invalid_argument("Negative cross section");
                 if(multiplicity[j]==2)ion[i]+=v;
                 loss[i]+=v;
+                if(multiplicity[j]==0){
+                    attachment[i]+=v;
+                    physical_cost[i]+=e*v;
+                    continue;
+                }
+                physical_cost[i]+=thresholds[j]*v;
                 double x=std::clamp((e-thresholds[j])/(du*multiplicity[j])-.5,0.,double(n-1));
                 if(std::abs(x-std::round(x))<1.e-10)x=std::round(x);
                 if(x>i)last_up=std::max(last_up,int(std::ceil(x)));
@@ -53,6 +94,7 @@ struct Swarm {
     Vec reversible_solve(double td) const;
     Vec solve(double townsend) const {
         require(townsend>0,"E/N (RMS Td) must be positive");
+        if(signed_growth)return signed_solution(townsend);
         if(last_up)return reversible_solve(townsend);
         const double gamma=std::sqrt(2*q/me);
         Vec left(n),right(n),F(n),incoming(n),root(n);
@@ -108,16 +150,13 @@ struct Swarm {
     }
     std::vector<Vec> table(const Vec &td)const{
         std::vector<Vec> out(td.size());
-        std::string error;
+        std::vector<std::exception_ptr> errors(td.size());
         #pragma omp parallel for schedule(dynamic) if(td.size()>2)
         for(int i=0;i<(int)td.size();++i){
             try{out[i]=solve(td[i]);}
-            catch(std::exception &e){
-                #pragma omp critical
-                error=e.what();
-            }
+            catch(...){errors[i]=std::current_exception();}
         }
-        if(!error.empty())throw std::runtime_error(error);
+        for(auto& error:errors)if(error)std::rethrow_exception(error);
         return out;
     }
 };

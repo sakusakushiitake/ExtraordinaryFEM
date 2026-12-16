@@ -53,7 +53,8 @@ class Block:
                         products={s:self.products.count(s) for s in sorted(set(self.products))},
                         prefactor=coefficient, source=f"{DIGEST}/{self.target}/{self.index}")
 
-    def require_boltzmann(self):
+    def require_boltzmann(self, *, signed=False):
+        if signed and self.process!="unclassified":return
         if self.multiplicity == 0 or self.target not in ("Ar","N","N2"):
             raise ValueError("Unsupported Boltzmann target or electron attachment (C3)")
 
@@ -145,3 +146,243 @@ def populations(blocks, temperature):
         z = math.fsum(w.values())
         out.update({k:v/z for k,v in w.items()})
     return out
+
+
+# The new homogeneous path deliberately does not extend the target list of
+# the Ar/N2 fluid, PIC or flight solvers. Molar masses below are in u.
+MASS_U = {"Ar":39.948,"N2":28.0134,"N":14.0067,"O2":31.9988,"O":15.9994,"NO":30.0061}
+
+
+def _bands(mask,du):
+    edges = np.flatnonzero(np.diff(np.r_[False,mask,False]))
+    return [[float(i*du),float(j*du)] for i,j in edges.reshape(-1,2)]
+
+
+class CollisionSet:
+    """Uniform temporal swarm, input field in RMS Td. Processes use eV and m².
+
+    EFFECTIVE is interpreted as inclusive of all tabulated inelastic events.
+    Negative inferred elastic data reject the solve by default. A separate
+    sensitivity policy raises the momentum total to the inelastic sum.
+    """
+    def __init__(self,gas,temperature=300.,bins=4800,max_ev=120.,*,frequency=0.,density=1.e21,
+                 reversible=False,effective_policy="reject",blocks=None,masses=None):
+        from . import _core
+        if (not 16<=bins<=12000 or not math.isfinite(temperature+max_ev+frequency+density)
+                or min(temperature,max_ev,density)<=0 or frequency<0):
+            raise ValueError("Invalid gas or energy grid")
+        if effective_policy not in ("reject","raise_total","audit"):
+            raise ValueError("Unknown EFFECTIVE policy")
+        if not all(math.isfinite(x) and x>=0 for x in gas.values()) or abs(math.fsum(gas.values())-1)>1.e-10:
+            raise ValueError("Invalid gas fractions")
+        self.targets = sorted(k for k,x in gas.items() if x>0)
+        self.fractions = [gas[k] for k in self.targets]
+        masses = masses if masses is not None else MASS_U
+        self.mass = [masses[k]*1.6605390666e-27 for k in self.targets]
+        self.density,self.temperature = density,temperature
+        self.du = max_ev/bins
+        self.u = u = (np.arange(bins)+.5)*self.du
+        self.omega_N = 2*math.pi*frequency/density
+        data = builtin(self.targets) if blocks is None else blocks
+        weights = populations(data,temperature)
+        self.audit = {}
+        self.events = []
+        self.flags = []
+        self.mt = np.zeros(bins)
+        self.recoil = np.zeros(bins)
+        self.mcc = []
+        self.kernel = None
+        for target,(name,x) in enumerate(zip(self.targets,self.fractions)):
+            rows = [b for b in data if b.target==name]
+            elastic = [b for b in rows if b.kind in ("EFFECTIVE","ELASTIC")]
+            if len(elastic)!=1:raise ValueError(f"Expected one momentum channel for {name}")
+            mt = np.interp(u,elastic[0].energy,elastic[0].sigma)
+            included = elastic[0].kind=="EFFECTIVE"
+            down,up = np.zeros(bins),np.zeros(bins)
+            attachment = np.zeros(bins)
+            small = []
+            for b in rows:
+                if b is elastic[0]:continue
+                if b.process=="unclassified":raise ValueError("Unclassified collision")
+                sig = np.interp(u,b.energy,b.sigma,left=0.,right=0.)
+                sig[u<b.threshold]=0.
+                if b.levels:sig*=weights[b.levels[0][0]]
+                down+=sig
+                if b.multiplicity==0:attachment+=sig
+                key=f"{name}/{b.index}"
+                if 0<b.threshold<self.du:small.append(b.index)
+                self.events.append((key,b.threshold,b.multiplicity,sig,target))
+                if reversible and b.levels:
+                    # Detailed balance for the specified initial-state population.
+                    # Transpose the actual energy redistribution, including
+                    # sub-bin jumps. A zero-bin jump contributes no energy.
+                    dest = np.maximum(0.,np.arange(bins)-b.threshold/self.du)
+                    lo = np.floor(dest).astype(int)
+                    for d in sorted(set((np.arange(bins)-lo).tolist()+[int(b.threshold/self.du)])):
+                        if d<=0 or d>=bins:continue
+                        transfer = np.maximum(0.,1.-np.abs(dest[d:]-np.arange(bins-d)))
+                        rev = np.zeros(bins)
+                        rev[:-d] = transfer*sig[d:]*u[d:]/u[:-d]*math.exp(-d*self.du*EV/(KB*temperature))
+                        if rev.any():
+                            up+=rev
+                            self.events.append((f"{key}/reverse/{d}",-d*self.du,1,rev,target))
+            raw = mt-down if included else mt
+            negative = raw<0
+            self.audit[name] = dict(kind=elastic[0].kind,source_sha256=DIGEST if blocks is None else None,
+                attachment_inclusion_basis=("inclusive inelastic model; O2 header names elastic plus inelastic"
+                    if name=="O2" else "inclusive inelastic model assumed" if included else "explicit ELASTIC"),
+                negative_without_attachment_bins=int(np.count_nonzero(raw+attachment<0)),
+                nonzero_below_threshold={str(b.index):int(np.count_nonzero((b.energy<b.threshold)&(b.sigma>0)))
+                    for b in rows if b.kind=="ATTACHMENT"},
+                attachment_included=included and bool(attachment.any()),policy=effective_policy,
+                blocks=len(rows),negative_bins=int(negative.sum()),negative_bands_ev=_bands(negative,self.du),
+                minimum_elastic_m2=float(raw.min()),minimum_without_attachment_m2=float((raw+attachment).min()),
+                maximum_deficit_fraction=float(np.max(np.divide(-raw,mt,out=np.zeros(bins),where=mt>0),initial=0.)),
+                subgrid_blocks=small,reverse_max_m2=float(up.max()))
+            if small:self.flags.append(f"{name}:subgrid")
+            if negative.any():
+                self.flags.append(f"{name}:inconsistent_effective")
+                if effective_policy=="reject":raise ValueError(f"{name}: negative elastic reconstruction; inspect audit")
+                if effective_policy=="raise_total":raw=raw.copy();raw[negative]=0.
+            self.mt+=x*(raw+down+up)
+            self.recoil+=x*raw*9.1093837139e-31/self.mass[target]
+            self.mcc.append((target,0,0.,raw))
+        if effective_policy=="audit":return
+        self.mcc.extend((t,{0:8,1:1,2:6}[m],h,s) for _,h,m,s,t in self.events)
+        self.channels = [k for k,*_ in self.events]
+        self.thresholds = [h for _,h,*_ in self.events]
+        self.multiplicity = [m for _,_,m,*_ in self.events]
+        self.cross = np.array([s for _,_,_,s,_ in self.events])
+        self.quadrature = _core.MomentChannels(self.cross,self.thresholds,self.multiplicity)
+        mixed = [self.fractions[t]*s for _,_,_,s,t in self.events]
+        self.kernel = _core.Swarm(self.du,temperature,self.omega_N,self.mt,self.recoil,
+                                  self.thresholds,self.multiplicity,mixed)
+
+    def table(self):
+        from . import _core
+        if self.kernel is None:raise ValueError("Audit only")
+        return _core.GasTable(self.du,self.mass,self.fractions,*zip(*self.mcc))
+
+    def direct(self,td,*,electron_density=0.,ion_z2_density=None,coulomb="off",
+               retain=False,channels=True,coupled=False):
+        if self.kernel is None:raise ValueError("Audit only")
+        if coulomb not in ("off","ee","ee_ei"):raise ValueError("Unknown Coulomb model")
+        if ion_z2_density is not None and coulomb!="ee_ei":raise ValueError("Ion density requires ee_ei")
+        ne = 0. if coulomb=="off" else electron_density
+        nz2 = (ne if ion_z2_density is None else ion_z2_density) if coulomb=="ee_ei" else 0.
+        if coulomb!="off" and not ne>0:raise ValueError("Coulomb screening requires electron density")
+        rec = (self.kernel.moments(self.quadrature,td,self.density,ne,nz2,retain,coupled) if channels
+               else self.kernel.direct(td,self.density,ne,nz2,retain,coupled=coupled))
+        out = dict(status=rec.status,field_td=float(td),branch_id=None,flags=self.flags.copy(),
+                   electron_density=ne,ion_z2_density=nz2,**rec.stats)
+        if channels and rec.rates:
+            out["rates"]=dict(zip(self.channels,rec.rates))
+            out["costs"]=dict(zip(self.channels,rec.costs))
+        if retain:out["F"]=np.asarray(rec.F)
+        return out
+
+    def response_curve(self, fields, *, quantity="temperature", **state):
+        """Trace the specified finite field interval, without a cold extension.
+        Failed forward samples separate branches. No root may bridge a gap.
+        """
+        if quantity not in ("temperature","net_N"):raise ValueError("Unknown observable")
+        return BranchMap(lambda td:self.direct(td,channels=False,**state),fields,quantity)
+
+    def inverse(self, temperature, fields, *, branch_id=None, **state):
+        curve=self.response_curve(fields,**state)
+        report=curve.roots(temperature,branch_id)
+        for i,r in enumerate(report["candidates"]):
+            record=self.direct(r["field_td"],**state)
+            record["branch_id"]=r["branch_id"]
+            report["candidates"][i]=record
+        return report
+
+
+class BranchMap:
+    """Log-field continuation. Bracketed extrema are refined in log space.
+    Resolution is bounded by the supplied field sampling; use a second,
+    finer scan when counting roots. A tangent root belongs to both arcs.
+    """
+    def __init__(self,forward,fields,quantity="temperature"):
+        fields=np.asarray(fields,float)
+        if (fields.ndim!=1 or len(fields)<2 or np.any(~np.isfinite(fields))
+                or fields[0]<=0 or np.any(np.diff(fields)<=0)):
+            raise ValueError("Specify strictly increasing positive fields in Td")
+        self.forward=forward
+        self.quantity=quantity
+        self.invalid=[]
+        self.arcs=[]
+        self.folds=[]
+        run=[]
+        for td in fields:
+            point=self._value(math.log(td))
+            if point is None:
+                self._split(run)
+                run=[]
+            else:run.append(point)
+        self._split(run)
+
+    def _value(self,xi):
+        td=math.exp(xi)
+        r=self.forward(td)
+        if r["status"]!="ok" or not math.isfinite(r.get(self.quantity,math.nan)):
+            self.invalid.append(dict(field_td=td,reason=r["status"]))
+            return None
+        return xi,r[self.quantity]
+
+    def _extremum(self,a,b,sign):
+        for _ in range(52):
+            p=self._value((2*a+b)/3)
+            q=self._value((a+2*b)/3)
+            if p is None or q is None:return None
+            if sign*p[1]<sign*q[1]:a=p[0]
+            else:b=q[0]
+        return self._value((a+b)/2)
+
+    def _split(self,run):
+        if len(run)<2:return
+        arc=[run[0]]
+        for a,b,c in zip(run,run[1:],run[2:]):
+            dl,dr=b[1]-a[1],c[1]-b[1]
+            if dl*dr<0:
+                fold=self._extremum(a[0],c[0],1 if dl>0 else -1)
+                if fold is None:
+                    if len(arc)>1:self.arcs.append(arc)
+                    arc=[]
+                    continue
+                self.folds.append(dict(field_td=math.exp(fold[0]),value=fold[1]))
+                self.arcs.append(arc+[fold])
+                arc=[fold]
+            else:arc.append(b)
+        if arc:self.arcs.append(arc+[run[-1]])
+
+    def roots(self,target=0.,branch_id=None):
+        if not math.isfinite(target):raise ValueError("Nonfinite inverse target")
+        found=[]
+        for idx,arc in enumerate(self.arcs):
+            if branch_id is not None and branch_id!=idx:continue
+            for (a,fa),(b,fb) in zip(arc,arc[1:]):
+                fa-=target;fb-=target
+                if fa*fb>0:continue
+                if fa==fb==0.:
+                    self.invalid.append(dict(field_td=math.exp(a),reason="flat inverse interval"))
+                    continue
+                if fa==0:b=a
+                if fb==0:a=b
+                valid=True
+                while b-a>1.e-10:
+                    p=self._value(.5*(a+b))
+                    if p is None:
+                        valid=False
+                        break
+                    x,y=p
+                    if (y-target)*fa>0:a=x
+                    else:b=x
+                if valid:
+                    td=math.exp(.5*(a+b))
+                    if found and math.isclose(found[-1]["field_td"],td,rel_tol=1.e-9):continue
+                    found.append(dict(field_td=td,branch_id=idx))
+        status=("multiple_solutions" if len(found)>1 else "ok" if found else
+                "closure_invalid" if self.invalid else "unreachable_energy" if self.quantity=="temperature" else "no_crossing")
+        return dict(status=status,candidates=found,folds=self.folds,invalid_samples=self.invalid.copy(),
+                    complete=not self.invalid,branches=len(self.arcs))

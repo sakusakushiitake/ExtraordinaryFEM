@@ -32,12 +32,20 @@ class SwarmStudy(Strict):
     sharing: Literal["equal","opb"]="equal"
     scattering: Literal["isotropic","vahedi_surendra"]="isotropic"
     population: Literal["fixed","branching"]="fixed"
+    general: bool=False
+    reversible: bool=False
+    effective_policy: Literal["reject","raise_total"]="reject"
     ar_replacements: tuple[Literal["elastic","excitation","ionization"],...]=Field(default=(),max_length=3)
 
     @model_validator(mode="after")
     def check(self):
-        if set(self.gas)-set(chemistry.TARGETS) or min(self.gas.values(),default=-1)<0 or abs(sum(self.gas.values())-1)>1e-9:
-            raise ValueError("Set nonnegative mole fractions of Ar, N2 and N summing to one")
+        if set(self.gas)-{"Ar","N2","N","O2","O","NO"} or min(self.gas.values(),default=-1)<0 or abs(sum(self.gas.values())-1)>1e-9:
+            raise ValueError("Set nonnegative supported gas fractions summing to one")
+        if self.use_general:
+            if self.sharing!="equal" or self.scattering!="isotropic" or self.ar_replacements:
+                raise ValueError("General MC requires equal sharing, isotropic scattering and native data")
+            if self.chemistry_id!=chemistry.BUILTIN or self.energy_bins>12000:
+                raise ValueError("General MC requires iaa-2023 and at most 12000 bins")
         if self.ar_replacements and (not self.gas.get("Ar") or len(set(self.ar_replacements))!=len(self.ar_replacements)):
             raise ValueError("Ar substitutions require argon and distinct channels")
         if self.sharing=="opb" and self.gas.get("N",0)>0:
@@ -51,6 +59,10 @@ class SwarmStudy(Strict):
         if (self.frames+self.burn_frames)*self.per_batch*self.batches>2.e9 or self.per_batch*self.batches>2_000_000:
             raise ValueError("Too many swarm samples")
         return self
+
+    @property
+    def use_general(self):
+        return self.general or self.reversible or bool(set(self.gas)-set(chemistry.TARGETS))
 
     def report(self):
         result=self.solve()
@@ -71,6 +83,7 @@ class SwarmStudy(Strict):
             cycles=max(1,round(duration*self.frequency))
             while math.gcd(self.frames,cycles)>1:cycles+=1
             duration=cycles/self.frequency
+        if self.use_general:return self._homogeneous(active,N,duration,cycles)
         xs=chemistry.CrossSections(self.chemistry_id,self.temperature,self.energy_bins,self.max_ev,ar_replacements=self.ar_replacements)
         if not set(active)<=xs.gases:
             raise ValueError("No electron scattering data for some targets")
@@ -115,3 +128,43 @@ class SwarmStudy(Strict):
                                f"{self.sharing} sharing, {self.population} population, no Coulomb collisions",
                     two_term_model="isotropic momentum transfer and equal energy sharing",
                     opb_width_eV={"Ar":10., "N2":13.} if self.sharing=="opb" else {})
+
+    def _homogeneous(self,active,N,duration,cycles):
+        from .collision_data import CollisionSet
+        xs=CollisionSet(active,self.temperature,self.energy_bins,self.max_ev,frequency=self.frequency,density=N,
+                        reversible=self.reversible,effective_policy=self.effective_policy)
+        reference={}
+        if self.compare_two_term:
+            rec=xs.direct(self.field_td,retain=True,channels=False)
+            if rec["status"]!="ok":raise ValueError(rec["status"])
+            f=rec.pop("F")
+            target=np.sqrt(xs.u)*f
+            reference=rec|dict(energy_ev=1.5*rec["temperature"],ion_m3s=rec["ionization_N"],
+                               attachment_m3s=rec["attachment_N"],mobility_N=rec["mobility_ac_real_N"],
+                               mobility_imag_N=rec["mobility_ac_imag_N"])
+            if not self.frequency:reference["flux_velocity"]=self.field_td*1.e-21*rec["mobility_N"]
+        if self.launch_temperature is not None:
+            f=np.exp(-(xs.u-xs.u[0])/self.launch_temperature)
+        cdf=np.cumsum(f*np.sqrt(xs.u))
+        cfg=dict(per_batch=self.per_batch,batches=self.batches,burn=self.burn_frames,frames=self.frames,
+                 temperature=self.temperature,frequency=self.frequency,field_rms=N*self.field_td*1.e-21,
+                 seed=self.seed,interval=duration/self.frames,branching=float(self.population=="branching"))
+        out=_core.swarm_mc(cfg,xs.table(),[N],xs.u,cdf/cdf[-1])
+        a=out["stats"]
+        flags=xs.flags.copy()
+        if a["extinctions"]:flags.append("partial_extinction" if a["surviving_batches"] else "extinction")
+        if a["surviving_batches"]<2:flags.append("insufficient_batches")
+        if a["ions"]<100 or a["attachments"]<100:flags.append("rare_event_statistics")
+        if a["maximum_ev"]>.85*self.max_ev:flags.append("swarm_energy_grid")
+        series=out["series"]|dict(energy_ev=xs.u,time_s=np.arange(1,self.frames+1)*cfg["interval"])
+        if a["surviving_batches"]:
+            if a["effective_founders"]<.1*self.per_batch:flags.append("swarm_genealogy")
+            if abs(a["last_ev"]-a["first_ev"])>.025*a["mean_ev"]:flags.append("swarm_nonstationary")
+            if reference:
+                series["two_term_pdf"]=target
+                a["pdf_l1"]=float(xs.du*np.sum(abs(series["pdf"]-target)))
+        return dict(stats=a,series=series,warnings=flags,two_term=reference,settings=self.model_dump(mode="json"),
+                    neutral_density=N,field_rms=cfg["field_rms"],measurement_s=duration,
+                    excluded_s=self.burn_frames*cfg["interval"],periods=cycles,collision_data=self.chemistry_id,
+                    ensemble=self.batches*self.per_batch,audit=xs.audit,
+                    definition="Temporal swarm; equal sharing; isotropic; survival-conditional shapes and pooled population growth")

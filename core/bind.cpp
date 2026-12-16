@@ -18,6 +18,13 @@
 
 namespace py=pybind11;
 namespace ef {
+// Keep immutable quadrature channels at the binding, not per query. No
+// EEPF crosses the Python boundary unless explicitly requested.
+struct MomentChannels {
+    std::vector<Vec> xs;
+    Vec thresholds;
+    Int mult;
+};
 Output driven_tm(const Mesh&,const Values&,const Media&,const Fields&,const CVec&,const Int&,const CVec&);
 py::dict dict(const Fields &src){
     py::dict d;
@@ -113,6 +120,14 @@ PYBIND11_MODULE(_core, m){
         {py::gil_scoped_release unlock;out=kinetic::ion_trace(cfg,rf);}
         return dict(out);
     });
+    py::class_<kinetic::GasTable>(m,"GasTable")
+        .def(py::init<double,const Vec&,const Vec&,const Int&,const Int&,const Vec&,const std::vector<Vec>&>())
+        .def_readonly("max_rate",&kinetic::GasTable::max_rate);
+    m.def("swarm_mc",[](const Values& cfg,const kinetic::GasTable& xs,const Vec& density,const Vec& energy,const Vec& cdf){
+        Output out;
+        {py::gil_scoped_release unlock;out=kinetic::swarm_mc(cfg,xs,density,energy,cdf);}
+        return result(out);
+    });
     py::class_<kinetic::ETable>(m,"ElectronTable")
         .def(py::init<double,const Int&,const Int&,const Vec&,const std::vector<Vec>&>())
         .def(py::init<double,const Int&,const Int&,const Vec&,const std::vector<Vec>&,bool>())
@@ -154,7 +169,8 @@ PYBIND11_MODULE(_core, m){
     using Array=py::array_t<double,py::array::c_style|py::array::forcecast>;
     m.def("local_moments",[](Array f,Array weights,Array u,Array face,Array mt,
                               const std::vector<std::tuple<double,int,int>>& growth,
-                              Array ei,double omega,double gamma,double du){
+                              Array ei,double omega,double gamma,double du,
+                              const std::vector<std::pair<double,int>>& attachment){
         int n=(int)u.size();
         require(u.size()==n && n>=16 && n<=12000 && face.size()==n-1 && mt.size()==n &&
                 f.ndim()==2 && f.shape(1)==n && f.shape(0)==ei.size() &&
@@ -167,10 +183,12 @@ PYBIND11_MODULE(_core, m){
         {
             py::gil_scoped_release unlock;
             moments(f.data(),n,weights.data(),channels,u.data(),face.data(),mt.data(),growth,
-                    ei.data(),omega,gamma,du,rates.mutable_data(),transport.mutable_data(),rows);
+                    ei.data(),omega,gamma,du,rates.mutable_data(),transport.mutable_data(),rows,attachment);
         }
         return py::make_tuple(rates,transport);
-    });
+    },py::arg("f"),py::arg("weights"),py::arg("u"),py::arg("face"),py::arg("mt"),py::arg("growth"),
+      py::arg("ei"),py::arg("omega"),py::arg("gamma"),py::arg("du"),
+      py::arg("attachment")=std::vector<std::pair<double,int>>{});
     m.def("rate_threads",[](){return omp_get_max_threads();});
     // One gas composition per caller. The contiguous input and output buffers
     // stay owned by Python for the lifetime of this GIL-free calculation.
@@ -201,7 +219,23 @@ PYBIND11_MODULE(_core, m){
         }
         return py::make_tuple(out,field,log_lambda);
     });
+    py::class_<MomentChannels>(m,"MomentChannels")
+        .def(py::init<std::vector<Vec>,Vec,Int>());
+    py::class_<MomentRecord>(m,"MomentRecord")
+        .def_readonly("stats",&MomentRecord::stats)
+        .def_readonly("status",&MomentRecord::status)
+        .def_readonly("rates",&MomentRecord::rates)
+        .def_readonly("costs",&MomentRecord::costs)
+        .def_readonly("F",&MomentRecord::F);
     py::class_<Swarm>(m,"Swarm")
+        .def("moments",[](const Swarm& s,const MomentChannels& c,double td,double density,double ne,
+                          double nz2,bool retain,bool coupled){
+            return s.direct(td,density,ne,nz2,retain,c.xs,c.thresholds,c.mult,coupled);
+        },py::call_guard<py::gil_scoped_release>())
+        .def("direct",&Swarm::direct,py::arg("td"),py::arg("density")=1.,
+             py::arg("electrons")=0.,py::arg("ion_z2_density")=0.,py::arg("retain")=false,
+             py::arg("cross")=std::vector<Vec>{},py::arg("thresholds")=Vec{},py::arg("multiplicity")=Int{},
+             py::arg("coupled")=false,py::call_guard<py::gil_scoped_release>())
         .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&>())
         .def("inverse",&inverse_table<false>,py::call_guard<py::gil_scoped_release>())
         .def("inverse_grid",&inverse_table<true>,py::call_guard<py::gil_scoped_release>())

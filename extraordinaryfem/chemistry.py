@@ -254,6 +254,15 @@ def swarm_channels(key,energy,tg,ar_replacements=()):
         if "ionization" in ar_replacements:yield "Ar","IONIZATION","ion",15.76,np.where(energy>=15.76,ion,0.)
 
 
+def angular_response(a,omega):
+    """First harmonic, exp(+i omega t); no pole regularization."""
+    a,omega=np.broadcast_arrays(a,omega)
+    if (not np.all(np.isfinite(a)) or not np.all(np.isfinite(omega))
+            or np.any((a==0)&(omega==0))):
+        raise ValueError("closure_invalid: singular angular response")
+    return 1./(a+1j*omega)
+
+
 class CrossSections:
     def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=()):
         self.du=max_ev/n
@@ -319,7 +328,7 @@ class CrossSections:
     def transport(self,mixture,f,omega_n,rates,ei=0.):
         """Complex flux mobility for exp(+iωt), and AC diffusion times N."""
         mt=sum(self.mt[k]*v for k,v in mixture.items())
-        growth=sum(v*(rates.get(k+"_ion",0.)+rates.get(k+"_di",0.))
+        growth=sum(v*(rates.get(k+"_ion",0.)+rates.get(k+"_di",0.)-rates.get(k+"_attachment",0.))
                    for k,v in mixture.items())
         growth=np.atleast_1d(growth)[:,None]
         # The first angular harmonic includes temporal growth of the swarm.
@@ -329,6 +338,16 @@ class CrossSections:
         ei=np.atleast_1d(ei)[:,None]
         sf=.5*(mt[:-1]+mt[1:])+complex_rate/np.sqrt(uface)+ei/(uface*uface)
         sc=mt+complex_rate/np.sqrt(self.u)+ei/(self.u*self.u)
+        if any(k+"_attachment" in rates for k in mixture):
+            for k,v in mixture.items():
+                if k+"_attachment" not in rates:continue
+                a=self.channels[k+"_attachment"]
+                sf+=.5*v*((a[:-1]*np.sqrt(self.u[:-1])+a[1:]*np.sqrt(self.u[1:]))/np.sqrt(uface)
+                          -a[:-1]-a[1:])
+            if np.any(sf.real<=0) or np.any(sc.real<=0):
+                raise ValueError("closure_invalid: nonpositive angular relaxation")
+            return (-GAMMA/3*np.sum(np.diff(f,axis=1)*uface*angular_response(sf.real,sf.imag),axis=1),
+                    GAMMA/3*np.sum(f*self.u*angular_response(sc.real,sc.imag),axis=1)*self.du)
         mobility=-GAMMA/3*np.sum(np.diff(f,axis=1)*uface/sf,axis=1)
         diffusion=GAMMA/3*np.sum(f*self.u/sc,axis=1)*self.du
         return mobility,diffusion

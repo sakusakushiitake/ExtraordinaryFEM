@@ -8,7 +8,7 @@ std::array<double,2> pic_ion_cross_sections(double lab,bool phelps_ion);
 // Arrays have target order Ar, N2, N. The last two entries distinguish
 // dissociative ionization and dissociation of molecular nitrogen.
 using Densities=std::array<double,3>;
-enum Channel {Momentum,Excitation,Metastable,Vibration,Rotation,Dissociation,Ionization,DissociativeIonization};
+enum Channel {Momentum,Excitation,Metastable,Vibration,Rotation,Dissociation,Ionization,DissociativeIonization,Attachment};
 struct ElectronEvent {
     int gas=0,type=0;
     double loss=0.;
@@ -41,6 +41,21 @@ struct ETable {
     bool collide(const Densities& N,double tg,double upper,V3& v,V3& daughter,
                  Random& rng,ElectronEvent& event,bool opb=false)const;
 };
+// Independent homogeneous mixture. The rates are preweighted by target
+// mole fraction, so the majorant scales with total neutral density only.
+struct GasTable {
+    int n;
+    double de,max_rate=0.;
+    Vec mass,ion,attachment;
+    Int start;
+    std::vector<ETable::Choice> choices;
+    GasTable(double step,const Vec& masses,const Vec& fractions,const Int& gases,
+             const Int& types,const Vec& loss,const std::vector<Vec>& cross);
+    int bin(double energy)const{return std::min(int(energy/de),n-1);}
+    bool collide(double density,double tg,double upper,V3& v,V3& child,
+                 Random& rng,ElectronEvent& event,bool opb)const;
+};
+Output swarm_mc(const Values&,const GasTable&,const Vec&,const Vec&,const Vec&);
 Output recover_tm(const Mesh&,const Values&,const Fields&,const Fields&);
 Output swarm_mc(const Values&,const ETable&,const Vec&,const Vec&,const Vec&);
 Output electron_mc(const Mesh&,const Values&,const Fields&,const Fields&,const Fields&,

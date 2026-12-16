@@ -8,6 +8,25 @@ struct Reversible {
     int n,K,M;
     Vec A,inv,src,sb,sc;
     Int first;
+    // Preserve the banded path. On an unsafe pivot reassemble once, before
+    // any eliminations, and solve the anchored (-A) system with pivoting.
+    bool pivoted=false;
+    Int permutation;
+    void pivot_factor(){
+        permutation.resize(M);
+        for(int j=1;j<M;++j)for(int i=1;i<M;++i)col(j)[i]*=-1.;
+        for(int j=1;j<M;++j){
+            int p=j;
+            for(int i=j+1;i<M;++i)if(std::abs(col(j)[i])>std::abs(col(j)[p]))p=i;
+            permutation[j]=p;
+            require(std::isfinite(col(j)[p]) && col(j)[p]!=0.,"Singular pivoted reversible block");
+            for(int k=1;k<M;++k)std::swap(col(k)[j],col(k)[p]);
+            for(int i=j+1;i<M;++i){
+                double x=col(j)[i]/=col(j)[j];
+                if(x)for(int k=j+1;k<M;++k)col(k)[i]-=x*col(k)[j];
+            }
+        }
+    }
     Reversible(const Swarm&sw):s(sw),n(sw.n),K(sw.last_up),M(K+1),A(size_t(M)*M),inv(M),src(n),sb(n),sc(n),first(M){
         for(int j=1;j<M;++j)first[j]=j-1;
         for(int j=0;j<M;++j)for(auto [i,v]:s.gain[j])if(i>j)first[i]=std::min(first[i],j);
@@ -17,9 +36,12 @@ struct Reversible {
     // A stores -M (positive off-diagonals) in column-major order. Eliminate
     // from high to low, keeping F(0) fixed. The lower bandwidth is bounded
     // by the largest energy gain in the uneliminated suffix.
-    void factor(){
+    bool factor(){
         for(int j=K;j>0;--j){
             double* pivot=col(j);
+            double scale=0.;
+            for(int i=1;i<=j;++i)scale=std::max(scale,std::abs(pivot[i]));
+            if(!(std::abs(pivot[j])>1.e-12*scale))return false;
             inv[j]=-1./pivot[j];
             require(std::isfinite(inv[j]),"Singular reversible energy operator");
             for(int k=first[j];k<j;++k){
@@ -29,8 +51,18 @@ struct Reversible {
                 for(int i=1;i<j;++i)c[i]+=a*pivot[i];
             }
         }
+        return true;
     }
     void solve(Vec& rhs){
+        if(pivoted){
+            for(int i=1;i<M;++i)std::swap(rhs[i],rhs[permutation[i]]);
+            for(int i=1;i<M;++i)for(int j=1;j<i;++j)rhs[i]-=col(j)[i]*rhs[j];
+            for(int i=K;i>0;--i){
+                for(int j=i+1;j<M;++j)rhs[i]-=col(j)[i]*rhs[j];
+                rhs[i]/=col(i)[i];
+            }
+            return;
+        }
         for(int j=K;j>0;--j){
             double x=rhs[j]*=inv[j];
             double* c=col(j);
@@ -106,7 +138,12 @@ struct Reversible {
             col(K)[j]+=src[j];
         }
         if(K+1<n)col(K)[K]+=R[K+1]*y[K+1];
-        factor();
+        if(pivoted)pivot_factor();
+        else if(!factor()){
+            pivoted=true;
+            apply<sensitivity>(lambda,root,L,R,dB,dC,y,b,c);
+            return;
+        }
         y[0]=1.;
         std::fill(y.begin()+1,y.begin()+M,0.);
         solve(y);
@@ -138,6 +175,7 @@ struct Reversible {
     }
 };
 inline Vec Swarm::reversible_solve(double td)const{
+    if(signed_growth)return signed_solution(td);
     Reversible block(*this);
     Vec L(n+1),R(n+1),y(n),root(n),empty;
     const double gamma=std::sqrt(2*q/me);
