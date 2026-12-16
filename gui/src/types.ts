@@ -16,8 +16,11 @@ export type Assessment={numerical_converged:boolean,conservation_passed:boolean|
 export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
 export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
 type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
+// Field descriptor from the API (api.py field_metadata). Older summaries lack it;
+// every helper below falls back to the built-in tables then.
+export type FieldMeta={label:string,quantity:string,species:string|null,phase:string,location:"node"|"cell"|"boundary_node"|"wafer",domain:"plasma_gas"|"all"|"wafer",unit:string,nonnegative:boolean,preferred_scale:"log"|"linear",is_boundary:boolean,locations?:string[]}
 // GET /v1/results/{id}?summary=true · small and available before any array is fetched.
-export type Summary={assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels}}
+export type Summary={field_metadata?:Record<string,FieldMeta>,assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels}}
 // nodes / cells hold only the arrays fetched so far (see fields for what exists).
 export type FieldData=Record<string,Float32Array|number[]>
 export type Result=Omit<Summary,"mesh">&{id:string,case?:number,mesh:Mesh,project:Config,series:Data,nodes:FieldData,cells:FieldData}
@@ -25,7 +28,7 @@ export type Job={id:string,state:string,kind:string,elapsed:number,created:numbe
 export type StudyCase={scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
 export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean,branch_checked?:boolean,multiple_solutions?:boolean,diagnostics?:string[],recommendation_eligible?:boolean}
 export type Study={designs?:Design[],goals?:{metric:string,direction:string}[],pareto?:number[],best_design?:number|null,feasible_design_count?:number,solves?:number,multiple_solutions?:boolean,secants?:{axis:string,path:number,start:number,end:number,first:number,last:number,derivative:Numbers,elasticity:Numbers}[],cases:StudyCase[],best_index:number|null,eligible_count:number}
-export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
+export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",icp_ar_o2:"Ar/O₂ ICP · 電気陰性プラズマ",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
 export const modes:Labels={rf_fluid:"1D · RF 流体",pic:"1D3V · PIC/MCC",surface_mode:"表面波・固有密度",cavity_tm:"共振器・TM 固有値",cavity_te:"共振器・TE 固有値",swp:"マイクロ波プラズマ",microwave:"マイクロ波電磁場",edge:"辺要素・電磁場",icp:"誘導結合プラズマ",ccp:"容量結合プラズマ",dc_glow:"DC グロー放電",electrostatic:"静電場",conduction:"DC 導電",magnetic:"静磁場・渦電流"}
 export const fields:Labels={
  density_potential_rms:"温度 × 密度変調率",q_phase_mixing:"位相混合による加熱",chi_rms:"電子圧力電位 (RMS)",J_mw_rms:"マイクロ波電流密度",q_em_work:"電磁場の局所仕事",pressure_flux_r:"圧力エネルギー流 r",pressure_flux_z:"圧力エネルギー流 z",wave_modulation:"電子密度の変調率",longitudinal_step:"縦波の要素内位相差",
@@ -34,6 +37,8 @@ export const fields:Labels={
  bias_potential_re:"RF 電位・実部",bias_potential_im:"RF 電位・虚部",q_bias_bulk:"RF バルク吸収",
  Tv:"N₂ 振動温度",vibration_energy:"N₂ 振動エネルギー",N2_vibrational:"振動励起 N₂ 密度",q_vt:"振動から並進への移行",q_ev:"振動への電子正味電力",k_Ar_charge:"Ar⁺ 電荷移行係数",eedf_extrapolation:"EEDF の外挿割合",
  Ar_plus_ur:"Ar⁺ 速度 r",Ar_plus_uz:"Ar⁺ 速度 z",N2_plus_ur:"N₂⁺ 速度 r",N2_plus_uz:"N₂⁺ 速度 z",N_plus_ur:"N⁺ 速度 r",N_plus_uz:"N⁺ 速度 z",
+ alpha:"電気陰性度 α = n₋/nₑ",alpha_s:"壁面電気陰性度 αₛ（境界節点のみ）",sheath_drop:"シース電圧降下（境界節点のみ）",ion_z2_density:"イオン ΣZ²n",O2_equivalent:"酸素の供給換算比",
+ O2:"O₂ 密度",O:"O 原子密度",O2_plus:"O₂⁺ 密度",O_plus:"O⁺ 密度",O_minus:"O⁻ 負イオン密度",O2_a:"O₂(a¹Δg) 密度",O_D:"O(¹D) 密度",
  N2_equivalent:"窒素の供給換算比",ground_N2_fraction:"基底状態の N₂ 比率",element_divergence:"窒素元素の収支残差",N:"N 原子密度",Ar:"Ar 密度",N2:"N₂ 密度",Ar_plus:"Ar⁺ 密度",N2_plus:"N₂⁺ 密度",N_plus:"N⁺ 密度",
  Ar_meta:"Ar 準安定密度",N2_A:"N₂(A) 密度",N2_B:"N₂(B) 密度",N2_C:"N₂(C) 密度",q_radiation:"放射電力密度",Tg:"ガス温度",velocity_r:"ガス流速 r",velocity_z:"ガス流速 z",
  pressure_delta:"圧力変動",mfp:"平均自由行程",lambda_D:"デバイ長",energy_relaxation:"エネルギー緩和長",dissociation:"窒素解離率",
@@ -41,7 +46,7 @@ export const fields:Labels={
  mode_Hphi:"固有モード Hφ",mode_Ephi:"固有モード Eφ",q_pressure:"電子・電位勾配の仕事",nu_ac:"高周波実効衝突周波数",ac_inertia:"実効慣性係数",
  space_charge:"空間電荷密度",electron_divergence:"電子束の発散",ion_divergence:"イオン束の発散",nu_m:"衝突周波数",ionization_fraction:"電離度",nu_ei:"電子・イオン衝突周波数",eedf_field_td:"EEDF 等価換算電界",q_rf:"RF 加熱密度",q_gas:"ガス加熱密度",q_loss:"電子エネルギー損失",
  E:"電場強度",B:"磁束密度",joule:"ジュール発熱",reaction:"節点反力",eps_r_re:"比誘電率・実部",eps_r_im:"比誘電率・虚部"}
-export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合"}
+export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子"}
 export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
 export function fmt(x:number|undefined,digits=3){
  if(x==null||!Number.isFinite(x))return "—"
@@ -50,7 +55,32 @@ export function fmt(x:number|undefined,digits=3){
  return Number(x.toPrecision(digits)).toLocaleString("en-US",{maximumFractionDigits:8})
 }
 export const pc=(x:number)=>x==null?"—":(x*100).toFixed(2)+"%"
-export const label=(key:string)=>fields[key]??key
+// Chemical species keys (O2_plus, SiH3_minus, Ar_meta, O_D, ...) → readable formula.
+const SPECIES=/^(?:(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*)+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?$/
+const STATES:Labels={plus:"⁺",minus:"⁻","2plus":"²⁺",meta:"*",D:"(¹D)",a:"(a¹Δg)",b:"(b¹Σg⁺)"}
+export function formula(key:string){
+ if(key==="ne")return "e⁻"
+ if(!SPECIES.test(key))return undefined
+ const [base,state]=[key.split("_")[0],key.split("_").slice(1).join("_")]
+ return base.replace(/\d/g,d=>"₀₁₂₃₄₅₆₇₈₉"[+d])+(state?STATES[state]??"("+state+")":"")
+}
+type HasMeta={field_metadata?:Record<string,FieldMeta>}|null|undefined
+export const fieldMeta=(res:HasMeta,key:string):FieldMeta|undefined=>res?.field_metadata&&Object.hasOwn(res.field_metadata,key)?res.field_metadata[key]:undefined
+// Built-in label first (curated), then the API label, then a species formula.
+export const label=(key:string,res?:HasMeta)=>fields[key]??fieldMeta(res,key)?.label??(formula(key)&&key!=="ne"?formula(key)+" 密度":key)
+// Boundary-only nodal fields (alpha_s, sheath_drop): zero in the interior, so a
+// triangle colour map would show fake gradients. They are reported as numbers.
+const BOUNDARY=["alpha_s","sheath_drop"]
+export const isBoundaryField=(res:HasMeta,key:string)=>{const m=fieldMeta(res,key);return m?m.is_boundary||m.location==="boundary_node":BOUNDARY.includes(key)}
+// Wafer series of a result: the uniformity summary plus every wafer series the
+// API reports (non-flux surface series such as deposition_rate included).
+export function waferKeys(res:{wafer:Record<string,Numbers>,field_metadata?:Record<string,FieldMeta>,series?:Data}|null|undefined){
+ if(!res)return []
+ const meta=Object.entries(res.field_metadata||{}).filter(([,m])=>m.location==="wafer"||m.locations?.includes("wafer")).map(([k])=>k)
+ return [...new Set([...Object.keys(res.wafer||{}),...meta])].filter(k=>!res.series||Object.hasOwn(res.series,k))
+}
+export const waferLabel=(key:string,res?:HasMeta)=>species[key]??fieldMeta(res,key)?.label??(key.endsWith("_flux")&&formula(key.slice(0,-5))?formula(key.slice(0,-5)):key)
+export const waferUnit=(key:string,res?:HasMeta)=>fieldMeta(res,key)?.unit||(key==="ion_heat_flux"?"W/m²":key.endsWith("_flux")||key==="N_recombined"?"m⁻² s⁻¹":"")
 export const errText=(e:unknown)=>e instanceof Error?e.message:String(e)
 export const finalStates=["completed","cancelled","failed","memory_limit","timeout","interrupted"]
 export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}
@@ -124,12 +154,23 @@ export const hasField=(res:{fields:Summary["fields"]}|null|undefined,key:string)
 // Cell values win only when no nodal field has the same name (q_mw is always the cell average).
 export const fieldLocation=(res:{fields:Summary["fields"]}|null|undefined,key:string):"nodes"|"cells"|undefined=>
  hasCell(res,key)&&(!hasNode(res,key)||key==="q_mw")?"cells":hasNode(res,key)?"nodes":undefined
+// Quantities offered in the cross-section colour map (boundary-only fields excluded).
+export function volumeKeys(res:Result|null){
+ if(!res)return []
+ return [...new Set([...Object.keys(fields),...Object.keys(res.fields.nodes),...Object.keys(res.fields.cells)])].filter(k=>hasField(res,k)&&!isBoundaryField(res,k))
+}
+export const preferLog=(res:HasMeta,key:string)=>fieldMeta(res,key)?.preferred_scale==="log"
 export const colors=[[17,26,73],[29,53,149],[33,96,204],[18,155,218],[25,197,195],[93,221,148],[198,234,84],[255,215,74],[255,123,50],[232,58,48]]
 export function rgb(t:number){
  const a=Math.max(0,Math.min(1,t))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(a))
  return colors[i].map((v,k)=>Math.round(v+(colors[i+1][k]-v)*(a-i)))
 }
-export function gasOnly(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
+export function gasOnly(field:string,res:Result|null){
+ const meta=fieldMeta(res,field)
+ if(meta)return meta.domain==="plasma_gas"
+ return legacyGas(field,res)||(hasNode(res,field)&&res?.fields.nodes[field]==="m⁻³"&&!!formula(field))||["alpha","alpha_s","ion_z2_density","O2_equivalent","sheath_drop"].includes(field)
+}
+function legacyGas(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
 // Normalized colour coordinate in [0, 1]. A constant field, or a span that has
 // no width at this precision (|min| ~ 1e17 in float32), maps to 0.5, never NaN.
 export function normalize(v:number,min:number,max:number,log:boolean,constant=false){
@@ -170,5 +211,5 @@ export function range(res:Result|null,key:string,log:boolean){
  if(constant)max=min+Math.max(Math.abs(min)*1e-6,1e-30)
  const useLog=log&&min>0&&!constant
  if(useLog)min=Math.max(min,max*1e-6)
- return {cell,gas,values,available:!!location,min,max,log:useLog,constant,unit:location&&res?res.fields[location][key]||"":"",scale:(v:number)=>normalize(v,min,max,useLog,constant)}
+ return {cell,gas,values,available:!!location,min,max,log:useLog,constant,unit:location&&res?res.fields[location][key]||fieldMeta(res,key)?.unit||"":"",scale:(v:number)=>normalize(v,min,max,useLog,constant)}
 }

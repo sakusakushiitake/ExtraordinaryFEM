@@ -48,6 +48,44 @@ KEY_STATS=("incident","absorbed","reflected","efficiency","net_power","ne_avg","
            "resonance_hz","current","electric_energy","magnetic_energy","ring_ion_fraction","em_error","energy_error",
            "worst_power_error","rf_balance_error","particle_error","poisson_error","current_divergence","iterations",
            "residual","s11_re","s11_im","device_s11_re","device_s11_im","terminal_power","supply_power")
+# GeneralPlasma (electronegative Ar/O2 ICP) and C2 EEDF moment cache metrics,
+# reported in 'stats' and grouped in 'diagnostics' whenever a result has them.
+ELECTRONEGATIVE_STATS=("alpha_0","alpha_inventory","alpha_local_avg","alpha_s","alpha_s_max","front_position","front_detected")
+C2_STATS=("witness_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes","witness_checks")
+CURRENT_STATS=("ground_current_A","dielectric_current_A","positive_current_A","wall_O2_recombined_s")
+KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS
+# Radial wafer series: particle fluxes and general surface series such as a
+# future deposition_rate (C4). ring_* copies belong to the powered ring.
+WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield")
+POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restricts WHICH variables efem_optimize may vary "
+             "(design and operating classes; numerical, evaluation and calibration variables are refused). It is not a "
+             "quality judgement of any result. recommendation_eligible is a per-result / per-design gate that requires "
+             "design_eligible (numerical convergence and conservation), within_model_applicability (e.g. no "
+             "oxygen_transport or electronegative_edge caution), mesh_verified, branch_checked with a unique solution and "
+             "experimental validation. Neither implies the other.")
+# Rough GeneralPlasma (Ar/O2 ICP) cost measured on the Phase 2B-3B host
+# (AVX2, 1 worker): (nodes, seconds, peak RSS MiB).
+GENERAL_PLASMA_CALIBRATION=((4100,5.4,115),(15400,30.,246),(38700,100.,542))
+
+
+def is_wafer_series(name):
+    return not name.startswith("ring_") and name not in ("r","area") and name.endswith(WAFER_SUFFIX)
+
+
+def plasma_diagnostics(stats,meta):
+    """Grouped electronegative / C2 / current metrics; empty for other models."""
+    out={}
+    for key,names in (("electronegativity",ELECTRONEGATIVE_STATS),("c2_cache",C2_STATS),("currents",CURRENT_STATS)):
+        block={k:stats[k] for k in names if k in stats}
+        if block:out[key]=block
+    if meta.get("plasma_model"):out["plasma_model"]=meta["plasma_model"]
+    if meta.get("discharge_state") is not None:out["discharge_state"]=meta["discharge_state"]
+    stages=meta.get("continuation_stages")
+    if isinstance(stages,list):
+        temps={s.get("Tminus_K") for s in stages if isinstance(s,dict)}
+        out["continuation_stages"]=len(stages)
+        out["temperature_ladder_used"]=len(temps)>1
+    return out
 
 
 def log(*parts):
@@ -134,9 +172,21 @@ def describe(exc):
 
 def estimate(mode,nodes,parameters=None):
     """Rough single-worker cost. Calibrated on an AVX2 workstation (Phase 3A):
-    coupled 2D SWP 1.7k-42k nodes took 1.9-34 s and 94-700 MB peak RSS."""
+    coupled 2D SWP 1.7k-42k nodes took 1.9-34 s and 94-700 MB peak RSS.
+    GeneralPlasma (O2 in the gas, icp_ar_o2): 4.1k / 15.4k / 38.7k nodes took
+    about 5.4 / 30 / 100 s and 115 / 246 / 542 MiB (Phase 2B-3B host)."""
     p=parameters or {}
-    if mode in ("swp","icp","ccp","dc_glow"):
+    general="O2" in (p.get("gas") or {}) and mode=="icp"
+    if general:
+        # Power law through the timing points (exponent 1.30), linear memory fit.
+        n0,s0,_=GENERAL_PLASMA_CALIBRATION[0]
+        n2,s2,_=GENERAL_PLASMA_CALIBRATION[-1]
+        exponent=math.log(s2/s0)/math.log(n2/n0)
+        seconds=s0*(max(nodes,1)/n0)**exponent
+        ram=64.+.01234*nodes
+        if p.get("sheath_domain","fixed")!="fixed":seconds*=3
+        if p.get("electron_samples"):seconds*=4
+    elif mode in ("swp","icp","ccp","dc_glow"):
         seconds,ram=1.5+8.e-4*nodes,80+.016*nodes
         if p.get("sheath_domain","fixed")!="fixed":seconds*=3
         seconds*=1+int(p.get("wave_refinements",0) or 0)
@@ -147,9 +197,16 @@ def estimate(mode,nodes,parameters=None):
     category=("seconds" if seconds<10 else "about_a_minute" if seconds<120 else
               "minutes" if seconds<900 else "tens_of_minutes" if seconds<3600 else "hours")
     memory=("low" if ram<500 else "moderate" if ram<2048 else "high" if ram<8192 else "very_high")
-    return dict(time_s_range=[round(seconds*.5,1),round(seconds*3,1)],time_category=category,
-                ram_mb_estimate=round(ram),ram_category=memory,
-                basis="heuristic for 1 worker on an AVX2 CPU; expect ±3x across machines and operating points")
+    out=dict(time_s_range=[round(seconds*.5,1),round(seconds*3,1)],time_category=category,
+             ram_mb_estimate=round(ram),ram_category=memory,
+             basis="heuristic for 1 worker on an AVX2 CPU; expect ±3x across machines and operating points")
+    if general:
+        out.update(model="GeneralPlasma (electronegative Ar/O2 ICP)",time_s_estimate=round(seconds,1),
+                   calibration=[dict(nodes=n,seconds=t,peak_rss_mib=m) for n,t,m in GENERAL_PLASMA_CALIBRATION],
+                   basis="rough ±3x estimate for 1 worker: power law through measured GeneralPlasma solves "
+                         "(4.1k nodes ~5.4 s / 115 MiB, 15.4k ~30 s / 246 MiB, 38.7k ~100 s / 542 MiB) on the "
+                         "Phase 2B-3B AVX2 host; continuation ladders and non-default chemistry can take longer")
+    return out
 
 
 class Server:
@@ -413,10 +470,10 @@ class Server:
              "inputSchema":obj(model|{"estimate":{"type":"boolean","description":"Mesh the domain for a node-count based estimate (default true)."}}),
              "annotations":ro},
             {"name":"efem_estimate_cost","title":"Estimate cost",
-             "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve.",
+             "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) models use a separate calibration; all estimates are rough (±3x).",
              "inputSchema":obj(model|{"max_nodes":limits["max_nodes"]}),"annotations":ro},
             {"name":"efem_solve","title":"Solve",
-             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Never returns nodal arrays.",
+             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. Never returns nodal arrays.",
              "inputSchema":obj(model|limits|{
                  "output":{"type":"string","maxLength":200,"pattern":OUTPUT_NAME.pattern+r"\.h5",
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
@@ -433,7 +490,7 @@ class Server:
                  "branch_tolerance":{"type":"number","minimum":1e-6,"maximum":.999}},required=["axes"]),
              "annotations":study},
             {"name":"efem_optimize","title":"Design optimization",
-             "description":"Bounded constrained design search. Only design and operating variables are accepted; numerical, evaluation and calibration variables (e.g. size, edge_exclusion, tolerance, mechanism.*) are rejected unless allow_non_design=true is requested explicitly for research. Returns assessment, variable_classes, best, pareto and designs; every design carries branch_checked, multiple_solutions, diagnostics and recommendation_eligible. A 'best' design that is not branch checked or has multiple solutions is not a verified unique optimum.",
+             "description":"Bounded constrained design search. Only design and operating variables are accepted; numerical, evaluation and calibration variables (e.g. size, edge_exclusion, tolerance, mechanism.*) are rejected unless allow_non_design=true is requested explicitly for research. Returns assessment, variable_classes, best, pareto and designs; every design carries branch_checked, multiple_solutions, diagnostics and recommendation_eligible. A 'best' design that is not branch checked or has multiple solutions is not a verified unique optimum. Variable policy (allow_non_design / --strict-design-only) only decides which variables may vary; recommendation_eligible is the separate result gate (convergence, conservation, mesh verification, unique branch, model applicability, experimental validation).",
              "inputSchema":obj(model|limits|{
                  "bounds":{"type":"object","minProperties":1,"maxProperties":6,"additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
                            "description":"Variable -> [low, high], e.g. {\"inner_power_fraction\": [0.4, 0.6]}."},
@@ -447,12 +504,12 @@ class Server:
                  "budget":{"type":"integer","minimum":3,"maximum":L["max_budget"]},
                  "method":{"type":"string","enum":["coordinate","hybrid"]},
                  "continuation":{"type":"boolean"},
-                 "allow_non_design":{"type":"boolean","description":"Research only. Default false."+
+                 "allow_non_design":{"type":"boolean","description":"Research only. Default false. Controls the variable classes only, never recommendation_eligible."+
                                      (" Disabled on this server (--strict-design-only)." if self.strict_design_only else "")}},
                  required=["bounds"]),
              "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
-             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary, assessment, wafer uniformity, power ledger, field names, point samples or a 1D line cut.",
+             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate), power ledger, field names, point samples or a 1D line cut.",
              "inputSchema":obj({
                  "file":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                  "job_id":{"type":"string","pattern":JOB_ID.pattern},
@@ -483,7 +540,7 @@ class Server:
                  variable_classes={k:v.split() for k,v in VARIABLE_GROUPS.items()},
                  optimization_policy=("Only design and operating variables" if self.strict_design_only else
                                       "Only design and operating variables unless allow_non_design=true"),
-                 strict_design_only=self.strict_design_only,
+                 strict_design_only=self.strict_design_only,policy_note=POLICY_NOTE,
                  data=caps["data"],limits=self.limits,
                  workspace=dict(root=str(self.root),outputs=str(self.runs)))
         if include_messages:out["warnings"]=WARNINGS
@@ -618,14 +675,20 @@ class Server:
         meta=summary.get("metadata",{})
         wafer={k:{m:v.get(m) for m in ("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m")}
                for k,v in (summary.get("wafer") or {}).items()}
-        return dict(name=summary.get("name"),mode=summary.get("mode"),convergence=summary.get("convergence"),
+        out=dict(name=summary.get("name"),mode=summary.get("mode"),convergence=summary.get("convergence"),
                     assessment=summary.get("assessment"),execution_profile=meta.get("execution_profile"),
                     backend=meta.get("backend"),power_balance=summary.get("power_balance"),wafer=wafer,
                     warnings=summary.get("warnings",[]),
                     stats=stats if detail=="full_stats" else {k:stats[k] for k in KEY_STATS if k in stats},
                     stats_available=len(stats),mesh={"quality":summary.get("mesh")},
                     timing={k:meta[k] for k in ("total_seconds","solve_seconds","mesh_seconds") if k in meta},
-                    experimentally_validated=bool(meta.get("experimentally_validated")))
+                    experimentally_validated=bool(meta.get("experimentally_validated")),
+                    recommendation_eligible=(summary.get("assessment") or {}).get("recommendation_eligible") is True)
+        diagnostics=plasma_diagnostics(stats,meta)
+        if diagnostics:
+            out["diagnostics"]=diagnostics
+            if "discharge_state" in diagnostics:out["discharge_state"]=diagnostics["discharge_state"]
+        return out
 
     # Tools ---------------------------------------------------------------
     def tool_capabilities(self,args,state,token):
@@ -934,7 +997,7 @@ class Server:
                 group=h["series"]
                 if "r" in group:
                     for name in group:
-                        if name!="r" and not (name.endswith("_flux") and not name.startswith("ring_")):continue
+                        if name!="r" and not is_wafer_series(name):continue
                         data=group[name]
                         if data.ndim!=1 or data.shape!=group["r"].shape or data.size>1_000_000:continue
                         series[name]=np.asarray(data[:],dtype=float)
@@ -946,6 +1009,28 @@ class Server:
                                          summary.get("stats",{}),summary.get("metadata") or {})
         return summary,model,series
 
+    @staticmethod
+    def general_wafer(series,edge,known):
+        """Uniformity of wafer series that the stored summary does not cover
+        (non-flux surface quantities such as deposition_rate)."""
+        import numpy as np
+        from .result import Wafer
+        extra={k:v for k,v in series.items() if k!="r" and k not in known and not k.endswith("_flux")}
+        if not extra or "r" not in series:return {}
+        table=Wafer({"r":series["r"]},edge)
+        order=np.argsort(series["r"])
+        out={}
+        for name,values in extra.items():
+            table.data[name]=values[order]
+            try:
+                full=table.uniformity(name,edge_exclusion=0.)
+                cut=table.uniformity(name)
+            except ValueError as ex:
+                out[name]={"error":str(ex)[:200]};continue
+            pick=("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m")
+            out[name]=dict(edge_excluded={m:cut.get(m) for m in pick},full={m:full.get(m) for m in pick})
+        return out
+
     def tool_inspect_result(self,args,state,token):
         from .config import Model
         file=self.resolve_result(args)
@@ -956,7 +1041,14 @@ class Server:
         if "summary" in include:out["summary"]=self.compact(summary)
         if "assessment" in include:out["assessment"]=summary["assessment"]
         if "stats" in include:out["stats"]=summary.get("stats")
-        if "wafer" in include:out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"))
+        if "wafer" in include:
+            out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"))
+            general=self.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {})
+            if general:out["wafer"]["general"]=general
+        if {"wafer","wafer_profile"}&set(include):
+            names=sorted(k for k in series if k!="r")
+            out["wafer_series"]=dict(flux=[k for k in names if k.endswith("_flux")],
+                                     other=[k for k in names if not k.endswith("_flux")])
         if "wafer_profile" in include and "r" in series:
             import numpy as np
             order=np.argsort(series["r"])

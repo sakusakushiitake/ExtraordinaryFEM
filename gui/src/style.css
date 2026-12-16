@@ -308,3 +308,6 @@ button.assessWarnings:hover{filter:brightness(.97)}
  .assessPill{padding:0 5px}
  .assessTitle{display:none}
 }
+/* Electronegative / C2 diagnostics: spacing between the sub-blocks. */
+.plasmaDiagnostics h4:not(:first-child){margin-top:14px}
+.plasmaDiagnostics .note{display:block;margin-top:4px}

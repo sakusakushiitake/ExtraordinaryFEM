@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef} from "react"
-import {Activity,ArrowRight,CheckCircle2,ChevronRight,Clock3,Info,RotateCw,Target,TriangleAlert,Zap} from "lucide-react"
+import {Activity,ArrowRight,Atom,CheckCircle2,ChevronRight,Clock3,Info,RotateCw,Target,TriangleAlert,Zap} from "lucide-react"
 import {StudyTable} from "./StudyTable"
 import {Power} from "./Power"
 import {Distribution} from "./Distribution"
@@ -13,13 +13,61 @@ import {Resonance} from "./Resonance"
 import {PhaseMap} from "./PhaseMap"
 import {Probe,ProbeProps} from "./Probe"
 import {Chart,Trace} from "./Chart"
-import {Result,Job,Study,fmt,pc,species,stateNames,finalStates,hasNode,type Summary} from "./types"
+import {Result,Job,Study,fmt,pc,species,stateNames,finalStates,hasNode,formula,waferKeys,waferLabel,waferUnit,fieldMeta,type Summary} from "./types"
 type DetailsProps={r:Omit<Summary,"mesh">|null,job:Job|null,flux:string,setFlux:(x:string)=>void,open:(x:string)=>void}
 const metrics:Record<string,string>={phase_mixing_W:"位相混合による加熱",collisional_mw_W:"マイクロ波の衝突加熱",pressure_iterations:"圧力補正の反復回数",wave_nodes:"電磁場節点",wave_transfer_error:"格子間の電力誤差",wave_modulation_max:"最大電子密度変調率",pressure_coarse_fraction:"縦波の解像不足の吸収割合",pressure_redistribution_W:"圧力による再分配",rf_amplitude:"電源振幅",ion_arrival_m2s:"駆動側 Ar⁺ 束",rf_impedance_re:"負荷抵抗",rf_impedance_im:"リアクタンス",rf_current_error:"両電極の電流誤差",rf_ion_balance:"イオン収支誤差",rf_electron_balance:"電子収支誤差",vibration_T_avg:"平均振動温度",vibration_T_max:"最高振動温度",vibration_input_W:"振動励起への電力",superelastic_W:"超弾性衝突で回収",vibration_wall_W:"壁への振動損失",vibration_error:"振動収支の相対誤差",ion_momentum_residual:"イオン運動量残差",ion_advection_fraction:"慣性項の相対寄与",ion_kinetic_out_W:"イオン運動エネルギー流出",element_error:"元素収支の相対誤差",element_local_error:"元素の局所残差",rate_grid_outside:"係数範囲外の電子割合",pic_ni_max:"最大イオン密度",pic_current_density_peak:"基本波電流密度",pic_ion_energy_ev:"イオン到着エネルギー",pic_ion_flux:"イオン入射束",pic_population_drift:"平均期間の密度変化",pic_omega_dt:"ωₚ Δt",pic_dz_over_debye:"Δz / λᴅ",mc_Te:"軌道平均電子温度",mc_rf_work_W:"軌道の電磁仕事",mc_power_se:"電力標準誤差",hybrid_error:"粒子・流体残差",ion_mean_ev:"到着エネルギー",ion_se_ev:"標準誤差",ion_mean_angle_deg:"平均入射角",ion_impact_power:"衝撃熱入力",terminal_power:"電極への供給",ballast_power:"直列抵抗損失",surface_density:"表面波固有密度",resonance_hz:"共振周波数",current_divergence:"電流連続残差",poisson_error:"Poisson 残差",dc_bias:"DC 自己バイアス",bias_power:"RF 電力",bias_voltage_fundamental:"RF 電圧振幅",bias_current_rms:"RF 電流実効値",bias_external_loss:"外部回路損失",bias_voltage_thd:"電圧ひずみ率",bias_current_thd:"電流ひずみ率",sheath_width:"推定シース幅",ne_avg:"平均電子密度",Te_volume_average:"平均電子温度",Tg_max:"最高ガス温度",electric_energy:"静電エネルギー",magnetic_energy:"磁気エネルギー",current:"端子電流",bulk_loss:"バルク損失",float_voltage:"浮遊電位",s11_re:"Re(S₁₁)",s11_im:"Im(S₁₁)"}
 const labels:Record<string,string>={phase_mixing_W:"W",collisional_mw_W:"W",pressure_redistribution_W:"W",rf_amplitude:"V",ion_arrival_m2s:"m⁻² s⁻¹",rf_impedance_re:"Ω",rf_impedance_im:"Ω",vibration_T_avg:"K",vibration_T_max:"K",vibration_input_W:"W",superelastic_W:"W",vibration_wall_W:"W",ion_kinetic_out_W:"W",pic_ni_max:"m⁻³",pic_current_density_peak:"A/m²",pic_ion_energy_ev:"eV",pic_ion_flux:"m⁻² s⁻¹",mc_Te:"eV",mc_rf_work_W:"W",mc_power_se:"W",ion_mean_ev:"eV",ion_se_ev:"eV",ion_mean_angle_deg:"°",ion_impact_power:"W",terminal_power:"W",ballast_power:"W",surface_density:"m⁻³",resonance_hz:"Hz",dc_bias:"V",bias_power:"W",bias_voltage_fundamental:"V",bias_current_rms:"A",bias_external_loss:"W",ne_avg:"m⁻³",Te_volume_average:"eV",Tg_max:"K",electric_energy:"J",magnetic_energy:"J",current:"A",bulk_loss:"W",float_voltage:"V",sheath_width:"mm"}
+// Species volume averages (<key>_avg statistics) of any mechanism, charged first.
+function speciesAverages(s:Record<string,number>){
+ const rank=(k:string)=>k.endsWith("_minus")?1:k.endsWith("_plus")||k.endsWith("_2plus")?0:2
+ return Object.keys(s).filter(k=>k.endsWith("_avg")&&k!=="ne_avg"&&!!formula(k.slice(0,-4))).map(k=>k.slice(0,-4))
+  .sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b))
+}
+const dischargeNames:Record<string,string>={sustained:"放電維持",extinct:"消炎",not_converged:"未収束",closure_invalid:"閉包条件が不成立"}
+type Stage={Tminus_K?:number,iterations?:number,converged?:boolean}
+// Electronegative plasma (GeneralPlasma) and C2 EEDF moment-cache statistics.
+// Only the solver's own numbers are shown; no independent judgement is made here.
+function PlasmaDiagnostics({s,meta}:{s:Record<string,number>,meta:Record<string,any>}){
+ const negative=s.alpha_0!=null||s.alpha_inventory!=null
+ const c2=s.witness_error!=null||s.moment_reconstruction_error!=null||s.c2_peak_bytes!=null
+ const currents=["ground_current_A","dielectric_current_A","positive_current_A","wall_O2_recombined_s"].some(k=>s[k]!=null)
+ const stages:Stage[]=Array.isArray(meta.continuation_stages)?meta.continuation_stages:[]
+ if(!negative&&!c2&&!currents&&!meta.discharge_state)return null
+ const ladder=new Set(stages.map(x=>x.Tminus_K)).size>1
+ const row=(k:string,title:string,value:string,hint?:string)=>s[k]!=null&&<div className="row" key={k} title={hint||k}>{title}<b>{value}</b></div>
+ return <section className="rightSection plasmaDiagnostics" aria-label="電気陰性プラズマの診断">
+  <h4><Atom/>電気陰性度・放電状態</h4>
+  <div className="values">
+   {meta.discharge_state&&<div className="row" title="discharge_state">放電状態<b>{dischargeNames[meta.discharge_state]??meta.discharge_state}</b></div>}
+   {stages.length>0&&<div className="row" title={"continuation_stages: "+stages.map(x=>"T₋ "+fmt(x.Tminus_K)+" K · "+x.iterations+" 反復"+(x.converged?"":" (未収束)")).join(" / ")}>継続段数<b>{stages.length} 段{ladder?" · 温度ラダー使用":""}</b></div>}
+   {negative&&<>
+    {row("alpha_0","α 中心",fmt(s.alpha_0,4),"alpha_0 · 中心軸の n₋/nₑ")}
+    {row("alpha_inventory","α 在庫比",fmt(s.alpha_inventory,4),"alpha_inventory · 体積積分した n₋ / nₑ")}
+    {row("alpha_local_avg","α 局所平均",fmt(s.alpha_local_avg,4),"alpha_local_avg · 局所 α の体積平均")}
+    {row("alpha_s","αₛ 壁面平均",fmt(s.alpha_s,4),"alpha_s · シース端（境界節点）の平均")}
+    {row("alpha_s_max","αₛ 壁面最大",fmt(s.alpha_s_max,4),"alpha_s_max · 1 以上では electronegative_edge の注意が付きます")}
+    {row("front_position","前線位置",s.front_detected===0?"未検出":fmt(s.front_position*1000,4)+" mm","front_position · 負イオン前線")}
+    <small className="note">αₛ・シース電圧降下は境界節点のみの量のため、断面のカラーマップには表示しません。</small>
+   </>}
+  </div>
+  {c2&&<><h4>C2 EEDF キャッシュ精度</h4><div className="values">
+   {row("witness_error","検証点の誤差",pc(s.witness_error),"witness_error · 直接計算との最大相対差")}
+   {row("moment_reconstruction_error","モーメント再構成誤差",fmt(s.moment_reconstruction_error,3),"moment_reconstruction_error")}
+   {row("eedf_norm_error","EEDF 規格化誤差",fmt(s.eedf_norm_error,3),"eedf_norm_error")}
+   {row("c2_peak_bytes","キャッシュ最大メモリ",fmt(s.c2_peak_bytes/1048576,4)+" MiB","c2_peak_bytes")}
+  </div></>}
+  {currents&&<><h4>電流・壁面収支</h4><div className="values">
+   {row("positive_current_A","正イオン電流",fmt(s.positive_current_A,4)+" A","positive_current_A")}
+   {row("ground_current_A","接地壁の正味電流",fmt(s.ground_current_A,3)+" A","ground_current_A")}
+   {row("dielectric_current_A","誘電体の正味電流",fmt(s.dielectric_current_A,3)+" A","dielectric_current_A")}
+   {row("wall_O2_recombined_s","壁面 O 再結合 → O₂",fmt(s.wall_O2_recombined_s,4)+" s⁻¹","wall_O2_recombined_s")}
+  </div></>}
+ </section>
+}
 export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
  const [all,setAll]=useState(false)
  const s=r?.stats,q=r?.convergence,u=all&&r?.wafer_full?r.wafer_full[flux]:r?.wafer[flux],warn=r?.warnings||[]
+ const wafers=waferKeys(r),ions=s?speciesAverages(s):[]
  const running=job&&!finalStates.includes(job.state)
  const text=running?"計算中":!r?"未計算":q?.extinct?"消炎":q?.converged?"収束":"未収束"
  const power=[["absorbed","プラズマ吸収","#1c74e6"],["reflected","電源への戻り","#74bad8"],["transmitted","透過","#22a98c"],["conductor_loss","導体損失","#f4b556"],["dielectric_loss","誘電体損失","#9986d7"]]
@@ -43,21 +91,28 @@ export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
     {power.map(([k,t,color])=>s[k]!=null&&<div className="row" key={k}><span><i style={{background:color}}/>{t}</span><b>{fmt(s[k],4)} W</b></div>)}
    </div>
   </section>}
-  {r&&u&&<section className="rightSection">
+  {r&&wafers.length>0&&<section className="rightSection">
    <div className="row"><h4><Target/>ウェハ上の均一性</h4>
-    {r.wafer_full&&r.wafer[flux].edge_exclusion_m>0&&<label className="fullWafer"><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/>全面</label>}
+    {r.wafer_full&&r.wafer[flux]?.edge_exclusion_m>0&&<label className="fullWafer"><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/>全面</label>}
    </div>
-   <select className="full" value={flux} aria-label="評価する粒子種" onChange={e=>setFlux(e.target.value)}>
-    {Object.keys(r.wafer).map(k=><option key={k} value={k}>{species[k]||k}フラックス</option>)}
+   <select className="full" value={wafers.includes(flux)?flux:""} aria-label="評価する粒子種" onChange={e=>setFlux(e.target.value)}>
+    {!wafers.includes(flux)&&<option value="" disabled>—</option>}
+    {wafers.map(k=><option key={k} value={k}>{waferLabel(k,r)}{k.endsWith("_flux")?"フラックス":""}</option>)}
    </select>
    <div className="metrics">
-    <div title="面積加重標準偏差 / 平均"><small>変動係数 CV</small><b>{pc(u.cv)}</b></div>
-    <div title="(最大 − 最小) / (最大 + 最小)"><small>不均一度</small><b>{pc(u.nonuniformity)}</b></div>
+    <div title="面積加重標準偏差 / 平均"><small>変動係数 CV</small><b>{u?pc(u.cv):"—"}</b></div>
+    <div title="(最大 − 最小) / (最大 + 最小)"><small>不均一度</small><b>{u?pc(u.nonuniformity):"—"}</b></div>
    </div>
-   <div className="values"><div className="row">平均束<b>{fmt(u.mean,4)} {flux==="ion_heat_flux"?"W/m²":"m⁻² s⁻¹"}</b></div>
-    <div className="row">端部除外<b>{fmt(u.edge_exclusion_m*1000)} mm</b></div>
+   <div className="values"><div className="row">{flux.endsWith("_flux")?"平均束":"平均値"}<b>{u?fmt(u.mean,4)+" "+waferUnit(flux,r):"—"}</b></div>
+    {u&&<div className="row">端部除外<b>{fmt(u.edge_exclusion_m*1000)} mm</b></div>}
+    {!u&&<small className="note">この量の均一性指標は保存されていません。下段のウェハ分布で径方向分布を確認できます。</small>}
     {r.ring?.[flux]&&<div className="row">リング平均束<b>{fmt(r.ring[flux].mean,4)} m⁻² s⁻¹</b></div>}
     {r.stats.ring_ion_fraction!=null&&<div className="row">リングのイオン捕集率<b>{pc(r.stats.ring_ion_fraction)}</b></div>}</div>
+  </section>}
+  {s&&r&&<PlasmaDiagnostics s={s} meta={r.metadata||{}}/>}
+  {s&&ions.length>0&&<section className="rightSection" aria-label="粒子種の体積平均">
+   <h4><Atom/>粒子種の体積平均</h4>
+   <div className="values">{ions.map(k=><div key={k} className="row" title={k+"_avg"}>{fieldMeta(r,k)?.label??formula(k)}<b>{fmt(s[k+"_avg"],4)} m⁻³</b></div>)}</div>
   </section>}
   {s&&<section className="rightSection">
    <h4><Activity/>物理量</h4>
@@ -74,7 +129,7 @@ type TabsProps=SweepUI&LauncherUI&{swarm:Swarm|null,edge:Edge|null,applyFeed:(se
 function profile(r:Result,key:string){
  const data=r.series
  const ids=data.r?.map((_,i)=>i).sort((a,b)=>data.r[a]-data.r[b])||[]
- return {x:ids.map(i=>data.r[i]*1000),y:ids.map(i=>data[key][i]),label:species[key]||key}
+ return {x:ids.map(i=>data.r[i]*1000),y:ids.map(i=>data[key][i]),label:waferLabel(key,r)}
 }
 type MeshLevel={level:number,nodes:number,seconds:number,values?:Record<string,number|number[]>,changes?:Record<string,number>,convergence:{converged:boolean}}
 type Front={iteration:number,height:number,predicted:number,residual:number,nodes:number,ion_flux:number,N_flux:number,dc_bias:number}
@@ -92,7 +147,7 @@ function RefinementTable({r,open}:{r:Result,open:(level:number)=>void}){
  const titles:Record<string,string>={"stats.ne_avg":"平均電子密度","stats.absorbed":"吸収電力","stats.dc_bias":"DC 自己バイアス","stats.electric_energy":"静電エネルギー","stats.current":"電流","stats.bias_voltage_fundamental":"RF 基本波電圧","stats.resonance_hz":"共振周波数","stats.surface_density":"表面波密度","stats.reflected":"反射電力","stats.transmitted":"透過電力"}
  function name(key:string){
   const [type,field,stat]=key.split(".")
-  if(type.startsWith("wafer")||type.startsWith("profile"))return (type.endsWith("_full")?"全面 · ":"")+(species[field]??field)+(type.startsWith("profile")?" 分布 L²":stat==="cv"?" 変動係数":" 平均束")
+  if(type.startsWith("wafer")||type.startsWith("profile"))return (type.endsWith("_full")?"全面 · ":"")+waferLabel(field)+(type.startsWith("profile")?" 分布 L²":stat==="cv"?" 変動係数":" 平均束")
   return titles[key]??key
  }
  return <div className="tableWrap refinement">
@@ -118,7 +173,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
  const [levels,L]=useState(0)
  const [closure,CW]=useState("keep")
  const [picField,PF]=useState("ni")
- const tabs=[["swarm","電子群",!!swarm],["slab","電極間分布",!!(d.pic_ni||d.rf_ni)],["phase","位相分布",!!(d.pic_ni||d.rf_ni)],["wafer","ウェハ分布",!!d.r],["power","電力収支",!!res?.power_ledger?.modeled_total],["ports","給電",res?.stats.device_s11_re!=null],["feed","給電探索",!!d.mw_form_absorbed&&!!res?.stats.port_impedance_outer&&!!res?.stats.port_impedance_inner],["launchers","給電形状",res?.mode==="swp"&&res.project.geometry.template==="swp_300mm"&&!res.project.geometry.regions.length&&!res.project.geometry.boundaries.length&&res.project.mesh.generator!=="gmsh"],["spectrum","周波数応答",!!d.mw_form_absorbed],["rf","RF 波形",!!d.phase_deg],["edge","端部軌道",!!d.sheath_wafer_ni&&!!d.sheath_ground_ni],["front","シース端",!!res?.metadata.sheath_domain],["convergence","収束履歴",!!d.history_residual],["eedf","EEDF",!!d.eedf],["impact","入射イオン",!!d.iedf],["resonance","共鳴層",!!d.resonance_r],["waves","電磁場格子",hasNode(res,"Hphi_inner_re")],["grid","格子収束",!!res?.metadata.refinement],["probe","測定線",!!res],["study","設計探索",!!study],["jobs","ジョブ履歴",true]] as const
+ const tabs=[["swarm","電子群",!!swarm],["slab","電極間分布",!!(d.pic_ni||d.rf_ni)],["phase","位相分布",!!(d.pic_ni||d.rf_ni)],["wafer","ウェハ分布",!!d.r],["power","電力収支",!!res?.power_ledger?.modeled_total],["ports","給電",res?.stats.device_s11_re!=null],["feed","給電探索",!!d.mw_form_absorbed&&!!res?.stats.port_impedance_outer&&!!res?.stats.port_impedance_inner],["launchers","給電形状",res?.mode==="swp"&&res.project.geometry.template==="swp_300mm"&&!res.project.geometry.regions.length&&!res.project.geometry.boundaries.length&&res.project.mesh.generator!=="gmsh"],["spectrum","周波数応答",!!d.mw_form_absorbed],["rf","RF 波形",!!d.phase_deg],["edge","端部軌道",!!d.sheath_wafer_ni&&!!d.sheath_ground_ni],["front","シース端",!!res?.metadata.sheath_domain],["convergence","収束履歴",!!d.history_residual],["eedf","EEDF",!!(d.eedf||d.eedf_density)],["impact","入射イオン",!!d.iedf],["resonance","共鳴層",!!d.resonance_r],["waves","電磁場格子",hasNode(res,"Hphi_inner_re")],["grid","格子収束",!!res?.metadata.refinement],["probe","測定線",!!res],["study","設計探索",!!study],["jobs","ジョブ履歴",true]] as const
  const active=tabs.find(t=>t[0]===tab&&t[2])?.[0]||tabs.find(t=>t[2])?.[0]||"jobs"
  const tabList=useRef<HTMLDivElement>(null)
  useEffect(()=>{
@@ -131,7 +186,8 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
  const lines:Trace[]=[]
  let unit="",xunit="",log=false
  if(active==="wafer"&&res&&d[flux]){
-  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"?"熱流束 [W/m²]":"粒子束 [m⁻² s⁻¹]";xunit="mm"
+  const q=fieldMeta(res,flux)?.quantity
+  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"||q==="heat_flux"?"熱流束 [W/m²]":flux.endsWith("_flux")||q==="particle_flux"?"粒子束 [m⁻² s⁻¹]":waferLabel(flux,res)+" ["+(waferUnit(flux,res)||"—")+"]";xunit="mm"
   if(d.ring_r&&d["ring_"+flux])lines.push({label:"周辺リング",x:d.ring_r.map(x=>x*1000),y:d["ring_"+flux],color:"#8753cf"})
   if(other?.series[flux])lines.push({...profile(other,flux),label:"比較 · "+other.name,color:"#e98a2c"})
  }else if(active==="slab"&&d.rf_z&&res){
@@ -176,8 +232,11 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
     const energy=spectrum==="iedf",x=energy?d.iedf_energy:d.iadf_angle
     unit=energy?"IEDF [eV⁻¹]":"IADF [°⁻¹]";xunit=energy?"eV":"°"
     lines.push({x,y:d[spectrum],label:"混合"})
-    ;["Ar_plus","N2_plus","N_plus"].forEach((k,i)=>{const y=d[k+"_"+spectrum]
-     if(y)lines.push({x,y,label:species[k+"_flux"],color:["#dd7a2d","#0d9989","#a375d4"][i]})})
+    // Every ion species with its own distribution (Ar⁺, N₂⁺, O₂⁺, O⁺, ...).
+    const palette=["#dd7a2d","#0d9989","#a375d4","#c4475b","#3d8f3a","#8a6d1f"]
+    Object.keys(d).filter(k=>k.endsWith("_"+spectrum)&&!!formula(k.slice(0,-spectrum.length-1))).sort().forEach((k,i)=>{
+     const ion=k.slice(0,-spectrum.length-1)
+     lines.push({x,y:d[k],label:species[ion+"_flux"]??formula(ion)??ion,color:palette[i%palette.length]})})
   }
  }else if(active==="convergence"){
   const y=d["history_"+historyKey]||d.history_residual
@@ -190,7 +249,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
   }}>
    {tabs.map(([id,t,on])=>on&&<button key={id} className={active===id?"selected":""} onClick={()=>change(id)}>{t}</button>)}
    <div className="spacer"/>
-   {active==="wafer"&&res&&<> {other?<button className="link" onClick={clearCompare}>比較を解除</button>:<select value={flux} aria-label="径方向の分布" onChange={e=>setFlux(e.target.value)}>{Object.keys(res.wafer).map(k=><option value={k} key={k}>{species[k]||k}</option>)}</select>}</>}
+   {active==="wafer"&&res&&<> {other?<button className="link" onClick={clearCompare}>比較を解除</button>:<select value={flux} aria-label="径方向の分布" onChange={e=>setFlux(e.target.value)}>{waferKeys(res).map(k=><option value={k} key={k}>{waferLabel(k,res)}</option>)}</select>}</>}
    {active==="phase"&&<select aria-label="位相分布の物理量" value={picField} onChange={e=>PF(e.target.value)}><option value="ni">Ar⁺ 密度</option><option value="ne">電子密度</option><option value="field">電場 Ez</option>{d.rf_z&&<><option value="Te">電子温度</option><option value="phi">電位</option><option value="heating">電子への仕事率</option><option value="iz">電離生成率</option></>}</select>}
    {active==="rf"&&(d.pic_current||d.rf_J_left)&&<select aria-label="駆動波形" value={rfType==="current"?"current":"drop"} onChange={e=>Y(e.target.value)}><option value="drop">電極電圧</option><option value="current">電流密度</option></select>}
    {active==="rf"&&d.wafer_drop&&<select aria-label="RF 評価量" value={rfType} onChange={e=>Y(e.target.value)}><option value="drop">シース電圧</option><option value="bias">電極・容量</option><option value="current">電流</option><option value="width">シース幅</option>{d.sheath_wafer_x&&<><option value="ion_n">シース内イオン密度</option><option value="ion_v">シース内速度</option></>}{d.rf_order&&<><option value="iv">電流の高調波</option><option value="vv">電圧の高調波</option><option value="pv">次数別電力</option></>}</select>}
