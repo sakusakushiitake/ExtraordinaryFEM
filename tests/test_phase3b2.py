@@ -96,7 +96,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
     assert names<=set(meta)
     for name,entry in meta.items():
         assert set(entry)==META_KEYS,name                                 # unchanged key set (Phase 3B-1 contract)
-        assert entry["preferred_scale"] in ("log","linear") and entry["domain"] in ("plasma_gas","all","wafer")
+        assert entry["preferred_scale"] in ("log","linear") and entry["domain"] in ("plasma_gas","all","wafer","boundary")
     # Species densities: formula labels, log scale, gas domain.
     for name in DENSITIES[1:]:
         m=meta[name]
@@ -132,7 +132,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
     for name in ("ion_energy_eV","stefan_velocity","mass_flux","site_residual","patch","z","Tw","drop"):
         m=meta[name]
         assert m["location"]=="surface_quadrature" and m["locations"]==["surface_quadrature"],name
-        assert m["phase"]=="surface" and m["domain"]=="wafer" and m["is_boundary"] is True and m["preferred_scale"]=="linear",name
+        assert m["phase"]=="surface" and m["domain"]=="boundary" and m["is_boundary"] is True and m["preferred_scale"]=="linear",name
     assert meta["ion_energy_eV"]["unit"]=="eV" and meta["stefan_velocity"]["quantity"]=="velocity"
     assert meta["z"]["unit"]=="m" and meta["Tw"]["unit"]=="K" and meta["patch"]["quantity"]=="index"
     # Discovered wafer series (non-flux names included, r/area/EEDF excluded).

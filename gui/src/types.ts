@@ -12,14 +12,15 @@ export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}
 export type Mesh={xy:Float32Array,tri:Uint32Array,material:Int32Array,boundary:Int32Array,bcols:number,nodes:number,elements:number,quality:Numbers,hash:string,bounds:Bounds}
 export type JsonMesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
 export type Warning={code:string,message:string,category?:string}
-export type Assessment={numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
+export type Assessment={operating_point_valid?:boolean|null,blocking_reasons?:string[],model_limitations?:string[],stationary_residual_passed?:boolean|null,element_balance_passed?:boolean|null,strict_utilization_passed?:boolean|null,utilization_bound_resolved?:boolean|null,numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
 export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
 export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
 type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
 // Field descriptor from the API (api.py field_metadata). Older summaries lack it;
 // every helper below falls back to the built-in tables then.
 // location "surface_quadrature": boundary Gauss points of a PECVD result (GET results/{id}/surface).
-export type FieldMeta={label:string,quantity:string,species:string|null,phase:string,location:"node"|"cell"|"boundary_node"|"wafer"|"surface_quadrature",domain:"plasma_gas"|"all"|"wafer",unit:string,nonnegative:boolean,preferred_scale:"log"|"linear",is_boundary:boolean,locations?:string[]}
+// Their domain is "boundary": the points cover the wafer, chamber wall, window, inlet and exhaust patches.
+export type FieldMeta={label:string,quantity:string,species:string|null,phase:string,location:"node"|"cell"|"boundary_node"|"wafer"|"surface_quadrature",domain:"plasma_gas"|"all"|"wafer"|"boundary",unit:string,nonnegative:boolean,preferred_scale:"log"|"linear",is_boundary:boolean,locations?:string[]}
 // GET /v1/results/{id}?summary=true · small and available before any array is fetched.
 export type Summary={field_metadata?:Record<string,FieldMeta>,assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels,surface?:Labels}}
 // nodes / cells hold only the arrays fetched so far (see fields for what exists).
@@ -53,6 +54,23 @@ export const fields:Labels={
  Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度",mixture_conductivity:"混合ガス熱伝導率",mixture_viscosity:"混合ガス粘性係数"}
 export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
  SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ"}
+// C4b-2 / C4b-2.1 R1 controls (extraordinaryfem/config.py Controls). Shared by the
+// physics controls and the PECVD panel so both name every option identically.
+export const R1_OPTIONS:Record<string,Labels>={
+ chemistry_profile:{reference:"参照（合成 R1 検証）",r1_physical:"R1 物理（文献係数・H₂⁺ QSSA）"},
+ inlet_bc:{total_species_flux:"全化学種流束（公称供給）",fixed_mole_fraction:"固定モル分率（比較用）"},
+ deposition_wall:{wafer_and_chamber:"ウェハ＋チャンバー壁",wafer_only:"ウェハのみ"},
+ outlet_backflow_policy:{reject:"逆流を拒否",inert_reservoir:"不活性リザーバ（比較用）"},
+ neutral_transport:{common:"共通拡散係数",chapman_enskog:"Chapman–Enskog（化学種別）"},
+ collision_profile:{reference:"参照（共通弾性）",distinct:"化学種別（distinct）"},
+ abstraction_rate:{arthur_miles:"Arthur–Miles（測定）",de_bleecker:"De Bleecker（モデル）"}}
+// Server blocking_reasons (silane.decisions) and failed certification checks.
+export const BLOCKING_NAMES:Labels={feed_flux_mismatch:"入口の実 Si 流束が公称供給と不一致",outlet_backflow:"圧力出口で逆流",
+ inlet_backflow:"入口で逆流",comparison_inlet:"固定モル分率入口（比較用の境界条件）",comparison_reservoir:"不活性リザーバ出口（比較用の境界条件）",
+ utilization_bound_unresolved:"Si 利用率の上限を残差の範囲内で分解できない",stationary_residual:"定常残差が基準外",
+ element_balance:"元素収支が基準外",strict_utilization:"Si 利用率が実 Si 流入を超過",feed:"入口 Si 流束の照合",
+ raw_feed:"公称・実 Si 流入の照合",utilization:"Si 利用率と全 Si 収支",total_si_balance:"全 Si 収支",
+ reverse_policy:"出口逆流の扱い（reject）",solver:"ソルバーの収束",power:"電力収支",complete:"検証データの欠落"}
 export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
 export function fmt(x:number|undefined,digits=3){
  if(x==null||!Number.isFinite(x))return "—"
@@ -61,6 +79,12 @@ export function fmt(x:number|undefined,digits=3){
  return Number(x.toPrecision(digits)).toLocaleString("en-US",{maximumFractionDigits:8})
 }
 export const pc=(x:number)=>x==null?"—":(x*100).toFixed(2)+"%"
+// Utilization-type ratios: near 1 (|x − 1| < 1 %) or above 1 the value is shown
+// with 8 decimals of percent, so 100.00000409 % is never rounded to 100.00 %.
+export const precise=(x:number)=>Math.abs(x-1)<.01||x>1
+export const ratioPc=(x:number|null|undefined)=>x==null||!Number.isFinite(x)?"—":(x*100).toFixed(precise(x)?8:2)+"%"
+// Signed solver quantities (C4b-2.1 element/mass residuals): never drawn on a log scale.
+export const isSigned=(res:HasMeta,key:string)=>fieldMeta(res,key)?.nonnegative===false&&/residual/.test(fieldMeta(res,key)?.quantity??"")
 // Chemical species keys (O2_plus, SiH3_minus, Ar_meta, O_D, ...) → readable formula.
 const SPECIES=/^(?:(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*)+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?$/
 const STATES:Labels={plus:"⁺",minus:"⁻","2plus":"²⁺",meta:"*",D:"(¹D)",a:"(a¹Δg)",b:"(b¹Σg⁺)"}
@@ -85,10 +109,13 @@ export const isInternalField=(res:HasMeta,key:string)=>/^[YD]\d+$/.test(key)||fi
 export const isVolumeField=(res:Result|null,key:string)=>hasField(res,key)&&!isBoundaryField(res,key)&&!isInternalField(res,key)
 // Wafer series of a result: the uniformity summary plus every wafer series the
 // API reports (non-flux surface series such as deposition_rate included).
+// C4b-2.1 transport-graph and port series (link_flux_*, port_*, inlet_flow, exhaust_flow)
+// are never wafer profiles, whatever their name ends with.
+export const NOT_WAFER=/^(link_|port_|inlet_|exhaust_|ring_|history_)/
 export function waferKeys(res:{wafer:Record<string,Numbers>,field_metadata?:Record<string,FieldMeta>,series?:Data}|null|undefined){
  if(!res)return []
  const meta=Object.entries(res.field_metadata||{}).filter(([,m])=>m.location==="wafer"||m.locations?.includes("wafer")).map(([k])=>k)
- return [...new Set([...Object.keys(res.wafer||{}),...meta])].filter(k=>!res.series||Object.hasOwn(res.series,k))
+ return [...new Set([...Object.keys(res.wafer||{}),...meta])].filter(k=>!NOT_WAFER.test(k)&&(!res.series||Object.hasOwn(res.series,k)))
 }
 export const waferLabel=(key:string,res?:HasMeta)=>species[key]??fieldMeta(res,key)?.label??(key.endsWith("_flux")&&formula(key.slice(0,-5))?formula(key.slice(0,-5)):key)
 export const waferUnit=(key:string,res?:HasMeta)=>fieldMeta(res,key)?.unit||(key==="ion_heat_flux"?"W/m²":key.endsWith("_flux")||key==="N_recombined"||key==="Si_atoms_m2_s"?"m⁻² s⁻¹":key==="deposition_rate"?"m/s":key.startsWith("theta_")?"1":"")

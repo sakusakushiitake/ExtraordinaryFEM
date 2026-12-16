@@ -56,14 +56,24 @@ CURRENT_STATS=("ground_current_A","dielectric_current_A","positive_current_A","w
 # Self-consistent SiH4/Ar ICP PECVD (CoupledDriver, C4a-2): deposition, Si
 # element ledger and conservation metrics.
 PECVD_STATS=("deposition_A_min","deposition_cv","Si_utilization","Si_feed_error","Si_ledger_error","mass_error",
-             "element_error","site_error","promotions","unassigned_energy_W")
+             "element_error","site_error","promotions","unassigned_energy_W",
+             # C4b-2 / C4b-2.1 scalar ledger, port and flow statistics (every CoupledDriver result has them).
+             "Si_nominal_deviation","feed_flux_mismatch","Si_gross_in_s","Si_backflow_s","inlet_kg_s","backflow_kg_s",
+             "inlet_forward","inlet_reverse","exhaust_forward","exhaust_reverse","inlet_backflow","outlet_backflow",
+             "gas_re","flow_mass_error","Kn_inlet_max","element_local_error")
 KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS+PECVD_STATS
 # Radial wafer series: particle fluxes and general surface series such as
 # deposition_rate, Si_atoms_m2_s and theta_* coverages (C4). ring_* copies
-# belong to the powered ring; history_* are iteration histories.
+# belong to the powered ring; history_* are iteration histories; link_*,
+# port_*, inlet_* and exhaust_* are C4b-2.1 transport-graph / port series.
 WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
 WAFER_PREFIX=("theta_",)
-WAFER_SKIP=("ring_","history_")
+WAFER_SKIP=("ring_","history_","link_","port_","inlet_","exhaust_")
+# Mandatory per-result decision block of every PECVD (CoupledDriver) response.
+DECISION_FLAGS=("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
+                "utilization_bound_resolved","operating_point_valid")
+DECISION_KEYS=("numerical_certified",*DECISION_FLAGS,"physics_validated","recommendation_eligible","comparison_level",
+               "blocking_reasons","model_limitations")
 POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restricts WHICH variables efem_optimize may vary "
              "(design and operating classes; numerical, evaluation and calibration variables are refused). It is not a "
              "quality judgement of any result. recommendation_eligible is a per-result / per-design gate that requires "
@@ -86,6 +96,152 @@ MAX_PATCHES=16
 def is_wafer_series(name):
     return not name.startswith(WAFER_SKIP) and name not in ("r","area") and \
         (name.endswith(WAFER_SUFFIX) or name.startswith(WAFER_PREFIX))
+
+
+def gauss_uniformity(r,area,values,edge,floor=False):
+    """Annular uniformity of a wafer trace sampled at the boundary Gauss points.
+
+    Mirrors extraordinaryfem.pecvd.uniformity (the C4 deposition integral used by
+    silane.deposition): the stored Gauss weights 'area' are used as they are,
+    two points per facet; only the facet cut by the edge exclusion is re-sampled
+    by linear interpolation inside that facet. Never re-interpolates the points as
+    if they were mesh vertices. floor applies the particle-flux underflow rule."""
+    import numpy as np
+    from .result import FLUX_ABS
+    order=np.argsort(r,kind="stable")
+    r=np.asarray(r,dtype=float)[order];w0=np.asarray(area,dtype=float)[order];u0=np.asarray(values,dtype=float)[order]
+    if not len(r) or len(r)%2:raise ValueError("Wafer trace requires two Gauss points per facet")
+    ends=[(.5*(a+b),.5*math.sqrt(3.)*abs(a-b)) for a,b in r.reshape(-1,2)]
+    stop=max(c+h for c,h in ends)-edge
+    if stop<=0:raise ValueError("Edge exclusion exceeds wafer radius")
+    weights=[];samples=[]
+    for f,(c,h) in enumerate(ends):
+        if c-h>=stop:continue
+        t=r[2*f:2*f+2];u=u0[2*f:2*f+2]
+        if edge==0 or c+h<=stop:
+            weights.extend(w0[2*f:2*f+2]);samples.extend(u)
+        else:
+            a=c-h;half=.5*(stop-a)
+            x=a+half*(1.+np.array([-1.,1.])/math.sqrt(3.))
+            weights.extend(2*math.pi*x*half)
+            samples.extend(u[0]+(u[1]-u[0])*(x-t[0])/(t[1]-t[0]))
+    w=np.array(weights);v=np.array(samples)
+    peak=float(np.max(np.abs(v)))
+    unit=v/peak if peak else v
+    avg=float(w@unit/w.sum());std=float(np.sqrt(w@(unit-avg)**2/w.sum()))
+    tiny=bool(floor and float(np.max(np.abs(u0)))<FLUX_ABS)
+    lo,hi=float(v.min()),float(v.max())
+    return dict(mean=avg*peak,minimum=lo,maximum=hi,std=std*peak,cv=std/abs(avg) if not tiny and avg else None,
+                underflow=tiny,nonuniformity=(hi-lo)/(hi+lo) if hi+lo else None,integral=float(w@v),
+                area_m2=float(w.sum()),edge_exclusion_m=edge)
+
+
+def _plain_tree(value,depth=0):
+    """Path-free copy of a small JSON tree (strings through _plain, bounded depth)."""
+    if depth>6:return None
+    if isinstance(value,str):return _plain(value)
+    if isinstance(value,dict):return {str(k)[:96]:_plain_tree(v,depth+1) for k,v in list(value.items())[:256]}
+    if isinstance(value,(list,tuple)):return [_plain_tree(v,depth+1) for v in list(value)[:256]]
+    return value
+
+
+def _number(value):
+    return float(value) if isinstance(value,(int,float)) and not isinstance(value,bool) else None
+
+
+def is_pecvd(summary):
+    meta=summary.get("metadata") or {}
+    return meta.get("plasma_model")=="CoupledDriver" or "operating_point_valid" in (summary.get("assessment") or {})
+
+
+def decision(summary):
+    """Mandatory decision block of a PECVD (CoupledDriver) result: the split
+    certification flags, the operating-point contract and its blocking reasons.
+    Absent flags (older results) are reported as False, never as passed."""
+    a=summary.get("assessment") or {}
+    meta=summary.get("metadata") or {}
+    flag=lambda k:(a.get(k) if k in a else meta.get(k)) is True
+    audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
+    level=meta.get("validation_level")
+    out=dict(numerical_certified=bool(a.get("numerical_converged")) and flag("stationary_residual_passed")
+             and flag("element_balance_passed") and a.get("conservation_passed") is not False)
+    out.update({k:flag(k) for k in DECISION_FLAGS})
+    out.update(physics_validated=bool(a.get("experimentally_validated") is True and meta.get("data_fidelity")!="synthetic"
+                                      and level not in (None,"L0")),
+               recommendation_eligible=a.get("recommendation_eligible") is True,
+               comparison_level=_plain(str(level)) if level is not None else "L0",
+               comparison=_plain(audit.get("comparison")) if audit.get("comparison") is not None else None,
+               blocking_reasons=[_plain(str(x)) for x in (a.get("blocking_reasons") or meta.get("blocking_reasons") or [])][:64],
+               model_limitations=[_plain(str(x)) for x in (a.get("model_limitations") or meta.get("model_limitations") or [])][:64])
+    return out
+
+
+def aggregate_decision(items):
+    """Decision over the cases of a study: every flag must hold in every case."""
+    rows=[decision({"assessment":a,"metadata":{}}) if a else None for a in items]
+    known=[x for x in rows if x is not None]
+    out={k:bool(known) and len(known)==len(rows) and all(x[k] for x in known)
+         for k in ("numerical_certified",*DECISION_FLAGS,"physics_validated","recommendation_eligible")}
+    out.update(comparison_level="L0" if not known else sorted({x["comparison_level"] for x in known})[0],
+               blocking_reasons=sorted({r for x in known for r in x["blocking_reasons"] if r}|
+                                       ({"case_failed"} if len(known)<len(rows) else set())),
+               model_limitations=sorted({r for x in known for r in x["model_limitations"] if r}),
+               cases=len(rows),cases_with_assessment=len(known),
+               operating_point_valid_cases=sum(bool(x["operating_point_valid"]) for x in known))
+    return out
+
+
+def pecvd_r1(stats,meta):
+    """C4b-2 / C4b-2.1 R1 diagnostics of a CoupledDriver result (metadata only,
+    no recomputation): Si supply limits and utilization (nominal and actual),
+    port flows and backflow, H2+ QSSA, higher-silane metrics, formation audit,
+    multi-axis fidelity and the effective parameters. Empty for other models."""
+    if meta.get("plasma_model")!="CoupledDriver":return {}
+    ledger=meta.get("ledger") if isinstance(meta.get("ledger"),dict) else {}
+    si=ledger.get("Si") if isinstance(ledger.get("Si"),dict) else {}
+    effective=meta.get("effective_parameters") if isinstance(meta.get("effective_parameters"),dict) else {}
+    s=lambda k:_number(stats.get(k))
+    eta_n,eta_a=_number(si.get("eta_nominal")),_number(si.get("eta_actual"))
+    # clean() keeps 6 significant digits: excess and overdraw keep 1.00000004 visible.
+    supply=dict(nominal_limit_A_min=_number(si.get("nominal_limit_A_min")),actual_limit_A_min=_number(si.get("actual_limit_A_min")),
+                eta_nominal=eta_n,eta_actual=eta_a,
+                eta_nominal_excess=None if eta_n is None else eta_n-1.,eta_actual_excess=None if eta_a is None else eta_a-1.,
+                overdraw=bool((eta_a is not None and eta_a>1.) or (eta_n is not None and eta_n>1.)),
+                nominal_atoms_s=_number(si.get("nominal")),actual_atoms_s=_number(si.get("actual")),
+                wafer_atoms_s=_number(si.get("wafer")),gross_inlet=_number(si.get("gross_inlet")),
+                backflow=_number(si.get("backflow")),diffusion_excess=_number(si.get("diffusion_excess")),
+                Si_nominal_deviation=s("Si_nominal_deviation"),feed_flux_mismatch=bool(stats.get("feed_flux_mismatch")),
+                utilization_resolution_atoms_s=_number(meta.get("utilization_resolution_atoms_s")))
+    inlet,back=s("inlet_kg_s"),s("backflow_kg_s")
+    flow=dict(inlet_kg_s=inlet,backflow_kg_s=back,backflow_ratio=back/inlet if inlet and back is not None else None,
+              inlet_forward=s("inlet_forward"),inlet_reverse=s("inlet_reverse"),exhaust_forward=s("exhaust_forward"),
+              exhaust_reverse=s("exhaust_reverse"),inlet_backflow=bool(stats.get("inlet_backflow")),
+              outlet_backflow=bool(stats.get("outlet_backflow")),gas_re=s("gas_re"),flow_inertia_max=s("flow_inertia_max"),
+              pressure_variation_ratio=s("pressure_variation_ratio"),flow_mass_error=s("flow_mass_error"),
+              Kn_inlet_max=s("Kn_inlet_max"),element_local_error=s("element_local_error"))
+    audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
+    q=audit.get("h2_plus_qssa") if isinstance(audit.get("h2_plus_qssa"),dict) else None
+    h=audit.get("higher_silane") if isinstance(audit.get("higher_silane"),dict) else None
+    f=meta.get("formation_audit") if isinstance(meta.get("formation_audit"),dict) else {}
+    out=dict(chemistry_profile=_plain(meta.get("chemistry_profile")),inlet_bc=_plain(meta.get("inlet_bc")),
+             deposition_wall=_plain(meta.get("deposition_wall")),
+             outlet_backflow_policy=_plain(effective.get("outlet_backflow_policy")),
+             silicon_supply=supply,flow=flow,
+             h2_plus_qssa=None if q is None else {k:q.get(k) for k in ("valid","ratio_max","source_weighted_violation",
+                 "relative_balance","gap_ratio_max","lifetime_s_max","production_s")},
+             higher_silane=None if h is None else {k:h.get(k) for k in ("Si2H6_exhaust_Si_fraction",
+                 "omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio","pair_wall_fraction",
+                 "threshold_fraction","higher_silane_model_incomplete")},
+             formation_audit={k:_plain_tree(f[k]) for k in ("audit_version","chemical_storage_W","gross_electronic_loss_W",
+                 "unassigned_energy_W","grouped_W","unmodeled","thermochemistry_complete") if k in f},
+             fidelity={k:_plain(meta.get(k)) for k in ("data_fidelity","electron_collision_fidelity","heavy_chemistry_fidelity",
+                 "surface_kinetics_fidelity","transport_fidelity","geometry_fidelity","validation_level") if meta.get(k) is not None},
+             comparison=_plain(audit.get("comparison")) if audit.get("comparison") is not None else None,
+             # Scalar controls as the solver used them (null = inactive); the nested
+             # mesh / geometry / materials records stay in the result file.
+             effective_parameters={str(k)[:96]:_plain(v) for k,v in effective.items() if v is None or isinstance(v,(str,int,float,bool))},
+             effective_parameters_omitted=sorted(str(k)[:96] for k,v in effective.items() if isinstance(v,(dict,list,tuple))))
+    return out
 
 
 def _interpolate(nodes,table,column,log):
@@ -119,6 +275,10 @@ def plasma_diagnostics(stats,meta):
     if meta.get("plasma_model")=="CoupledDriver" or any(k in stats for k in ("deposition_A_min","Si_utilization")):
         block={k:stats[k] for k in PECVD_STATS if k in stats}
         if block:out["pecvd"]=block
+    # Structured C4b-2/2.1 metrics (ledger, ports, QSSA, higher silanes, audit) next
+    # to the scalar diagnostics.pecvd block, which stays a flat {stat: value} map.
+    r1=pecvd_r1(stats,meta)
+    if r1:out["pecvd_r1"]=r1
     if meta.get("plasma_model"):out["plasma_model"]=meta["plasma_model"]
     if meta.get("data_fidelity") is not None:out["data_fidelity"]=_plain(meta["data_fidelity"])
     for key in ("electron_collision_fidelity","heavy_chemistry_fidelity","surface_kinetics_fidelity","transport_fidelity"):
@@ -541,7 +701,7 @@ class Server:
              "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) and SiH4/Ar PECVD (CoupledDriver, icp_sih4_ar) models use separate calibrations; all estimates are rough (±3x).",
              "inputSchema":obj(model|{"max_nodes":limits["max_nodes"]}),"annotations":ro},
             {"name":"efem_solve","title":"Solve",
-             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions. Never returns nodal arrays.",
+             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions, plus diagnostics.pecvd_r1 (C4b-2/2.1: nominal and actual Si supply limits and utilization eta_nominal/eta_actual with their excess over 1, port flows and backflow ratio, H2+ QSSA, higher-silane metrics, formation audit, fidelity axes, effective_parameters) and a mandatory 'decision' block (numerical_certified, split certification flags, operating_point_valid, blocking_reasons, model_limitations). Never returns nodal arrays.",
              "inputSchema":obj(model|limits|{
                  "output":{"type":"string","maxLength":200,"pattern":OUTPUT_NAME.pattern+r"\.h5",
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
@@ -577,7 +737,7 @@ class Server:
                  required=["bounds"]),
              "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
-             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature; never raw arrays), power ledger, field names, point samples or a 1D line cut.",
+             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature, the C4b-2/2.1 'r1' block; never raw arrays); PECVD results always carry the top-level 'decision' block, and wafer.general integrates the wafer Gauss points with their exact quadrature weights, power ledger, field names, point samples or a 1D line cut.",
              "inputSchema":obj({
                  "file":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                  "job_id":{"type":"string","pattern":JOB_ID.pattern},
@@ -756,6 +916,7 @@ class Server:
         if diagnostics:
             out["diagnostics"]=diagnostics
             if "discharge_state" in diagnostics:out["discharge_state"]=diagnostics["discharge_state"]
+        if is_pecvd(summary):out["decision"]=decision(summary)
         return out
 
     # Tools ---------------------------------------------------------------
@@ -907,7 +1068,9 @@ class Server:
         from .jobs import read_json
         report=read_json(self.jobs.directory(key)/"summary.json")
         a=report.get("assessment") or {}
-        return dict(job_id=key,assessment=a,branch_checked=report.get("branch_checked"),
+        extra={"decision":aggregate_decision([c.get("assessment") for c in report.get("cases",[])])} \
+            if "SiH4" in p.model.parameters.gas else {}
+        return extra|dict(job_id=key,assessment=a,branch_checked=report.get("branch_checked"),
                     multiple_solutions=report.get("multiple_solutions"),
                     recommendation_eligible=a.get("recommendation_eligible") is True,
                     branch_tolerance=report.get("branch_tolerance"),operating_points=report.get("operating_points"),
@@ -932,7 +1095,11 @@ class Server:
             recommendation_eligible=a.get("recommendation_eligible") is True if a else None,
             absorbed_w=stats.get("absorbed"),ne_avg=stats.get("ne_avg"),
             ion_flux_mean=flux.get("mean"),ion_flux_cv=flux.get("cv"),solution=c.get("solution"),
-            solutions=c.get("solutions")).items() if v is not None}
+            solutions=c.get("solutions"),
+            # PECVD cases: the per-case decision block (split flags, operating point, blocking reasons).
+            decision=decision({"assessment":a,"metadata":{}}) if "operating_point_valid" in a else None,
+            deposition_A_min=stats.get("deposition_A_min"),Si_utilization=stats.get("Si_utilization")).items()
+            if v is not None}
 
     @staticmethod
     def design(d):
@@ -995,7 +1162,9 @@ class Server:
             note="The best design is not branch checked; it is not a verified unique optimum."
         if best and best["multiple_solutions"]:
             note="Multiple solutions were found for the best design; its ranking depends on the operating branch."
-        return dict(job_id=key,assessment=a,variable_classes=report.get("variable_classes"),
+        extra={"decision":aggregate_decision([c.get("assessment") for c in cases])} if "SiH4" in p.model.parameters.gas else {}
+        if extra and best and best.get("case",{}).get("decision"):extra["best_decision"]=best["case"]["decision"]
+        return extra|dict(job_id=key,assessment=a,variable_classes=report.get("variable_classes"),
                     allow_non_design=report.get("allow_non_design"),goals=report.get("goals"),best=best,
                     pareto=[self.design(designs[i]) for i in report.get("pareto",[]) if i<len(designs)],
                     designs=[self.design(d) for d in designs],design_count=len(designs),
@@ -1065,7 +1234,7 @@ class Server:
                 group=h["series"]
                 if "r" in group:
                     for name in group:
-                        if name!="r" and not is_wafer_series(name):continue
+                        if name not in ("r","area") and not is_wafer_series(name):continue
                         data=group[name]
                         if data.ndim!=1 or data.shape!=group["r"].shape or data.size>1_000_000:continue
                         series[name]=np.asarray(data[:],dtype=float)
@@ -1149,7 +1318,8 @@ class Server:
             out["wafer_deposition"]={part:{k:wafer[part].get(k) for k in keys if k in wafer[part]}
                                      for part in ("full","edge_excluded") if isinstance(wafer.get(part),dict)}
         if isinstance(ledger,dict):
-            fields=("inlet","exhaust","wafer","chamber","storage","residual","nominal","nominal_limit_A_min")
+            fields=("inlet","exhaust","wafer","chamber","storage","residual","nominal","nominal_limit_A_min",
+                    "gross_inlet","backflow","actual","diffusion_excess","actual_limit_A_min","eta_nominal","eta_actual")
             book={}
             for element,row in ledger.items():
                 if not isinstance(row,dict):continue
@@ -1169,16 +1339,38 @@ class Server:
                    active_collision_partners=[_plain(str(x)) for x in (meta.get("active_collision_partners") or [])[:32]],
                    excluded_reactions=len(meta.get("excluded_reactions") or []),
                    recommendation_eligible=(summary.get("assessment") or {}).get("recommendation_eligible") is True)
+        r1=pecvd_r1(stats,meta)
+        if r1:out["r1"]=r1
         if patches:out["patches"]=patches
         return out
 
     @staticmethod
-    def general_wafer(series,edge,known):
+    def general_wafer(series,edge,known,quadrature=False):
         """Uniformity of wafer series that the stored summary does not cover
-        (non-flux surface quantities such as deposition_rate)."""
+        (non-flux surface quantities such as deposition_rate).
+
+        quadrature: series['r'] / series['area'] are the wafer boundary Gauss
+        points and their exact annular weights (PECVD CoupledDriver results).
+        Every wafer series, fluxes included, is then integrated with those
+        weights (gauss_uniformity, identical to pecvd.uniformity), never
+        re-interpolated as nodal P1 vertices."""
         import numpy as np
         from .result import Wafer
-        extra={k:v for k,v in series.items() if k!="r" and k not in known and not k.endswith("_flux")}
+        if quadrature and "area" in series and "r" in series:
+            out={}
+            for name,values in series.items():
+                if name in ("r","area"):continue
+                floor=name.endswith(("_flux","_m2_s"))
+                try:
+                    full=gauss_uniformity(series["r"],series["area"],values,0.,floor)
+                    cut=gauss_uniformity(series["r"],series["area"],values,edge,floor)
+                except ValueError as ex:
+                    out[name]={"error":str(ex)[:200]};continue
+                pick=("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m","integral")
+                out[name]=dict(edge_excluded={m:cut.get(m) for m in pick},full={m:full.get(m) for m in pick},
+                               basis="boundary_gauss_quadrature")
+            return out
+        extra={k:v for k,v in series.items() if k not in ("r","area") and k not in known and not k.endswith("_flux")}
         if not extra or "r" not in series:return {}
         table=Wafer({"r":series["r"]},edge)
         order=np.argsort(series["r"])
@@ -1201,15 +1393,26 @@ class Server:
         model=Model.model_validate_json(model)
         include=args.get("include") or (["summary"] if not (args.get("points") or args.get("line")) else [])
         out={"file":self.relpath(file),"name":model.name,"mode":model.parameters.mode}
-        if "summary" in include:out["summary"]=self.compact(summary)
+        if "summary" in include:
+            out["summary"]=self.compact(summary)
+            out["summary"].pop("decision",None)            # reported once, at the top level
         if "assessment" in include:out["assessment"]=summary["assessment"]
         if "stats" in include:out["stats"]=summary.get("stats")
+        # PECVD: the decision block is attached to every response, whatever 'include' asks for.
+        if is_pecvd(summary):out["decision"]=decision(summary)
+        quadrature=bool((summary.get("fields") or {}).get("surface")) or \
+            (summary.get("metadata") or {}).get("plasma_model")=="CoupledDriver"
         if "wafer" in include:
             out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"))
-            general=self.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {})
+            general=self.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {},quadrature)
             if general:out["wafer"]["general"]=general
+            if general and quadrature:
+                import numpy as np
+                out["wafer"]["basis"]=("general: exact boundary Gauss-quadrature integration (series r/area, as "
+                                       "pecvd.uniformity); edge_excluded/full: stored summary")
+                out["wafer"]["quadrature_area_m2"]=float(np.sum(series["area"]))
         if {"wafer","wafer_profile"}&set(include):
-            names=sorted(k for k in series if k!="r")
+            names=sorted(k for k in series if k not in ("r","area"))
             out["wafer_series"]=dict(flux=[k for k in names if k.endswith("_flux")],
                                      other=[k for k in names if not k.endswith("_flux")])
         if "wafer_profile" in include and "r" in series:
@@ -1217,8 +1420,12 @@ class Server:
             order=np.argsort(series["r"])
             step=max(1,math.ceil(len(order)/200))
             keep=order[::step]
-            out["wafer_profile"]={"r_m":series["r"][keep]}|{k:v[keep] for k,v in series.items() if k!="r"}
-        if "deposition" in include:out["deposition"]=self.deposition(summary,self.surface_patches(file))
+            out["wafer_profile"]={"r_m":series["r"][keep]}|{k:v[keep] for k,v in series.items() if k not in ("r","area")}
+        if "deposition" in include:
+            out["deposition"]=self.deposition(summary,self.surface_patches(file))
+            # The C4b-2/2.1 block is reported once: under deposition when both are requested.
+            diagnostics=(out.get("summary") or {}).get("diagnostics") or {}
+            if "r1" in out["deposition"] and "pecvd_r1" in diagnostics:diagnostics["pecvd_r1"]="see deposition.r1"
         if "power" in include:out["power"]=dict(balance=summary.get("power_balance"),ledger=summary.get("power_ledger"))
         if "fields" in include:out["fields"]=summary.get("fields")
         fields=args.get("fields")
