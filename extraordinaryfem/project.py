@@ -49,8 +49,14 @@ class Project:
     def with_collision_dataset(self,manifest,file):
         """Resolve approved local bytes only during solve. No paths in the project or HDF5."""
         if "SiH4" not in self.model.parameters.gas:raise ValueError("Expected a silane project")
+        if self.model.parameters.collision_dataset_id:raise ValueError("Conflicting collision sources")
         self._local_collisions=(manifest,Path(file))
         return self
+
+    def with_registered_collisions(self,pin):
+        """Bind a portable pin. Resolution uses EFEM_COLLISION_REGISTRY."""
+        if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
+        return self.set_parameters(**pin.parameters())
 
     @classmethod
     def from_template(cls,name="swp_300mm"):
@@ -121,6 +127,11 @@ class Project:
         warnings=[x["code"] for x in self.validate()["warnings"]]
         model=self.model.model_copy(deep=True)
         p=model.parameters
+        registered=None
+        if p.collision_dataset_id:
+            if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
+            from .collision_registry import load_for_model
+            registered=load_for_model(model)
         mesh=self.mesh() if mesh_override is None else mesh_override
         mt=[x.numeric() for x in model.materials]
         native=model.native()
@@ -135,7 +146,7 @@ class Project:
             from . import silane,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
                 raise ValueError("Supply a certified silane Result for continuation")
-            raw,details=silane.solve(model,mesh,initial,progress,self._local_collisions)
+            raw,details=silane.solve(model,mesh,initial,progress,self._local_collisions,registered=registered)
             raw["warnings"].extend(warnings)
             meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
             result=Result(model,mesh,raw,meta)

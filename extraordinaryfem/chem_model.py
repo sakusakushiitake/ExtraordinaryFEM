@@ -191,7 +191,7 @@ class Compiled:
         canonical = json.dumps([model.model_dump(mode="json"),material,data],sort_keys=True,
                                separators=(",",":"),allow_nan=False)
         self.digest = hashlib.sha256(canonical.encode()).hexdigest()
-        self.native = _core.compile_network(data)
+        self.native = _core.compile_network(data|dict(names=self.names,element_ids=self.elements))
 
     def vector(self, values, names=None):
         allowed = self.names if names is None else names

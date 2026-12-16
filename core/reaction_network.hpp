@@ -162,6 +162,7 @@ struct VolumePlan {
     }
 };
 struct Network {
+    std::vector<std::string> names,elements;
     int gas,surf,n,nel;
     std::vector<Int> invariants;
     Vec mass,sites,formation,cv,capacity;
@@ -430,7 +431,7 @@ struct Network {
     }
 };
 struct SiteResponse {
-    std::array<double,18> flux{},arrival{},taken{};
+    std::array<double,19> flux{},arrival{},taken{};
     double coverage=0.,error=0.,electrode=0.,mass=0.,solid=0.,heat=0.;
 };
 // Exact two-state elimination at frozen incident rates. Supported events
@@ -438,9 +439,10 @@ struct SiteResponse {
 inline SiteResponse linear_wall(const Network& net,const Int& events,const double* c,const double* incoming,
         const double* energy,double te,double tg,double tw,double* integrated=nullptr,bool grow=true){
     SiteResponse out;
-    if(!net.linear_pair || net.n!=18 || net.vacancies[0]!=15 || net.capacity[0]!=net.capacity[1])
+    if(!net.linear_pair || net.n>int(out.flux.size()) || net.n!=net.gas+3 || net.vacancies[0]!=net.gas || net.capacity[0]!=net.capacity[1])
         throw std::invalid_argument("Expected R1 two-state surface");
-    double coef[2]={},exclusive[15]={},turnover=0.;
+    const int occupied=net.gas+1,solid=net.gas+net.surf;
+    double coef[2]={},exclusive[16]={},turnover=0.;
     for(int pass=0;pass<2;++pass){
         for(int id:events){
             auto& e=net.events[id];auto& p=e.params;
@@ -469,8 +471,8 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
                 if(pass)out.taken[j]+=consumed*k;
             }
             for(auto [j,d]:e.delta){
-                if(pass){out.flux[j]-=d*k;if(j==16)turnover+=std::abs(d)*k;}
-                else if(j==16){
+                if(pass){out.flux[j]-=d*k;if(j==occupied)turnover+=std::abs(d)*k;}
+                else if(j==occupied){
                     if(site<0)throw std::invalid_argument("Missing site order");
                     coef[site]+=d*k;
                 }
@@ -492,8 +494,8 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
         out.mass+=net.mass[j]*out.flux[j];
     }
     out.error=std::max(std::abs((-1.+(1.-out.coverage))+out.coverage),
-                       std::abs(out.flux[16])/std::max(1.e-100,turnover));
-    out.solid=-out.flux[17];
+                       std::abs(out.flux[occupied])/std::max(1.e-100,turnover));
+    out.solid=-out.flux[solid];
     return out;
 }
 // Oriented face flow, kg/s. "diff" is the corrected diffusive part.

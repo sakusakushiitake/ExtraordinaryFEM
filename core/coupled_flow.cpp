@@ -24,7 +24,11 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
   exhaust(g.n),pressure(g.n),ur(g.n),uz(g.n),feed(init.at("feed")),wall_mass(g.n),inlet(g.n),
   flux(net.gas,Vec(g.n)),absorption(net.gas,Vec(g.n)),momentum(stokes_pattern(g)),S(momentum),n(g.n){
     require(grid.interior.size()==g.links.size() && sum(g.exit)>0 && sum(g.inlet)>0,"Invalid gas mesh or ports");
-    require(feed.size()==size_t(net.gas) && layout.charged.size()==6,"Invalid R1 feed");
+    require(feed.size()==size_t(net.gas) && layout.electron==0 && layout.negative.size()==1 &&
+            layout.ar>=0 && layout.silane>=0 && layout.hydrogen>=0 && layout.silicon>=0 &&
+            layout.silyl>=0 && layout.silylene>=0 && layout.hydrogen_atom>=0 &&
+            layout.index("vacant")==net.gas && layout.index("H_ads")==net.gas+1 &&
+            layout.index("Si_bulk")==net.n-1,"Invalid R1 feed");
     if(init.contains("transport_table")){
         properties=std::make_unique<ef::properties::Mixture>(init.at("transport_table"));
         require(properties->species.size()==layout.neutral.size(),"Missing neutral property records");
@@ -121,8 +125,12 @@ void ReactingGas::scatter_surface(){
         save("Si_atoms_m2_s",w.solid);save("deposition_rate",w.solid*net.mass.back()/p.at("film_density"));
         save("electrode",w.electrode);save("mass_flux",w.mass);
         save("stefan_velocity",w.mass/(pt.shape[0]*total_rho[pt.nodes[0]]+pt.shape[1]*total_rho[pt.nodes[1]]));
-        save("SiH3_flux",w.arrival[9]);save("SiH2_flux",w.arrival[10]);
-        save("H_flux",w.arrival[13]);save("SiH3_minus_flux",w.arrival[5]);
+        save("SiH3_flux",w.arrival[layout.silyl]);save("SiH2_flux",w.arrival[layout.silylene]);
+        if(layout.h2ion>=0){
+            save("H2_plus_flux",w.arrival[layout.h2ion]);
+            save("H2_plus_energy_eV",v.h2_energy);
+        }
+        save("H_flux",w.arrival[layout.hydrogen_atom]);save("SiH3_minus_flux",w.arrival[layout.negative.front()]);
     }
     for(int i=0;i<n;++i)for(int a=batch.begin[i];a<batch.begin[i+1];++a){
         int slot=batch.points[a];auto& pt=grid.boundary[batch.order[slot]];
@@ -337,7 +345,7 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     // reservoir as inert Ar, and report its reverse flux separately.
     // A provisional reverse state is necessary during Newton even for
     // reject. The product certificate rejects any final reverse outlet.
-    auto backY=[](int k){return double(k==6);};
+    auto backY=[this](int k){return double(k==layout.ar);};
     int workers=int(operators.size());
     std::vector<std::exception_ptr> failures(net.gas);
     #pragma omp parallel for schedule(static) num_threads(workers)
@@ -467,8 +475,8 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             double atoms=net.invariants[a].back()*surface["Si_atoms_m2_s"][i]*surface["area"][i];
             (surface["patch"][i]==double(Wafer)?wafer:chamber)+=atoms;
         }
-        std::string key=std::array<std::string,3>{"Ar","H","Si"}.at(a);
-        s[key+"_backflow_s"]=net.invariants[a][6]*back/net.mass[6];
+        std::string key=net.elements.at(a);
+        s[key+"_backflow_s"]=net.invariants[a][layout.ar]*back/net.mass[layout.ar];
         s[key+"_in_s"]=in;s[key+"_exhaust_s"]=out;
         s[key+"_wafer_s"]=wafer;s[key+"_chamber_s"]=chamber;
         // For a fixed trace the net H flux can vanish even with large
@@ -548,23 +556,23 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
 // Re-evaluate on physical CVs, without the current-row substitution,
 // linearization, pseudo time, or the scalar neutral solver's norm.
 // R > 0 denotes excess outward flux. All entries are integrated atoms/s.
-void ReactingGas::audit(const std::vector<Cell>& cells,const std::array<Vec,5>& ions,
+void ReactingGas::audit(const std::vector<Cell>& cells,std::span<const Vec> ions,
                         Values& s,Output* out)const{
-    const std::array<std::string,3> names{"Ar","H","Si"};
+    const auto& names=net.elements;
     std::vector<Vec> projected(net.nel,Vec(n)),transport(net.nel,Vec(n));
     for(int k=1;k<net.gas;++k){ // electron has no nuclei
         Vec div(n);
         for(size_t e=0;e<g.links.size();++e){
             auto& l=g.links[e];
-            double f=k<6?ions[k-1][e]:faces[k][e]/net.mass[k];
+            double f=layout.z[k]?ions[k-1][e]:faces[k][e]/net.mass[k];
             div[l.i]+=f;div[l.j]-=f;
         }
         double signed_species=0.;
         for(int i=0;i<n;++i){
-            if(k>=6)div[i]+=(port[k][i]+std::max(0.,exhaust[i])*Y[k][i]
-                                      +std::min(0.,exhaust[i])*double(k==6))/net.mass[k];
+            if(!layout.z[k])div[i]+=(port[k][i]+std::max(0.,exhaust[i])*Y[k][i]
+                                      +std::min(0.,exhaust[i])*double(k==layout.ar))/net.mass[k];
             double r=div[i]-g.vol[i]*cells[i].rates.source[k];
-            if(k>=6)r+=flux[k][i];
+            if(!layout.z[k])r+=flux[k][i];
             else for(int a=batch.begin[i];a<batch.begin[i+1];++a){
                 int slot=batch.points[a];auto& pt=grid.boundary[batch.order[slot]];
                 r+=pt.area*pt.shape[batch.ends[a]]*1.e16*batch.state[slot].f[k+1];
@@ -574,7 +582,7 @@ void ReactingGas::audit(const std::vector<Cell>& cells,const std::array<Vec,5>& 
                 transport[a][i]+=count*div[i];
                 projected[a][i]+=count*r;
             }
-            signed_species+=net.invariants[2][k]*r;
+            signed_species+=net.invariants[layout.silicon][k]*r;
         }
         s["Si_species_signed_s_"+std::to_string(k)]=signed_species;
     }
@@ -697,6 +705,16 @@ void ReactingGas::finish(Output& o,const Vec& charge)const{
     o.nodes["rho"]=m.extend(rho);
     o.nodes["mixture_total_density"]=m.extend(total_rho);
     o.nodes["mixture_viscosity"]=m.extend(properties?mu_field:Vec(n,2.1e-5));
+    if(layout.h2ion>=0){
+        const auto& f=surface.at("H2_plus_flux");
+        double particles=0.,energy=0.;
+        for(size_t j=0;j<f.size();++j){
+            double rate=f[j]*surface.at("area")[j];
+            particles+=rate;energy+=q*rate*surface.at("H2_plus_energy_eV")[j];
+        }
+        o.stats["H2_plus_wall_s"]=particles;
+        o.stats["H2_plus_wall_kinetic_W"]=energy;
+    }
     if(properties){
         o.nodes["mixture_conductivity"]=m.extend(conductivity);
 

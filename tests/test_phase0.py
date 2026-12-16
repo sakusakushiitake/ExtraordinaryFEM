@@ -34,6 +34,6 @@ def build_native(target):
     return target
 
 
-@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr", "nd", "schur", "certification", "topology", "mixed_fallback", "swarm_kernel", "saved_state", "signed_swarm", "charge_blocks", "charge_rows", "c4"])
+@pytest.mark.parametrize("case", ["heat", "barrier", "transport", "mixture", "jacobian", "anderson", "qr", "nd", "schur", "certification", "topology", "mixed_fallback", "swarm_kernel", "saved_state", "signed_swarm", "charge_blocks", "explicit_h2", "charge_rows", "c4"])
 def test_native(native, case):
     subprocess.run([native, case], check=True)

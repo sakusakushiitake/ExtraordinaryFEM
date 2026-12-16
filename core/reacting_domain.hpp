@@ -29,14 +29,27 @@ struct DomainGeometry {
     explicit DomainGeometry(const Mesh&);
 };
 struct SpeciesLayout {
-    Int neutral,charged,z;
+    Int neutral,charged,z,positive,negative,surface,solid;
+    std::map<std::string,int> by_name;
+    int ar=-1,hydrogen=-1,silane=-1,silyl=-1,silylene=-1,hydrogen_atom=-1,h2ion=-1,silicon=-1;
+    int index(const std::string& id)const{
+        auto pos=by_name.find(id);
+        return pos==by_name.end()?-1:pos->second;
+    }
     int electron=-1,carrier=-1;
     SpeciesLayout(const Network& net,const Vec& Y):z(net.invariants[net.nel]){
         for(int k=0;k<net.gas;++k){
             (z[k]?charged:neutral).push_back(k);
             if(z[k]==-1 && net.mass[k]==me)electron=k;
+            if(z[k]>0)positive.push_back(k);
+            if(z[k]<0 && k!=electron)negative.push_back(k);
             if(!z[k] && (carrier<0 || Y[k]>Y[carrier]))carrier=k;
         }
+        for(int k=net.gas;k<net.n;++k)(k<net.gas+net.surf?surface:solid).push_back(k);
+        for(int k=0;k<int(net.names.size());++k)by_name.emplace(net.names[k],k);
+        ar=index("Ar");hydrogen=index("H2");silane=index("SiH4");
+        silyl=index("SiH3");silylene=index("SiH2");hydrogen_atom=index("H");h2ion=index("H2_plus");
+        for(int a=0;a<int(net.elements.size());++a)if(net.elements[a]=="Si")silicon=a;
         require(carrier>=0 && Y[carrier]>0,"Missing neutral carrier");
     }
 };

@@ -2,6 +2,7 @@
 #include "../core/plasma.cpp"
 #include "../core/boltzmann.hpp"
 #include "../core/charged_transport.hpp"
+#include "../core/electronegative.hpp"
 #include "../core/reacting_domain.hpp"
 #include "../core/spacecharge.cpp"
 #include "../core/flight.cpp"
@@ -483,7 +484,7 @@ void ion_blocks(const Pattern& p){
     assert(big.precision_fallback && big.reduced.L.empty() && !big.full.L.empty());
     std::cout<<"block "<<N<<" "<<fp<<" "<<mixed<<" "<<error<<" "<<big.precision_fallback<<"\n";
 }
-void charge_blocks(){
+void charge_blocks(bool explicit_h2=false){
     std::vector<std::pair<int,int>> edges;
     std::vector<Point> sites;
     for(int i=0;i<4096;++i){
@@ -492,6 +493,29 @@ void charge_blocks(){
         sites.push_back({double(i%64),double(i/64)});
     }
     Pattern grid(4096,edges,nd_order(sites,edges),true,true);
+    if(explicit_h2){
+        ion_blocks<9>(grid);
+        using State=Eigen::Matrix<double,9,1>;
+        using Matrix=Eigen::Matrix<double,9,9>;
+        Vec masses={me,39.948*amu,31*amu,30*amu,3*amu,2*amu,31*amu};
+        State x;x<<11.,1.,.3,.4,.1,.15,.2,.15,3.2;
+        double worst=0.;
+        for(auto kind:{charged::BoundaryKind::grounded,charged::BoundaryKind::dielectric}){
+            Matrix J;double drop;
+            auto f=charged::matched_flux(x,.035,kind,masses,0.,drop,&J);
+            assert(f[6]>0 && J(6,6)>0);
+            for(int k=0;k<9;++k){
+                double h=1.e-5*x[k];
+                State p=x,m=x;p[k]+=h;m[k]-=h;
+                auto a=charged::matched_flux<State,Matrix>(p,.035,kind,masses,0.,drop,nullptr);
+                auto b=charged::matched_flux<State,Matrix>(m,.035,kind,masses,0.,drop,nullptr);
+                worst=std::max(worst,((a-b)/(2*h)-J.col(k)).norm()/std::max(1.,J.col(k).norm()));
+            }
+        }
+        std::cout<<"sheath "<<worst<<"\n";
+        assert(worst<1.e-6);
+        return;
+    }
     ion_blocks<6>(grid);ion_blocks<7>(grid);ion_blocks<8>(grid);
 }
 
@@ -639,6 +663,7 @@ int main(int argc,char** argv){
     else if(test=="swarm_kernel")swarm_kernel_test();
     else if(test=="saved_state")saved_state_test();
     else if(test=="signed_swarm")signed_swarm_test();
+    else if(test=="explicit_h2")charge_blocks(true);
     else if(test=="charge_blocks")charge_blocks();
     else if(test=="charge_rows")charge_rows();
     else return 2;

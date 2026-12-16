@@ -4,6 +4,7 @@
 #include "mixture.hpp"
 #include "timing.hpp"
 #include <omp.h>
+#include <span>
 #include "transport_properties.hpp"
 #include "reacting_domain.hpp"
 
@@ -17,7 +18,7 @@ struct Cell {
     C sigma;
 };
 
-// K counts potential and all charged species. Only K+1 <= 8 is instantiated.
+// K counts potential and all charged species. Only K+1 <= 9 is instantiated.
 template<int K> struct Charge {
     using Matrix=Blocks<K+1>;
     using State=typename Matrix::Vector;
@@ -37,8 +38,9 @@ template<int K> struct Charge {
 struct SurfacePointState {
     chem::SiteResponse result;
     double drop,alpha,pos,energy;
-    Eigen::Matrix<double,8,1> f;
-    Eigen::Matrix<double,8,8> jac;
+    Eigen::Matrix<double,9,1> f;
+    double h2_energy=0.;
+    Eigen::Matrix<double,9,9> jac;
 };
 struct SurfaceBatch {
     std::vector<SurfacePointState> state;
@@ -74,7 +76,7 @@ struct ReactingGas {
     void scatter_surface();
     void stokes(Values&);
     std::vector<Vec> advance(const std::vector<Cell>&,const Vec&,const Vec&,Values&);
-    void audit(const std::vector<Cell>&,const std::array<Vec,5>&,Values&,Output* output=nullptr)const;
+    void audit(const std::vector<Cell>&,std::span<const Vec>,Values&,Output* output=nullptr)const;
     void finish(Output&,const Vec&)const;
 };
 Output discharge(const Mesh&,const Values&,const Media&,const chem::Network&,

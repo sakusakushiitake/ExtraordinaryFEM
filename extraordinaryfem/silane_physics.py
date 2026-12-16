@@ -67,6 +67,11 @@ def compile_physical(model,products,p,library):
     def add(key,a,b,k,record,**kwargs):
         keep(Reaction(id=key,reactants=a,products=b,prefactor=k,source=record["source"],**kwargs),record)
     synthetic=provenance("synthetic",FIXTURE,"Unvalidated retained R1 coefficient")
+    explicit=p.h2_plus_model=="explicit"
+    scale=p.h2_plus_rate_scale
+    if explicit:
+        neg=next(i for i,v in enumerate(model.species) if v.id=="SiH3_minus")
+        model.species.insert(neg,Species(id="H2_plus",composition={"H":2},charge=1))
     qssa=None
     for key,dest in products.items():
         target=key.split("/")[0]
@@ -77,9 +82,13 @@ def compile_physical(model,products,p,library):
             "Manifest "+library["manifest_digest"]+"; product mapping reduced to R1")
         if target=="Ar" and library["Ar_sha256"]!=library["sha256"]:
             source["source"]="https://doi.org/10.5281/zenodo.8192503"
+        if target!="Ar" and library.get("synthetic"):source["source_kind"]="synthetic"
         if "H2_plus" in dest:
             if qssa is not None or target!="H2" or dest!={"H2_plus":1,"e":2}:raise ValueError("Unsupported H2+ branch")
             qssa=len(retained)
+            if explicit:
+                add("impact_H2",dict(e=1,H2=1),dest,1.,source,**args)
+                continue
             # H2+ cancels exactly. Production order remains ne*nH2.
             for name,left,right,reference in (
                 ("qssa_H2",dict(e=1,H2=2),dict(e=2,H3_plus=1,H=1),H3),
@@ -88,6 +97,16 @@ def compile_physical(model,products,p,library):
         else:
             add(f"impact_{len(retained)}",{"e":1,target:1},dest,1.,source,**args)
     if qssa is None:raise ValueError("r1_physical requires explicit H2 ionization data")
+    if explicit:
+        add("H2_transfer_H2",dict(H2_plus=1,H2=1),dict(H3_plus=1,H=1),scale*KH,
+            provenance("evaluated_review",H3,"Table 15; thermal rate, validation scale recorded"))
+        add("H2_transfer_SiH4",dict(H2_plus=1,SiH4=1),dict(SiH3_plus=1,H2=1,H=1),scale*KS,
+            provenance("theoretical_estimate",TURBAN,"Eq.7 midpoint proxy; validation scale recorded"))
+        add("mutual_H2_plus",dict(H2_plus=1,SiH3_minus=1),dict(H2=1,SiH3=1),1.e-13,
+            provenance("sensitivity_only",FIXTURE,"R1 mutual neutralization proxy; intact neutral fragments"))
+        add("wall_H2_plus",dict(H2_plus=1),dict(H2=1),1.,
+            provenance("kinetic_model",COMSOL,"Unit neutralization; intact H2 return, energy partition unknown",axis="Tw"),
+            incident="H2_plus",location="surface",external_flux=True,event="neutralization",electrode=1)
     for r in model.reactions:
         if r.moment or r.id in ("insert","crack","H_in","H_out","transfer") or r.id.startswith("grow_"):continue
         keep(r,synthetic|dict(exponent=r.exponent,reference_K=r.reference or 300.,
@@ -129,13 +148,18 @@ def compile_physical(model,products,p,library):
 def mobility(net):
     # Radical polarizabilities use explicit parent proxies. No hidden defaults.
     polar=[1.664,1.664,4.777,4.777,4.777,4.777,.787,.667,9.410]
-    m=np.asarray(net.masses[1:15])/AMU
-    reduced=m[:5,None]*m[5:]/(m[:5,None]+m[5:])
+    ions=[i for i in range(1,len(net.gas)) if net.z[i]]
+    neutrals=[i for i in range(len(net.gas)) if not net.z[i]]
+    m=np.asarray(net.masses)/AMU
+    a,b=m[ions,None],m[neutrals]
+    reduced=a*b/(a+b)
     K=13.88/np.sqrt(reduced*np.array(polar))
     K[0,0]=1.54
     records={}
-    for i,ion in enumerate(net.gas[1:6]):
-        for j,k in enumerate(net.gas[6:]):
+    for i,ix in enumerate(ions):
+        ion=net.gas[ix]
+        for j,jx in enumerate(neutrals):
+            k=net.gas[jx]
             proxy={"Ar_meta":"Ar","SiH3":"SiH4","SiH2":"SiH4","SiH":"SiH4"}.get(k)
             if i==0 and j==0:
                 entry=provenance("evaluated_review",PDG,"Table 35.6 NTP, resonant CX included, low field only")
@@ -143,6 +167,15 @@ def mobility(net):
                 entry=provenance("sensitivity_only" if proxy else "theoretical_estimate",LANGEVIN,
                     "Polarization limit; no high-field correction",axis="Tg")|dict(
                       polarizability=POL,alpha_A3=polar[j],proxy=proxy)
+            if ion=="H2_plus" and k=="H2":
+                # EIRENE report 4105 p85: thermal resonant CX 6.4e-10 cm3/s.
+                # Independent velocity reset approximation, not measured K0.
+                cx=6.4e-16
+                pol=K[i,j]
+                K[i,j]=1./(1./pol+1.e-4*net.masses[ix]*2.686780111e25*cx/EV)
+                entry.update(source="https://www.eirene.de/Documentation/report_4105.pdf#page=85",
+                    k_cx_m3_s=cx,cx_source_kind="evaluated_review",polarization_limit=pol,polarization_source=LANGEVIN,
+                    uncertainty="Thermal CX velocity reset added to polarization drag; not measured mobility")
             records[ion+"/"+k]=entry|dict(K0_cm2_Vs=float(K[i,j]))
     return K*1.e-4,records
 
@@ -196,7 +229,15 @@ def energy_audit(net,rates,loss):
         qssa[k]=dict(primary_eV=h["H2_plus"]/F,secondary_eV=secondary/F,
                      secondary_available_W=-secondary*rates[k],
                      residual_J_mol=h["H2_plus"]+secondary-rows[k]["enthalpy_J_mol"])
-    return dict(temperature_K=298.15,formation_J_mol=h,reference="pure Si crystal, electron zero convention",
+    explicit={}
+    if "impact_H2" in rows:
+        # Chemical potential and incident translational energy are separate.
+        # No assumption of complete conversion to heat at the electrode.
+        sinks=("H2_transfer_H2","H2_transfer_SiH4","mutual_H2_plus","wall_H2_plus")
+        explicit=dict(ionization_storage_W=rows["impact_H2"]["chemical_W"],
+            release_W={k:-rows[k]["chemical_W"] for k in sinks},
+            wall_heat_W=None,wall_policy="neutral H2 return; kinetic flux already counted in ion wall diagnostics")
+    return dict(temperature_K=298.15,formation_J_mol=h,explicit_h2=explicit,reference="pure Si crystal, electron zero convention",
                 sources=[ATCT,H3ION,SION,H2ION,ARION,S2ION,SMINUS]+[v.source for v in records.values()],
                 reactions=rows,unknown_reactions=unknown,qssa=qssa,chemical_storage_W=assigned,
                 gross_electronic_loss_W=loss,unassigned_energy_W=loss-assigned,
@@ -221,22 +262,37 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
         if mismatch or failures:outside[key]=dict(pressure=mismatch,temperatures_outside=failures)
     if outside:warn.append("r1_extrapolation")
     h2,si,source=[n[k][ids] for k in ("H2","SiH4","H2_plus_source")]
+    explicit=p.h2_plus_model=="explicit"
+    scale=p.h2_plus_rate_scale
     density,a,b=qssa_rates(h2,si,source)
+    density/=scale
     volume=np.asarray(mesh.kernel.volumes)
     def integral(v):return float(volume@v)
     source_total=integral(source)
-    denominator=KH*h2+KS*si
+    denominator=scale*(KH*h2+KS*si)
     active=source>0.
     audit=dict(production_s=source_total,H3_s=integral(a),SiH3_plus_s=integral(b),
                H2_loss=provenance("evaluated_review",H3,"Table 15, Theard et al., 2.0e-9 cm3/s"),
                SiH4_loss=provenance("theoretical_estimate",TURBAN,"Eq.7, 3e-10 cm3/s representative; branch uncertain"),
-               k_H2=KH,k_SiH4=KS,criterion="thermal flight / min(gap, source gradient length) < 0.1",
+               k_H2=scale*KH,k_SiH4=scale*KS,criterion="thermal flight / min(gap, source gradient length) < 0.1",
                intermediate_transported=False)
     # Check not only the scalar QSSA identity but also both reaction
     # extents independently accumulated in the coupled volume kernel.
-    audit["relative_balance"]=max(abs(audit["H3_s"]+audit["SiH3_plus_s"]-source_total),
-        abs(audit["H3_s"]-rates["qssa_H2"]*6.02214076e23),
-        abs(audit["SiH3_plus_s"]-rates["qssa_SiH4"]*6.02214076e23))/max(source_total,1.)
+    if explicit:
+        c=n["H2_plus"][ids]
+        audit.update(intermediate_transported=True,H3_s=integral(scale*KH*h2*c),
+            SiH3_plus_s=integral(scale*KS*si*c),wall_s=s["H2_plus_wall_s"],
+            mutual_s=rates["mutual_H2_plus"]*6.02214076e23,
+            QSSA_inventory=integral(density),transported_inventory=integral(c))
+        diff=source_total-sum(audit[k] for k in ("H3_s","SiH3_plus_s","mutual_s","wall_s"))
+        audit["relative_balance"]=max(abs(diff),
+            abs(audit["H3_s"]-rates["H2_transfer_H2"]*6.02214076e23),
+            abs(audit["SiH3_plus_s"]-rates["H2_transfer_SiH4"]*6.02214076e23),
+            abs(audit["wall_s"]-rates["wall_H2_plus"]*6.02214076e23))/max(source_total,1.)
+    else:
+        audit["relative_balance"]=max(abs(audit["H3_s"]+audit["SiH3_plus_s"]-source_total),
+            abs(audit["H3_s"]-rates["qssa_H2"]*6.02214076e23),
+            abs(audit["SiH3_plus_s"]-rates["qssa_SiH4"]*6.02214076e23))/max(source_total,1.)
     if active.any():
         # Use only gas edges. No gradient across material interfaces.
         i,j=(raw["series"][k].astype(int) for k in ("link_i","link_j"))
@@ -252,13 +308,13 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
                      damkohler_min=float(1./ratio.max()),valid=bool(ratio.max()<.1),
                      source_weighted_violation=float(volume[active]@(source[active]*(ratio>=.1))/source_total))
     else:audit.update(valid=None,lifetime_s_max=None,ratio_max=None)
-    if audit["valid"] is False:warn.append("h2_plus_transport")
+    if not explicit and audit["valid"] is False:warn.append("h2_plus_transport")
     s["h2_plus_qssa_valid"]=float(audit["valid"] is True)
     n["H2_plus_qssa"]=np.zeros(len(mesh.points));n["H2_plus_qssa"][ids]=density
     si_in=ledger["Si"]["actual"]
     k3=4.2e-16*.0033*p.pressure/(1+.0033*p.pressure)
     higher=dict(source=DB,scope="Table III/7 first omitted insertion propensity; diagnostic only",
-                Si2H6_exhaust_s=s["exhaust_particles_14"],omitted_insert_s=integral(k3*n["SiH2"][ids]*n["Si2H6"][ids]),
+                Si2H6_exhaust_s=s[f"exhaust_particles_{net.gas.index('Si2H6')}"],omitted_insert_s=integral(k3*n["SiH2"][ids]*n["Si2H6"][ids]),
                 threshold_fraction=.01)
     # Count positive stoichiometric disappearance once per net event.
     k=net.gas.index("SiH2")
@@ -359,6 +415,9 @@ def channel_audit(audit,net,cache,s):
                  loss_scope="Threshold and kinetic loss; QSSA secondary release is not added to electron loss",
                  unmodeled=["H2 dissociation"] if not cache.h2_dissociation else [],
                  channel_balance=abs(math.fsum(energy.values())-gross)/max(1.,abs(gross)))
+    if audit["explicit_h2"]:
+        audit["explicit_h2"].update(incident_kinetic_W=s["H2_plus_wall_kinetic_W"],
+            electrode_charge_C_s=EV*s["H2_plus_wall_s"])
     group_channels(audit,cache.loss_roles)
 
 

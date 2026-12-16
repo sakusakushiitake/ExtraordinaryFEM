@@ -108,7 +108,7 @@ template<int N> struct Blocks {
         precision_fallback=false;
         if(!tree)tree=s.dependencies();
         inverse.resize(s.n);
-        if constexpr(N>=5 && N<=8){
+        if constexpr(N>=5 && N<=9){
             if(mixed){
                 full.release();
                 if constexpr(N==5){
@@ -183,7 +183,7 @@ template<int N> struct Blocks {
         }
     }
     Vector solve(const Vector&rhs)const {
-        if constexpr(N>=5 && N<=8)if(!reduced.L.empty())return solve_impl(rhs,reduced);
+        if constexpr(N>=5 && N<=9)if(!reduced.L.empty())return solve_impl(rhs,reduced);
         return solve_impl(rhs,full);
     }
     template<class T> Vector split_solve(const Vector& rhs,const Factors<T>& store)const{
@@ -225,7 +225,7 @@ template<int N> struct Blocks {
         return out;
     }
     template<class T> Vector solve_impl(const Vector&rhs,const Factors<T>& store)const {
-        if constexpr(N>=5 && N<=8)if(split)return split_solve(rhs,store);
+        if constexpr(N>=5 && N<=9)if(split)return split_solve(rhs,store);
         auto& [L,U]=store;
         Vector y(s.n),out(s.n);
         for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];
@@ -242,7 +242,7 @@ template<int N> struct Blocks {
     }
     Vector apply(const Vector&x)const {
         Vector f(s.n);
-        if constexpr(N>=5 && N<=8){
+        if constexpr(N>=5 && N<=9){
             #pragma omp parallel for schedule(static) if(s.n>=4096)
             for(int i=0;i<s.n;++i){
                 V v=diagonal[i]*x[i];

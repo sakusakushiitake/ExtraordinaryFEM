@@ -14,12 +14,33 @@ from .chem_model import Chemistry, Species, Reaction, AMU
 from .collision_data import (CollisionCatalogue, BranchMap, CollisionDataset, CollisionChannel, ProductBranch,
                              Block, DIGEST, builtin)
 from .local_rates import AdaptiveMomentCache, RateState, _curve, _digest
-from .chemistry import KB, ME
+from .chemistry import KB, ME, EV
 from .pecvd import Feed, uniformity
 
 IONS=("Ar_plus","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus")
 NEUTRALS=("Ar","Ar_meta","SiH4","SiH3","SiH2","SiH","H2","H","Si2H6")
 SPECIES=("ne",*IONS,*NEUTRALS)
+class SpeciesLayout:
+    """Canonical compiled R1 order. Bind by name across archives and grids."""
+    def __init__(self,p):
+        self.explicit=p.h2_plus_model=="explicit"
+        self.positive=IONS[:-1]+(("H2_plus",) if self.explicit else ())
+        self.negative=IONS[-1:]
+        self.ions=self.positive+self.negative
+        self.gas=("e",*self.ions,*NEUTRALS)
+        self.fields=("ne",*self.gas[1:])
+        self.indices={name:j for j,name in enumerate(self.gas)}
+        self.neutral=tuple(self.indices[name] for name in NEUTRALS)
+        self.growth={key:"growth_"+str(self.indices[key]) for key in ("SiH3","SiH2","SiH")}
+
+    def y(self,k):
+        return "Y"+str(self.indices[k])
+
+    def validate(self,net):
+        if net.gas!=self.gas or net.surface!=("vacant","H_ads") or net.solid!=("Si_bulk",):
+            raise ValueError("Compiled gas/site/solid layout differs from R1")
+
+
 EXCLUDED=["H2+, H+, SiH+, SiH2-: no validated partial cross sections or QSSA closure",
           "Higher silanes beyond disilane and particle nucleation: outside R1",
           "Secondary emission, bias and port ion collection: unbiased screened ports",
@@ -412,8 +433,8 @@ class SilaneCache(AdaptiveMomentCache):
         # with the identical spectator momentum kernel. Omitted spectators
         # have no changing-electron events in the R1 test catalogue.
         omitted=sum(n[k] for k in spectator if k!="H2")/total
-        elastic=next(b for b in self.blocks if b.target=="H2" and not b.index)
-        ar=next(b for b in self.blocks if b.target=="Ar" and not b.index)
+        elastic=next(b for b in self.blocks if b.target=="H2" and b.kind in ("ELASTIC","EFFECTIVE"))
+        ar=next(b for b in self.blocks if b.target=="Ar" and b.kind in ("ELASTIC","EFFECTIVE"))
         ratio_min=np.min(np.interp(elastic.energy,ar.energy,ar.sigma)/elastic.sigma)
         frac_ar=n["Ar"]/total
         contribution=omitted/((1.-frac_ar)+frac_ar*ratio_min)
@@ -582,9 +603,10 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
                     collision_targets=cache.kernel_targets,thresholds=cache.threshold)
     if p.chemistry_profile=="r1_physical":
         from .silane_physics import KH,KS
-        cfg.update(qssa_index=cache.qssa,qssa_h2=KH,qssa_si=KS)
+        cfg.update(qssa_h2=KH*p.h2_plus_rate_scale,qssa_si=KS*p.h2_plus_rate_scale)
+        cfg["h2_source_index" if cache.layout.explicit else "qssa_index"]=cache.qssa
         data["K0"]=cache.K0.ravel()
-        for k in ("thresholds","collision_targets"):
+        for k in (() if cache.layout.explicit else ("thresholds","collision_targets")):
             v=list(data[k])
             v.insert(cache.qssa+1,v[cache.qssa])
             data[k]=v
@@ -597,7 +619,7 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
         # The actual inlet always retains the requested feed composition.
         guess=np.array(net.vector(dict(Ar=1-x,SiH4=.1*x,H2=1.8*x),net.gas))*net.masses[:len(net.gas)]
         data.update({"Y"+str(k):np.full(len(mesh.kernel.gas_nodes),a/guess.sum())
-                     for k,a in enumerate(guess) if k>=6})
+                     for k,a in enumerate(guess) if k in cache.layout.neutral})
     if init is not None:
         data.update(init)
         cfg["warm"]=1.
@@ -607,10 +629,10 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
     raw["surface"]={k[8:]:raw["series"].pop(k) for k in list(raw["series"]) if k.startswith("surface_")}
     return raw
 
-def seed(nodes,mesh,ratio=1.):
+def seed(nodes,mesh,layout,ratio=1.):
     ids=mesh.kernel.gas_nodes
-    values={k:nodes[k][ids] for k in ("Te","Tg","potential",*(f"Y{i}" for i in range(6,15)))}
-    for k in ("ne",*IONS):values[k]=nodes[k][ids]*ratio
+    values={k:nodes[k][ids] for k in ("Te","Tg","potential",*(f"Y{i}" for i in layout.neutral))}
+    for k in ("ne",*layout.ions):values[k]=nodes[k][ids]*ratio
     return values
 
 
@@ -635,11 +657,17 @@ def deposition(surface,p):
                 edge_excluded=uniformity(pts,amount,volume,p.edge_exclusion))
 
 
-def inlet_silicon(series):
-    net=mechanism().compile()
+def inlet_silicon(series,layout=None):
+    ref=mechanism()
+    explicit=layout.explicit if layout is not None else "H2_plus_flux" in series
+    if explicit:
+        neg=next(k for k,v in enumerate(ref.species) if v.id=="SiH3_minus")
+        ref.species.insert(neg,Species(id="H2_plus",composition={"H":2},charge=1))
+    net=ref.compile()
+    if layout is not None:layout.validate(net)
     atoms=net.A[net.elements.index("Si")]
     return -math.fsum(atoms[k]*math.fsum(series[f"port_{k}"])/net.masses[k]
-                      for k in range(6,len(net.gas)) if atoms[k])
+                      for k in range(len(net.gas)) if not net.z[k] and atoms[k])
 
 
 def assemble_result(model,mesh,raw):
@@ -650,12 +678,13 @@ def assemble_result(model,mesh,raw):
     for k in ("r","area","ion_flux","SiH3_flux","SiH2_flux","H_flux","SiH3_minus_flux",
               "deposition_rate","Si_atoms_m2_s","theta_H_ads","theta_vacant"):
         series[k]=f[k][wafer][order]
+    if "H2_plus_flux" in f:series["H2_plus_flux"]=f["H2_plus_flux"][wafer][order]
     rates=deposition(f,p)
     s["deposition_A_min"]=rates["full"]["mean_A_min"]
     if rates["full"]["cv"] is not None:s["deposition_cv"]=rates["full"]["cv"]
     feed=Feed(composition=p.gas,sccm=p.flow_sccm)
     si=feed.particles_s*p.gas["SiH4"]
-    actual=inlet_silicon(series)
+    actual=inlet_silicon(series,SpeciesLayout(p))
     s["Si_integration_error"]=abs(s["Si_in_s"]-actual)/max(1.,abs(actual))
     mismatch=abs(actual-si)/max(1.,si)
     fixed=p.inlet_bc=="fixed_mole_fraction"
@@ -699,23 +728,37 @@ def loss_roles(event_keys,stoich,catalogue):
     return roles
 
 
-def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
+def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,registered=None):
     p=model.parameters
     physical=p.chemistry_profile=="r1_physical"
     from . import silane_physics as phys
     net=phys.verification_network(mechanism()) if physical else mechanism().compile()
-    blocks,library=collision_library(net,local,p.collision_profile=="distinct",physical=physical)
+    if p.h2_plus_model=="explicit" and local is not None:
+        raise ValueError("Register external H2+ data and supply a collision pin for mandatory preflight")
+    if p.collision_dataset_id:
+        if local is not None:raise ValueError("Conflicting collision sources")
+        if registered is None:
+            from .collision_registry import load_for_model
+            registered=load_for_model(model)
+        blocks,library=registered
+        library=library.copy()
+        if (library["sha256"]!=p.collision_raw_sha256 or library["manifest_digest"]!=p.collision_normalized_sha256
+                or not library["preflight"]["passed"]):raise ValueError("Invalid collision pin")
+    else:blocks,library=collision_library(net,local,p.collision_profile=="distinct",physical=physical)
     catalogue=library.pop("products",None)
     if physical:
         if not catalogue:raise ValueError("r1_physical requires H2 ionization")
         net,event_sources,qssa=phys.compile_physical(mechanism(),catalogue,p,library)
     elif catalogue is not None:net=compile_catalogue(mechanism(),library|{"products":catalogue})
+    layout=SpeciesLayout(p)
+    layout.validate(net)
     cache=SilaneCache(p,net,blocks,library["manifest_digest"],catalogue)
+    cache.layout=layout
     cache.event_keys=list(catalogue) if cache.general else ["Ar/8","Ar/9","Ar/31",*(f"SiH4/{i}" for i in range(1,6))]
     cache.loss_roles=loss_roles(cache.event_keys,cache.stoich,catalogue)
     cache.h2_dissociation=any(k.startswith("H2/") and v.get("H")==2 and v.get("e")==1 for k,v in (catalogue or {}).items())
     if physical:
-        cache.event_keys.insert(qssa+1,cache.event_keys[qssa])
+        if not layout.explicit:cache.event_keys.insert(qssa+1,cache.event_keys[qssa])
         cache.K0,ion_data=phys.mobility(net)
         cache.qssa=qssa
     stages=[]
@@ -735,22 +778,24 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
                 not initial.metadata.get("element_balance_passed") or
                 p.tolerance>=old.tolerance or p.r1_linear_tolerance>=old.r1_linear_tolerance):
                 raise ValueError("Residual retry requires identical equations and tighter tolerances")
-            init=seed(initial.nodes,mesh)
+            init=seed(initial.nodes,mesh,layout)
         else:
             init=initial.initial_state(mesh)
-        init={k:v for k,v in init.items() if k in ("ne",*IONS,"Te","Tg","potential",*(f"Y{i}" for i in range(6,15)))}
+        if initial.model.parameters.h2_plus_model!=p.h2_plus_model:
+            raise ValueError("Continuation requires the same charge layout")
+        init={k:v for k,v in init.items() if k in ("ne",*layout.ions,"Te","Tg","potential",*(f"Y{i}" for i in layout.neutral))}
         old=initial.model.parameters
         if old.gas["SiH4"]!=p.gas["SiH4"]:
             x=p.gas["SiH4"]
-            for k in ("SiH3_plus","SiH2_plus","H3_plus","SiH3_minus"):
+            for k in layout.ions[1:]:
                 init[k]=init[k] if x else np.zeros_like(init[k])
             if not x:
-                for j in range(8,15):init["Y"+str(j)]=np.zeros_like(init["Y6"])
-                init["Y6"]=1.-init["Y7"]
+                for name in NEUTRALS[2:]:init[layout.y(name)]=np.zeros_like(init[layout.y("Ar")])
+                init[layout.y("Ar")]=1.-init[layout.y("Ar_meta")]
             elif not old.gas["SiH4"]:
-                init["Y8"]=x*init["Y6"];init["Y6"]*=1.-x
-            init["ne"]=sum(init[k] for k in IONS[:4])-init["SiH3_minus"]
-        for k in ("ne",*IONS):init[k]=init[k]*(p.microwave_power/old.microwave_power)
+                init[layout.y("SiH4")]=x*init[layout.y("Ar")];init[layout.y("Ar")]*=1.-x
+            init["ne"]=sum(init[k] for k in layout.positive)-init["SiH3_minus"]
+        for k in ("ne",*layout.ions):init[k]=init[k]*(p.microwave_power/old.microwave_power)
         previous=initial.metadata.get("active_collision_partners",[])
         if len(previous)>3:
             if physical:cache.promote_next=[k for k in NEUTRALS if k in previous and k not in cache.active_partners]
@@ -769,7 +814,7 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
     direct_prepare=0.
     for index,w in enumerate(powers):
         if index:
-            for k in ("ne",*IONS):init[k]=init[k]*(w/powers[index-1])
+            for k in ("ne",*layout.ions):init[k]=init[k]*(w/powers[index-1])
         for level in range(6):
             if remaining<=0:break
             def cb(i,stats):
@@ -790,7 +835,7 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
             if not s["converged"]:break
             action=cache.inspect(raw,mesh)
             stage["witness"]=action
-            init=seed(raw["nodes"],mesh)
+            init=seed(raw["nodes"],mesh,layout)
             if action=="ok":
                 accepted=True
                 break
@@ -841,15 +886,17 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
             fixed_ion_mobility=record|dict(K0_m2_Vs=[1.55e-4,1.7e-4,1.8e-4,5.e-4,1.7e-4]))
     for r in provenance.values():
         r.update(phys.provenance("theoretical_estimate",r["LJ"],"Wilke, WMS/Eucken; explicit Cp approximations",r["valid_K"]))
-    synthetic=library["origin"]=="synthetic_ci" or library["sha256"] in {
+    hybrid=library.get("hybrid",False)
+    synthetic=library.get("synthetic",False) or library["origin"]=="synthetic_ci" or library["sha256"] in {
         synthetic_dataset(False)[0].sha256,synthetic_dataset(True)[0].sha256,synthetic_dataset(True,qssa=True)[0].sha256}
     if physical and not synthetic:
         diagnostics["comparison"]="blocked_unverified_external_coverage"
     if "witness_growth_error" in s:s["witness_net_electron_growth_error"]=s["witness_growth_error"]
     return raw,dict(audit_version=phys.AUDIT_VERSION,effective_parameters=effective_parameters(model),
-        surface_growth_species={f"growth_{j}":net.gas[j] for j in (9,10,11)},
-        port_species={f"port_{j}":net.gas[j] for j in range(6,15)},
-        link_species={f"link_flux_{j}":net.gas[j] for j in range(6,15)},
+        surface_growth_species={v:k for k,v in layout.growth.items()},
+        species_indices=layout.indices,
+        port_species={f"port_{j}":net.gas[j] for j in layout.neutral},
+        link_species={f"link_flux_{j}":net.gas[j] for j in layout.neutral},
         flow_definitions=dict(orientation="positive from link_i to link_j, gas-local indices",
           units="link_mass, link_charged and link_flux in kg/s; link_weight = area/distance",
           ports="forward into inlet, out of exhaust; positive reverse magnitudes (kg/s)",
@@ -858,7 +905,7 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
           element_local_error="max over elements of CV L1 / gross inlet exchange, particles/s",
           local_signed_s="outward gas transport + film minus net production; positive for excess outflow"),
         witness_quantities={"growth":"net_electron_growth = ionization - attachment"},
-        electron_collision_fidelity="synthetic" if synthetic else "user_local_unvalidated",
+        electron_collision_fidelity="hybrid" if hybrid else "synthetic" if synthetic else "user_local_unvalidated",
         heavy_chemistry_fidelity="literature_with_synthetic_remainders" if physical else "synthetic",
         knudsen=kn,chemistry_profile=p.chemistry_profile,inlet_bc=p.inlet_bc,deposition_wall=p.deposition_wall,
         geometry_fidelity="mapped_axisymmetric_surrogate",validation_level="L0",
@@ -870,13 +917,15 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False):
             else "measured_s_beta_with_model_branches") if physical else "synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
         transport_records=provenance,thermochemistry_audit=thermal,extent_mol_s=rates,
         unassigned_energy_scope="electronic losses less known 298 K chemical storage; unknown thermal and wall terms separate",
-        plasma_model="CoupledDriver",data_fidelity="synthetic",experimentally_validated=False,
+        plasma_model="CoupledDriver",data_fidelity="hybrid_unvalidated" if hybrid else "synthetic",experimentally_validated=False,
+        collision_normalized_sha256=library["manifest_digest"],collision_coverage=library.get("collision_coverage"),
+        collision_preflight=library.get("preflight"),
         collision_manifest_sha256=library["sha256"],collision_library=library,chemistry_digest=net.digest,
         ledger=ledger,wafer_deposition=deposition_report,requested_initial=dict(kind="cold" if initial is None else "continuation",parent_solution_id=initial.solution_id() if initial is not None else None),
         effective_initial=kind,parent_discarded=False,effective_initial_hash=start,branch_independent=True,
         moment_witness_worst=getattr(cache,"worst",None),witness_nodes=getattr(cache,"witness_nodes",{}),
         witness_comparisons=cache.history,active_collision_partners=cache.active_partners,thermochemistry_complete=thermal["thermochemistry_complete"],
-        excluded_reactions=["H+, SiH+, SiH2- and explicit H2+ transport excluded; H2+ in local QSSA",*EXCLUDED[1:3]] if physical else EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
+        excluded_reactions=["H+, SiH+, SiH2- excluded; H2+ transported",*EXCLUDED[1:3]] if layout.explicit else ["H+, SiH+, SiH2- and explicit H2+ transport excluded; H2+ in local QSSA",*EXCLUDED[1:3]] if physical else EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
         ports=p.inlet_bc+"; pressure outlet: "+p.outlet_backflow_policy+"; screened charged particles",
         ion_closure="Blanc, Ar+ resonant mobility plus polarization estimates" if physical else "Synthetic low-field K0, impact energy = local drop plus species Bohm kinetic energy",
         thermal_closure=("Chapman-Enskog, Wilke, WMS/Eucken, sensible enthalpy with formation audit" if properties else
@@ -917,7 +966,7 @@ def decisions(r,checks):
                 "balance_Ar","balance_H","balance_Si","total_si_balance","Si_ledger_error","feed","raw_feed","wafer","Si_surface_chamber"))
     strict=False;resolved=False;uncertainty=None
     try:
-        supply=inlet_silicon(r.series)
+        supply=inlet_silicon(r.series,SpeciesLayout(p))
         wafer=deposition(r.surface,p)["full"]["integral_atoms_s"]
         strict=(0<=wafer<=supply and checks.get("strict_utilization",False))
         # Distance to the nearest bound versus the CV L1 defect. This is
@@ -953,7 +1002,8 @@ def certification(r):
     ok.update({k:abs(s.get(k,np.inf))<=limit for k,limit in CACHE_LIMITS.items()})
     ok.update({k:s.get(k)==v for k,v in (("eta",1.),("pseudo_inverse_dt",0.),("inductive_fraction",1.))})
     ok["witness"]=bool(s.get("witness_checks") and s["witness_checks"]==s.get("witness_regions") and r.metadata.get("moment_witness_worst"))
-    for k in SPECIES:
+    layout=SpeciesLayout(r.model.parameters)
+    for k in layout.fields:
         ok[k]=k in r.nodes and len(r.nodes[k])==len(r.mesh.points) and bool(np.all(r.nodes[k]>=0.))
     p=r.model.parameters
     try:
@@ -969,30 +1019,45 @@ def certification(r):
             ok["witness_pairs"]=all(0.<=last[pair][k]<=lim for pair in
                                      ("interpolation","reduction","total") for k,lim in limits.items())
         ok["manifest"]=r.metadata["collision_manifest_sha256"]==r.metadata["collision_library"]["sha256"]
+        if p.collision_dataset_id:
+            lib=r.metadata["collision_library"]
+            pin=r.metadata["collision_preflight"]["pin"]
+            ok["pinned_collision"]=(lib["dataset_id"]==pin["dataset_id"]==p.collision_dataset_id and
+                lib["version"]==pin["version"]==p.collision_dataset_version and
+                lib["sha256"]==pin["raw_sha256"]==p.collision_raw_sha256 and
+                lib["normalized_sha256"]==r.metadata["collision_normalized_sha256"]==pin["normalized_sha256"]==p.collision_normalized_sha256
+                and r.metadata["collision_preflight"]["passed"] and lib["collision_coverage"]==r.metadata["collision_coverage"])
         ok["witness_extrema"]=set(("omitted_min","omitted_max","ionization","attachment","deposition",
                                    "gradient_a","gradient_b","front"))<=r.metadata["witness_nodes"].keys()
         if p.chemistry_profile=="r1_physical":
             qssa=r.metadata["r1_audit"]["h2_plus_qssa"]
-            ok["qssa"]=(qssa["relative_balance"]<1.e-10 and
-                abs(qssa["production_s"]-qssa["H3_s"]-qssa["SiH3_plus_s"])<1.e-10*max(1.,qssa["production_s"]))
+            losses=qssa["H3_s"]+qssa["SiH3_plus_s"]+qssa.get("wall_s",0.)+qssa.get("mutual_s",0.)
+            tol=1.e-5 if layout.explicit else 1.e-10
+            ok["h2_balance" if layout.explicit else "qssa"]=(
+                qssa["intermediate_transported"]==layout.explicit and qssa["relative_balance"]<tol and
+                abs(qssa["production_s"]-losses)<tol*max(1.,qssa["production_s"]))
+            if layout.explicit:
+                ok["H2_wall"]=bool(same_measure(f["area"]@f["H2_plus_flux"],s["H2_plus_wall_s"]) and
+                    same_measure(EV*(f["area"]@(f["H2_plus_flux"]*f["H2_plus_energy_eV"])),s["H2_plus_wall_kinetic_W"]) and
+                    np.all(f["H2_plus_flux"]>=0.) and np.all(f["H2_plus_energy_eV"]>=f["drop"]))
             audit=r.metadata["formation_audit"]
             ok["formation_audit"]=(
                 abs(audit["gross_electronic_loss_W"]-audit["chemical_storage_W"]-s["unassigned_energy_W"])
                 <1.e-10*max(1.,audit["gross_electronic_loss_W"]) and
-                set(audit["qssa"])=={"qssa_H2","qssa_SiH4"} and
+                set(audit["qssa"])==(set() if layout.explicit else {"qssa_H2","qssa_SiH4"}) and
                 all(abs(x["residual_J_mol"])<1.e-9 for x in audit["qssa"].values()))
-            solids=sum(f["growth_"+str(i)] for i in (9,10,11))
+            solids=sum(f[v] for v in layout.growth.values())
             ok["growth"]=np.allclose(solids,f["Si_atoms_m2_s"],rtol=1.e-12,atol=0.)
             active=f["patch"]==2 if p.deposition_wall=="wafer_only" else np.ones(len(solids),bool)
             ok["scope"]=not np.any(solids[~active])
-            ok["effective_sticking"]=np.allclose(f["growth_9"][active],
+            ok["effective_sticking"]=np.allclose(f[layout.growth["SiH3"]][active],
                 p.silyl_sticking*f["SiH3_flux"][active],rtol=1.e-12,atol=0.)
         ok["coverage_bounds"]=all(bool(np.all((0.<=f[k])&(f[k]<=1.))) for k in ("theta_vacant","theta_H_ads"))
         ok["site"]=float(np.max(abs(f["theta_vacant"]+f["theta_H_ads"]-1)))<1.e-10
         ok["surface"]=bool((f["area"]>0).all() and (f["Si_atoms_m2_s"]>=0.).all() and
             np.allclose(f["deposition_rate"],f["Si_atoms_m2_s"]*28.*AMU/p.film_density,rtol=1.e-12,atol=0.))
         ok["wafer"]=abs(a["full"]["integral_atoms_s"]-si["wafer"])<1.e-8*max(si["wafer"],1.)
-        actual=inlet_silicon(r.series)
+        actual=inlet_silicon(r.series,SpeciesLayout(p))
         ok["feed"]=abs(si["inlet"]-actual)<1.e-8*max(1.,actual)
         if "inlet_flow" in r.series:
             discrepancy=abs(actual-nominal)/max(1.,nominal)
@@ -1053,7 +1118,8 @@ def certification(r):
 def certify(r,loading=False):
     from .power import ledger
     s=r.stats
-    r.metadata.update(data_fidelity="synthetic",experimentally_validated=False,
+    hybrid=r.metadata.get("collision_library",{}).get("hybrid",False)
+    r.metadata.update(data_fidelity="hybrid_unvalidated" if hybrid else "synthetic",experimentally_validated=False,
                       design_eligible=False,recommendation_eligible=False)
     checks=certification(r)
     # Preserve the solver outcome separately from any post-finish downgrade.

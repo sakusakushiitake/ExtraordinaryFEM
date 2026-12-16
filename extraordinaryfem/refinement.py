@@ -51,6 +51,8 @@ def defaults(r):
         keys.append("stats.dc_bias")
     if "SiH4" in r.model.parameters.gas:
         keys.extend(["stats.alpha_inventory","stats.deposition_A_min","wafer.SiH3_flux.mean","wafer.SiH2_flux.mean"])
+        if r.model.parameters.h2_plus_model=="explicit":
+            keys.extend(["stats.H2_plus_avg","wafer.H2_plus_flux.mean"])
         if "deposition_cv" in s:keys.append("stats.deposition_cv")
     if "O2" in r.model.parameters.gas:
         keys.extend(["stats.alpha_inventory","stats.alpha_0","stats.alpha_s_max","stats.O_avg","wafer.O_flux.mean"])
@@ -277,6 +279,8 @@ def solve(spec:Refinement,progress=None,store=None):
         else:current=p.solve(progress=announce)
         row.update(nodes=len(current.mesh.points),hash=current.mesh.digest,convergence=current.convergence,
                    warnings=current.warnings.copy(),seconds=current.metadata["total_seconds"])
+        if model.parameters.collision_dataset_id:
+            row["collision_pin"]=current.metadata["collision_preflight"]["pin"]
         if store:store(level,current)
         history.append(row)
         if not current.convergence["converged"]:

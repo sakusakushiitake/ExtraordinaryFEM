@@ -12,7 +12,7 @@ using charged::BoundaryKind;
 constexpr double scale=1.e16;
 
 template<int Cn> struct CoupledDriver {
-    static constexpr bool silane=Cn==6;
+    static constexpr bool silane=Cn>=6;
     static constexpr int temp=Cn+1;
     using Row=typename Blocks<Cn+2>::V;
     using Mat=typename Blocks<Cn+2>::M;
@@ -22,10 +22,11 @@ template<int Cn> struct CoupledDriver {
     bool catalogue=false;
     int qssa=-1;
     double h2_rate=0.,si_rate=0.;
-    const std::vector<std::string> names=silane?
-        std::vector<std::string>{"ne","Ar_plus","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus",
-            "Ar","Ar_meta","SiH4","SiH3","SiH2","SiH","H2","H","Si2H6"}:
-        std::vector<std::string>{"ne","Ar_plus","O2_plus","O_plus","O_minus","Ar","O2","O","O2_a","Ar_meta","O_D"};
+    // Contiguous native ABI: electron, positive ions, one negative,
+    // then neutrals. Resolve the mechanism once, before entering OpenMP.
+    static constexpr int width=Cn+2;
+    int h2_source=-1;
+    std::vector<std::string> names;
     static Values flow_options(Values options){
         // Silicon chemistry owns its own variable-density Stokes factor.
         if constexpr(silane)options["flow_sccm"]=0.;
@@ -80,6 +81,10 @@ template<int Cn> struct CoupledDriver {
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
        dr(int(p.at("recomb_index"))),plan(get(p,"plan_solve",1.)!=0.),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
        walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
+        if constexpr(silane){
+            require(net.names.size()==size_t(net.n) && net.elements.size()==size_t(net.nel),"Missing R1 species IDs");
+            names.assign(net.names.begin(),net.names.begin()+net.gas);names.front()="ne";
+        }else names={"ne","Ar_plus","O2_plus","O_plus","O_minus","Ar","O2","O","O2_a","Ar_meta","O_D"};
         require(net.gas==int(names.size()) && net.gas>=Cn && feed>=0 && feed<=1,"Invalid coupling layout");
         for(int i=0;i<Cn;++i)require(layout.charge[i]==(i==0||i==Cn-1?-1:1),"Invalid charge ordering");
         for(auto& c:cells){c.n.resize(net.gas);c.mobility.resize(Cn-1);}
@@ -93,7 +98,10 @@ template<int Cn> struct CoupledDriver {
         }
         catalogue=init.contains("active_targets");
         if constexpr(silane){
-            require(K0.size()==5 || K0.size()==45,"Expected R1 or Blanc mobility table");
+            require(K0.size()==Cn-1 || K0.size()==(Cn-1)*gas->layout.neutral.size(),"Expected R1 or Blanc mobility table");
+            h2_source=int(get(p,"h2_source_index",-1.));
+            if constexpr(Cn==7)require(h2_source>=0 && h2_source<int(channels.size()) && gas->layout.h2ion>0,
+                                        "Missing H2+ ionization source");
             qssa=int(get(p,"qssa_index",-1.));
             if(qssa>=0){
                 require(catalogue && qssa+1<int(channels.size()) && channels[qssa]==channels[qssa+1],
@@ -142,7 +150,13 @@ template<int Cn> struct CoupledDriver {
             double neg=.08*feed*e;
             auto& x=state[i];
             if constexpr(silane){
-                x<<t*(5.+std::log(e/a)),e,(1-feed)*e,.7*feed*e,.2*feed*e,.1*feed*e,0.,t;
+                x.setZero();x[0]=t*(5.+std::log(e/a));x[1]=e;x[temp]=t;
+                for(int k:gas->layout.positive){
+                    if(names[k]=="Ar_plus")x[1+k]=(1-feed)*e;
+                    else if(names[k]=="SiH3_plus")x[1+k]=.7*feed*e;
+                    else if(names[k]=="SiH2_plus")x[1+k]=.2*feed*e;
+                    else if(names[k]=="H3_plus")x[1+k]=.1*feed*e;
+                }
             }else x<<t*(5.+std::log(e/a)),e,(1-feed)*(e+neg),feed*.95*(e+neg),feed*.05*(e+neg),neg,t;
             trace[0][i]=.04*feed*pressure/(kb*Tin);
             if(init.contains("ne")){
@@ -178,16 +192,17 @@ template<int Cn> struct CoupledDriver {
             for(int j=0;j<Cn;++j)a[j]=scale*x[j+1];
             if constexpr(silane){
                 for(int j=0;j<Cn-1;++j){
-                    if(K0.size()==5)c.mobility[j]=nstp*K0.at(j)/c.N;
+                    if(K0.size()==Cn-1)c.mobility[j]=nstp*K0.at(j)/c.N;
                     else{
                         double resistance=0.;
-                        for(int k=Cn;k<net.gas;++k)resistance+=a[k]/K0[9*j+k-Cn];
+                        for(int k=Cn;k<net.gas;++k)resistance+=a[k]/K0[gas->layout.neutral.size()*j+k-Cn];
                         require(resistance>0.,"Invalid Blanc mixture");
                         c.mobility[j]=nstp/resistance;
                     }
                 }
-                double ar=a[6],si=a[8],rest=0.,inverse=0.;
-                for(int k=6;k<net.gas;++k)if(k!=6 && k!=8){
+                auto& id=gas->layout;
+                double ar=a[id.ar],si=a[id.silane],rest=0.,inverse=0.;
+                for(int k:id.neutral)if(k!=id.ar && k!=id.silane){
                     rest+=a[k];inverse+=a[k]*amu/net.mass[k];
                 }
                 // Inactive spectators are grouped with H2. For the promoted
@@ -199,11 +214,11 @@ template<int Cn> struct CoupledDriver {
                     // on absent-species faces. The residual group maps to H2.
                     for(size_t l=0;l<active_targets.size();++l){
                         double tail=0.;
-                        for(int k=6;k<net.gas;++k)if(k!=6 && k!=8 &&
+                        for(int k:id.neutral)if(k!=id.ar && k!=id.silane &&
                             std::find(active_targets.begin(),active_targets.begin()+l,k)==active_targets.begin()+l)tail+=a[k];
                         c.point.push_back(tail?a[active_targets[l]]/tail:0.);
                     }
-                }else if(get(p,"promoted"))c.point.push_back(rest?inverse/rest:amu/net.mass[12]);
+                }else if(get(p,"promoted"))c.point.push_back(rest?inverse/rest:amu/net.mass[id.hydrogen]);
             }else{
             for(int j=0;j<4;++j)a[j+7]=trace[j][i];
             double atoms=.5*(a[3]+a[4]+a[7]+a[10]);
@@ -263,7 +278,7 @@ template<int Cn> struct CoupledDriver {
                 // EEDF integral. Split its derivative and threshold cost once.
                 if(qssa>=0){
                     int j=9+qssa;
-                    double r=h2_rate*a[12],s=si_rate*a[8],f=(r+s)>0.?r/(r+s):0.;
+                    double r=h2_rate*a[gas->layout.hydrogen],s=si_rate*a[gas->layout.silane],f=(r+s)>0.?r/(r+s):0.;
                     w[j]*=f;d[j]*=f;w[j+1]*=1.-f;d[j+1]*=1.-f;
                 }
                 c.cost=c.elastic;c.dcost=d[2]*c.N;c.att=0.;
@@ -278,13 +293,13 @@ template<int Cn> struct CoupledDriver {
                     if(target<0)c.att+=v*w[col];
                 }
             }else{
-            c.att=w[6]*a[8]*eta;
-            c.cost=c.elastic+c.att+w[5]*a[6];
-            c.dcost=d[2]*c.N+d[6]*a[8]*eta+d[5]*a[6];
+            c.att=w[6]*a[gas->layout.silane]*eta;
+            c.cost=c.elastic+c.att+w[5]*a[gas->layout.ar];
+            c.dcost=d[2]*c.N+d[6]*a[gas->layout.silane]*eta+d[5]*a[gas->layout.ar];
             for(size_t k=0;k<thresholds.size();++k){
                 if(thresholds[k]>0){
-                    c.cost+=thresholds[k]*a[8]*w[k+9];
-                    c.dcost+=thresholds[k]*a[8]*d[k+9];
+                    c.cost+=thresholds[k]*a[gas->layout.silane]*w[k+9];
+                    c.dcost+=thresholds[k]*a[gas->layout.silane]*d[k+9];
                 }
             }
             }
@@ -415,22 +430,25 @@ template<int Cn> struct CoupledDriver {
             Row x=a*state[i]+b*state[j];
             auto kind=pt.patch==Interface?BoundaryKind::dielectric:BoundaryKind::grounded;
             auto& v=batch.state[slot];
-            auto& f=v.f;
-            f=charged::matched_flux(x,tm,kind,net.mass,emission,v.drop,analytic?&v.jac:nullptr);
+            Row f; Mat jac;
+            f=charged::matched_flux(x,tm,kind,net.mass,emission,v.drop,analytic?&jac:nullptr);
             if(!analytic)for(int l=0;l<=temp;++l){
                 Row y=x;double h=1.e-7*std::max(1.e-6,x[l]),unused;
                 y[l]+=h;
-                v.jac.col(l)=(charged::matched_flux<Row,Mat>(y,tm,kind,net.mass,emission,unused,nullptr)-f)/h;
+                jac.col(l)=(charged::matched_flux<Row,Mat>(y,tm,kind,net.mass,emission,unused,nullptr)-f)/h;
             }
-            double arrivals[15]={},densities[15],energy[15]={};
-            for(int k=0;k<15;++k)densities[k]=a*cells[i].n[k]+b*cells[j].n[k];
+            v.f.template head<width>()=f;
+            v.jac.template topLeftCorner<width,width>()=jac;
+            double arrivals[16]={},densities[16],energy[16]={};
+            for(int k=0;k<net.gas;++k)densities[k]=a*cells[i].n[k]+b*cells[j].n[k];
             v.pos=v.energy=0.;
             for(int k=0;k<Cn;++k){
                 arrivals[k]=scale*f[k+1];
                 energy[k]=k>0 && k<Cn-1?v.drop+(densities[k]?net.mass[k]*sq(arrivals[k]/densities[k])/(2*q):0.):2*(k?tm:x[temp]);
                 if(k>0 && k<Cn-1){v.pos+=arrivals[k];v.energy+=arrivals[k]*energy[k];}
             }
-            v.alpha=densities[5]/densities[0];
+            v.alpha=densities[Cn-1]/densities[0];
+            if constexpr(Cn==7)v.h2_energy=energy[gas->layout.h2ion];
             v.result=chem::linear_wall(net,events.surface,densities,arrivals,energy,x[temp],a*Tg[i]+b*Tg[j],tw,
                     batch.site_events.data()+slot*net.events.size(),!gas->wafer_only || pt.patch==Wafer);
             for(int k=0;k<Cn;++k)if(std::abs(v.result.flux[k]-arrivals[k])>1.e-12*std::max(1.,arrivals[k]))
@@ -440,7 +458,7 @@ template<int Cn> struct CoupledDriver {
         gas->scatter_surface();
         for(int slot=0;slot<count;++slot){
             auto& pt=points[batch.order[slot]];auto& v=batch.state[slot];auto& f=v.f;
-            double pos=f[2]+f[3]+f[4]+f[5];
+            double pos=0.;for(int k=2;k<Cn;++k)pos+=f[k];
             double current=unit*pt.area*(pos-f[1]-f[Cn]);
             (pt.patch==Interface?jd:jc)+=current;
             current_work+=(pt.shape[0]*state[pt.nodes[0]][0]+pt.shape[1]*state[pt.nodes[1]][0])*current;
@@ -458,13 +476,13 @@ template<int Cn> struct CoupledDriver {
                 auto& pt=points[batch.order[slot]];
                 bool window=pt.patch==Interface;
                 auto& v=batch.state[slot];double w=pt.area*pt.shape[l];
-                J.b[i]+=w*v.f;walls[i]+=w*v.f;
+                J.b[i]+=w*v.f.template head<width>();walls[i]+=w*v.f.template head<width>();
                 (window?area_w:area_g)+=w;
                 (window?window_drops:drops)[i]+=w*v.drop;
                 for(int k=0;k<2;++k){
                     int j=pt.nodes[k],s=g.pattern.at(i,j);
                     auto& block=i==j?J.diagonal[i]:i<j?J.above[s]:J.below[s];
-                    block+=w*pt.shape[k]*v.jac;
+                    block+=w*pt.shape[k]*v.jac.template topLeftCorner<width,width>();
                 }
             }
             if(area_g)drops[i]/=area_g;
@@ -693,30 +711,32 @@ template<int Cn> struct CoupledDriver {
     // creates a new driver, including its Krylov and nonlinear histories.
     std::vector<Vec> residuals,images;
     Vec pack_all()const{
-        Vec z;z.reserve(18*n);
+        int stride=net.gas+3;
+        Vec z;z.reserve(stride*n);
         for(int i=0;i<n;++i){
-            for(int j=0;j<8;++j)z.push_back(state[i][j]);
+            for(int j=0;j<width;++j)z.push_back(state[i][j]);
             for(int k:gas->layout.neutral)z.push_back(gas->Y[k][i]);
             z.push_back(Tg[i]);
         }
         return z;
     }
     void accelerate_all(const Vec& x){
+        int stride=net.gas+3;
         auto y=pack_all();
         Vec r(x.size());
         for(size_t i=0;i<r.size();++i)r[i]=y[i]-x[i];
         int depth=std::min(8,int(p.at("anderson")));
         auto d=int(residuals.size());
         if(d){
-            Vec factors(18);
-            for(size_t k=0;k<y.size();++k)factors[k%18]=std::max(factors[k%18],std::abs(x[k]));
+            Vec factors(stride);
+            for(size_t k=0;k<y.size();++k)factors[k%stride]=std::max(factors[k%stride],std::abs(x[k]));
             for(auto& a:factors)a=1./std::max(a,1.e-4);
             Vec q(x.size()),step(x.size());
             std::vector<Vec> basis,changes;
             for(int j=d-1;j>=0;--j){
                 Vec diff(x.size());
                 for(size_t k=0;k<x.size();++k){
-                    q[k]=(r[k]-residuals[j][k])*factors[k%18];
+                    q[k]=(r[k]-residuals[j][k])*factors[k%stride];
                     diff[k]=y[k]-images[j][k];
                 }
                 double orig=dot(q,q);
@@ -728,7 +748,7 @@ template<int Cn> struct CoupledDriver {
                 if(!(s>1.e-6*std::sqrt(orig)))continue;
                 double h=0.;
                 for(size_t k=0;k<x.size();++k){
-                    q[k]/=s;diff[k]/=s;h+=q[k]*r[k]*factors[k%18];
+                    q[k]/=s;diff[k]/=s;h+=q[k]*r[k]*factors[k%stride];
                 }
                 for(size_t k=0;k<x.size();++k)step[k]+=h*diff[k];
                 basis.push_back(q);changes.push_back(std::move(diff));
@@ -736,23 +756,23 @@ template<int Cn> struct CoupledDriver {
             double lambda=1.;
             for(size_t k=0;k<x.size();++k){
                 if(step[k]>0.)lambda=std::min(lambda,.75*y[k]/step[k]);
-                if(std::abs(step[k])>0)lambda=std::min(lambda,.30/(factors[k%18]*std::abs(step[k])));
+                if(std::abs(step[k])>0)lambda=std::min(lambda,.30/(factors[k%stride]*std::abs(step[k])));
             }
             if(lambda>.02){
                 Vec trial=y;
                 for(size_t k=0;k<x.size();++k)trial[k]-=lambda*step[k];
                 bool ok=true;
                 for(int i=0;i<n;++i){
-                    for(auto& a:cells[i].pos)if(trial[18*i+7]<=a.curve->T.front() || trial[18*i+7]>=a.curve->T.back())ok=false;
+                    for(auto& a:cells[i].pos)if(trial[stride*i+temp]<=a.curve->T.front() || trial[stride*i+temp]>=a.curve->T.back())ok=false;
                 }
                 if(ok){
                     for(int i=0;i<n;++i){
-                        auto* z=trial.data()+18*i;
-                        for(int j=0;j<8;++j)state[i][j]=z[j];
+                        auto* z=trial.data()+stride*i;
+                        for(int j=0;j<width;++j)state[i][j]=z[j];
                         double total=0.;
                         for(int k:gas->layout.neutral)total+=z[k+2];
                         for(int k:gas->layout.neutral)gas->Y[k][i]=z[k+2]/total;
-                        gas->Tg[i]=Tg[i]=z[17];
+                        gas->Tg[i]=Tg[i]=z[stride-1];
                     }
                     report["anderson_accepted"]++;
                 }
@@ -921,7 +941,7 @@ template<int Cn> struct CoupledDriver {
                 return W;
             };
             for(size_t j=0;j<channels.size();++j){
-                int k=catalogue?collision_targets[j]:8;
+                int k=catalogue?collision_targets[j]:gas->layout.silane;
                 s["impact_loss_W_"+std::to_string(j)]=cost(k,9+int(j),thresholds[j]);
             }
             if(catalogue){
@@ -931,14 +951,16 @@ template<int Cn> struct CoupledDriver {
                         =cost(std::abs(k),9+int(channels.size()+j),1.);
                 }
             }else{
-                s["excitation_W_Ar"]=cost(6,5,1.);
-                s["attachment_W_SiH4"]=cost(8,6,eta);
+                s["excitation_W_Ar"]=cost(gas->layout.ar,5,1.);
+                s["attachment_W_SiH4"]=cost(gas->layout.silane,6,eta);
             }
-            if(qssa>=0){
+            s["charge_block_size"]=Cn+1;s["full_block_size"]=width;
+            if(qssa>=0 || h2_source>=0){
                 Vec source(n);
                 for(int i=0;i<n;++i){
                     auto& c=cells[i];
-                    source[i]=c.n[0]*c.n[12]*(c.moments[9+qssa]+c.moments[10+qssa]);
+                    source[i]=c.n[0]*c.n[gas->layout.hydrogen]*(qssa>=0?
+                        c.moments[9+qssa]+c.moments[10+qssa]:c.moments[9+h2_source]);
                 }
                 o.nodes["H2_plus_source"]=m.extend(source);
             }
@@ -1012,7 +1034,15 @@ Output discharge(const Mesh& m,const Values& p,const Media& media,const chem::Ne
         solver.iterate(cb);
         return solver.finish();
     }
-    require(net.gas==15 && net.surf==2 && net.n==18 && !get(p,"secondary_emission"),"Invalid silane mechanism");
+    require(net.gas<=16 && net.surf==2 && net.n==net.gas+3 && !get(p,"secondary_emission"),"Invalid silane mechanism");
+    int count=std::count_if(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+net.gas,
+                            [](int z){return z!=0;});
+    if(count==7){
+        CoupledDriver<7> solver(m,p,media,net,initial,provider);
+        solver.iterate(cb);
+        return solver.finish();
+    }
+    require(count==6,"Unsupported charge layout");
     CoupledDriver<6> solver(m,p,media,net,initial,provider);
     solver.iterate(cb);
     return solver.finish();

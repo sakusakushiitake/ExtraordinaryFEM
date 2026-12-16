@@ -105,6 +105,7 @@ VARIABLE_GROUPS = {
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
+        h2_plus_model h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
         chemistry_profile abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall outlet_backflow_policy
         collision_profile neutral_transport conductivity_model coulomb eedf gas_heat sr_dissociation
     """,
@@ -214,6 +215,7 @@ def lookup(summary,key):
 # Floors keep a vanishing bias or a missing trace species from defining
 # a separate operating state by roundoff alone. No stability test is implied.
 RESPONSE={
+    "stats.H2_plus_avg":1.e10,"wafer.H2_plus_flux.mean":1.e12,
     "stats.deposition_A_min":1.e-6,"stats.Si_utilization":1.e-8,"wafer.SiH3_flux.mean":1.e12,
     "stats.alpha_inventory":1.e-8,"stats.alpha_0":1.e-8,"stats.alpha_s_max":1.e-8,
     "stats.O_avg":1.e10,"wafer.O_flux.mean":1.e12,
@@ -313,6 +315,9 @@ def summarize_paths(study,records):
                 multiple_solutions=any(p["multiple_solutions"] for p in summaries))
 
 def compatible(a,b):
+    if any(getattr(a.parameters,k)!=getattr(b.parameters,k) for k in
+           ("h2_plus_model","collision_dataset_id","collision_dataset_version",
+            "collision_raw_sha256","collision_normalized_sha256")):return False
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
     if a.parameters.gas!=b.parameters.gas and not any(all(k in m.parameters.gas for m in (a,b)) for k in ("O2","SiH4")):return False
     if a.parameters.sheath_domain!="fixed" and a.parameters.sheath_domain==b.parameters.sheath_domain:
@@ -522,6 +527,8 @@ def _execute(study,notify=None,store=None):
                                      if r.metadata.get("initialization")=="continuation"
                                      else [model.parameters.ne_initial,model.parameters.te_initial])
             r.metadata["study"]={k:v for k,v in item.items() if k!="eligible"}
+            if model.parameters.collision_dataset_id:
+                item["collision_pin"]=r.metadata["collision_preflight"]["pin"]
             summary=r.summary()
             if store:store(i,r)
             item.update(stats=r.stats,convergence=r.convergence,wafer=summary["wafer"],

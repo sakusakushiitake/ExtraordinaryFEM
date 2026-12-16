@@ -71,7 +71,7 @@ struct Boundary {
 template<class V,class M>
 V matched_flux(const V& x,double tm,BoundaryKind kind,const Vec& mass,double emission,
                double& drop,M* derivative){
-    constexpr int neg=6,T=7;
+    constexpr int T=V::RowsAtCompileTime-1,neg=T-1;
     double t=x[T],a=x[1]/t+x[neg]/tm,P=0.,sum=0.,pos=0.;
     V f=V::Zero();
     if(!(x[1]>0 && t>0 && tm>0 && x[neg]>=0))throw std::domain_error("Invalid wall population");
@@ -84,9 +84,9 @@ V matched_flux(const V& x,double tm,BoundaryKind kind,const Vec& mass,double emi
     for(int j=2;j<neg;++j){u[j]*=factor;f[j]=u[j]*x[j];pos+=f[j];}
     bool floating=kind==BoundaryKind::dielectric;
     Boundary b{BoundaryKind::floating_conductor,0.,0.,emission};
-    drop=floating?b.drop(pos,x[1],x[neg],t,tm,mass[5]):x[0];
+    drop=floating?b.drop(pos,x[1],x[neg],t,tm,mass[neg-1]):x[0];
     if(drop<0 || !(P>0.))throw std::domain_error("Inverse sheath unsupported");
-    double en=std::sqrt(q*tm/(2*pi*mass[5])),ee=std::sqrt(q*t/(2*pi*me));
+    double en=std::sqrt(q*tm/(2*pi*mass[neg-1])),ee=std::sqrt(q*t/(2*pi*me));
     f[neg]=x[neg]*en*std::exp(-drop/tm);
     double incident=x[1]*ee*std::exp(-drop/t);
     f[1]=incident-emission*pos;

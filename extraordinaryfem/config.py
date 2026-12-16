@@ -140,7 +140,8 @@ R1_CONTROLS=frozenset("""
     electron_transport conductivity_model energy_cells tolerance relaxation r1_linear_tolerance
     max_iterations ne_initial te_initial inlet_bc deposition_wall outlet_backflow_policy
     anderson secondary_emission bias_mode fmg coulomb sheath_domain binary_diffusion
-    abstraction_rate silyl_sticking silyl_loss
+    abstraction_rate silyl_sticking silyl_loss h2_plus_model h2_plus_rate_scale
+    collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
 """.split())
 
 
@@ -265,6 +266,12 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
+    h2_plus_model: Literal["qssa","explicit"]=Field(default="qssa",exclude_if=lambda x:x=="qssa")
+    h2_plus_rate_scale: float=Field(default=1.,ge=1.,le=1000.,exclude_if=lambda x:x==1.)
+    collision_dataset_id: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$",exclude_if=lambda x:x is None)
+    collision_dataset_version: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$",exclude_if=lambda x:x is None)
+    collision_raw_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
+    collision_normalized_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
     chemistry_profile: Literal["reference","r1_physical"]=Field(default="reference",exclude_if=lambda x:x=="reference")
     abstraction_rate: Literal["arthur_miles","de_bleecker"]=Field(default="arthur_miles",exclude_if=lambda x:x=="arthur_miles")
     silyl_sticking: Fraction=Field(default=.09,exclude_if=lambda x:x==.09)
@@ -330,6 +337,11 @@ class Controls(Strict):
             if self.energy_cells<600:raise ValueError("At least 600 energy cells required outside R1")
             if self.outlet_backflow_policy!="reject" or self.r1_linear_tolerance!=1.e-5:
                 raise ValueError("R1-specific boundary and solver controls require silane")
+        ref=(self.collision_dataset_id,self.collision_dataset_version,
+             self.collision_raw_sha256,self.collision_normalized_sha256)
+        if any(ref) and not all(ref):raise ValueError("Pin the dataset ID, version and both digests")
+        if (any(ref) or self.h2_plus_model=="explicit" or self.h2_plus_rate_scale!=1.) and self.chemistry_profile!="r1_physical":
+            raise ValueError("H2+ and registered collision controls require r1_physical")
         if self.silyl_sticking>self.silyl_loss:raise ValueError("Require 0 <= s <= beta <= 1")
         if self.chemistry_profile=="reference" and (self.abstraction_rate!="arthur_miles" or self.silyl_sticking!=.09 or self.silyl_loss!=.26):
             raise ValueError("Silyl and abstraction parameters require r1_physical")
@@ -743,7 +755,7 @@ def changed(model: Model, params):
         params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical"):
         raise ValueError("binary_diffusion is inactive under Chapman-Enskog")
     for key,value in params.items():
-        if key in ("gamma_O","negative_ion_temperature","sr_dissociation"):
+        if key in ("collision_dataset_id","collision_dataset_version","collision_raw_sha256","collision_normalized_sha256","gamma_O","negative_ion_temperature","sr_dissociation"):
             data["parameters"][key]=value
             continue
         if key in ("gas.N2","gas.Ar","gas.O2","gas.SiH4"):

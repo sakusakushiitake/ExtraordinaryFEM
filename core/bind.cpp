@@ -127,6 +127,8 @@ PYBIND11_MODULE(_core, m){
         .def("flow",&ef::chem::reacting_flow,py::call_guard<py::gil_scoped_release>());
     m.def("compile_network",[](py::dict data){
         Network s;
+        if(data.contains("names"))s.names=data["names"].cast<std::vector<std::string>>();
+        if(data.contains("element_ids"))s.elements=data["element_ids"].cast<std::vector<std::string>>();
         s.gas=data["gas"].cast<int>();s.surf=data["surface"].cast<int>();
         s.nel=data["elements"].cast<int>();
         s.invariants=data["invariants"].cast<std::vector<ef::Int>>();

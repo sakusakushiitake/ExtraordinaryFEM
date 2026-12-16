@@ -204,7 +204,7 @@ def assessment(convergence, warnings, stats, metadata):
     exact = all(stats.get(k, 1) == 1 for k in ("rf_exact_at_exit", "bias_field_exact",
                                               "energy_exact_at_exit", "transport_exact_at_exit"))
     converged = bool(convergence["converged"] and exact and not stats.get("post_finish_check_failed"))
-    synthetic=metadata.get("data_fidelity")=="synthetic"
+    synthetic=metadata.get("data_fidelity") in ("synthetic","hybrid_unvalidated")
     eligible = bool(not synthetic and converged and not convergence.get("extinct") and not convergence.get("unpowered")
                     and not excluded and conserved is not False)
     out = dict(numerical_converged=converged, conservation_passed=conserved,
@@ -279,6 +279,8 @@ def units(name):
     if name=="mean_free_path":return "m"
     if name=="mixture_total_density":return "kg/m³"
     if name in ("exhaust_flow","mass_residual","link_mass","link_charged") or name.startswith("link_flux_"):return "kg/s"
+    if name=="H2_plus":return "m⁻³"
+    if name=="H2_plus_energy_eV":return "eV"
     if name=="H2_plus_source":return "m⁻³ s⁻¹"
     if name=="H2_plus_qssa":return "m⁻³"
     if name.startswith("growth_"):return "m⁻² s⁻¹"
@@ -518,8 +520,9 @@ class Result:
             raise ValueError("A converged RF or microwave discharge is required")
         cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
         if "SiH4" in self.model.parameters.gas:
-            from .silane import SPECIES
-            cols={k:k for k in (*SPECIES,"potential","Te","Tg",*(f"Y{i}" for i in range(6,15)))}
+            from .silane import SpeciesLayout
+            layout=SpeciesLayout(self.model.parameters)
+            cols={k:k for k in (*layout.fields,"potential","Te","Tg",*(f"Y{i}" for i in layout.neutral))}
         if "O2" in self.model.parameters.gas:
             cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
                                  "O","Ar_meta","O2_a","O_D","O2_equivalent")}

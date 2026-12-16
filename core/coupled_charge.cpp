@@ -4,7 +4,7 @@ constexpr double scale=1.e16;
 template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         using Row=typename Matrix::V;
         int n=g.n;
-        static_assert(K==6 || K==7);
+        static_assert(K==6 || K==7 || K==8);
         // Scale the Poisson row to the order of a particle row (s^-1).
         double k=eps0/(q*scale)*1.e5;
         for(int i=0;i<n;++i){J.diagonal[i].row(0)*=k;J.b[i][0]*=k;}
@@ -118,6 +118,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         double defect=0.;
         account();phase.lap();
         auto dx=J.checked_solve(J.b,mixed,std::min(1.e-7,linear_tol),defect);
+        report["fallback_factor_bytes"]=double(J.bytes());
         report["seconds_coupled_fallback"]+=phase.lap();
         report["charge_double_fallbacks"]+=J.precision_fallback;
         report["linear_defect"]=defect;
@@ -126,4 +127,5 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
     }
 template struct Charge<6>;
 template struct Charge<7>;
+template struct Charge<8>;
 }
