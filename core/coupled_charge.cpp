@@ -93,11 +93,11 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                     r[i]-=t*v[i];dx[i]+=t*u[i];
                 }
                 to+=phase.lap();
-                if(inner(r,r)<norm*1.e-10){
+                if(inner(r,r)<norm*sq(linear_tol)){
                     phase.lap();auto check=J.apply(dx);tj+=phase.lap();
                     for(int i=0;i<n;++i)check[i]-=J.b[i];
                     double defect=std::sqrt(inner(check,check)/norm);
-                    if(defect<1.e-5){
+                    if(defect<linear_tol){
                         report["linear_defect"]=defect;
                         if(age>1)report["factor_reuses"]++;
                         report["max_factor_age"]=std::max(report["max_factor_age"],double(age));
@@ -117,7 +117,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         report["coupled_fallbacks"]++;
         double defect=0.;
         account();phase.lap();
-        auto dx=J.checked_solve(J.b,mixed,1.e-7,defect);
+        auto dx=J.checked_solve(J.b,mixed,std::min(1.e-7,linear_tol),defect);
         report["seconds_coupled_fallback"]+=phase.lap();
         report["charge_double_fallbacks"]+=J.precision_fallback;
         report["linear_defect"]=defect;

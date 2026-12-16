@@ -119,7 +119,9 @@ def test_external(physical,tmp_path):
 
 @pytest.mark.parametrize("fixed,wafer",[(False,True),(True,False),(True,True)])
 def test_boundary_matrix(fixed,wafer):
+    # Fixed inlet is a comparison experiment with an explicit reverse reservoir.
     r=model(inlet_bc="fixed_mole_fraction" if fixed else "total_species_flux",
+            outlet_backflow_policy="inert_reservoir" if fixed else "reject",
             deposition_wall="wafer_only" if wafer else "wafer_and_chamber",
             size=.005).solve()
     a=r.metadata["ledger"]["Si"]

@@ -130,6 +130,20 @@ class MeshControl(Strict):
             raise ValueError("Directional refinement bands require the mapped generator")
         return self
 
+# Shared by validation and the recorded R1 execution contract. Values
+# belonging to other drivers may be present at schema defaults only.
+R1_CONTROLS=frozenset("""
+    mode microwave_frequency microwave_power icp_power_plane coil_resistance matching_resistance
+    wall_conductivity gas pressure gas_temperature wall_temperature flow_sccm gas_heat edge_exclusion
+    film_density chemistry_profile neutral_transport collision_profile charge_solver ordering parallel_front
+    gas_model ion_transport negative_ion_temperature transport_model rate_cache rate_model eedf
+    electron_transport conductivity_model energy_cells tolerance relaxation r1_linear_tolerance
+    max_iterations ne_initial te_initial inlet_bc deposition_wall outlet_backflow_policy
+    anderson secondary_emission bias_mode fmg coulomb sheath_domain binary_diffusion
+    abstraction_rate silyl_sticking silyl_loss
+""".split())
+
+
 class Controls(Strict):
     mode: Literal["swp","microwave","edge","icp","ccp","dc_glow","pic","rf_fluid","magnetic","electrostatic","conduction","cavity_tm","cavity_te","surface_mode"]="swp"
     microwave_frequency: float = Field(default=915e6,gt=0,le=1e11)
@@ -255,6 +269,8 @@ class Controls(Strict):
     abstraction_rate: Literal["arthur_miles","de_bleecker"]=Field(default="arthur_miles",exclude_if=lambda x:x=="arthur_miles")
     silyl_sticking: Fraction=Field(default=.09,exclude_if=lambda x:x==.09)
     silyl_loss: Fraction=Field(default=.26,exclude_if=lambda x:x==.26)
+    outlet_backflow_policy: Literal["reject","inert_reservoir"]=Field(default="reject",exclude_if=lambda x:x=="reject")
+    r1_linear_tolerance: float=Field(default=1.e-5,ge=1.e-10,le=1.e-5,exclude_if=lambda x:x==1.e-5)
     inlet_bc: Literal["total_species_flux","fixed_mole_fraction"]=Field(default="total_species_flux",exclude_if=lambda x:x=="total_species_flux")
     deposition_wall: Literal["wafer_and_chamber","wafer_only"]=Field(default="wafer_and_chamber",exclude_if=lambda x:x=="wafer_and_chamber")
     collision_profile: Literal["reference","distinct"]=Field(default="reference",exclude_if=lambda x:x=="reference")
@@ -299,7 +315,7 @@ class Controls(Strict):
     pressure_poles: Literal[0,4,6,8,10] = Field(default=0,description="Passive approximation to the Maxwellian longitudinal response. Requires wave_pressure=3.")
     wave_pressure: float = Field(default=0.,ge=0.,le=3.,description="Longitudinal electron pressure factor. 0 local, 1 isothermal, 3 one-dimensional adiabatic")
     nonlocal_broadening: float = Field(default=0.,ge=0,le=1.)
-    energy_cells: int = Field(default=1200,ge=600,le=6000)
+    energy_cells: int = Field(default=1200,ge=480,le=6000)
     coulomb: Literal["off","ee","ee_ei"]="off"
     eedf: Literal["maxwellian","two_term"]="two_term"
     gas_heat: bool = True
@@ -310,6 +326,10 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if "SiH4" not in self.gas:
+            if self.energy_cells<600:raise ValueError("At least 600 energy cells required outside R1")
+            if self.outlet_backflow_policy!="reject" or self.r1_linear_tolerance!=1.e-5:
+                raise ValueError("R1-specific boundary and solver controls require silane")
         if self.silyl_sticking>self.silyl_loss:raise ValueError("Require 0 <= s <= beta <= 1")
         if self.chemistry_profile=="reference" and (self.abstraction_rate!="arthur_miles" or self.silyl_sticking!=.09 or self.silyl_loss!=.26):
             raise ValueError("Silyl and abstraction parameters require r1_physical")
@@ -322,6 +342,19 @@ class Controls(Strict):
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")
         if "SiH4" in self.gas:
+            required=dict(energy_cells=480,ion_transport="drift_diffusion",conductivity_model="eedf",
+                rate_cache="adaptive",electron_transport="eedf",gas_model="mixture",rate_model="local",
+                vibration_model="off",linear_solver="direct",wave_refinements=0,fmg=False,nonlocal_broadening=0.,
+                collision_frequency=0.,charge_iterations=5,wave_pressure=0.,rate_tg_grid=[],
+                rate_fraction_grid=[],rate_dissociation_grid=[])
+            if self.neutral_transport=="chapman_enskog":required["binary_diffusion"]=2.e-5
+            for key,value in required.items():
+                if getattr(self,key)!=value:raise ValueError(f"R1 requires {key}={value!r}")
+            for key,field in type(self).model_fields.items():
+                if key not in R1_CONTROLS and getattr(self,key)!=field.get_default(call_default_factory=True):
+                    raise ValueError(f"R1 does not support changing {key}")
+            if self.anderson>8:raise ValueError("R1 supports at most eight Anderson columns")
+            if self.tolerance>4.e-7:raise ValueError("R1 tolerance must be <= 4e-7")
             if (set(self.gas)-{"Ar","SiH4"} or self.mode!="icp" or self.bias_mode!="off" or
                     self.sheath_domain!="fixed" or self.eedf!="two_term" or self.secondary_emission or
                     self.coulomb!="off" or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
@@ -479,6 +512,8 @@ class Model(Strict):
             if name=="icp_sih4_ar":
                 g.update(radius=.2,gap=.085,stage_height=.015,window=.018,shield_height=.05,
                          rings=[.035,.080,.125,.170],coil_width=.01,coil_height=.01)
+                p.update(energy_cells=480,tolerance=4.e-7,relaxation=.58,rate_cache="adaptive",
+                         electron_transport="eedf",gas_model="mixture",rate_model="local")
                 p.update(microwave_power=50.,bias_mode="off",pressure=6.6661,gas={"Ar":.1,"SiH4":.9},
                          icp_power_plane="coil",charge_solver="mixed",flow_sccm=5.,secondary_emission=0.,
                          ne_initial=1.e16,te_initial=3.5,gas_temperature=300.,wall_temperature=300.,fmg=False)
@@ -700,6 +735,13 @@ def quantity(key,value):
 
 def changed(model: Model, params):
     data=model.model_dump()
+    if params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical":
+        for key,expected in (("neutral_transport","chapman_enskog"),("collision_profile","distinct")):
+            if key in params and params[key]!=expected:raise ValueError(f"r1_physical requires {key}={expected}")
+    if "SiH4" in model.parameters.gas and "binary_diffusion" in params and (
+        params.get("neutral_transport",model.parameters.neutral_transport)=="chapman_enskog" or
+        params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical"):
+        raise ValueError("binary_diffusion is inactive under Chapman-Enskog")
     for key,value in params.items():
         if key in ("gamma_O","negative_ion_temperature","sr_dissociation"):
             data["parameters"][key]=value

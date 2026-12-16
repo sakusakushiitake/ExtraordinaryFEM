@@ -135,6 +135,7 @@ WARNINGS={
     "h2_plus_transport":"H₂⁺ の反応長が無視できず明示輸送が必要です。",
     "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
     "silicon_budget":"定常シリコン利用率を認証できません。",
+    "inlet_backflow":"入口から流体が逆流しています。",
     "outlet_backflow":"圧力出口で逆流が発生しました。",
     "surface_nonunique":"サイト方程式が特異です。被覆率の履歴依存性を確認してください。",
     "knudsen_transition":"中性ガスが遷移流域に入っています。",
@@ -147,7 +148,7 @@ WARNINGS={
 # experimental evidence remain independent, and are never inferred from exit 0.
 WARNING_GROUPS = {
     "numerical_invalid": frozenset("""
-        feed_flux_mismatch silicon_budget outlet_backflow surface_nonunique
+        feed_flux_mismatch silicon_budget inlet_backflow outlet_backflow surface_nonunique
         not_converged inverse_sheath post_finish_check_failed mesh_unconverged power_ledger em_balance
         charge_residual rate_range rate_grid rate_cache_accuracy ionization_range mesh_transmissibility
         mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
@@ -213,6 +214,13 @@ def assessment(convergence, warnings, stats, metadata):
                experimentally_validated=not synthetic and metadata.get("experimentally_validated") is True,
                design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
                advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
+    if metadata.get("plasma_model")=="CoupledDriver":
+        for key in ("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
+                    "utilization_bound_resolved","operating_point_valid","blocking_reasons","model_limitations"):
+            out[key]=metadata.get(key)
+        if not out["operating_point_valid"]:out["design_eligible"]=False
+        if out["element_balance_passed"] is False or out["strict_utilization_passed"] is False:
+            out["conservation_passed"]=False
     out["recommendation_eligible"] = recommendation_eligible(out)
     return out
 
@@ -266,6 +274,11 @@ def update_metadata(path, updates, study=None):
     return summary
 
 def units(name):
+    if name.startswith("element_residual_"):return "atoms/s"
+    if name.startswith("Kn_") or name in ("Re_gap","flow_inertia_ratio"):return "1"
+    if name=="mean_free_path":return "m"
+    if name=="mixture_total_density":return "kg/m³"
+    if name in ("exhaust_flow","mass_residual","link_mass","link_charged") or name.startswith("link_flux_"):return "kg/s"
     if name=="H2_plus_source":return "m⁻³ s⁻¹"
     if name=="H2_plus_qssa":return "m⁻³"
     if name.startswith("growth_"):return "m⁻² s⁻¹"

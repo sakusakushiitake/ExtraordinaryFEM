@@ -26,7 +26,7 @@ template<int K> struct Charge {
     std::unique_ptr<Blocks<K>> A;
     int age=0;
     std::vector<typename Blocks<K>::M> reference;
-    double contraction=0.;
+    double contraction=0.,linear_tol=1.e-5;
     int iterations=0;
     bool adaptive=true;
     bool mixed;
@@ -74,7 +74,8 @@ struct ReactingGas {
     void scatter_surface();
     void stokes(Values&);
     std::vector<Vec> advance(const std::vector<Cell>&,const Vec&,const Vec&,Values&);
-    void finish(Output&)const;
+    void audit(const std::vector<Cell>&,const std::array<Vec,5>&,Values&,Output* output=nullptr)const;
+    void finish(Output&,const Vec&)const;
 };
 Output discharge(const Mesh&,const Values&,const Media&,const chem::Network&,
                  const Fields&,moment::Provider&,Progress);

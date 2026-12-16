@@ -239,11 +239,8 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
         abs(audit["SiH3_plus_s"]-rates["qssa_SiH4"]*6.02214076e23))/max(source_total,1.)
     if active.any():
         # Use only gas edges. No gradient across material interfaces.
-        tri=mesh.triangles[mesh.material==0]
-        edges=np.concatenate([tri[:,[0,1]],tri[:,[1,2]],tri[:,[2,0]]])
-        ix=np.full(len(mesh.points),-1,int);ix[ids]=np.arange(len(ids))
-        i,j=ix[edges].T
-        gradient=abs(source[i]-source[j])/np.linalg.norm(mesh.points[edges[:,0]]-mesh.points[edges[:,1]],axis=1)
+        i,j=(raw["series"][k].astype(int) for k in ("link_i","link_j"))
+        gradient=abs(source[i]-source[j])/np.linalg.norm(mesh.points[ids[i]]-mesh.points[ids[j]],axis=1)
         grad=np.zeros_like(source)
         for indices in (i,j):np.maximum.at(grad,indices,gradient)
         lifetime=1./denominator[active]
@@ -263,12 +260,24 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
     higher=dict(source=DB,scope="Table III/7 first omitted insertion propensity; diagnostic only",
                 Si2H6_exhaust_s=s["exhaust_particles_14"],omitted_insert_s=integral(k3*n["SiH2"][ids]*n["Si2H6"][ids]),
                 threshold_fraction=.01)
-    higher["fraction"]=max(2.*higher["Si2H6_exhaust_s"],3.*higher["omitted_insert_s"])/si_in if si_in>0 else None
-    if (higher["fraction"] or 0.)>.01:warn.append("higher_silane_outflow")
+    # Count positive stoichiometric disappearance once per net event.
+    k=net.gas.index("SiH2")
+    sink=6.02214076e23*math.fsum(max(net.minus[j][k]-net.plus[j][k],0)*rates[name]
+                                 for j,name in enumerate(net.reactions))
+    production=rates["pair_wall"]+rates["insert"]
+    higher.update(Si2H6_exhaust_Si_fraction=2.*higher["Si2H6_exhaust_s"]/si_in if si_in>0 else None,
+                  omitted_insertion_propensity_ratio=3.*higher["omitted_insert_s"]/si_in if si_in>0 else None,
+                  omitted_insertion_to_SiH2_loss_ratio=higher["omitted_insert_s"]/sink if sink>0 else None,
+                  SiH2_loss_s=sink,pair_wall_fraction=rates["pair_wall"]/production if production else None,
+                  pair_wall_source_kind=events["pair_wall"]["source_kind"])
+    higher["higher_silane_model_incomplete"]=any((higher[k] or 0.)>higher["threshold_fraction"] for k in
+            ("Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio"))
+    if higher["higher_silane_model_incomplete"]:warn.append("higher_silane_outflow")
     return dict(reactions=events,ion_mobility_pairs=ions,h2_plus_qssa=audit,higher_silane=higher,
-        transport_assumptions=dict(positive_and_negative_temperature="Tg",closure="low-field binary Blanc",
+        transport_assumptions=dict(positive_temperature="Tg",
+            negative_temperature=p.negative_ion_temperature or "Tg",negative_temperature_unit="K",closure="low-field binary Blanc",
             film_density=dict(value_kg_m3=p.film_density,**provenance("sensitivity_only",COMSOL,"user specified pure-Si thickness convention")),
-            pressure_outlet="reverse Ar reservoir, report net and reverse mass separately"),
+            pressure_outlet=p.outlet_backflow_policy),
         application=dict(temperature_K=[cold,hot],pressure_Pa=p.pressure,outside=outside,
           missing_range=[k for k,v in events.items() if v["temperature_K"] is None or v["pressure_Pa"] is None]),
         surface_policy=dict(s=p.silyl_sticking,beta=p.silyl_loss,reflection=1.-p.silyl_loss,
@@ -276,3 +285,97 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
             convention="effective s, no vacancy multiplier; non-growth loss split by H coverage",
             inactive_growth="incident growth channel reflects at non-depositing patches"),
         comparison="blocked_missing_dataset")
+
+AUDIT_VERSION="C4b-2.1/1"
+
+
+def knudsen(model,mesh,raw):
+    """Axiswise maximum one-sided slopes on transport links, no diagonal edges."""
+    from .silane import NEUTRALS
+    n=raw["nodes"];s=raw["stats"];links=raw["series"]
+    ids=np.asarray(mesh.kernel.gas_nodes)
+    i,j=(links[k].astype(int) for k in ("link_i","link_j"))
+    delta=mesh.points[ids[j]]-mesh.points[ids[i]]
+    dist=np.linalg.norm(delta,axis=1)
+    if not np.all((links["link_weight"]>0)&(dist>0)):raise ValueError("Invalid transport link")
+    axis=np.argmax(abs(delta),axis=1)
+    total=sum(n[k][ids] for k in NEUTRALS)
+    T=n["Tg"][ids]
+    lam=KB*T/(math.sqrt(2.)*3.e-19*model.parameters.pressure)
+    fields={"gap":lam/model.geometry.gap,"inlet":lam/model.geometry.inlet_height}
+    undefined={}
+    for k,u in (("rho",n["rho"][ids]),("T",T),("SiH4",n["SiH4"][ids]/total),
+                ("SiH3",n["SiH3"][ids]/total)):
+        grad=np.zeros((len(ids),2))
+        slope=abs(u[j]-u[i])/dist
+        for node in (i,j):np.maximum.at(grad,(node,axis),slope)
+        magnitude=np.linalg.norm(grad,axis=1)
+        fields[k]=np.divide(lam*magnitude,u,out=np.zeros_like(T),where=u>0)
+        invalid=(u<=0)&(magnitude>0)
+        if invalid.any():
+            undefined[k]=int(invalid.sum())
+            mask=n["Kn_"+k+"_undefined"]=np.zeros(len(mesh.points))
+            mask[ids]=invalid
+    report=dict(cross_section_m2=3.e-19,inlet_height_m=model.geometry.inlet_height,
+                gap_m=model.geometry.gap,undefined=undefined,maxima={})
+    n["mean_free_path"]=np.zeros(len(mesh.points));n["mean_free_path"][ids]=lam
+    for key,u in fields.items():
+        n["Kn_"+key]=np.zeros(len(mesh.points));n["Kn_"+key][ids]=u
+        report["maxima"][key]=None if key in undefined else float(max(u))
+        if key not in undefined:s["Kn_"+key+"_max"]=float(max(u))
+    peak=max(float(max(u)) for u in fields.values())
+    flag=("knudsen_invalid" if undefined or peak>=1 else "knudsen_transition" if peak>=.1
+          else "knudsen_slip" if peak>=.01 else None)
+    if flag:raw["warnings"].append(flag)
+    if s["gas_re"]>5 and "flow_inertia" not in raw["warnings"]:raw["warnings"].append("flow_inertia")
+    return report|dict(warning=flag)
+
+
+def channel_audit(audit,net,cache,s):
+    # Use precisely the solver columns, including the two split H2+ slots.
+    energy={}
+    mapped={}
+    for j,ev in enumerate(net.reactions):
+        if not ev.startswith(("impact_","silane_","Ar_","qssa_")):continue
+        w=s["impact_loss_W_"+str(j)]
+        mapped[ev]=w
+        name=cache.event_keys[j]
+        if not cache.general and name.startswith("Ar/"):
+            # Legacy tables only expose the combined Ar loss. There is
+            # no per-threshold value in that closure.
+            mapped[ev]=None
+            continue
+        energy[name]=energy.get(name,0.)+w
+    for name in cache.targets:
+        for kind in ("excitation","attachment"):
+            key=kind+"_W_"+name
+            if key in s:energy[name+"/"+kind+"_group"]=s[key]
+    if not cache.general:
+        energy["Ar/combined_inelastic"]=energy.pop("Ar/excitation_group")
+    energy["recombination"]=s["cost_recombination_W"]
+    gross=audit["gross_electronic_loss_W"]
+    audit.update(audit_version=AUDIT_VERSION,channels_W=energy,impact_threshold_W=mapped,
+                 secondary_available_W={k:v["secondary_available_W"] for k,v in audit["qssa"].items()},
+                 loss_scope="Threshold and kinetic loss; QSSA secondary release is not added to electron loss",
+                 unmodeled=["H2 dissociation"] if not cache.h2_dissociation else [],
+                 channel_balance=abs(math.fsum(energy.values())-gross)/max(1.,abs(gross)))
+    group_channels(audit,cache.loss_roles)
+
+
+def group_channels(audit,loss_roles):
+    energy=audit['channels_W']
+    # These are views of the exclusive ledger, never extra heat sources.
+    def subtotal(ids):
+        return math.fsum(energy[k] for k in ids) if ids else None
+    groups={}
+    for target in ("Ar","H2","SiH4"):
+        for category in ("excitation","ionization","attachment","dissociation"):
+            keys=[]
+            for key in energy:
+                if not key.startswith(target+"/"):continue
+                kind=loss_roles.get(key)
+                if key.endswith("_group"):kind=key.split("/")[-1][:-6]
+                if kind==category:keys.append(key)
+            groups[target+"_"+category]=subtotal(keys)
+    audit["grouped_W"]=groups
+    audit["grouped_scope"]="Non-additive views of channels_W, null if not resolved; split QSSA ionization appears once"

@@ -105,7 +105,7 @@ VARIABLE_GROUPS = {
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model vibration_model gas_model transport_model electron_transport
-        chemistry_profile abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall
+        chemistry_profile abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall outlet_backflow_policy
         collision_profile neutral_transport conductivity_model coulomb eedf gas_heat sr_dissociation
     """,
     "calibration": """
@@ -130,7 +130,7 @@ VARIABLE_GROUPS = {
         ion_max_steps anderson rf_harmonics rf_samples dc_transport_floor_td rate_tg_grid rate_fraction_grid
         rate_dissociation_grid vibration_grid ne_initial te_initial charge_solver charge_iterations subcell
         tm_basis wave_refinements wave_fraction pressure_solver pressure_poles energy_cells max_iterations
-        tolerance relaxation linear_solver
+        tolerance relaxation linear_solver r1_linear_tolerance
     """,
 }
 VARIABLE_CLASSES = {key: category for category, names in VARIABLE_GROUPS.items() for key in names.split()}

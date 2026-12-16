@@ -120,6 +120,7 @@ template<int Cn> struct CoupledDriver {
         // The 4A2 oracle includes the secant Jacobian in its finite-tolerance
         // trajectory. New physical closures select the analytic IFT path.
         analytic=get(p,"analytic_sheath",0.)!=0;
+        if constexpr(silane)solver.linear_tol=get(p,"r1_linear_tolerance",1.e-5);
         solver.adaptive=silane && get(p,"adaptive_factor",1.);
         for(int j=0;j<workers;++j){work.emplace_back(Cn);samples.emplace_back();}
         for(auto& c:cells){
@@ -809,6 +810,9 @@ template<int Cn> struct CoupledDriver {
             report["seconds_chem_eval"]=seconds_chem;
             report["seconds_moment_interp"]=seconds_interp;
             if(cb){timer.lap();cb(it,report,nullptr);report["seconds_callback"]+=timer.lap();}
+            if constexpr(silane){
+                if(err<get(p,"driver_tol",5.e-7))gas->audit(cells,ions,report);
+            }
             if(ramp==1 && inv==0 && (silane || eta==1) && err<get(p,"driver_tol",5.e-7)
                && report["element_local_error"]<1.e-5){
                 report["converged"]=1.;break;
@@ -886,7 +890,11 @@ template<int Cn> struct CoupledDriver {
     }
     Output finish(){
         Output o=std::move(field);
-        g.diagnose(o);
+        if constexpr(!silane)g.diagnose(o);
+        else{
+            o.stats["negative_edge_weight_fraction"]=g.clipped;
+            if(g.clipped>.01)o.warnings.emplace_back("mesh_transmissibility");
+        }
         auto& s=o.stats;
         report["volume_workers"]=workers;
         for(auto& [key,v]:report){
@@ -900,7 +908,32 @@ template<int Cn> struct CoupledDriver {
             s[names[j]+"_avg"]=dot(g.vol,u)/std::accumulate(g.vol.begin(),g.vol.end(),0.);
         }
         if constexpr(silane){
-            gas->finish(o);
+            gas->finish(o,charged_flux);
+            gas->audit(cells,ions,s,&o);
+            // Integrate the exact cost columns used by the final frozen view.
+            // The paired H2+ slots already carry the local branching factors.
+            auto cost=[&](int target,int slot,double factor){
+                double W=0.;
+                for(int i=0;i<n;++i){
+                    auto& c=cells[i];
+                    W+=g.vol[i]*q*c.n[0]*c.n[target]*factor*c.moments[slot];
+                }
+                return W;
+            };
+            for(size_t j=0;j<channels.size();++j){
+                int k=catalogue?collision_targets[j]:8;
+                s["impact_loss_W_"+std::to_string(j)]=cost(k,9+int(j),thresholds[j]);
+            }
+            if(catalogue){
+                for(size_t j=0;j<loss_targets.size();++j){
+                    int k=loss_targets[j];
+                    s[std::string(k<0?"attachment_W_":"excitation_W_")+names[std::abs(k)]]
+                        =cost(std::abs(k),9+int(channels.size()+j),1.);
+                }
+            }else{
+                s["excitation_W_Ar"]=cost(6,5,1.);
+                s["attachment_W_SiH4"]=cost(8,6,eta);
+            }
             if(qssa>=0){
                 Vec source(n);
                 for(int i=0;i<n;++i){
