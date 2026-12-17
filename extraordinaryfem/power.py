@@ -43,7 +43,7 @@ def ledger(s):
         rows["vibration"]=row(group("vibration_input_W","vibration_inlet_W"),
                               vibr|group("superelastic_W"))
     if thermal:
-        inlet=group("cost_elastic_W","reaction_heat_W","ion_pressure_work")
+        inlet=group("cost_elastic_W","reaction_heat_W","ion_pressure_work","electronic_to_gas_W")
         if vibr:inlet.update(group("vibration_vt_W","cost_N2_rotation_W"))
         rows["gas"]=row(inlet,thermal|group("ion_kinetic_out_W"))
 
@@ -64,6 +64,7 @@ def ledger(s):
         destinations.update(thermal|group("ion_kinetic_out_W"))
         destinations.pop("cost_elastic_W",None)
         destinations["chemical_to_gas_W"]=-q("reaction_heat_W")
+        if "electronic_to_gas_W" in s:destinations["electronic_heat_transfer_W"]=-s["electronic_to_gas_W"]
         if vibr:
             destinations.pop("vibration_vt_W",None)
             destinations.pop("cost_N2_rotation_W",None)

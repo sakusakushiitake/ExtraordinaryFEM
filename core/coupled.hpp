@@ -66,7 +66,8 @@ struct ReactingGas {
     std::unique_ptr<properties::Mixture> properties;
     Vec previous_rho,mu_field,conductivity,mean_mass,h_in,wall_reaction;
     std::vector<Vec> rhoD,specific,h_field;
-    Vec previous_kinematic;
+    Vec previous_kinematic,formation;
+    int silicon_film=-1,hydrogen_film=-1;
     std::vector<std::unique_ptr<Operator>> operators;
     double flow;
     int n;

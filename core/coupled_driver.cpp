@@ -71,6 +71,9 @@ template<int Cn> struct CoupledDriver {
     Values report;
     std::vector<Row> walls;
     Vec drops,window_drops;
+    // At a floating dielectric the barrier is determined by current
+    // balance. Only nodes touching grounded patches require phi >= 0.
+    std::vector<bool> signed_phi;
     bool mixed;
 
     int resets=0;
@@ -90,6 +93,13 @@ template<int Cn> struct CoupledDriver {
         for(auto& c:cells){c.n.resize(net.gas);c.mobility.resize(Cn-1);}
         if constexpr(silane)gas=std::make_unique<ReactingGas>(g,p,net,init);
         else require(K0.size()==12 && mixture.active,"Missing binary reference data");
+        if constexpr(silane)if(get(p,"r1_signed_potential")){
+            signed_phi.assign(n,true);
+            for(int slot:gas->batch.order){
+                auto& pt=gas->grid.boundary[slot];
+                if(pt.patch!=Interface)for(int i:pt.nodes)signed_phi[i]=false;
+            }
+        }
         for(auto& r:net.events){
             int slot=r.moment.empty()?-1:9+int(channels.size());
             if(slot>=0)channels.push_back(r.moment);
@@ -137,9 +147,11 @@ template<int Cn> struct CoupledDriver {
             c.moments.resize(9+channels.size());c.sensitivity.resize(c.moments.size());
         }
         flow=get(p,"flow_sccm")*1.e-6/60*101325./pressure*Tin/273.15;
-        for(auto& [key,values]:init)if(key!="K0" && key!="feed" && key!="thresholds" && key!="transport_table" && key!="collision_targets" && key!="active_targets"){
+        for(auto& [key,values]:init)if(key!="K0" && key!="feed" && key!="thresholds" && key!="impact_formation" && key!="transport_table" && key!="collision_targets" && key!="active_targets"){
             require(values.size()==size_t(n),"Continuation node count mismatch");
-            for(double value:values)require(std::isfinite(value) && value>=0.,"Invalid continuation data");
+            for(int i=0;i<n;++i)
+                require(std::isfinite(values[i]) && (values[i]>=0. ||
+                    (!signed_phi.empty() && key=="potential" && signed_phi[i])),"Invalid continuation data");
         }
         for(auto& u:trace)u.resize(n);
         for(auto& u:ions)u.resize(g.links.size());
@@ -755,7 +767,7 @@ template<int Cn> struct CoupledDriver {
             }
             double lambda=1.;
             for(size_t k=0;k<x.size();++k){
-                if(step[k]>0.)lambda=std::min(lambda,.75*y[k]/step[k]);
+                if(step[k]>0. && (signed_phi.empty() || k%stride || !signed_phi[k/stride]))lambda=std::min(lambda,.75*y[k]/step[k]);
                 if(std::abs(step[k])>0)lambda=std::min(lambda,.30/(factors[k%stride]*std::abs(step[k])));
             }
             if(lambda>.02){
@@ -846,6 +858,7 @@ template<int Cn> struct CoupledDriver {
                 auto& x=state[i];
                 for(int j=0;j<=temp;++j){
                     if((!feed && j>=3 && j<=Cn) || (feed==1 && j==2) || (silane && j==Cn && !eta)){dx[i][j]=0.;continue;}
+                    if(!j && !signed_phi.empty() && signed_phi[i])continue;
                     if(j>=2 && j<=Cn && dx[i][j]>.6*x[j]){
                         // Smooth positive retraction for a receding ion front.
                         // Identity in the Newton neighborhood, no density floor.
@@ -1034,7 +1047,7 @@ Output discharge(const Mesh& m,const Values& p,const Media& media,const chem::Ne
         solver.iterate(cb);
         return solver.finish();
     }
-    require(net.gas<=16 && net.surf==2 && net.n==net.gas+3 && !get(p,"secondary_emission"),"Invalid silane mechanism");
+    require(net.gas<=16 && net.surf==2 && (net.n==net.gas+3 || net.n==net.gas+4) && !get(p,"secondary_emission"),"Invalid silane mechanism");
     int count=std::count_if(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+net.gas,
                             [](int z){return z!=0;});
     if(count==7){

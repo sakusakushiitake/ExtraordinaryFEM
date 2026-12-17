@@ -37,7 +37,7 @@ class SpeciesLayout:
         return "Y"+str(self.indices[k])
 
     def validate(self,net):
-        if net.gas!=self.gas or net.surface!=("vacant","H_ads") or net.solid!=("Si_bulk",):
+        if net.gas!=self.gas or net.surface!=("vacant","H_ads") or net.solid not in (("Si_bulk",),("Si_bulk","H_bulk")):
             raise ValueError("Compiled gas/site/solid layout differs from R1")
 
 
@@ -141,14 +141,14 @@ def synthetic_dataset(distinct=False,*,qssa=False):
         origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),channels=channels),raw
 
 
-def collision_library(net,local,distinct=False,*,physical=False):
+def collision_library(net,local,distinct=False,*,physical=False,bins=480):
     manifest,raw=synthetic_dataset(distinct,qssa=physical)
     if local is None:
         digest,rows=manifest.compile(net).verify(raw,with_levels=True)
     else:
         manifest,path=local
         digest,rows=manifest.register_local(path,net,with_levels=True)
-    cat=CollisionCatalogue(manifest,rows,net)
+    cat=CollisionCatalogue(manifest,rows,net,bins=bins)
     actual={c.target for c in manifest.channels}
     if actual-set(NEUTRALS) or set(NEUTRALS[1:])-actual:raise ValueError("Incomplete R1 neutral catalogue")
     if "Ar" not in actual:
@@ -186,7 +186,12 @@ class SilaneCache(AdaptiveMomentCache):
         self.p=p
         self.net=net
         self.masses={k:net.masses[net.gas.index(k)]/AMU for k in NEUTRALS}
-        super().__init__(NEUTRALS,np.geomspace(.85,720.,156),bins=480,max_ev=120.,blocks=blocks,
+        fields=np.geomspace(.85,720.,156)
+        if p.r1_min_field_td<fields[0]:
+            # Extend by forward evaluations, retaining every baseline knot.
+            count=math.ceil(math.log(fields[0]/p.r1_min_field_td)/math.log(fields[1]/fields[0]))
+            fields=np.r_[np.geomspace(p.r1_min_field_td,fields[0],count+1)[:-1],fields]
+        super().__init__(NEUTRALS,fields,bins=p.energy_cells,max_ev=120.,blocks=blocks,
             source_hash=source,mechanism_hash=net.digest,masses=self.masses,recoil=True)
         self.keys=("field_td","mobility_N","diffusion_N","mobility_ac_real_N","mobility_ac_imag_N",
                    "recoil_energy_N","ionization_N","attachment_N","loss/Ar","loss/SiH4/5",
@@ -610,7 +615,13 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
             v=list(data[k])
             v.insert(cache.qssa+1,v[cache.qssa])
             data[k]=v
-    if p.neutral_transport=="chapman_enskog":
+    if p.electron_heat_fraction:
+        from .silane_physics import F, energy_audit
+        thermo=energy_audit(net,dict.fromkeys(net.reactions,0.),0.)["reactions"]
+        data["impact_formation"]=[thermo[k]["enthalpy_J_mol"]/F if k in thermo and thermo[k]["electron_impact"]
+                                  else 0. for k in net.reactions]
+    if p.neutral_transport!="common":
+        cfg["ms_transport"]=float(p.neutral_transport=="maxwell_stefan")
         from .transport_data import r1_properties
         data["transport_table"]=r1_properties(net).table
         cfg["analytic_sheath"]=1.
@@ -657,6 +668,16 @@ def deposition(surface,p):
                 edge_excluded=uniformity(pts,amount,volume,p.edge_exclusion))
 
 
+def hydrogenated(f,p):
+    wafer=f["patch"]==2
+    pts=np.zeros((int(wafer.sum()),7))
+    pts[:,4]=f["r"][wafer];pts[:,6]=f["area"][wafer]
+    atoms=f["Si_atoms_m2_s"][wafer]
+    volume=AMU*(28.+1.008*p.film_hydrogen_fraction/(1.-p.film_hydrogen_fraction))/p.hydrogenated_density
+    return dict(full=uniformity(pts,atoms,volume,0.),
+                edge_excluded=uniformity(pts,atoms,volume,p.edge_exclusion))
+
+
 def inlet_silicon(series,layout=None):
     ref=mechanism()
     explicit=layout.explicit if layout is not None else "H2_plus_flux" in series
@@ -680,6 +701,11 @@ def assemble_result(model,mesh,raw):
         series[k]=f[k][wafer][order]
     if "H2_plus_flux" in f:series["H2_plus_flux"]=f["H2_plus_flux"][wafer][order]
     rates=deposition(f,p)
+    if p.film_hydrogen_fraction:
+        series["H_film_atoms_m2_s"]=f["H_film_atoms_m2_s"][wafer][order]
+        series["a_Si_H_rate"]=f["a_Si_H_rate"][wafer][order]
+        rates["a_Si_H"]=hydrogenated(f,p)
+        s["a_Si_H_A_min"]=rates["a_Si_H"]["full"]["mean_A_min"]
     s["deposition_A_min"]=rates["full"]["mean_A_min"]
     if rates["full"]["cv"] is not None:s["deposition_cv"]=rates["full"]["cv"]
     feed=Feed(composition=p.gas,sccm=p.flow_sccm)
@@ -744,7 +770,7 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
         library=library.copy()
         if (library["sha256"]!=p.collision_raw_sha256 or library["manifest_digest"]!=p.collision_normalized_sha256
                 or not library["preflight"]["passed"]):raise ValueError("Invalid collision pin")
-    else:blocks,library=collision_library(net,local,p.collision_profile=="distinct",physical=physical)
+    else:blocks,library=collision_library(net,local,p.collision_profile=="distinct",physical=physical,bins=p.energy_cells)
     catalogue=library.pop("products",None)
     if physical:
         if not catalogue:raise ValueError("r1_physical requires H2 ionization")
@@ -865,7 +891,7 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
     raw["warnings"].append("synthetic_plasma")
     if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
     kn=phys.knudsen(model,mesh,raw)
-    properties=p.neutral_transport=="chapman_enskog"
+    properties=p.neutral_transport!="common"
     from .transport_data import r1_properties,nist_records,ThermochemistryAudit
     rates={name:s[f"events_s_{j}"]/6.02214076e23 for j,name in enumerate(net.reactions)}
     thermal=ThermochemistryAudit(nist_records(),{}).evaluate(net,s["Tg_avg"],rates)
@@ -876,6 +902,13 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
     s["unassigned_energy_W"]=s["cost_inelastic_W"]+s["cost_attachment_W"]+s["cost_recombination_W"]
     audit=phys.energy_audit(net,rates,s["unassigned_energy_W"])
     phys.channel_audit(audit,net,cache,s)
+    heat=s.get("electronic_to_gas_W",0.)
+    audit.update(transfer_fraction=p.electron_heat_fraction,thermalized_W=heat,
+        remaining_unassigned_W=audit["unassigned_energy_W"]-heat)
+    if "H_out" in rates:
+        audit["surface_and_excitation"].update(H2_recombination_events_s=rates["H_out"]*6.02214076e23,
+            H2_recombination_free_atom_reference_W=2.*217999.4*rates["H_out"])
+    s["Tg_max"]=float(max(raw["nodes"]["Tg"][mesh.kernel.gas_nodes]))
     s["unassigned_energy_W"]=audit["unassigned_energy_W"]
     diagnostics={}
     if physical:
@@ -911,7 +944,10 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
         geometry_fidelity="mapped_axisymmetric_surrogate",validation_level="L0",
         design_eligible=False,recommendation_eligible=False,
         feed_flux_mismatch=bool(s["feed_flux_mismatch"]),unassigned_energy_W=s["unassigned_energy_W"],
-        thickness_basis="pure Si equivalent; 28 u per Si, specified film_density; not a-Si:H",
+        thickness_basis="deposition_rate = pure Si equivalent at film_density; a_Si_H_rate includes retained H at hydrogenated_density",
+        film=dict(hydrogen_atomic_fraction=p.film_hydrogen_fraction,H_per_Si=p.film_hydrogen_fraction/(1.-p.film_hydrogen_fraction),
+                  pure_density=p.film_density,hydrogenated_density=p.hydrogenated_density,
+                  closure="one H retained in a fraction of incorporation events; not a measured H stoichiometry"),
         r1_audit=diagnostics,formation_audit=audit,
         surface_kinetics_fidelity=("user_override_with_model_branches" if (p.silyl_sticking,p.silyl_loss)!=(.09,.26)
             else "measured_s_beta_with_model_branches") if physical else "synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
@@ -928,7 +964,11 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
         excluded_reactions=["H+, SiH+, SiH2- excluded; H2+ transported",*EXCLUDED[1:3]] if layout.explicit else ["H+, SiH+, SiH2- and explicit H2+ transport excluded; H2+ in local QSSA",*EXCLUDED[1:3]] if physical else EXCLUDED[:-1] if cache.general else EXCLUDED,continuation_stages=stages,discharge_state="sustained" if accepted else "not_converged",
         ports=p.inlet_bc+"; pressure outlet: "+p.outlet_backflow_policy+"; screened charged particles",
         ion_closure="Blanc, Ar+ resonant mobility plus polarization estimates" if physical else "Synthetic low-field K0, impact energy = local drop plus species Bohm kinetic energy",
-        thermal_closure=("Chapman-Enskog, Wilke, WMS/Eucken, sensible enthalpy with formation audit" if properties else
+        gas_wall_assumptions=dict(velocity="Navier tangential friction; normal Stefan velocity fixed" if p.slip_length_mfp else "no slip",
+            slip_mfp=p.slip_length_mfp,temperature_jump_mfp=p.temperature_jump_mfp,
+            temperature="1/h_eff = 1/h_kinetic + jump_mfp * mean_free_path / conductivity",
+            applicability="First-order sensitivity; transition and kinetic regimes not validated."),
+        thermal_closure=(p.neutral_transport+", Wilke, WMS/Eucken, sensible enthalpy with formation audit" if properties else
                          "Common neutral mass diffusivity, sensible enthalpy, elastic recoil and ion work"))
 
 
@@ -941,8 +981,8 @@ def effective_parameters(model):
     if p.neutral_transport!="common":values["binary_diffusion"]=None
     values["materials"]=[a.model_dump(mode="json") for a in model.materials]
     return values|dict(anderson=min(8,p.anderson),neutral_step=p.relaxation,charge_step=.65,
-        driver_tol=p.tolerance,energy_max_eV=120.,field_scan_Td=[.85,720.,156],c2_budget_MiB=320,
-        internal_SG="correction_velocity" if p.neutral_transport=="chapman_enskog" else "common",
+        driver_tol=p.tolerance,energy_max_eV=120.,field_scan_Td=[p.r1_min_field_td,720.,156+math.ceil(math.log(.85/p.r1_min_field_td)*155/math.log(720/.85))],c2_budget_MiB=320,
+        internal_SG={"maxwell_stefan":"MS_with_SG_preconditioner","chapman_enskog":"correction_velocity","common":"common"}[p.neutral_transport],
         sheath_closure="local matched Bohm/barrier",inlet_height_m=model.geometry.inlet_height,
         positive_ion_temperature="Tg",negative_temperature_K=p.negative_ion_temperature or "Tg",
         reverse_trial_state="Ar",mesh=model.mesh.model_dump(),geometry=model.geometry.model_dump())
@@ -1050,8 +1090,19 @@ def certification(r):
             ok["growth"]=np.allclose(solids,f["Si_atoms_m2_s"],rtol=1.e-12,atol=0.)
             active=f["patch"]==2 if p.deposition_wall=="wafer_only" else np.ones(len(solids),bool)
             ok["scope"]=not np.any(solids[~active])
+            extent=r.metadata["extent_mol_s"]
+            counted=(extent["abstract_wall"]+2.*extent["pair_wall"])*6.02214076e23
+            arrived=float(f["area"]@f["SiH3_flux"])
+            ok["non_growth"]=bool(abs(counted-(p.silyl_loss-p.silyl_sticking)*arrived)<=1.e-12*max(1.,arrived))
+            ok["non_growth_branch"]=bool(
+                (p.silyl_non_growth_branch!="all_abstraction" or extent["pair_wall"]==0.) and
+                (p.silyl_non_growth_branch!="all_recombination" or extent["abstract_wall"]==0.))
             ok["effective_sticking"]=np.allclose(f[layout.growth["SiH3"]][active],
                 p.silyl_sticking*f["SiH3_flux"][active],rtol=1.e-12,atol=0.)
+        if p.r1_signed_potential:
+            phi=r.nodes["potential"]
+            ok["sheath_domain"]=bool(np.all(np.isfinite(phi)) and np.all(np.isfinite(f["drop"])) and
+                np.all(f["drop"]>=0.) and np.all(phi[r.nodes["ground_drop"]>0.]>=0.))
         ok["coverage_bounds"]=all(bool(np.all((0.<=f[k])&(f[k]<=1.))) for k in ("theta_vacant","theta_H_ads"))
         ok["site"]=float(np.max(abs(f["theta_vacant"]+f["theta_H_ads"]-1)))<1.e-10
         ok["surface"]=bool((f["area"]>0).all() and (f["Si_atoms_m2_s"]>=0.).all() and
@@ -1080,6 +1131,16 @@ def certification(r):
         stored=r.metadata["wafer_deposition"]
         ok["stored_deposition"]=all(same_measure(value,stored[part][key])
             for part,report in a.items() for key,value in report.items())
+        if p.film_hydrogen_fraction:
+            ratio=p.film_hydrogen_fraction/(1.-p.film_hydrogen_fraction)
+            h=f["H_film_atoms_m2_s"]
+            ok["film_atoms"]=bool(np.allclose(h,f["Si_atoms_m2_s"]*ratio,rtol=1.e-12,atol=0.))
+            ok["film_volume"]=bool(np.allclose(f["a_Si_H_rate"],(28.*f["Si_atoms_m2_s"]+1.008*h)*AMU/p.hydrogenated_density,rtol=1.e-12,atol=0.))
+            hd=hydrogenated(f,p)
+            ok["film_mean"]=same_measure(s["a_Si_H_A_min"],hd["full"]["mean_A_min"])
+            ok["film_series"]=all(same_measure(v,stored["a_Si_H"][key][k]) for key,rpt in hd.items() for k,v in rpt.items())
+            ok["film_mass"]=all(same_measure(float(f["area"][mask]@h[mask]),r.metadata["ledger"]["H"][key])
+                    for key,mask in (("wafer",f["patch"]==2),("chamber",f["patch"]!=2)))
         ok["deposition_cv"]=same_measure(a["full"]["cv"],s.get("deposition_cv"))
         ok["deposition_rate"]=same_measure(a["full"]["mean_A_min"],s["deposition_A_min"])
         ok["element_projection"]=all(same_measure(math.fsum(abs(r.nodes["element_residual_"+k])),s[k+"_local_L1_s"])
@@ -1087,6 +1148,11 @@ def certification(r):
         from .silane_physics import AUDIT_VERSION
         energy=r.metadata["formation_audit"]
         gross=math.fsum(s[k] for k in ("cost_inelastic_W","cost_attachment_W","cost_recombination_W"))
+        ok["electron_heat"]=abs(s.get("electronic_to_gas_W",0.)-p.electron_heat_fraction*energy["unassigned_energy_W"])<1.e-10*max(1.,abs(gross))
+        if p.electron_heat_fraction:
+            ok["thermal_transfer"]=(same_measure(energy["thermalized_W"],s["electronic_to_gas_W"])
+                and energy["transfer_fraction"]==p.electron_heat_fraction and
+                abs(energy["remaining_unassigned_W"]+s["electronic_to_gas_W"]-energy["unassigned_energy_W"])<1.e-10*max(1.,abs(gross)))
         ok["channel_ledger"]=(r.metadata["audit_version"]==energy["audit_version"]==AUDIT_VERSION
             and abs(math.fsum(energy["channels_W"].values())-gross)<1.e-10*max(1.,abs(gross))
             and energy["channel_balance"]<1.e-10

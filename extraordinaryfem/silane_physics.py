@@ -42,9 +42,11 @@ def insertion(p):
     return 2.e-16*(.0032*p)/(1.+.0032*p)
 
 
-def surface_split(s,beta,theta,*,vacancy_factor=False):
+def surface_split(s,beta,theta,*,vacancy_factor=False,branch="coverage_split"):
     if vacancy_factor or not (0<=s<=beta<=1 and 0<=theta<=1):
         raise ValueError("s is effective. Require s <= beta and no extra vacancy factor")
+    if branch not in ("coverage_split","all_abstraction","all_recombination"):raise ValueError("Unknown split")
+    if branch!="coverage_split":theta=float(branch=="all_abstraction")
     return dict(incorporation=s,abstraction=(beta-s)*theta,other_loss=(beta-s)*(1-theta),reflection=1-beta)
 
 
@@ -125,22 +127,39 @@ def compile_physical(model,products,p,library):
     # Effective SiH3 sticking yields pure Si and H2+H after H elimination.
     # Split non-growth loss between abstraction and pair recombination.
     s,beta=p.silyl_sticking,p.silyl_loss
-    surface_split(s,beta,0.)
+    branch=p.silyl_non_growth_branch
+    surface_split(s,beta,0.,branch=branch)
+    retained_H=p.film_hydrogen_fraction/(1.-p.film_hydrogen_fraction)
+    if retained_H:
+        model.species.append(Species(id="H_bulk",phase="solid",display_name="H(b)",composition={"H":1}))
     eff=provenance("primary_measurement",SURF,"s=.09 ±.02, beta=.26 ±.05 on a-Si:H; H return is a closure",[298.,573.],axis="Tw")
     loss=provenance("sensitivity_only",REVIEW,"Branch allocation by coverage; no measured branching",axis="Tw")
     wall=provenance("sensitivity_only",COMSOL,"Surface topology only, trial probability",axis="Tw")
     def event(key,target,a,b,k,record,inc=False,order=None):
         add(key,a,b,k,record,location="surface",incident=target,event="incorporation" if inc else "capture",orders=order)
-    event("grow_SiH3","SiH3",dict(SiH3=1),dict(Si_bulk=1,H2=1,H=1),s,eff,True)
-    event("abstract_wall","SiH3",dict(SiH3=1,H_ads=1),dict(SiH4=1,vacant=1),beta-s,loss)
-    event("pair_wall","SiH3",dict(SiH3=2,vacant=1),dict(Si2H6=1,vacant=1),.5*(beta-s),loss,
-          order=dict(SiH3=1,vacant=1))
+    def grow(target,products,k,source):
+        event("grow_"+target,target,{target:1},products,k*(1.-retained_H),source,True)
+        if retained_H:
+            # Split integer product channels. Retain one incoming radical H
+            # per hydrogenated event; return only the remaining H/H2.
+            product=dict(Si_bulk=1,H_bulk=1)
+            if target=="SiH3":product["H2"]=1
+            if target=="SiH2":product["H"]=1
+            event("retain_"+target,target,{target:1},product,k*retained_H,
+                  provenance("sensitivity_only",FIXTURE,"Prescribed H retention per incorporated Si",axis="Tw"),True)
+    grow("SiH3",dict(Si_bulk=1,H2=1,H=1),s,eff)
+    event("abstract_wall","SiH3",dict(SiH3=1,H_ads=1),dict(SiH4=1,vacant=1),
+          0. if branch=="all_recombination" else beta-s,loss,
+          order=dict(SiH3=1) if branch=="all_abstraction" else None)
+    event("pair_wall","SiH3",dict(SiH3=2,vacant=1),dict(Si2H6=1,vacant=1),
+          0. if branch=="all_abstraction" else .5*(beta-s),loss,
+          order=dict(SiH3=1) if branch=="all_recombination" else dict(SiH3=1,vacant=1))
     event("passivate","SiH4",dict(SiH4=1,vacant=1),dict(SiH3=1,H_ads=1),.001,wall)
     event("H_in","H",dict(H=1,vacant=1),dict(H_ads=1),.4,wall)
     event("H_out","H",dict(H=1,H_ads=1),dict(H2=1,vacant=1),.4,wall)
     for target,gas,k in (("SiH2","H2",.8),("SiH","H",.95)):
-        event("grow_"+target,target,{target:1},{"Si_bulk":1,gas:1},k,
-              provenance("evaluated_review",REVIEW,"Assumed s=beta in cited model",axis="Tw"),True)
+        grow(target,{"Si_bulk":1,gas:1},k,
+             provenance("evaluated_review",REVIEW,"Assumed s=beta in cited model",axis="Tw"))
     model.reactions=retained
     return model.compile(),info,qssa
 
@@ -326,8 +345,30 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
                   omitted_insertion_to_SiH2_loss_ratio=higher["omitted_insert_s"]/sink if sink>0 else None,
                   SiH2_loss_s=sink,pair_wall_fraction=rates["pair_wall"]/production if production else None,
                   pair_wall_source_kind=events["pair_wall"]["source_kind"])
+    # De Bleecker et al., PRE 69 (2004), Table III rows 2 and 7.
+    # Gross propensities at the solved state, never added to the PDE sink.
+    to5=integral(1.6e-16*np.exp(-1250./T)*n["H"][ids]*n["Si2H6"][ids])
+    j=net.gas.index("Si2H6")
+    ext={name:(net.plus[l][j]-net.minus[l][j])*rates[name]*6.02214076e23
+         for l,name in enumerate(net.reactions) if net.plus[l][j]!=net.minus[l][j]}
+    produced=math.fsum(v for v in ext.values() if v>0)
+    consumed=-math.fsum(v for v in ext.values() if v<0)
+    def electronic(ion):
+        values=[v for name,v in ext.items() if name.startswith("impact_") and v<0
+                and (events[name]["products"].get("e")==2)==ion]
+        return -math.fsum(values) if values else None
+    entry=-math.fsum(raw["series"]["port_"+str(j)])/net.masses[j]
+    exit_rate=higher["Si2H6_exhaust_s"]
+    higher.update(formation_s=produced,consumption_s=consumed,net_inlet_s=entry,
+                  signed_events_s=ext,electron_ionization_s=electronic(True),electron_neutral_breakup_s=electronic(False),
+                  omitted_Si2H5_s=to5,omitted_Si3H8_s=higher["omitted_insert_s"],
+                  propensity_to_formation=(to5+higher["omitted_insert_s"])/produced if produced else None,
+                  disilane_balance_s=entry+produced-consumed-exit_rate,
+                  disilane_balance_relative=abs(entry+produced-consumed-exit_rate)/max(1.,produced+abs(entry)),
+                  scope="Table III/2 and III/7 at solved densities; competing propensities, not downstream yields")
     higher["higher_silane_model_incomplete"]=any((higher[k] or 0.)>higher["threshold_fraction"] for k in
-            ("Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio"))
+            ("Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio",
+             "propensity_to_formation"))
     if higher["higher_silane_model_incomplete"]:warn.append("higher_silane_outflow")
     return dict(reactions=events,ion_mobility_pairs=ions,h2_plus_qssa=audit,higher_silane=higher,
         transport_assumptions=dict(positive_temperature="Tg",
@@ -338,7 +379,7 @@ def diagnostics(model,mesh,raw,net,events,ions,ledger,rates):
           missing_range=[k for k,v in events.items() if v["temperature_K"] is None or v["pressure_Pa"] is None]),
         surface_policy=dict(s=p.silyl_sticking,beta=p.silyl_loss,reflection=1.-p.silyl_loss,
             site_density_m2=net.capacities[0],site_source=provenance("synthetic",FIXTURE,"R1 site count"),
-            convention="effective s, no vacancy multiplier; non-growth loss split by H coverage",
+            convention="effective s, no vacancy multiplier",branch=p.silyl_non_growth_branch,
             inactive_growth="incident growth channel reflects at non-depositing patches"),
         comparison="blocked_missing_dataset")
 
@@ -419,6 +460,17 @@ def channel_audit(audit,net,cache,s):
         audit["explicit_h2"].update(incident_kinetic_W=s["H2_plus_wall_kinetic_W"],
             electrode_charge_C_s=EV*s["H2_plus_wall_s"])
     group_channels(audit,cache.loss_roles)
+    rates=audit["reactions"]
+    metastable=[mapped[k] for k,j in zip(net.reactions,net.plus)
+                if k in mapped and j[net.gas.index("Ar_meta")] and mapped[k] is not None]
+    audit["surface_and_excitation"]=dict(
+        Ar_meta_channels_W=math.fsum(metastable) if metastable else None,
+        Ar_other_excitation_W=energy.get("Ar/excitation_group"),radiative_fraction=None,
+        wall_neutralization_available_W={k:-row["chemical_W"] for k,row in rates.items() if k.startswith("wall_")},
+        film_reaction_available_W={k:(-rates[k]["chemical_W"] if k in rates else None) for k in net.reactions
+                                    if k.startswith(("grow_","retain_"))},
+        H_recombination_available_W=None,
+        note="298 K formation differences. Surface H binding, film H enthalpy and accommodation are unresolved.")
 
 
 def group_channels(audit,loss_roles):

@@ -431,7 +431,7 @@ struct Network {
     }
 };
 struct SiteResponse {
-    std::array<double,19> flux{},arrival{},taken{};
+    std::array<double,20> flux{},arrival{},taken{};
     double coverage=0.,error=0.,electrode=0.,mass=0.,solid=0.,heat=0.;
 };
 // Exact two-state elimination at frozen incident rates. Supported events
@@ -439,7 +439,7 @@ struct SiteResponse {
 inline SiteResponse linear_wall(const Network& net,const Int& events,const double* c,const double* incoming,
         const double* energy,double te,double tg,double tw,double* integrated=nullptr,bool grow=true){
     SiteResponse out;
-    if(!net.linear_pair || net.n>int(out.flux.size()) || net.n!=net.gas+3 || net.vacancies[0]!=net.gas || net.capacity[0]!=net.capacity[1])
+    if(!net.linear_pair || net.n>int(out.flux.size()) || (net.n!=net.gas+3 && net.n!=net.gas+4) || net.vacancies[0]!=net.gas || net.capacity[0]!=net.capacity[1])
         throw std::invalid_argument("Expected R1 two-state surface");
     const int occupied=net.gas+1,solid=net.gas+net.surf;
     double coef[2]={},exclusive[16]={},turnover=0.;
@@ -473,8 +473,10 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
             for(auto [j,d]:e.delta){
                 if(pass){out.flux[j]-=d*k;if(j==occupied)turnover+=std::abs(d)*k;}
                 else if(j==occupied){
-                    if(site<0)throw std::invalid_argument("Missing site order");
-                    coef[site]+=d*k;
+                    // A prescribed abstraction probability is an affine
+                    // loss, independent of coverage. Reject H starvation.
+                    if(site<0){coef[0]+=d*k;coef[1]+=d*k;}
+                    else coef[site]+=d*k;
                 }
             }
             if(pass){
@@ -484,6 +486,7 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
         }
         if(!pass){
             double scale=std::max(coef[0],-coef[1]);
+            if(coef[0]<0.)throw std::domain_error("Insufficient adsorbed H for prescribed abstraction");
             if(!(scale>0 && coef[0]>=0 && coef[1]<=0))throw std::domain_error("surface_nonunique");
             double a=coef[0]/scale;
             out.coverage=a/(-coef[1]/scale+a);

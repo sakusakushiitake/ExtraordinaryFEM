@@ -24,11 +24,16 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
   exhaust(g.n),pressure(g.n),ur(g.n),uz(g.n),feed(init.at("feed")),wall_mass(g.n),inlet(g.n),
   flux(net.gas,Vec(g.n)),absorption(net.gas,Vec(g.n)),momentum(stokes_pattern(g)),S(momentum),n(g.n){
     require(grid.interior.size()==g.links.size() && sum(g.exit)>0 && sum(g.inlet)>0,"Invalid gas mesh or ports");
+    silicon_film=layout.index("Si_bulk");hydrogen_film=layout.index("H_bulk");
+    if(init.contains("impact_formation")){
+        formation=init.at("impact_formation");
+        require(formation.size()==net.events.size(),"Missing chemical energy allocation");
+    }
     require(feed.size()==size_t(net.gas) && layout.electron==0 && layout.negative.size()==1 &&
             layout.ar>=0 && layout.silane>=0 && layout.hydrogen>=0 && layout.silicon>=0 &&
             layout.silyl>=0 && layout.silylene>=0 && layout.hydrogen_atom>=0 &&
             layout.index("vacant")==net.gas && layout.index("H_ads")==net.gas+1 &&
-            layout.index("Si_bulk")==net.n-1,"Invalid R1 feed");
+            silicon_film==net.gas+net.surf && (net.n==silicon_film+1 || hydrogen_film==silicon_film+1),"Invalid R1 feed");
     if(init.contains("transport_table")){
         properties=std::make_unique<ef::properties::Mixture>(init.at("transport_table"));
         require(properties->species.size()==layout.neutral.size(),"Missing neutral property records");
@@ -122,7 +127,12 @@ void ReactingGas::scatter_surface(){
         save("site_residual",w.error);save("drop",v.drop);
         save("ion_flux",v.pos);save("ion_energy_eV",v.energy/v.pos);
         save("Tw",get(p,"wall_temperature"));save("alpha_s",v.alpha);
-        save("Si_atoms_m2_s",w.solid);save("deposition_rate",w.solid*net.mass.back()/p.at("film_density"));
+        save("Si_atoms_m2_s",w.solid);save("deposition_rate",w.solid*net.mass[silicon_film]/p.at("film_density"));
+        if(hydrogen_film>=0){
+            double h=-w.flux[hydrogen_film];
+            save("H_film_atoms_m2_s",h);
+            save("a_Si_H_rate",(w.solid*net.mass[silicon_film]+h*net.mass[hydrogen_film])/p.at("hydrogenated_density"));
+        }
         save("electrode",w.electrode);save("mass_flux",w.mass);
         save("stefan_velocity",w.mass/(pt.shape[0]*total_rho[pt.nodes[0]]+pt.shape[1]*total_rho[pt.nodes[1]]));
         save("SiH3_flux",w.arrival[layout.silyl]);save("SiH2_flux",w.arrival[layout.silylene]);
@@ -164,18 +174,33 @@ void ReactingGas::stokes(Values& report){
         rhs[2*n+i]=wall_mass[i]-inlet[i];
         if(g.m.x[g.m.node[i]][0]==0.)fixed[i]=1;
     }
-    Vec boundary(n);
+    Vec boundary(n),normal(2*n),friction(2*n);
+    double slip=get(p,"slip_length_mfp");
     for(auto& pt:grid.boundary){
         if(pt.patch==Exhaust)continue;
         for(int l=0;l<2;++l){
             int i=pt.nodes[l];double a=pt.area*pt.shape[l];
             boundary[i]+=a;
             double b=pt.patch==Inlet?-flow/sum(g.inlet):wall_mass[i]/(g.wafer[i]+g.ground[i]+g.window[i]);
-            for(int k:{0,1})fixed_value[i+n*k]+=pt.normal[k]*b*a;
+            for(int k:{0,1}){
+                int dof=i+n*k;
+                fixed_value[dof]+=pt.normal[k]*b*a;
+                if(slip>0.){
+                    if(pt.patch==Inlet || std::abs(pt.normal[k])>.5)normal[dof]+=a;
+                    else{
+                        double lambda=kb*Tg[i]/(std::sqrt(2.)*3.e-19*p.at("pressure"));
+                        friction[dof]+=a*mu(i,i)/(slip*lambda);
+                    }
+                }
+            }
         }
     }
     for(int i=0;i<n;++i)if(boundary[i]){
-        for(int k:{0,1}){fixed[i+n*k]=1;fixed_value[i+n*k]/=boundary[i];}
+        for(int k:{0,1}){
+            int dof=i+n*k;
+            if(slip>0. && !normal[dof])continue;
+            fixed[dof]=1;fixed_value[dof]/=slip>0.?normal[dof]:boundary[i];
+        }
     }
     auto tau=[&](const Link& l){
         auto a=g.m.x[g.m.node[l.i]],b=g.m.x[g.m.node[l.j]];
@@ -202,6 +227,7 @@ void ReactingGas::stokes(Values& report){
             S(2*n+i,2*n+i)-=t;S(2*n+j,2*n+j)-=t;S(2*n+i,2*n+j)+=t;
         }
         for(int i=0;i<n;++i)S(i,i)+=visc(i)/total_rho[i];
+        if(slip>0.)for(int k=0;k<2*n;++k)S(k,k)+=friction[k]/total_rho[k%n];
         Vec zero(3*n),dummy(3*n);
         S.dirichlet(fixed,zero,dummy);S.factor();
         report["stokes_factorizations"]++;
@@ -216,6 +242,10 @@ void ReactingGas::stokes(Values& report){
         Vec r=rhs;
         for(int i=0;i<n;++i)r[i]-=visc(i)*x[i]/total_rho[i];
         double total=0.;
+        if(slip>0.)for(int k=0;k<2*n;++k){
+            double drag=friction[k]*x[k]/total_rho[k%n];
+            r[k]-=drag;total+=std::abs(drag);
+        }
         for(size_t e=0;e<g.links.size();++e){
             auto& l=g.links[e];int i=l.i,j=l.j;
             double dp=x[i+2*n]-x[j+2*n];
@@ -284,6 +314,9 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     int ns=int(layout.neutral.size());
     Vec left(ns),right(ns),coeff(ns);
     properties::Face face(ns);
+    const bool use_ms=get(p,"ms_transport")!=0.;
+    properties::MaxwellStefan ms(ns);
+    require(!use_ms || properties,"MS requires binary transport data");
     if(properties){
         logM.resize(n);
         for(int i=0;i<n;++i)logM[i]=std::log(mean_mass[i]);
@@ -298,8 +331,18 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             coeff[j]=properties?l.weight*hD(rhoD[k][l.i],rhoD[k][l.j]):
                 l.weight*2.*D[l.i]*D[l.j]/(D[l.i]+D[l.j]);
         }
-        face.apply(left,right,coeff,wind[e],charge[e],log_mass);
-        if(properties){
+        if(use_ms){
+            const double T=.5*(Tg[l.i]+Tg[l.j]),P=p.at("pressure");
+            for(int a=0;a<ns;++a){
+                int k=layout.neutral[a];
+                left[a]*=mean_mass[l.i]/net.mass[k];
+                right[a]*=mean_mass[l.j]/net.mass[k];
+            }
+            ms.configure(*properties,T,P);
+            ms.apply(left,right,l.weight*P/(properties::R*T),wind[e],charge[e]);
+            std::copy_n(ms.total.begin(),ns,face.total.begin());
+        }else face.apply(left,right,coeff,wind[e],charge[e],log_mass);
+        if(properties && !use_ms){
             // A zero Dirichlet trace can make a post-SG central correction
             // non-monotone. Solve for one common correction velocity inside
             // the exponential fit, including it in the preconditioner.
@@ -472,7 +515,8 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             for(int i=0;i<n;++i)out+=factor*(std::max(0.,exhaust[i])*Y[k][i]+std::min(0.,exhaust[i])*backY(k));
         }
         for(size_t i=0;i<surface["area"].size();++i){
-            double atoms=net.invariants[a].back()*surface["Si_atoms_m2_s"][i]*surface["area"][i];
+            double atoms=net.invariants[a][silicon_film]*surface["Si_atoms_m2_s"][i]*surface["area"][i];
+            if(hydrogen_film>=0)atoms+=net.invariants[a][hydrogen_film]*surface["H_film_atoms_m2_s"][i]*surface["area"][i];
             (surface["patch"][i]==double(Wafer)?wafer:chamber)+=atoms;
         }
         std::string key=net.elements.at(a);
@@ -492,16 +536,30 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
     s["site_error"]=chem::norm_inf(surface["site_residual"]);
     s["gas_energy_error"]=0.;
     if(get(p,"gas_heat")){
-        double walls=0.,ports=0.,reaction=0.;
+        double walls=0.,ports=0.,reaction=0.,thermalized=0.;
+        const double jump=get(p,"temperature_jump_mfp"),fraction=get(p,"electron_heat_fraction");
         for(int i=0;i<n;++i){
             double h=0.;
             for(int k:layout.neutral)h+=2.*kb*cells[i].n[k]*std::sqrt(kb*Tg[i]/(2*pi*net.mass[k]));
+            if(jump>0.){
+                const double lambda=kb*Tg[i]/(std::sqrt(2.)*3.e-19*p.at("pressure"));
+                h/=1.+jump*lambda*h/conductivity[i];
+            }
             double a=(g.wafer[i]+g.ground[i]+g.window[i])*h;
             double Tin=p.at("gas_temperature"),Tw=p.at("wall_temperature");
             if(properties){
                 D[i]=conductivity[i];
                 double released=wall_reaction[i]+q*g.vol[i]*cells[i].rates.energy[1];
                 reaction+=released;
+                if(fraction>0.){
+                    const auto& c=cells[i];
+                    double residual=c.n[0]*(c.cost-c.elastic);
+                    for(size_t j=0;j<formation.size();++j)residual-=formation[j]*c.rates.rates[j];
+                    if(residual<0.)throw std::domain_error("Negative local unassigned energy");
+                    double power=fraction*q*g.vol[i]*residual;
+                    thermalized+=power;
+                    released+=power;
+                }
                 source[i]=joule[i]+released+a*Tw+inlet_heat[i]-enthalpy[i]+h_source[i];
                 sink[i]=a+exhaust_heat[i];
                 input+=joule[i]+released;
@@ -516,6 +574,7 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
             ports+=exhaust_heat[i]*Tg[i]-inlet_heat[i]*Tin;
         }
         if(properties)s["reaction_heat_W"]=reaction;
+        if(fraction>0.)s["electronic_to_gas_W"]=thermalized;
         op.assemble(D,sink,nullptr,false,&heatflow);
         auto defect=op.flux(Tg);
         double e=0.;
@@ -593,7 +652,9 @@ void ReactingGas::audit(const std::vector<Cell>& cells,std::span<const Vec> ions
         auto& w=batch.state[slot].result;
         for(int a=0;a<net.nel;++a){
             auto& row=net.invariants[a];
-            double film=row.back()*surface.at("Si_atoms_m2_s")[slot],r=film;
+            double film=row[silicon_film]*surface.at("Si_atoms_m2_s")[slot];
+            if(hydrogen_film>=0)film+=row[hydrogen_film]*surface.at("H_film_atoms_m2_s")[slot];
+            double r=film;
             for(int k=net.gas;k<net.n;++k)r+=row[k]*w.flux[k];
             for(int j=0;j<2;++j){
                 int i=pt.nodes[j];double area=pt.area*pt.shape[j];

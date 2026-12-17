@@ -274,6 +274,8 @@ def update_metadata(path, updates, study=None):
     return summary
 
 def units(name):
+    if name=="a_Si_H_rate":return "m/s"
+    if name=="H_film_atoms_m2_s":return "m⁻² s⁻¹"
     if name.startswith("element_residual_"):return "atoms/s"
     if name.startswith("Kn_") or name in ("Re_gap","flow_inertia_ratio"):return "1"
     if name=="mean_free_path":return "m"

@@ -73,6 +73,97 @@ struct Mixture {
     }
 };
 
+// Isobaric Maxwell-Stefan fluxes on an oriented face. Unknowns are
+// molar flows, never velocities divided by mole fractions. Replace the
+// most abundant species' redundant row by the zero diffusive mass sum.
+// M kg/mol, D m²/s, weight A/d, c mol/m³, imposed flows kg/s.
+// Directional derivative is with respect to both trace compositions
+// and net mass flow, holding c and the binary coefficients fixed.
+struct MaxwellStefan {
+    static constexpr int capacity=9;
+    using Row=std::array<double,capacity>;
+    using Square=std::array<Row,capacity>;
+    int n;
+    Row mass{},total{},jvp{},diff{};
+    Square inv{};
+    explicit MaxwellStefan(int count):n(count){
+        if(n<2 || n>capacity)throw std::invalid_argument("Expected 2..9 species");
+    }
+    void configure(const Mixture& gas,double T,double pressure){
+        for(int i=0;i<n;++i){
+            mass[i]=gas.species[i].M*.001;
+            for(int j=0;j<i;++j)
+                inv[i][j]=inv[j][i]=1./binary(gas.species[i],gas.species[j],T,pressure);
+        }
+    }
+    void apply(const Vec& l,const Vec& r,double c_weight,double flow,double charged,
+               const Vec* dl=nullptr,const Vec* dr=nullptr,double dflow=0.){
+        Row x{},dx{},rhs{},tangent{};
+        Square A{},dA{};
+        int pivot=0;
+        double M=0.,dm=0.;
+        for(int i=0;i<n;++i){
+            x[i]=.5*(l[i]+r[i]);M+=mass[i]*x[i];
+            rhs[i]=c_weight*(l[i]-r[i]);
+            if(x[i]>x[pivot])pivot=i;
+            if(dl){
+                dx[i]=.5*((*dl)[i]+(*dr)[i]);
+                dm+=mass[i]*dx[i];tangent[i]=c_weight*((*dl)[i]-(*dr)[i]);
+            }
+        }
+        auto build=[&](Square& B,const Row& y){
+            for(int i=0;i<n;++i)if(i!=pivot)
+                for(int j=0;j<n;++j)if(j!=i){
+                    B[i][i]+=y[j]*inv[i][j];
+                    B[i][j]=-y[i]*inv[i][j];
+                }
+        };
+        build(A,x);
+        if(dl)build(dA,dx);
+        rhs[pivot]=tangent[pivot]=0.;
+        for(int j=0;j<n;++j)A[pivot][j]=mass[j]/M;
+        std::array<int,capacity> swaps;
+        for(int k=0;k<n;++k){
+            int p=k;
+            for(int i=k+1;i<n;++i)if(std::abs(A[i][k])>std::abs(A[p][k]))p=i;
+            swaps[k]=p;
+            if(p!=k)std::swap(A[p],A[k]);
+            if(!(std::abs(A[k][k])>0.))throw std::domain_error("Singular Maxwell-Stefan face");
+            for(int i=k+1;i<n;++i){
+                A[i][k]/=A[k][k];
+                for(int j=k+1;j<n;++j)A[i][j]-=A[i][k]*A[k][j];
+            }
+        }
+        auto solve=[&](Row& b){
+            for(int k=0;k<n;++k)if(swaps[k]!=k)std::swap(b[k],b[swaps[k]]);
+            for(int i=0;i<n;++i)for(int j=0;j<i;++j)b[i]-=A[i][j]*b[j];
+            for(int i=n-1;i>=0;--i){
+                for(int j=i+1;j<n;++j)b[i]-=A[i][j]*b[j];
+                b[i]/=A[i][i];
+            }
+        };
+        solve(rhs);
+        if(dl){
+            for(int i=0;i<n;++i)for(int j=0;j<n;++j)tangent[i]-=dA[i][j]*rhs[j];
+            solve(tangent);
+        }
+        double sum=0.,ds=0.;
+        for(int i=0;i<n;++i){
+            double Y=mass[i]*x[i]/M;
+            diff[i]=mass[i]*rhs[i]-charged*Y;
+            total[i]=mass[i]*rhs[i]+(flow-charged)*Y;
+            if(!std::isfinite(total[i]))throw std::domain_error("Nonfinite MS flow");
+            sum+=total[i];
+            if(dl){
+                jvp[i]=mass[i]*tangent[i]+dflow*Y+(flow-charged)*(mass[i]*dx[i]-Y*dm)/M;
+                ds+=jvp[i];
+            }
+        }
+        total[pivot]+=flow-charged-sum;
+        if(dl)jvp[pivot]+=dflow-ds;
+    }
+};
+
 struct Face {
     Vec raw,total,adv,h,mid,diff;
     double imbalance=0;

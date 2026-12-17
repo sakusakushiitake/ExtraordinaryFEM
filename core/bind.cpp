@@ -65,6 +65,25 @@ PYBIND11_MODULE(_core, m){
         for(auto& a:mix.species)for(auto& b:mix.species)binary.push_back(properties::binary(a,b,T,p));
         return Fields{{"D",d},{"binary",binary},{"cp",cp},{"h",h},{"mixture",{mu,lambda}}};
     });
+    m.def("ms_face",[](const Vec& l,const Vec& r,const Vec& M,const Vec& D,double cw,
+            double flow,double charged,const Vec& dl,const Vec& dr,double dflow){
+        int n=int(M.size());
+        properties::MaxwellStefan face(n);
+        require(l.size()==M.size() && r.size()==l.size() && dl.size()==l.size() && dr.size()==l.size() &&
+            D.size()==l.size()*l.size() && cw>0.,"Invalid MS input");
+        chem::nonnegative(l,n);chem::nonnegative(r,n);
+        for(auto& a:{&l,&r})require(std::abs(std::accumulate(a->begin(),a->end(),0.)-1.)<1.e-12,"MS fractions");
+        for(int i=0;i<n;++i){
+            require(std::isfinite(M[i]) && M[i]>0.,"MS mass");face.mass[i]=M[i];
+            for(int j=0;j<i;++j){
+                require(D[i*n+j]>0 && std::isfinite(D[i*n+j]) && D[i*n+j]==D[j*n+i],"MS binary diffusivity");
+                face.inv[i][j]=face.inv[j][i]=1./D[i*n+j];
+            }
+        }
+        face.apply(l,r,cw,flow,charged,&dl,&dr,dflow);
+        return Fields{{"flux",Vec(face.total.begin(),face.total.begin()+n)},
+                      {"jvp",Vec(face.jvp.begin(),face.jvp.begin()+n)}};
+    });
     m.def("species_face",[](const Vec& l,const Vec& r,const Vec& a,double flow,double charge,double logM,
                             const Vec& dl,const Vec& dr,const Vec& da,double dlog,double dflow){
         require(!l.empty() && l.size()==r.size() && l.size()==a.size() && dl.size()==l.size() &&
