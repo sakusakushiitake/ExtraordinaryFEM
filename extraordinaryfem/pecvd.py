@@ -15,7 +15,7 @@ from .config import Strict
 from .chemistry import KB
 from .chem_model import Chemistry, Species, Reaction, Channels, Positive, Nonnegative, AMU
 from .mesh import Mesh
-from .result import FLUX_ABS
+from .result import gauss_uniformity
 
 PATCH={1:"axis",2:"wafer",3:"side",4:"inlet",5:"exit",6:"window"}
 NA=6.02214076e23
@@ -220,33 +220,12 @@ class PECVD(Strict):
         return DepositionResult(self,mesh,s,{k:np.asarray(v) for k,v in raw.items()},normal)
 
 def uniformity(pts,flux,atom_volume,edge):
-    """Annular Gauss integration. Only a cut facet needs local interpolation."""
-    stop=float(np.max(pts[:,4])) if not len(pts)%2 else 0.
-    if stop<=0:raise ValueError("Wafer trace requires two points per edge")
-    # On radial segments the two quadrature radii determine both endpoints.
-    ends=[(.5*(a+b),.5*math.sqrt(3.)*abs(a-b)) for a,b in pts[:,4].reshape(-1,2)]
-    stop=max(c+h for c,h in ends)-edge
-    if stop<=0:raise ValueError("Edge exclusion exceeds wafer radius")
-    weights=[];values=[]
-    for f,(c,h) in enumerate(ends):
-        if c-h>=stop:continue
-        t=pts[2*f:2*f+2];u=flux[2*f:2*f+2]
-        if edge==0 or c+h<=stop:
-            weights.extend(t[:,6]);values.extend(u)
-        else:
-            a=c-h;half=.5*(stop-a)
-            r=a+half*(1.+np.array([-1.,1.])/math.sqrt(3.))
-            weights.extend(2*math.pi*r*half)
-            values.extend(u[0]+(u[1]-u[0])*(r-t[0,4])/(t[1,4]-t[0,4]))
-    w=np.array(weights);v=np.array(values)
-    peak=float(np.max(np.abs(v)))
-    unit=v/peak if peak else v
-    avg=float(w@unit/w.sum());std=float(np.sqrt(w@(unit-avg)**2/w.sum()))
-    tiny=bool(np.max(np.abs(flux))<FLUX_ABS)
-    return dict(integral_atoms_s=float(w@v),area_m2=float(w.sum()),mean_m_s=avg*peak*atom_volume,
-                mean_A_min=avg*peak*atom_volume*60.e10,minimum_m_s=float(v.min()*atom_volume),
-                maximum_m_s=float(v.max()*atom_volume),cv=std/abs(avg) if not tiny and avg else None,
-                underflow=tiny,edge_exclusion=edge)
+    raw=gauss_uniformity(pts[:,4],pts[:,6],flux,edge,True)
+    u=gauss_uniformity(pts[:,4],pts[:,6],np.asarray(flux)*atom_volume,edge)
+    u.update(integral_atoms_s=raw["integral"],mean_m_s=u["mean"],mean_A_min=u["mean"]*60.e10,
+             minimum_m_s=u["minimum"],maximum_m_s=u["maximum"],edge_exclusion=edge,
+             underflow=raw["underflow"],cv=raw["cv"],discretization="boundary_gauss_quadrature")
+    return u
 
 
 class DepositionResult:

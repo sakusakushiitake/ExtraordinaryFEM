@@ -78,6 +78,7 @@ WARNINGS={
     "eigen_convergence":"固有値が未収束です。探索周波数を変更してください。",
     "charge_residual":"電流連続・Poisson・イオン輸送方程式のいずれかに1%を超える局所残差があります。",
     "em_balance":"電磁場の電力収支誤差が 0.5% を超えています。",
+    "witness_unavailable":"最終電子衝突モーメントの直接照合は未実施です。",
     "rate_cache_accuracy":"電子輸送モーメントの直接照合または再構築精度が基準外です。",
     "rate_grid":"局所ガス状態が反応係数表の範囲外です。端点値を使用しました。rate_grid_outside と温度・組成・解離率の設定を確認してください。",
     "mode_conversion":"戻り電力に別の伝搬モードが含まれます。次数別の電力と遮断周波数を確認してください。",
@@ -150,7 +151,7 @@ WARNING_GROUPS = {
     "numerical_invalid": frozenset("""
         feed_flux_mismatch silicon_budget inlet_backflow outlet_backflow surface_nonunique
         not_converged inverse_sheath post_finish_check_failed mesh_unconverged power_ledger em_balance
-        charge_residual rate_range rate_grid rate_cache_accuracy ionization_range mesh_transmissibility
+        charge_residual rate_range rate_grid rate_cache_accuracy witness_unavailable ionization_range mesh_transmissibility
         mixture_limited thermal_limited reservoir_limited overlap rf_periodic rf_time_resolution
         weak_ionization hybrid_invalid hybrid_iteration ion_missing longitudinal_resolution
         wave_nonlinear wave_budget sheath_iteration eigen_convergence dc_range dc_step
@@ -218,6 +219,8 @@ def assessment(convergence, warnings, stats, metadata):
         for key in ("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
                     "utilization_bound_resolved","operating_point_valid","blocking_reasons","model_limitations"):
             out[key]=metadata.get(key)
+        for key in ("numerical_certified","boundary_valid","research_only","within_model_applicability"):
+            if key in metadata:out[key]=metadata[key]
         if not out["operating_point_valid"]:out["design_eligible"]=False
         if out["element_balance_passed"] is False or out["strict_utilization_passed"] is False:
             out["conservation_passed"]=False
@@ -387,17 +390,58 @@ def _split_ring(result):
 # square metre in one second a relative uniformity is not actionable.
 FLUX_ABS=1.0
 
+def gauss_uniformity(r,area,values,edge,floor=False):
+    """Use physical Gauss weights; only re-integrate the cut facet."""
+    if not math.isfinite(edge) or edge<0:raise ValueError("Invalid edge exclusion")
+    if not (len(r)==len(area)==len(values)):raise ValueError("Inconsistent Gauss trace")
+    order=np.argsort(r,kind="stable")
+    r=np.asarray(r,dtype=float)[order];w0=np.asarray(area,dtype=float)[order];u0=np.asarray(values,dtype=float)[order]
+    if not len(r) or len(r)%2:raise ValueError("Wafer trace requires two Gauss points per facet")
+    if np.any(np.diff(r)<=0) or np.any(w0<=0):raise ValueError("Invalid wafer quadrature")
+    ends=[(.5*(a+b),.5*math.sqrt(3.)*abs(a-b)) for a,b in r.reshape(-1,2)]
+    stop=max(c+h for c,h in ends)-edge
+    if stop<=0:raise ValueError("Edge exclusion exceeds wafer radius")
+    weights=[];samples=[]
+    for f,(c,h) in enumerate(ends):
+        if c-h>=stop:continue
+        t=r[2*f:2*f+2];u=u0[2*f:2*f+2]
+        if edge==0 or c+h<=stop:
+            weights.extend(w0[2*f:2*f+2]);samples.extend(u)
+        else:
+            a=c-h;half=.5*(stop-a)
+            x=a+half*(1.+np.array([-1.,1.])/math.sqrt(3.))
+            weights.extend(2*math.pi*x*half)
+            samples.extend(u[0]+(u[1]-u[0])*(x-t[0])/(t[1]-t[0]))
+    w=np.array(weights);v=np.array(samples)
+    peak=float(np.max(np.abs(v)))
+    unit=v/peak if peak else v
+    avg=float(w@unit/w.sum());std=float(np.sqrt(w@(unit-avg)**2/w.sum()))
+    tiny=bool(floor and float(np.max(np.abs(u0)))<FLUX_ABS)
+    lo,hi=float(v.min()),float(v.max())
+    return dict(mean=avg*peak,minimum=lo,maximum=hi,std=std*peak,cv=std/abs(avg) if not tiny and avg else None,
+                underflow=tiny,nonuniformity=(hi-lo)/(hi+lo) if hi+lo else None,integral=float(w@v),
+                area_m2=float(w.sum()),edge_exclusion_m=edge)
+
+
 class Wafer:
-    def __init__(self,series,edge):
+    def __init__(self,series,edge,*,discretization="nodal_p1"):
+        if discretization not in ("nodal_p1","boundary_gauss_quadrature"):
+            raise ValueError("Unknown wafer discretization")
+        self.discretization=discretization
         self.edge=edge
         ids=np.argsort(series.get("r",[]))
         self.data={k:v[ids] for k,v in series.items() if not k.startswith("ring_") and (k.endswith("_flux") or k in ("r","area","N_recombined"))}
+        if discretization=="boundary_gauss_quadrature":
+            for k in ("deposition_rate","Si_atoms_m2_s","a_Si_H_rate","H_film_atoms_m2_s","theta_H_ads","theta_vacant"):
+                if k in series:self.data[k]=series[k][ids]
     def __getitem__(self,name):return self.data[name]
     def uniformity(self,name="ion_flux",edge_exclusion=None):
         """Annular quadrature of a piecewise-linear radial trace. Fractions, not percent."""
         if name not in self.data:raise ValueError(f"No wafer series: {name}")
         x=self.data["r"];y=self.data[name]
         edge=self.edge if edge_exclusion is None else edge_exclusion
+        if self.discretization=="boundary_gauss_quadrature":
+            return gauss_uniformity(x,self.data["area"],y,edge,name.endswith(("_flux","_m2_s")))
         stop=x[-1]-edge
         if edge<0 or stop<=x[0]:raise ValueError("Invalid edge exclusion")
         if np.any(np.diff(x)<=0):raise ValueError("Wafer must be a single-valued radial curve")
@@ -422,6 +466,11 @@ class Wafer:
                     nonuniformity=(ymax-ymin)/(ymax+ymin) if ymax+ymin else None,
                     integral=float(yq@w),edge_exclusion_m=edge)
     def summary(self,edge_exclusion=None):
+        if self.discretization=="boundary_gauss_quadrature":
+            # Keep the nodal summary contract: the common area is already
+            # in wafer_deposition and remains available on uniformity().
+            return {k:{metric:value for metric,value in self.uniformity(k,edge_exclusion).items()
+                       if metric!="area_m2"} for k in self.data if k not in ("area","r")}
         return {k:self.uniformity(k,edge_exclusion=edge_exclusion) for k in self.data if k.endswith("_flux") or k=="N_recombined"}
 
 class Result:
@@ -442,7 +491,13 @@ class Result:
                         exc.diagnostics={k:v for k,v in self.stats.items() if k.startswith("post_finish_")}
                     raise exc
         _split_ring(self)
-        self.wafer=Wafer(self.series,model.parameters.edge_exclusion)
+        if "SiH4" in model.parameters.gas and "patch" in self.surface:
+            mask=self.surface["patch"]==2
+            self.metadata["wafer_discretization"]="boundary_gauss_quadrature"
+            self.wafer=Wafer({k:v[mask] for k,v in self.surface.items() if k in self.series},
+                             model.parameters.edge_exclusion,discretization="boundary_gauss_quadrature")
+        else:
+            self.wafer=Wafer(self.series,model.parameters.edge_exclusion)
         self.ring=Wafer({k[5:]:v for k,v in self.series.items() if k.startswith("ring_")},0.)
         if self.ring.data:
             # Both surfaces have the same, state-independent probability of

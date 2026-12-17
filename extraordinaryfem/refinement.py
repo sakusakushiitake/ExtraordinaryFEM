@@ -105,6 +105,17 @@ def values(result,keys):
 def profile_change(a,b,name,full=False,tolerance=.02):
     """Weighted L² over the common wafer. Two Gauss points integrate r Δf² exactly."""
     x1,x2=a.wafer["r"],b.wafer["r"]
+    def trace(w,x):
+        if w.discretization=="nodal_p1":return x,lambda r:np.interp(r,x,w[name])
+        midpoint=.5*(x[::2]+x[1::2])
+        halfwidth=np.sqrt(3.)*.5*(x[1::2]-x[::2])
+        edges=np.r_[midpoint[0]-halfwidth[0],midpoint+halfwidth]
+        def at(r):
+            j=2*np.searchsorted(edges[1:],r,side="left")
+            return w[name][j]+(r-x[j])*(w[name][j+1]-w[name][j])/(x[j+1]-x[j])
+        return edges,at
+    x1,u=trace(a.wafer,x1)
+    x2,v=trace(b.wafer,x2)
     left=max(x1[0],x2[0])
     right=min(x1[-1],x2[-1]) if full else min(x1[-1]-a.wafer.edge,x2[-1]-b.wafer.edge)
     if right<=left:raise ValueError("No common wafer extent")
@@ -114,8 +125,8 @@ def profile_change(a,b,name,full=False,tolerance=.02):
     mid=x[:-1]+half
     sample=np.concatenate((mid-half/np.sqrt(3),mid+half/np.sqrt(3)))
     w=sample*np.tile(half,2)
-    ref=np.interp(sample,x2,b.wafer[name])
-    diff=ref-np.interp(sample,x1,a.wafer[name])
+    ref=v(sample)
+    diff=ref-u(sample)
     if name.endswith("_flux"):
         def rms(u):
             scale=float(np.abs(u).max())

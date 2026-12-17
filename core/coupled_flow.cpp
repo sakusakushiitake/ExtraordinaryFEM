@@ -116,6 +116,7 @@ void ReactingGas::reset_wall(){
 
 void ReactingGas::scatter_surface(){
     reset_wall();
+    const int sih=layout.index("SiH");
     std::fill(wall_reaction.begin(),wall_reaction.end(),0.);
     for(size_t slot=0;slot<batch.order.size();++slot){
         auto& pt=grid.boundary[batch.order[slot]];
@@ -136,6 +137,9 @@ void ReactingGas::scatter_surface(){
         save("electrode",w.electrode);save("mass_flux",w.mass);
         save("stefan_velocity",w.mass/(pt.shape[0]*total_rho[pt.nodes[0]]+pt.shape[1]*total_rho[pt.nodes[1]]));
         save("SiH3_flux",w.arrival[layout.silyl]);save("SiH2_flux",w.arrival[layout.silylene]);
+        // Expose the extra passive-wall diagnostic without changing the
+        // saved field set for fully depositing chambers.
+        if(wafer_only && sih>=0)save("SiH_flux",w.arrival[sih]);
         if(layout.h2ion>=0){
             save("H2_plus_flux",w.arrival[layout.h2ion]);
             save("H2_plus_energy_eV",v.h2_energy);

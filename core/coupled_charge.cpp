@@ -16,6 +16,8 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             report["coupled_split"]=J.split;
         }
         auto& a=*A;
+        report["charge_linear_calls"]++;
+        report["charge_started_with_factor"]+=double(age!=0);
 
         // Estimate rebuild cost in triangular-solve equivalents. Never use
         // noisy wall-clock measurements to select a nonlinear trajectory.
@@ -29,7 +31,9 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         report["charge_chi_max"]=std::max(chi,report["charge_chi_max"]);
         report["factor_cost_steps"]=amortize;
         // Amortize the estimated excess over four upcoming corrections.
-        if(adaptive && age && chi>.5 && contraction>.3 && 4*(iterations-5)>amortize)age=0;
+        if(adaptive && age && chi>.5 && contraction>.3 && 4*(iterations-5)>amortize){
+            ++report["charge_chi_resets"];age=0;
+        }
         H.clear();
         for(int i=0;i<n;++i){
             a.diagonal[i]=J.diagonal[i].template topLeftCorner<K,K>();
@@ -57,9 +61,17 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             for(int i=0;i<n;++i)sum+=x[i].dot(y[i]);
             return sum;
         };
+        bool freshly_factored=false;
+        double attempt_start=tf+ts+tj+to+th;
         for(int attempt=0;attempt<2;++attempt){
+            if(attempt){
+                ++report["charge_retries"];
+                if(freshly_factored)++report["charge_repeat_factors"];
+                report["seconds_charge_failed_first"]+=tf+ts+tj+to+th-attempt_start;
+            }
             if(!age || attempt){
                 phase.lap();a.factor(mixed);tf+=phase.lap();age=1;
+                freshly_factored=true;
                 reference=a.diagonal;
                 report["charge_factorizations"]++;
                 report["charge_double_fallbacks"]+=a.precision_fallback;
@@ -68,9 +80,10 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             State r=J.b,dx(n,Row::Zero());
             std::vector<State> U,V;
             double norm=inner(r,r);
-            if(norm==0)return dx;
+            if(norm==0){account();return dx;}
             for(int step=0;step<(attempt?26:16);++step){
                 report["charge_krylov_steps"]++;
+                ++report[attempt?"charge_retry_steps":"charge_first_steps"];
                 for(int i=0;i<n;++i)a.b[i]=r[i].template head<K>();
                 phase.lap();auto x=a.solve(a.b);ts+=phase.lap();
                 State u(n);
@@ -86,7 +99,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                     for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
                 }
                 double d=std::sqrt(inner(v,v));
-                if(!(d>0 && std::isfinite(d)))break;
+                if(!(d>0 && std::isfinite(d))){to+=phase.lap();++report["charge_breakdowns"];break;}
                 double t=inner(v,r)/d;
                 for(int i=0;i<n;++i){
                     u[i]/=d;v[i]/=d;
@@ -103,9 +116,11 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                         report["max_factor_age"]=std::max(report["max_factor_age"],double(age));
                         iterations=step+1;
                         contraction=std::pow(defect,1./iterations);
+                        if(step>=14)++report["charge_step_resets"];
                         age=step>=14?0:age+1;
                         account();return dx;
                     }
+                    ++report["charge_true_rejections"];
                     break;
                 }
                 U.push_back(std::move(u));V.push_back(std::move(v));
@@ -116,6 +131,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         age=0;A.reset();
         report["coupled_fallbacks"]++;
         double defect=0.;
+        report["seconds_charge_discarded_gcr"]+=tf+ts+tj+to+th;
         account();phase.lap();
         auto dx=J.checked_solve(J.b,mixed,std::min(1.e-7,linear_tol),defect);
         report["fallback_factor_bytes"]=double(J.bytes());

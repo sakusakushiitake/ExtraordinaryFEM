@@ -55,6 +55,7 @@ class Preflight:
     max_eV:float
     coverage:dict
     outside_limit:float
+    energy_cells:int
 
     def public(self):return asdict(self)
 
@@ -143,7 +144,7 @@ class CollisionRegistry:
         return pin
 
     @staticmethod
-    def _resolve(info):
+    def _resolve(info,*,bins=480):
         from . import silane as si,silane_physics as phys
         manifest=CollisionDataset.model_validate(info["manifest"])
         if info["bundled_ar"] and info["bundled_sha256"]!=DIGEST:raise ValueError("Bundled Ar changed")
@@ -163,7 +164,7 @@ class CollisionRegistry:
         key=_digest(info,rows)
         pin=Pin(manifest.dataset_id,manifest.version,manifest.sha256,key)
         if info.get("normalized_sha256",key)!=key:raise ValueError("Normalized digest mismatch")
-        cat=CollisionCatalogue(manifest,rows,net)
+        cat=CollisionCatalogue(manifest,rows,net,bins=bins)
         if info["bundled_ar"]:
             cat.blocks[:0]=builtin(("Ar",))
             cat.products.update({"Ar/8":dict(e=1,Ar_meta=1),"Ar/9":dict(e=1,Ar_meta=1),"Ar/31":dict(e=2,Ar_plus=1)})
@@ -193,18 +194,18 @@ class CollisionRegistry:
         if (pin.dataset_id,pin.version)!=(dataset_id,version):raise ValueError("Entry identity changed")
         return pin
 
-    def resolve(self,pin):
+    def resolve(self,pin,*,bins=480):
         try:
             f=self._file(pin.dataset_id,pin.version)
             if f.stat().st_size>16*1024**2:raise ValueError("Oversized manifest")
             entry=json.loads(f.read_text(encoding="utf8"))
         except OSError:raise ValueError("Pinned collision dataset unavailable") from None
-        found,*data=self._resolve(entry)
+        found,*data=self._resolve(entry,bins=bins)
         if found!=pin:raise ValueError("Collision dataset pin mismatch")
         return data
 
     def preflight(self,pin,model,fields=(10.,40.,80.,120.)):
-        return preflight(pin,model,self.resolve(pin),fields)
+        return preflight(pin,model,self.resolve(pin,bins=model.parameters.energy_cells),fields)
 
 
 def preflight(pin,model,data,fields=(10.,40.,80.,120.)):
@@ -219,7 +220,7 @@ def preflight(pin,model,data,fields=(10.,40.,80.,120.)):
     if len(fields)==0 or any(not math.isfinite(t) or t<=0 for t in fields):raise ValueError("Invalid preflight fields")
     for point,gas in (("inlet",p.gas),("hydrogen_rich",{"Ar":.05,"SiH4":.1,"H2":.85}),
                       ("all_targets",dict.fromkeys(NEUTRALS,1./len(NEUTRALS)))):
-        swarm=CollisionSet({t:gas.get(t,0.) for t in NEUTRALS},T,bins=480,max_ev=120.,
+        swarm=CollisionSet({t:gas.get(t,0.) for t in NEUTRALS},T,bins=p.energy_cells,max_ev=120.,
                    frequency=p.microwave_frequency,density=p.pressure/(KB*T),include_zero=True,
                    blocks=blocks,masses={k:net.masses[net.gas.index(k)]/AMU for k in NEUTRALS})
         outside=np.zeros_like(swarm.u,dtype=bool)
@@ -244,12 +245,12 @@ def preflight(pin,model,data,fields=(10.,40.,80.,120.)):
             row["passed"]=bool(ok)
             if not ok:issues.append(f"{point} at {td:g} Td")
             samples.append(row)
-    return Preflight(not issues,pin,samples,issues,120.,library["collision_coverage"],limit)
+    return Preflight(not issues,pin,samples,issues,120.,library["collision_coverage"],limit,p.energy_cells)
 
 
 def load_for_model(model):
     pin=Pin.from_model(model.parameters)
-    data=CollisionRegistry().resolve(pin)
+    data=CollisionRegistry().resolve(pin,bins=model.parameters.energy_cells)
     report=preflight(pin,model,data)
     if not report.passed:raise ValueError("Collision preflight failed: "+", ".join(report.issues))
     blocks,meta,_=data

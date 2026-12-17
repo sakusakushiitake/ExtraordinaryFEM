@@ -190,10 +190,14 @@ template<int Cn> struct CoupledDriver {
         report["charge_factor_precision"]=mixed?32:64;
     }
     void freeze(){
+        Stopwatch stage;
+        double request_time=0.,gas_time=0.;
         moment::Requests query;
         if constexpr(silane){
             for(int i=0;i<n;++i)for(int j=0;j<Cn;++j)cells[i].n[j]=scale*state[i][j+1];
+            Stopwatch gas_timer;
             gas->freeze(cells);
+            gas_time=gas_timer.lap();
             if(gas->fixed_feed)Tg=gas->Tg;
         }
         for(int i=0;i<n;++i){
@@ -247,11 +251,17 @@ template<int Cn> struct CoupledDriver {
                 c.point.push_back(a[0]/c.N);
                 c.point.push_back((a[1]+a[2]+a[3]+a[4])/c.N);
             }
+            Stopwatch request;
             query.add(provider.axes,c.point,x[temp]);
+            request_time+=request.lap();
             c.pos.clear();
         }
+        double nodes=stage.lap();
+        auto rows=query.rows();
+        double flatten=stage.lap();
         view.reset();
-        view=provider.prepare(query.rows());
+        view=provider.prepare(rows);
+        double provider_time=stage.lap();
         columns.clear();
         if constexpr(silane){
             for(auto& key:{"mobility_N","diffusion_N","recoil_energy_N","mobility_ac_real_N","mobility_ac_imag_N",
@@ -270,7 +280,15 @@ template<int Cn> struct CoupledDriver {
             }
             for(auto& c:cells){c.moments.resize(columns.size());c.sensitivity.resize(columns.size());}
         }
+        double mapping=stage.lap();
         for(auto& c:cells)c.pos=view->locate(c.point);
+        report["seconds_prepare_locate"]+=stage.lap();
+        report["seconds_prepare_properties"]+=gas_time;
+        report["seconds_prepare_composition"]+=nodes-request_time-gas_time;
+        report["seconds_prepare_requests"]+=request_time+flatten;
+        report["seconds_prepare_provider"]+=provider_time;
+        report["seconds_prepare_columns"]+=mapping;
+        report["prepare_vertices"]+=double(rows.size());
     }
     void local(int i,moment::Sample& sample){
         auto& c=cells[i];auto& x=state[i];auto& a=c.n;
@@ -836,6 +854,8 @@ template<int Cn> struct CoupledDriver {
                 bool inside=state[i][Cn]>=state[i][1];
                 moved+=front[i]!=inside;front[i]=inside;
             }
+            report["front_flips"]+=moved;
+            report["front_reset_steps"]+=double(moved!=0);
             bool accelerate=!silane && inv==0 && ramp==1 && eta==1 && !moved && err<.05 && get(p,"anderson");
             if(!accelerate){last_delta.clear();last_image.clear();if(!silane || moved || ramp<1.)++resets;}
             report["anderson_resets"]=resets;

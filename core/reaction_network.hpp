@@ -447,6 +447,9 @@ inline SiteResponse linear_wall(const Network& net,const Int& events,const doubl
         for(int id:events){
             auto& e=net.events[id];auto& p=e.params;
             if(!grow && e.kind==WallEvent::incorporation){
+                // The radical still arrives and reflects on a passive patch.
+                int j=e.incident;
+                if(j>=0)out.arrival[j]=e.external?incoming[j]:c[j]*std::sqrt(kb*tg/(2*pi*net.mass[j]));
                 if(integrated)integrated[id]=0.;
                 continue;
             }

@@ -367,6 +367,10 @@ class Controls(Strict):
                 self.electron_heat_fraction or self.temperature_jump_mfp or self.slip_length_mfp):
             raise ValueError("C4c sensitivities require r1_physical")
         if self.chemistry_profile=="r1_physical":
+            if "neutral_transport" in self.model_fields_set and self.neutral_transport=="common":
+                raise ValueError("r1_physical requires species-dependent neutral_transport")
+            if "collision_profile" in self.model_fields_set and self.collision_profile!="distinct":
+                raise ValueError("r1_physical requires collision_profile=distinct")
             if self.neutral_transport=="common":self.neutral_transport="chapman_enskog"
             self.collision_profile="distinct"
         if (self.neutral_transport!="common" or self.collision_profile!="reference") and "SiH4" not in self.gas:raise ValueError("CE transport requires R1")
@@ -374,8 +378,8 @@ class Controls(Strict):
             raise ValueError("SR sensitivity requires an oxygen plasma")
         if "SiH4" in self.gas:
             if self.energy_cells!=480 and not (self.energy_cells in (960,1920) and
-                    self.h2_plus_model=="explicit" and self.collision_dataset_id is None):
-                raise ValueError("R1 uses 480 bins; unregistered explicit R1 also supports 960 or 1920")
+                    self.h2_plus_model=="explicit"):
+                raise ValueError("R1 uses 480 bins; explicit R1 also supports 960 or 1920")
             required=dict(ion_transport="drift_diffusion",conductivity_model="eedf",
                 rate_cache="adaptive",electron_transport="eedf",gas_model="mixture",rate_model="local",
                 vibration_model="off",linear_solver="direct",wave_refinements=0,fmg=False,nonlocal_broadening=0.,

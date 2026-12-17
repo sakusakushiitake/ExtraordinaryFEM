@@ -174,8 +174,16 @@ def test_mcp_wafer_integration_exact(cases,tmp_path,name):
             assert relative(s["integral"],ref.metadata["ledger"]["Si"]["wafer"])<1.e-8
     # The quadrature covers the whole wafer: no P1 re-interpolation of Gauss points.
     assert relative(out["wafer"]["quadrature_area_m2"],math.pi*ref.model.geometry.wafer_radius**2)<1.e-12
-    nodal=ref.wafer.uniformity("ion_flux",0.)["mean"]
-    assert relative(nodal,general["ion_flux"]["full"]["mean"])>1.e-5    # the legacy nodal path really differs
+    for part,key,edge in (("full","wafer_full",0.),("edge_excluded","wafer",p.edge_exclusion)):
+        summary=ref.summary()[key]
+        for name in ("ion_flux","SiH2_flux","SiH3_flux","H_flux","deposition_rate","Si_atoms_m2_s"):
+            direct=ref.wafer.uniformity(name,edge)
+            for field in ("mean","std","cv","integral","minimum","maximum","nonuniformity","underflow"):
+                assert direct[field]==summary[name][field]
+                if field in general[name][part]:
+                    assert general[name][part][field]==pytest.approx(direct[field],rel=1.e-12,abs=1.e-30)
+                if name=="deposition_rate":
+                    assert dep[part][field]==pytest.approx(direct[field],rel=1.e-12,abs=1.e-30)
     # Never a flow / port / link series among the wafer profiles.
     assert not any(FLOW_SERIES.match(k) for k in general)
     listed=server.tool_inspect_result({"file":"runs/r.h5","include":["wafer_profile"]},{"cancelled":False,"jobs":set()},None)

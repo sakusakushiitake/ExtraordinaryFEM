@@ -288,6 +288,12 @@ class _Store:
         finally:self.stats["seconds_direct"]+=perf_counter()-start
 
     def _publish(self,axes,requests,branch=0):
+        start=perf_counter()
+        def lap(key):
+            nonlocal start
+            now=perf_counter()
+            self.stats[key]=self.stats.get(key,0.)+(now-start)
+            start=now
         vertices=sorted(requests)
         ids=[(branch,x) for x in vertices]
         live=set(ids)
@@ -296,20 +302,25 @@ class _Store:
                +sum(len(a)*16 for a in axes))
         if index>self.budget["index"]:raise MemoryError("Moment index budget exceeded")
         self.stats["index_peak_bytes"]=max(self.stats["index_peak_bytes"],index)
+        lap("seconds_cache_index")
         jobs=[]
         for key in ids:
             lo,hi=requests[key[1]]
             cur=self.records.get(key)
             if cur is None or lo<cur.knots[0] or hi>cur.knots[-1]:
                 jobs.append((key,lo,hi,cur))
+        lap("seconds_cache_lookup")
         # Pending curves are counted as well as old snapshots. Eviction
         # never changes an already published Newton surface.
         self.stats["refinement_requests"]+=len(jobs)
         used=sum(x.bytes for x in set(self.records.values())|pinned)
         oldest=sorted((k for k in self.records if k not in live and self.records[k] not in pinned),key=lambda k:(self.age[k],k))
+        lap("seconds_cache_eviction_plan")
         for offset in range(0,len(jobs),self.workers):
             batch=jobs[offset:offset+self.workers]
             built=self._jobs(batch,self.build,offset)
+            # _jobs includes direct evaluation, measured separately.
+            start=perf_counter()
             for (key,*_), item in zip(batch,built):
                 curve,solves=item[:2]
                 if len(item)>2:self.topology[key]=item[2]
@@ -327,6 +338,7 @@ class _Store:
                 self.records[key]=curve
                 self.age[key]=self.generation+1
                 used+=curve.bytes
+            lap("seconds_cache_store")
         if jobs:
             self.witness.clear()
             self.surface_generation+=1
@@ -334,7 +346,10 @@ class _Store:
         for key in ids:self.publications.update(repr(key).encode()+b"\0")
         self.age.update(dict.fromkeys(ids,self.generation))
         self.stats["moment_cache_bytes"]=sum(c.bytes for c in set(self.records.values())|pinned)
-        return _core.FrozenRateView(axes,vertices,[self.records[k] for k in ids],self.keys,self.linear,branch)
+        lap("seconds_cache_publish")
+        view=_core.FrozenRateView(axes,vertices,[self.records[k] for k in ids],self.keys,self.linear,branch)
+        lap("seconds_cache_view")
+        return view
 
     def fingerprint(self):
         h=sha256(self.model_key.encode())

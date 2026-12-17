@@ -578,6 +578,17 @@ void c4_checks(){
     int w=context.width();
     context.dEnergy=Vec(3*w);context.dEnergy[w+6]=.2;context.dEnergy[w+7]=.7;
     Vec gas={.01,.002,.01},initial={0.,.3};
+    // All-abstraction limit: fixed loss of adsorbed H, no replenishment.
+    // H_ads + Ar -> H + vacant + Ar. The projectile is catalytic.
+    Network starved=net;
+    starved.add({0,0,1,0,1,0},{1,0,1,1,0,0},{0,0,1,0,0,0},Vec(6),
+                {.17,0.,1.,0.,0.,0.,0.,0.},{1,0,2,0});
+    bool refused=false;
+    try{linear_wall(starved,{0},gas.data(),context.incident.data(),context.energy.data(),2.,310.,350.);}
+    catch(const std::domain_error& e){
+        refused=std::string(e.what())=="Insufficient adsorbed H for prescribed abstraction";
+    }
+    assert(refused);
     auto dead=net.wall(gas,initial,0.,context);
     assert(dead.at("diagnostics")[2]==1 && dead.at("diagnostics")[3]==1 && dead.at("coverage")[1]==.3);
     Network degenerate=net;
