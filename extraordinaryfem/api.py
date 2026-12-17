@@ -345,7 +345,7 @@ _LABELS={
     "patch":"境界パッチ番号","material":"材料番号","edge":"境界辺番号","electrode":"電極電荷移行束",
     "r":"半径位置 r","z":"軸位置 z",
     # C4b-2 / C4b-2.1 R1 gas diagnostics (CoupledDriver).
-    "H2_plus":"H₂⁺ イオン密度","H2_plus_qssa":"H₂⁺ 密度（局所 QSSA・非輸送）","H2_plus_source":"H₂⁺ 生成率",
+    "H2_plus":"H₂⁺ イオン密度","H2_plus_energy_eV":"H₂⁺ 入射エネルギー","H2_plus_qssa":"H₂⁺ 密度（局所 QSSA・非輸送）","H2_plus_source":"H₂⁺ 生成率",
     "Kn_inlet":"クヌーセン数 Kn（入口高さ基準）","Kn_rho":"クヌーセン数 Kn（密度勾配）",
     "Kn_T":"クヌーセン数 Kn（温度勾配）","Kn_SiH4":"クヌーセン数 Kn（SiH₄ モル分率勾配）",
     "Kn_SiH3":"クヌーセン数 Kn（SiH₃ モル分率勾配）","Re_gap":"レイノルズ数 Re（ギャップ基準）",
@@ -365,7 +365,7 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
                    "theta_vacant":"surface_coverage","theta_H_ads":"surface_coverage","deposition_rate":"deposition_rate",
                    "site_residual":"residual","patch":"index","material":"index","edge":"index",
                    "electrode":"charge_transfer_flux","mass_flux":"mass_flux",
-                   "drop":"sheath_voltage","ion_energy_eV":"energy",
+                   "drop":"sheath_voltage","ion_energy_eV":"energy","H2_plus_energy_eV":"energy",
                    "H2_plus_qssa":"number_density","H2_plus_source":"volumetric_rate",
                    "Kn_inlet":"knudsen_number","Kn_rho":"knudsen_number","Kn_T":"knudsen_number",
                    "Kn_SiH4":"knudsen_number","Kn_SiH3":"knudsen_number","Re_gap":"reynolds_number",

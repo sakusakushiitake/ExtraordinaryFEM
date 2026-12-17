@@ -50,14 +50,15 @@ export const fields:Labels={
  E:"電場強度",B:"磁束密度",joule:"ジュール発熱",reaction:"節点反力",eps_r_re:"比誘電率・実部",eps_r_im:"比誘電率・虚部",
  // SiH₄/Ar PECVD (CoupledDriver)
  SiH4:"SiH₄ 密度",SiH3:"SiH₃ ラジカル密度",SiH2:"SiH₂ ラジカル密度",SiH:"SiH ラジカル密度",Si2H6:"Si₂H₆（ジシラン）密度",H2:"H₂ 密度",H:"H 原子密度",
- SiH3_plus:"SiH₃⁺ イオン密度",SiH2_plus:"SiH₂⁺ イオン密度",H3_plus:"H₃⁺ イオン密度",SiH3_minus:"SiH₃⁻ 負イオン密度",
+ SiH3_plus:"SiH₃⁺ イオン密度",SiH2_plus:"SiH₂⁺ イオン密度",H3_plus:"H₃⁺ イオン密度",H2_plus:"H₂⁺ イオン密度",SiH3_minus:"SiH₃⁻ 負イオン密度",
  Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度",mixture_conductivity:"混合ガス熱伝導率",mixture_viscosity:"混合ガス粘性係数"}
 export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
- SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ"}
+ SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",H2_plus_flux:"H₂⁺",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ"}
 // C4b-2 / C4b-2.1 R1 controls (extraordinaryfem/config.py Controls). Shared by the
 // physics controls and the PECVD panel so both name every option identically.
 export const R1_OPTIONS:Record<string,Labels>={
- chemistry_profile:{reference:"参照（合成 R1 検証）",r1_physical:"R1 物理（文献係数・H₂⁺ QSSA）"},
+ chemistry_profile:{reference:"参照（合成 R1 検証）",r1_physical:"R1 物理（文献係数・H₂⁺ QSSA/明示輸送）"},
+ h2_plus_model:{qssa:"局所 QSSA（近似）",explicit:"明示荷電輸送（7 荷電種）"},
  inlet_bc:{total_species_flux:"全化学種流束（公称供給）",fixed_mole_fraction:"固定モル分率（比較用）"},
  deposition_wall:{wafer_and_chamber:"ウェハ＋チャンバー壁",wafer_only:"ウェハのみ"},
  outlet_backflow_policy:{reject:"逆流を拒否",inert_reservoir:"不活性リザーバ（比較用）"},

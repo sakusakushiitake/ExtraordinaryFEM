@@ -26,7 +26,7 @@ export function Fixed({label,value,why}:{label:string,value:string,why:string}){
 }
 // Schema defaults of the R1 controls (config.py Controls): the API omits them from
 // the project JSON while they hold their default value.
-export const R1_DEFAULTS:Record<string,string|number>={chemistry_profile:"reference",abstraction_rate:"arthur_miles",silyl_sticking:.09,
+export const R1_DEFAULTS:Record<string,string|number>={chemistry_profile:"reference",h2_plus_model:"qssa",abstraction_rate:"arthur_miles",silyl_sticking:.09,
  silyl_loss:.26,inlet_bc:"total_species_flux",deposition_wall:"wafer_and_chamber",outlet_backflow_policy:"reject",
  neutral_transport:"common",collision_profile:"reference",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329}
 export function NumberBox({label,value,onChange,unit="",factor=1,min,max}:{label:string,value:number,onChange:(x:number)=>void,unit?:string,factor?:number,min?:number,max?:number}){
@@ -320,7 +320,7 @@ export function Controls(props:Props){
  // r1_physical forces Chapman–Enskog and distinct cross sections (config.py);
  // the reference profile rejects non-default silyl / abstraction parameters.
  const chemistry=(x:string)=>update(x==="r1_physical"?{chemistry_profile:x,neutral_transport:"chapman_enskog",collision_profile:"distinct",binary_diffusion:2e-5}:
-  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26})
+  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26,h2_plus_model:"qssa"})
  return <aside className="leftPanel">
   <nav>{panels.map(([id,title,Icon])=><button key={id} aria-label={title} title={title} className={id===panel?"active":""} onClick={()=>{setPanel(id);end()}}><Icon/><span>{title}</span></button>)}</nav>
   <div className="optionPanel" key={panel}>
@@ -474,6 +474,7 @@ export function Controls(props:Props){
     <Select label="反応系" value={String(r1("chemistry_profile"))} options={R1_OPTIONS.chemistry_profile} onChange={chemistry}
      title="chemistry_profile · r1_physical では Chapman–Enskog 輸送と化学種別の断面積が自動で有効になります"/>
     {physical&&<>
+     <Select label="H₂⁺ 輸送モデル" value={String(r1("h2_plus_model"))} options={R1_OPTIONS.h2_plus_model} onChange={x=>update({h2_plus_model:x})} title="h2_plus_model"/>
      <Select label="H 引き抜き反応の速度式" value={String(r1("abstraction_rate"))} options={R1_OPTIONS.abstraction_rate} onChange={x=>update({abstraction_rate:x})} title="abstraction_rate · H + SiH₄ → SiH₃ + H₂"/>
      <NumberBox label="SiH₃ 実効付着確率 s" value={Number(r1("silyl_sticking"))} min={0} max={1} onChange={v=>update({silyl_sticking:v})}/>
      <NumberBox label="SiH₃ 損失確率 β" value={Number(r1("silyl_loss"))} min={0} max={1} onChange={v=>update({silyl_loss:v})}/>
