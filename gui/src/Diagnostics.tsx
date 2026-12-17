@@ -13,7 +13,7 @@ import {Resonance} from "./Resonance"
 import {PhaseMap} from "./PhaseMap"
 import {Probe,ProbeProps} from "./Probe"
 import {Chart,Trace} from "./Chart"
-import {Result,Job,Study,fmt,pc,precise,ratioPc,R1_OPTIONS,BLOCKING_NAMES,species,stateNames,finalStates,hasNode,formula,waferKeys,waferLabel,waferUnit,fieldMeta,type Summary} from "./types"
+import {Result,Job,Study,fmt,pc,precise,ratioPc,R1_OPTIONS,BLOCKING_NAMES,RATE_SERIES,decisionStages,species,stateNames,finalStates,hasNode,formula,waferKeys,waferLabel,waferUnit,fieldMeta,type Summary} from "./types"
 type DetailsProps={r:Omit<Summary,"mesh">|null,job:Job|null,flux:string,setFlux:(x:string)=>void,open:(x:string)=>void}
 const metrics:Record<string,string>={phase_mixing_W:"位相混合による加熱",collisional_mw_W:"マイクロ波の衝突加熱",pressure_iterations:"圧力補正の反復回数",wave_nodes:"電磁場節点",wave_transfer_error:"格子間の電力誤差",wave_modulation_max:"最大電子密度変調率",pressure_coarse_fraction:"縦波の解像不足の吸収割合",pressure_redistribution_W:"圧力による再分配",rf_amplitude:"電源振幅",ion_arrival_m2s:"駆動側 Ar⁺ 束",rf_impedance_re:"負荷抵抗",rf_impedance_im:"リアクタンス",rf_current_error:"両電極の電流誤差",rf_ion_balance:"イオン収支誤差",rf_electron_balance:"電子収支誤差",vibration_T_avg:"平均振動温度",vibration_T_max:"最高振動温度",vibration_input_W:"振動励起への電力",superelastic_W:"超弾性衝突で回収",vibration_wall_W:"壁への振動損失",vibration_error:"振動収支の相対誤差",ion_momentum_residual:"イオン運動量残差",ion_advection_fraction:"慣性項の相対寄与",ion_kinetic_out_W:"イオン運動エネルギー流出",element_error:"元素収支の相対誤差",element_local_error:"元素の局所残差",rate_grid_outside:"係数範囲外の電子割合",pic_ni_max:"最大イオン密度",pic_current_density_peak:"基本波電流密度",pic_ion_energy_ev:"イオン到着エネルギー",pic_ion_flux:"イオン入射束",pic_population_drift:"平均期間の密度変化",pic_omega_dt:"ωₚ Δt",pic_dz_over_debye:"Δz / λᴅ",mc_Te:"軌道平均電子温度",mc_rf_work_W:"軌道の電磁仕事",mc_power_se:"電力標準誤差",hybrid_error:"粒子・流体残差",ion_mean_ev:"到着エネルギー",ion_se_ev:"標準誤差",ion_mean_angle_deg:"平均入射角",ion_impact_power:"衝撃熱入力",terminal_power:"電極への供給",ballast_power:"直列抵抗損失",surface_density:"表面波固有密度",resonance_hz:"共振周波数",current_divergence:"電流連続残差",poisson_error:"Poisson 残差",dc_bias:"DC 自己バイアス",bias_power:"RF 電力",bias_voltage_fundamental:"RF 電圧振幅",bias_current_rms:"RF 電流実効値",bias_external_loss:"外部回路損失",bias_voltage_thd:"電圧ひずみ率",bias_current_thd:"電流ひずみ率",sheath_width:"推定シース幅",ne_avg:"平均電子密度",Te_volume_average:"平均電子温度",Tg_max:"最高ガス温度",electric_energy:"静電エネルギー",magnetic_energy:"磁気エネルギー",current:"端子電流",bulk_loss:"バルク損失",float_voltage:"浮遊電位",s11_re:"Re(S₁₁)",s11_im:"Im(S₁₁)"}
 const labels:Record<string,string>={phase_mixing_W:"W",collisional_mw_W:"W",pressure_redistribution_W:"W",rf_amplitude:"V",ion_arrival_m2s:"m⁻² s⁻¹",rf_impedance_re:"Ω",rf_impedance_im:"Ω",vibration_T_avg:"K",vibration_T_max:"K",vibration_input_W:"W",superelastic_W:"W",vibration_wall_W:"W",ion_kinetic_out_W:"W",pic_ni_max:"m⁻³",pic_current_density_peak:"A/m²",pic_ion_energy_ev:"eV",pic_ion_flux:"m⁻² s⁻¹",mc_Te:"eV",mc_rf_work_W:"W",mc_power_se:"W",ion_mean_ev:"eV",ion_se_ev:"eV",ion_mean_angle_deg:"°",ion_impact_power:"W",terminal_power:"W",ballast_power:"W",surface_density:"m⁻³",resonance_hz:"Hz",dc_bias:"V",bias_power:"W",bias_voltage_fundamental:"V",bias_current_rms:"A",bias_external_loss:"W",ne_avg:"m⁻³",Te_volume_average:"eV",Tg_max:"K",electric_energy:"J",magnetic_energy:"J",current:"A",bulk_loss:"W",float_voltage:"V",sheath_width:"mm"}
@@ -84,6 +84,22 @@ const certification:[string,string,string][]=[
 const siSinks:[string,string,string][]=[["wafer","ウェハ","#2f6fdc"],["chamber","チャンバー壁・窓","#e0a03a"],["exhaust","排気","#8f7bd6"],["storage","表面吸着の蓄積","#4fb3c8"]]
 const num=(x:unknown)=>typeof x==="number"&&Number.isFinite(x)?x:undefined
 const yesNo=(x:unknown,yes="あり",no="なし")=>x==null?"—":x?yes:no
+const CERT_STATES:[string,string][]=[["passed","合格"],["failed","不合格"],["not_evaluated","未評価"],["error","評価エラー"]]
+// Independent certification checks (metadata.certification_status): counts per state and
+// every check that did not pass. not_evaluated (missing evidence) is neither pass nor fail.
+function CertificationSummary({meta,codes}:{meta:Record<string,any>,codes:Set<string>}){
+ const status=meta.certification_status
+ if(!status||typeof status!=="object")return null
+ const entries=Object.entries(status as Record<string,string>)
+ const count=(k:string)=>entries.filter(([,v])=>v===k).length
+ const open=entries.filter(([,v])=>v!=="passed").sort(([a],[b])=>a.localeCompare(b))
+ return <div className="values pecvdCertification" aria-label="独立認証チェックの集計">
+  <div className="row" title={"certification_status · "+entries.length+" 件の独立チェック"}>認証チェック<b>{CERT_STATES.map(([k,t])=>t+" "+count(k)).join(" · ")}</b></div>
+  {open.map(([k,v])=><div className="row pecvdAlertRow" key={k} title={"certification_status."+k+" = "+v}>{BLOCKING_NAMES[k]??k}<b>{CERT_STATES.find(([x])=>x===v)?.[1]??v}</b></div>)}
+  {codes.has("witness_unavailable")&&<div className="row pecvdAlertRow" data-witness="unavailable" title="witness_unavailable · 最終段の直接照合がない（未評価）。照合精度の不合格 rate_cache_accuracy とは別です">電子衝突モーメントの直接照合<b>未実施（witness_unavailable）</b></div>}
+  {codes.has("rate_cache_accuracy")&&<div className="row pecvdAlertRow" data-witness="failed" title="rate_cache_accuracy · 直接照合または再構築精度が基準外（不合格）">電子衝突モーメントの照合精度<b>基準外（rate_cache_accuracy）</b></div>}
+ </div>
+}
 // PECVD deposition, Si element ledger and the C4b-2/2.1 R1 operating contract.
 // Every number comes from the solver (metadata, stats, assessment); nothing is
 // recomputed from nodal values here. Invalid operating points (fixed mole
@@ -102,7 +118,9 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const A=(x?:number|null)=>x==null?"—":fmt(x,4)+" Å/min"
  const flag=(k:string)=>(k in a?a[k]:meta[k]) as boolean|undefined
  const decided="operating_point_valid" in a||"operating_point_valid" in meta
- const valid=flag("operating_point_valid")===true
+ // research_only: a sensitivity / research setting is never a normal operating point.
+ const research=flag("research_only")===true
+ const valid=!research&&flag("operating_point_valid")===true
  const reasons:string[]=(a.blocking_reasons??meta.blocking_reasons??[]) as string[]
  const limits:string[]=(a.model_limitations??meta.model_limitations??[]) as string[]
  const eff=(meta.effective_parameters||{}) as Record<string,any>
@@ -111,6 +129,18 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const higher=audit.higher_silane as Record<string,any>|undefined
  const formation=(meta.formation_audit||{}) as Record<string,any>
  const grouped=Object.entries((formation.grouped_W||{}) as Record<string,number|null>).filter(([,v])=>v!=null)
+ const stages=decisionStages(a,meta)
+ const codes=new Set((r.warnings||[]).map(w=>w.code))
+ const film=(meta.film||{}) as Record<string,any>
+ const hydrogenated=((dep as Record<string,any>).a_Si_H?.full||{}) as Deposition
+ const filmH=num(film.hydrogen_atomic_fraction)
+ const library=(meta.collision_library||{}) as Record<string,any>
+ // H₂⁺: explicit transport (a transported charged species) or local QSSA.
+ const explicit=eff.h2_plus_model==="explicit"||qssa?.intermediate_transported===true
+ const production=num(qssa?.production_s),wallLoss=num(qssa?.wall_s)
+ const thermalized=num(formation.thermalized_W),remaining=num(formation.remaining_unassigned_W)
+ const heatFraction=num(eff.electron_heat_fraction)??num(formation.transfer_fraction)
+ const heated=(thermalized!=null&&thermalized>0)||(heatFraction!=null&&heatFraction>0)
  const etaN=num(si.eta_nominal),etaA=num(si.eta_actual)
  const utilization=num(frac.wafer)??etaA
  const over=(x?:number)=>x!=null&&x>1
@@ -120,12 +150,16 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const excess=(x:number|undefined,basis:string,key:string)=>x!=null&&x>1?<div className="row pecvdAlertRow" data-overdraw={key} title={key+" − 1 · ウェハ Si が"+basis+"を超えた割合"}>{basis}の超過（overdraw）<b>+{((x-1)*100).toExponential(3)} %</b></div>:null
  return <section className="rightSection pecvdPanel" aria-label="PECVD 成膜・Si 元素収支">
   <h4><Layers/>PECVD 成膜・Si 元素収支</h4>
-  <div className={"pecvdDecision "+(valid?"pecvdValid":"pecvdInvalid")} role="status" aria-label="運転点の判定"
+  <div className={"pecvdDecision "+(valid?"pecvdValid":research?"pecvdResearch":"pecvdInvalid")} role="status" aria-label="運転点の判定"
    title="operating_point_valid · ソルバーの判定（silane.decisions）。数値収束とは独立です">
-   <div className="row"><span>運転点</span><b data-operating={valid?"valid":"invalid"}>{!decided?"判定情報なし（通常運転対象外）":valid?"通常運転有効":"通常運転対象外"}</b></div>
+   <div className="row"><span>運転点</span><b data-operating={valid?"valid":research?"research":"invalid"}>{!decided?"判定情報なし（通常運転対象外）":research?"研究・感度設定（通常運転対象外）":valid?"通常運転有効":"通常運転対象外"}</b></div>
    {reasons.length>0&&<ul className="pecvdReasons" aria-label="通常運転の阻害要因">{reasons.map(k=><li key={k} title={k}>{BLOCKING_NAMES[k]??k}<code>{k}</code></li>)}</ul>}
    {limits.length>0&&<small className="pecvdLimits" title={limits.join("\n")}>モデルの限界: {limits.join(", ")}</small>}
   </div>
+  {stages.length>0&&<div className="values pecvdStages" aria-label="5 段階の判定">
+   {stages.map(x=><div className="row" key={x.key} data-stage={x.key} title={x.hint}>{x.label}<b className={x.value==null?"":x.value===x.good?"pecvdPass":x.key==="research_only"?"pecvdResearchText":"pecvdFail"}>{x.value==null?"—":x.value===x.good?x.pass:x.miss}</b></div>)}
+  </div>}
+  <CertificationSummary meta={meta} codes={codes}/>
   <div className="values pecvdFlags" aria-label="分割した認証">
    {certification.map(([k,t,hint])=><div className="row" key={k} title={k+" · "+hint}>{t}<b className={flag(k)===true?"pecvdPass":"pecvdFail"}>{flag(k)==null?"—":flag(k)?"合格":"不合格"}</b></div>)}
   </div>
@@ -135,6 +169,7 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
     <div className="row" title={"data_fidelity: "+(fidelity??"—")}>データ品質<b>{fidelity?fidelityNames[fidelity]??fidelity:"—"}</b></div>
     {fidelityAxes.map(([k,t])=>meta[k]!=null&&<div className="row" key={k} title={k+": "+meta[k]}>{t}<b>{fidelityNames[meta[k]]??String(meta[k])}</b></div>)}
     {meta.thermochemistry_complete!=null&&<div className="row" title="thermochemistry_complete">熱化学データ<b>{meta.thermochemistry_complete?"完全":"不完全"}</b></div>}
+    {library.dataset_id&&<div className="row" data-collision={String(library.dataset_id)} title={"collision_library · sha256 "+(typeof library.sha256==="string"?library.sha256.slice(0,12):"—")+(library.hybrid?" · hybrid（代理値を含む）":"")}>電子衝突データ<b>{String(library.dataset_id)}@{String(library.version??"—")}{eff.collision_dataset_id?" · 登録済み":""}{library.hybrid?" · hybrid":""}</b></div>}
     {partners.length>0&&<div className="row" title={"active_collision_partners: "+partners.map(k=>formula(k)??k).join(", ")}>電子衝突の相手種<b>{partners.length}{neutrals.length?" / "+neutrals.length:""} 種</b></div>}
     {Array.isArray(meta.excluded_reactions)&&meta.excluded_reactions.length>0&&<div className="row" title={meta.excluded_reactions.join("\n")}>対象外の反応群<b>{meta.excluded_reactions.length} 件</b></div>}
    </div>
@@ -149,6 +184,12 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
    {cut&&<div className="row" title="wafer_deposition.edge_excluded.cv">端部除外 CV<b>{cut.cv!=null?pc(cut.cv):"—"}</b></div>}
    {(full?.underflow||cut?.underflow)&&<small className="note">堆積速度が表示精度を下回る領域があります（underflow）。</small>}
   </div>
+  {filmH!=null&&filmH>0&&<><h4>膜厚の換算（仮定した膜組成）</h4><div className="values pecvdFilm" aria-label="膜厚の換算">
+   <div className="row" title={"wafer_deposition.full.mean_A_min · 純 Si 換算（film_density "+fmt(num(film.pure_density),4)+" kg/m³）"}>純 Si 換算 平均堆積速度<b>{A(full?.mean_A_min)}</b></div>
+   <div className="row" data-film="a_Si_H" title="wafer_deposition.a_Si_H.full.mean_A_min · 指定した膜中 H 比率と a-Si:H 密度による換算">a-Si:H 換算 平均成膜速度<b>{A(hydrogenated.mean_A_min??num(s.a_Si_H_A_min))}</b></div>
+   <div className="row" title="film.hydrogen_atomic_fraction · film.hydrogenated_density（入力した仮定値）">仮定した膜中 H・密度<b>H {fmt(filmH*100,3)} at.% · {fmt(num(film.hydrogenated_density),4)} kg/m³</b></div>
+   <small className="note">膜中 H 比率と a-Si:H 密度は入力した仮定値で、予測した膜組成（化学量論）ではありません。{meta.thickness_basis?" "+String(meta.thickness_basis):""}</small>
+  </div></>}
   <h4>Si 供給と利用率</h4>
   <div className="values pecvdSupply">
    {si.nominal_limit_A_min!=null&&<div className="row" title="ledger.Si.nominal_limit_A_min · 公称 SiH₄ 供給が全てウェハに堆積した場合">公称 Si 供給上限<b>{A(si.nominal_limit_A_min)}</b></div>}
@@ -176,7 +217,14 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
    {s.Kn_inlet_max!=null&&<div className="row" title="Kn_inlet_max">最大 Kn（入口高さ基準）<b>{fmt(s.Kn_inlet_max,3)}</b></div>}
    {s.element_local_error!=null&&<div className="row" title="element_local_error · 局所元素残差 / 入口交換量">局所元素残差<b>{fmt(s.element_local_error,3)}</b></div>}
   </div>
-  {qssa&&<><h4>H₂⁺ 局所 QSSA</h4><div className="values pecvdQssa">
+  {qssa&&explicit&&<><h4>H₂⁺ 明示輸送</h4><div className="values pecvdQssa pecvdH2Explicit">
+   <div className="row" data-h2-model="explicit" title="h2_plus_model=explicit · H₂⁺ を荷電種として輸送（壁面損失を含む）">使用モデル<b>H₂⁺ 明示輸送</b></div>
+   <div className="row" title="r1_audit.h2_plus_qssa.wall_s / production_s · 生成した H₂⁺ のうち壁で失われる割合">壁面損失割合<b>{production&&wallLoss!=null?pc(wallLoss/production):"—"}</b></div>
+   <div className="row" title="r1_audit.h2_plus_qssa.relative_balance · 生成 − (H₃⁺ + SiH₃⁺ + 相互 + 壁) の相対誤差">H₂⁺ 収支誤差<b>{fmt(num(qssa.relative_balance),3)}</b></div>
+   <div className="row" title="r1_audit.h2_plus_qssa.valid · 参考: 局所 QSSA で近似した場合の妥当性（反応長 / 分解長 < 0.1）。明示輸送の結果には影響しません">QSSA 近似の適用性（参考）<b>{qssa.valid==null?"未評価":qssa.valid?"適用可":"不適用"}</b></div>
+   {qssa.ratio_max!=null&&<div className="row" title="r1_audit.h2_plus_qssa.ratio_max · 参考指標">反応長比の最大値（参考）<b>{fmt(qssa.ratio_max,3)}</b></div>}
+  </div></>}
+  {qssa&&!explicit&&<><h4>H₂⁺ 局所 QSSA</h4><div className="values pecvdQssa">
    <div className={"row"+(qssa.valid===false?" pecvdAlertRow":"")} title="r1_audit.h2_plus_qssa.valid · 反応長 / 分解長 < 0.1">QSSA の妥当性<b>{qssa.valid==null?"未評価":qssa.valid?"有効":"無効（明示輸送が必要）"}</b></div>
    {qssa.ratio_max!=null&&<div className="row" title="r1_audit.h2_plus_qssa.ratio_max">反応長比の最大値<b>{fmt(qssa.ratio_max,3)}</b></div>}
    {qssa.source_weighted_violation!=null&&<div className="row" title="r1_audit.h2_plus_qssa.source_weighted_violation · 基準外の生成率の割合">基準外の生成率割合<b>{pc(qssa.source_weighted_violation)}</b></div>}
@@ -187,11 +235,22 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
    <div className="row" title="r1_audit.higher_silane.omitted_insertion_to_SiH2_loss_ratio">未解像挿入 / SiH₂ 消失<b>{fmt(higher.omitted_insertion_to_SiH2_loss_ratio,3)}</b></div>
    <div className="row" title="r1_audit.higher_silane.pair_wall_fraction · Si₂H₆ 生成のうち壁面 SiH₃ 対再結合の割合">壁面対再結合の割合<b>{higher.pair_wall_fraction==null?"—":pc(higher.pair_wall_fraction)}</b></div>
    {higher.higher_silane_model_incomplete&&<small className="note">しきい値 {pc(higher.threshold_fraction)} を超える指標があります（higher_silane_outflow）。</small>}
+  </div>
+  <div className="values pecvdHigherFormation" aria-label="未解像の高次シラン生成">
+   {higher.omitted_Si2H5_s!==undefined&&<div className="row" title="r1_audit.higher_silane.omitted_Si2H5_s · H + Si₂H₆ → Si₂H₅ の総反応率（PDE には加えない）">未解像 Si₂H₅ 生成率<b>{fmt(num(higher.omitted_Si2H5_s),4)} s⁻¹</b></div>}
+   {higher.omitted_Si3H8_s!==undefined&&<div className="row" title="r1_audit.higher_silane.omitted_Si3H8_s · SiH₂ + Si₂H₆ → Si₃H₈ の総反応率（PDE には加えない）">未解像 Si₃H₈ 生成率<b>{fmt(num(higher.omitted_Si3H8_s),4)} s⁻¹</b></div>}
+   {higher.propensity_to_formation!==undefined&&<div className="row" title="r1_audit.higher_silane.propensity_to_formation · (Si₂H₅ + Si₃H₈ 生成) / Si₂H₆ 生成">未解像生成 / Si₂H₆ 生成<b>{higher.propensity_to_formation==null?"—":fmt(higher.propensity_to_formation,3)}</b></div>}
+   {higher.disilane_balance_relative!==undefined&&<div className="row" title="r1_audit.higher_silane.disilane_balance_relative · Si₂H₆ の入口 + 生成 − 消費 − 排気 の相対誤差">Si₂H₆ 収支の相対誤差<b>{fmt(num(higher.disilane_balance_relative),3)}</b></div>}
   </div></>}
   {(s.unassigned_energy_W!=null||formation.chemical_storage_W!=null)&&<><h4>電子エネルギー損失の内訳</h4><div className="values pecvdEnergy">
    {formation.gross_electronic_loss_W!=null&&<div className="row" title="formation_audit.gross_electronic_loss_W">電子の総非弾性損失<b>{fmt(formation.gross_electronic_loss_W,4)} W</b></div>}
    {formation.chemical_storage_W!=null&&<div className="row" title="formation_audit.chemical_storage_W · 298 K 生成エンタルピーで化学種に蓄えた分">化学エネルギーとして蓄積<b>{fmt(formation.chemical_storage_W,4)} W</b></div>}
-   {s.unassigned_energy_W!=null&&<div className="row" title="unassigned_energy_W · 励起・放射・壁・熱化への配分が未確定の損失（気体加熱には加えない）">行き先未確定の損失<b>{fmt(s.unassigned_energy_W,4)} W</b></div>}
+   {s.unassigned_energy_W!=null&&!heated&&<div className="row" title="unassigned_energy_W · 励起・放射・壁・熱化への配分が未確定の損失（electron_heat_fraction = 0: 気体加熱には加えない）">行き先未確定の損失<b>{fmt(s.unassigned_energy_W,4)} W</b></div>}
+   {s.unassigned_energy_W!=null&&heated&&<>
+    <div className="row" title={"unassigned_energy_W · 配分が未確定の損失の総量。このうち electron_heat_fraction = "+fmt(heatFraction,3)+" を気体加熱へ移行"}>行き先未確定の損失（移行前の総量）<b>{fmt(s.unassigned_energy_W,4)} W</b></div>
+    <div className="row" data-energy="thermalized" title={"formation_audit.thermalized_W · electron_heat_fraction = "+fmt(heatFraction,3)+" の分をガスのエネルギー式に加えた（感度設定）"}>気体加熱へ移行 (thermalized_W)<b>{fmt(thermalized,4)} W</b></div>
+    <div className="row" data-energy="remaining" title="formation_audit.remaining_unassigned_W · 気体加熱へ移行した分を除いた、配分が未確定の残り">残余未確定損失 (remaining_unassigned_W)<b>{fmt(remaining,4)} W</b></div>
+   </>}
    {grouped.map(([k,v])=><div className="row" key={k} title={"formation_audit.grouped_W."+k+" · 加算しない内訳の表示"}>{k.replace("_"," · ")}<b>{fmt(v as number,4)} W</b></div>)}
    {formation.audit_version&&<small className="note">監査版 {String(formation.audit_version)}{Array.isArray(formation.unmodeled)&&formation.unmodeled.length?" · 未モデル化: "+formation.unmodeled.join(", "):""}</small>}
   </div></>}
@@ -279,7 +338,7 @@ const ANGSTROM_PER_MIN=60e10
 function profile(r:Result,key:string){
  const data=r.series
  const ids=data.r?.map((_,i)=>i).sort((a,b)=>data.r[a]-data.r[b])||[]
- const scale=key==="deposition_rate"?ANGSTROM_PER_MIN:1
+ const scale=RATE_SERIES.includes(key)?ANGSTROM_PER_MIN:1
  return {x:ids.map(i=>data.r[i]*1000),y:ids.map(i=>data[key][i]*scale),label:waferLabel(key,r)}
 }
 type MeshLevel={level:number,nodes:number,seconds:number,values?:Record<string,number|number[]>,changes?:Record<string,number>,convergence:{converged:boolean}}
@@ -338,7 +397,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
  let unit="",xunit="",log=false
  if(active==="wafer"&&res&&d[flux]){
   const q=fieldMeta(res,flux)?.quantity
-  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"||q==="heat_flux"?"熱流束 [W/m²]":flux==="deposition_rate"?"堆積速度 [Å/min]":flux.endsWith("_flux")||q==="particle_flux"?"粒子束 [m⁻² s⁻¹]":waferLabel(flux,res)+" ["+(waferUnit(flux,res)||"—")+"]";xunit="mm"
+  lines.push(profile(res,flux));unit=flux==="ion_heat_flux"||q==="heat_flux"?"熱流束 [W/m²]":RATE_SERIES.includes(flux)?waferLabel(flux,res)+" [Å/min]":flux.endsWith("_flux")||q==="particle_flux"?"粒子束 [m⁻² s⁻¹]":waferLabel(flux,res)+" ["+(waferUnit(flux,res)||"—")+"]";xunit="mm"
   if(d.ring_r&&d["ring_"+flux])lines.push({label:"周辺リング",x:d.ring_r.map(x=>x*1000),y:d["ring_"+flux],color:"#8753cf"})
   if(other?.series[flux])lines.push({...profile(other,flux),label:"比較 · "+other.name,color:"#e98a2c"})
  }else if(active==="slab"&&d.rf_z&&res){

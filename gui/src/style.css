@@ -339,3 +339,16 @@ button.assessWarnings:hover{filter:brightness(.97)}
 .control.fixedSetting{opacity:.78}
 .control.fixedSetting>b{width:51%;max-width:144px;font-weight:600;font-size:12px;color:#5f7189;text-align:right}
 .r1Hint{color:#9a3412}
+/* Phase 3B-4 · five-stage decision, research-only badge and C4c-2 controls. Own classes
+   only: the convergence tag keeps sole ownership of .green, so a synthetic or research
+   run is never shown in the full-validation green. */
+.pecvdResearch{background:#fff4e2;border-color:#f1d3a2;color:#7a4a0c}
+.pecvdResearchText{color:#9a5a0f !important}
+.pecvdStages{margin-top:10px}
+.pecvdStages .row,.pecvdCertification .row{font-size:12px}
+.pecvdCertification{margin-top:8px}
+.pecvdHigherFormation{margin-top:6px}
+.researchBadge{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:8px;background:#fff4e2;border:1px solid #f1d3a2;color:#9a5a0f;font-size:10.5px;font-weight:700}
+.r1Research{margin-top:4px}
+.r1Research>summary{font-size:12px;cursor:pointer}
+.researchNote{display:block}

@@ -72,8 +72,16 @@ WAFER_SKIP=("ring_","history_","link_","port_","inlet_","exhaust_")
 # Mandatory per-result decision block of every PECVD (CoupledDriver) response.
 DECISION_FLAGS=("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
                 "utilization_bound_resolved","operating_point_valid")
-DECISION_KEYS=("numerical_certified",*DECISION_FLAGS,"physics_validated","recommendation_eligible","comparison_level",
-               "blocking_reasons","model_limitations")
+# Stage 0 five-stage decision of a CoupledDriver result (silane.decisions): numerical
+# certificate, boundary contract, research/sensitivity settings, model applicability
+# and the strict recommendation gate. Each stage is reported on its own.
+STAGE_KEYS=("numerical_certified","boundary_valid","research_only","within_model_applicability","recommendation_eligible")
+DECISION_KEYS=("numerical_certified",*DECISION_FLAGS,"boundary_valid","research_only","within_model_applicability",
+               "physics_validated","recommendation_eligible","comparison_level","blocking_reasons","model_limitations",
+               "certification_status_summary","witness_unavailable","rate_cache_accuracy")
+CERTIFICATION_STATES=("passed","failed","not_evaluated","error")
+# What a decision / assessment block of efem_inspect_result is based on.
+VERIFICATION_SCOPES=("stored_summary","content_hash_verified","full_certificate_recomputed")
 POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restricts WHICH variables efem_optimize may vary "
              "(design and operating classes; numerical, evaluation and calibration variables are refused). It is not a "
              "quality judgement of any result. recommendation_eligible is a per-result / per-design gate that requires "
@@ -101,39 +109,12 @@ def is_wafer_series(name):
 def gauss_uniformity(r,area,values,edge,floor=False):
     """Annular uniformity of a wafer trace sampled at the boundary Gauss points.
 
-    Mirrors extraordinaryfem.pecvd.uniformity (the C4 deposition integral used by
-    silane.deposition): the stored Gauss weights 'area' are used as they are,
-    two points per facet; only the facet cut by the edge exclusion is re-sampled
-    by linear interpolation inside that facet. Never re-interpolates the points as
-    if they were mesh vertices. floor applies the particle-flux underflow rule."""
-    import numpy as np
-    from .result import FLUX_ABS
-    order=np.argsort(r,kind="stable")
-    r=np.asarray(r,dtype=float)[order];w0=np.asarray(area,dtype=float)[order];u0=np.asarray(values,dtype=float)[order]
-    if not len(r) or len(r)%2:raise ValueError("Wafer trace requires two Gauss points per facet")
-    ends=[(.5*(a+b),.5*math.sqrt(3.)*abs(a-b)) for a,b in r.reshape(-1,2)]
-    stop=max(c+h for c,h in ends)-edge
-    if stop<=0:raise ValueError("Edge exclusion exceeds wafer radius")
-    weights=[];samples=[]
-    for f,(c,h) in enumerate(ends):
-        if c-h>=stop:continue
-        t=r[2*f:2*f+2];u=u0[2*f:2*f+2]
-        if edge==0 or c+h<=stop:
-            weights.extend(w0[2*f:2*f+2]);samples.extend(u)
-        else:
-            a=c-h;half=.5*(stop-a)
-            x=a+half*(1.+np.array([-1.,1.])/math.sqrt(3.))
-            weights.extend(2*math.pi*x*half)
-            samples.extend(u[0]+(u[1]-u[0])*(x-t[0])/(t[1]-t[0]))
-    w=np.array(weights);v=np.array(samples)
-    peak=float(np.max(np.abs(v)))
-    unit=v/peak if peak else v
-    avg=float(w@unit/w.sum());std=float(np.sqrt(w@(unit-avg)**2/w.sum()))
-    tiny=bool(floor and float(np.max(np.abs(u0)))<FLUX_ABS)
-    lo,hi=float(v.min()),float(v.max())
-    return dict(mean=avg*peak,minimum=lo,maximum=hi,std=std*peak,cv=std/abs(avg) if not tiny and avg else None,
-                underflow=tiny,nonuniformity=(hi-lo)/(hi+lo) if hi+lo else None,integral=float(w@v),
-                area_m2=float(w.sum()),edge_exclusion_m=edge)
+    The single implementation is extraordinaryfem.result.gauss_uniformity, also
+    used by Result.wafer (Wafer.uniformity) for boundary_gauss_quadrature results;
+    this server never keeps its own copy of the quadrature. Imported lazily so the
+    stdio server starts without numpy or the solver packages."""
+    from .result import gauss_uniformity as shared
+    return shared(r,area,values,edge,floor)
 
 
 def _plain_tree(value,depth=0):
@@ -154,34 +135,87 @@ def is_pecvd(summary):
     return meta.get("plasma_model")=="CoupledDriver" or "operating_point_valid" in (summary.get("assessment") or {})
 
 
+def warning_codes(summary):
+    """Warning codes of a stored summary (None when the summary has no warning list)."""
+    items=summary.get("warnings")
+    if not isinstance(items,list):return None
+    return {str(w.get("code")) if isinstance(w,dict) else str(w) for w in items}
+
+
+def certification_summary(meta):
+    """Counts of the independent certification checks (silane.certification):
+    passed / failed / not_evaluated / error, and every check that did not pass.
+    'not_evaluated' (missing evidence, e.g. no final-stage witness) is never a pass
+    and never a failure. witness_unavailable (no direct moment comparison) and
+    rate_cache_accuracy (a comparison that failed) are separate warnings. None
+    when the result has no certification record (older or non-PECVD results)."""
+    status=meta.get("certification_status")
+    if not isinstance(status,dict):return None
+    counts=dict.fromkeys(CERTIFICATION_STATES,0)
+    pending={}
+    for key,value in status.items():
+        state=value if value in CERTIFICATION_STATES else "error"
+        counts[state]+=1
+        if state!="passed" and len(pending)<64:pending[_plain(str(key)[:96]) or "invalid_key"]=state
+    witness=status.get("witness_pairs")
+    return dict(total=len(status),counts=counts,not_passed=dict(sorted(pending.items())),
+                witness_pairs=witness if witness in CERTIFICATION_STATES else None)
+
+
 def decision(summary):
     """Mandatory decision block of a PECVD (CoupledDriver) result: the split
-    certification flags, the operating-point contract and its blocking reasons.
-    Absent flags (older results) are reported as False, never as passed."""
+    certification flags, the five-stage decision (numerical_certified,
+    boundary_valid, research_only, within_model_applicability,
+    recommendation_eligible), the operating-point contract and its blocking
+    reasons. Absent flags (older results) are reported as False, never as passed;
+    an absent research_only is unknown (None)."""
     a=summary.get("assessment") or {}
     meta=summary.get("metadata") or {}
-    flag=lambda k:(a.get(k) if k in a else meta.get(k)) is True
+    value=lambda k:a.get(k) if k in a else meta.get(k)
+    flag=lambda k:value(k) is True
     audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
     level=meta.get("validation_level")
-    out=dict(numerical_certified=bool(a.get("numerical_converged")) and flag("stationary_residual_passed")
-             and flag("element_balance_passed") and a.get("conservation_passed") is not False)
+    codes=warning_codes(summary)
+    # The solver certificate (every independent check) and, for older results
+    # without it, the split flags: both must hold, never only one of them.
+    certified=bool(a.get("numerical_converged")) and flag("stationary_residual_passed") \
+        and flag("element_balance_passed") and a.get("conservation_passed") is not False
+    if "numerical_certified" in a or "numerical_certified" in meta:certified=certified and flag("numerical_certified")
+    research=value("research_only")
+    out=dict(numerical_certified=certified)
     out.update({k:flag(k) for k in DECISION_FLAGS})
-    out.update(physics_validated=bool(a.get("experimentally_validated") is True and meta.get("data_fidelity")!="synthetic"
+    out.update(boundary_valid=flag("boundary_valid"),research_only=research if isinstance(research,bool) else None,
+               within_model_applicability=flag("within_model_applicability"),
+               physics_validated=bool(a.get("experimentally_validated") is True and meta.get("data_fidelity")!="synthetic"
                                       and level not in (None,"L0")),
                recommendation_eligible=a.get("recommendation_eligible") is True,
                comparison_level=_plain(str(level)) if level is not None else "L0",
                comparison=_plain(audit.get("comparison")) if audit.get("comparison") is not None else None,
                blocking_reasons=[_plain(str(x)) for x in (a.get("blocking_reasons") or meta.get("blocking_reasons") or [])][:64],
-               model_limitations=[_plain(str(x)) for x in (a.get("model_limitations") or meta.get("model_limitations") or [])][:64])
+               model_limitations=[_plain(str(x)) for x in (a.get("model_limitations") or meta.get("model_limitations") or [])][:64],
+               certification_status_summary=certification_summary(meta),
+               witness_unavailable=None if codes is None else "witness_unavailable" in codes,
+               rate_cache_accuracy=None if codes is None else "rate_cache_accuracy" in codes)
     return out
 
 
+def stored_verification():
+    """Verification block of a decision read from a stored summary (summary.json or
+    the HDF5 'summary' attribute): the certificate was computed by the solver run
+    that wrote it and is not re-run by this server."""
+    return dict(scope="stored_summary",content_hash_verified=None,certificate_recomputed=False,
+                note="stored summary; certification checks not re-run here (efem_inspect_result verify='full' recomputes them)")
+
+
 def aggregate_decision(items):
-    """Decision over the cases of a study: every flag must hold in every case."""
+    """Decision over the cases of a study: every flag must hold in every case
+    (research_only: set when any case uses research / sensitivity settings)."""
     rows=[decision({"assessment":a,"metadata":{}}) if a else None for a in items]
     known=[x for x in rows if x is not None]
     out={k:bool(known) and len(known)==len(rows) and all(x[k] for x in known)
-         for k in ("numerical_certified",*DECISION_FLAGS,"physics_validated","recommendation_eligible")}
+         for k in ("numerical_certified",*DECISION_FLAGS,"boundary_valid","within_model_applicability",
+                   "physics_validated","recommendation_eligible")}
+    out["research_only"]=any(x["research_only"] is True for x in known)
     out.update(comparison_level="L0" if not known else sorted({x["comparison_level"] for x in known})[0],
                blocking_reasons=sorted({r for x in known for r in x["blocking_reasons"] if r}|
                                        ({"case_failed"} if len(known)<len(rows) else set())),
@@ -223,16 +257,32 @@ def pecvd_r1(stats,meta):
     q=audit.get("h2_plus_qssa") if isinstance(audit.get("h2_plus_qssa"),dict) else None
     h=audit.get("higher_silane") if isinstance(audit.get("higher_silane"),dict) else None
     f=meta.get("formation_audit") if isinstance(meta.get("formation_audit"),dict) else {}
+    production=_number(q.get("production_s")) if q else None
+    wall=_number(q.get("wall_s")) if q else None
+    model=_plain(effective.get("h2_plus_model"))
+    if model is None and q is not None:model="explicit" if q.get("intermediate_transported") is True else "qssa"
+    heat=effective.get("electron_heat_fraction",f.get("transfer_fraction"))
     out=dict(chemistry_profile=_plain(meta.get("chemistry_profile")),inlet_bc=_plain(meta.get("inlet_bc")),
              deposition_wall=_plain(meta.get("deposition_wall")),
              outlet_backflow_policy=_plain(effective.get("outlet_backflow_policy")),
-             h2_plus_model=_plain(effective.get("h2_plus_model")),
+             h2_plus_model=model,
+             # explicit: H2+ is a transported charged species (QSSA validity below is a
+             # reference metric of the approximation only); qssa: local QSSA, no wall loss.
+             H2_plus_model=model,H2_plus_transported=q.get("intermediate_transported") is True if q else None,
+             H2_plus_wall_fraction=wall/production if production and wall is not None else None,
+             H2_plus_relative_balance=_number(q.get("relative_balance")) if q else None,
+             # electron_heat_fraction of the unassigned electronic loss thermalized into the
+             # gas energy equation (thermalized_W); remaining_unassigned_W stays unassigned.
+             thermalized_W=_number(f.get("thermalized_W")),remaining_unassigned_W=_number(f.get("remaining_unassigned_W")),
+             electron_heat_fraction=_number(heat),
              silicon_supply=supply,flow=flow,
              h2_plus_qssa=None if q is None else ({k:q.get(k) for k in ("valid","ratio_max","source_weighted_violation",
                  "relative_balance","gap_ratio_max","lifetime_s_max","production_s")}|{k:q[k] for k in ("intermediate_transported","wall_s") if k in q}),
              higher_silane=None if h is None else {k:h.get(k) for k in ("Si2H6_exhaust_Si_fraction",
                  "omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio","pair_wall_fraction",
-                 "threshold_fraction","higher_silane_model_incomplete")},
+                 "threshold_fraction","higher_silane_model_incomplete","omitted_Si2H5_s","omitted_Si3H8_s",
+                 "propensity_to_formation","disilane_balance_relative")},
+             film=film_summary(meta,stats),collision_dataset=collision_summary(meta),
              formation_audit={k:_plain_tree(f[k]) for k in ("audit_version","chemical_storage_W","gross_electronic_loss_W",
                  "unassigned_energy_W","grouped_W","unmodeled","thermochemistry_complete") if k in f},
              fidelity={k:_plain(meta.get(k)) for k in ("data_fidelity","electron_collision_fidelity","heavy_chemistry_fidelity",
@@ -264,6 +314,111 @@ def _plain(value):
     if not isinstance(value,str):return value
     if re.match(r"^(?:[A-Za-z]:[\\/]|[\\/]|~|\.{1,2}[\\/]|file:)",value) or "\\" in value:return None
     return value[:200]
+
+
+def short_digest(value,length=12):
+    """Leading hex digits of a SHA-256 pin (None for anything that is not a hex digest)."""
+    return value[:length] if isinstance(value,str) and re.fullmatch(r"[0-9a-f]{16,128}",value) else None
+
+
+def _coverage(value):
+    """{target: {process: provenance}} of a collision catalogue, path-free and bounded."""
+    if not isinstance(value,dict):return None
+    return {_plain(str(t)[:32]) or "invalid":{_plain(str(k)[:32]) or "invalid":_plain(str(v)[:32])
+                                              for k,v in list(row.items())[:8]}
+            for t,row in list(value.items())[:16] if isinstance(row,dict)}
+
+
+def collision_summary(meta):
+    """Public identity of the electron collision catalogue of a result: dataset ID,
+    version, short raw / normalized SHA-256, origin, license, per-target coverage
+    and the hybrid / synthetic flags. Never the local file or registry path."""
+    lib=meta.get("collision_library")
+    if not isinstance(lib,dict):return None
+    eff=meta.get("effective_parameters") if isinstance(meta.get("effective_parameters"),dict) else {}
+    return dict(id=_plain(lib.get("dataset_id")),version=_plain(lib.get("version")),origin=_plain(lib.get("origin")),
+                license=_plain(lib.get("license")),raw_sha256_short=short_digest(lib.get("sha256")),
+                normalized_sha256_short=short_digest(lib.get("normalized_sha256") or meta.get("collision_normalized_sha256")),
+                registered=bool(eff.get("collision_dataset_id")),hybrid=lib.get("hybrid") is True,
+                synthetic=lib.get("synthetic") is True or lib.get("origin")=="synthetic_ci",
+                coverage=_coverage(meta.get("collision_coverage") or lib.get("collision_coverage")))
+
+
+def film_summary(meta,stats):
+    """Deposition thickness basis: the pure-Si equivalent rate (film_density) next to
+    the a-Si:H rate of the PRESCRIBED film H fraction and hydrogenated density.
+    The H content is an input assumption, never a predicted stoichiometry."""
+    film=meta.get("film") if isinstance(meta.get("film"),dict) else None
+    basis=_plain(meta.get("thickness_basis"))
+    if film is None and basis is None:return None
+    film=film or {}
+    wd=meta.get("wafer_deposition") if isinstance(meta.get("wafer_deposition"),dict) else {}
+    full=wd.get("full") if isinstance(wd.get("full"),dict) else {}
+    hyd=wd.get("a_Si_H") if isinstance(wd.get("a_Si_H"),dict) else {}
+    hyd=hyd.get("full") if isinstance(hyd.get("full"),dict) else {}
+    rate=_number(hyd.get("mean_A_min"))
+    return dict(pure_Si_equivalent_A_min=_number(full.get("mean_A_min")),
+                prescribed_a_Si_H_A_min=rate if rate is not None else _number(stats.get("a_Si_H_A_min")),
+                film_H_atomic_fraction_assumed=_number(film.get("hydrogen_atomic_fraction")),
+                film_density_assumed=_number(film.get("hydrogenated_density")),
+                pure_Si_density=_number(film.get("pure_density")),thickness_basis=basis,
+                closure=_plain(film.get("closure")),stoichiometry="prescribed_input_not_predicted")
+
+
+def result_status(summary):
+    """Compact Stage 0 / C4c-2 status of a stored result summary (REST and MCP):
+    wafer discretization, five-stage decision, certification counts, film and
+    thickness basis and the public collision catalogue identity. Path-free."""
+    meta=summary.get("metadata") if isinstance(summary.get("metadata"),dict) else {}
+    stats=summary.get("stats") if isinstance(summary.get("stats"),dict) else {}
+    out=dict(wafer_discretization=_plain(meta.get("wafer_discretization")) or "nodal_p1")
+    if is_pecvd(summary):
+        d=decision(summary)
+        out["stages"]={k:d[k] for k in STAGE_KEYS}|{"operating_point_valid":d["operating_point_valid"]}
+        out.update(certification=d["certification_status_summary"],witness_unavailable=d["witness_unavailable"],
+                   rate_cache_accuracy=d["rate_cache_accuracy"])
+    film=film_summary(meta,stats)
+    if film:out["film"]=film
+    library=collision_summary(meta)
+    if library:out["collision_library"]=library
+    return out
+
+
+REGISTRY_NAME=re.compile(r"([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})@([a-zA-Z0-9][a-zA-Z0-9_.-]{0,63})\.json")
+MAX_REGISTERED=64
+
+
+def registered_collisions():
+    """Read-only list of the verified pins of the user's collision registry
+    (EFEM_COLLISION_REGISTRY). Every entry is re-verified against its external
+    source through CollisionRegistry.lookup / resolve; invalid entries are only
+    counted. Returns dataset ID, version, raw and normalized SHA-256, public
+    source, license, coverage and the hybrid flag; never a local path. Nothing is
+    registered or written here."""
+    import os
+    if not os.environ.get("EFEM_COLLISION_REGISTRY"):return {"configured":False,"datasets":[]}
+    from .collision_registry import CollisionRegistry
+    try:registry=CollisionRegistry()
+    except ValueError as ex:
+        return {"configured":True,"available":False,"message":_plain(str(ex)[:200]),"datasets":[]}
+    rows=[];invalid=0
+    try:names=sorted(f.name for f in registry.root.iterdir()) if registry.root.is_dir() else []
+    except OSError:names=[]
+    for name in names:
+        match=REGISTRY_NAME.fullmatch(name)
+        if not match:continue
+        if len(rows)>=MAX_REGISTERED:invalid+=1;continue
+        try:
+            pin=registry.lookup(*match.groups())
+            _,meta,_=registry.resolve(pin)
+        except Exception:          # one unreadable or tampered entry never hides the others
+            invalid+=1;continue
+        rows.append(dict(dataset_id=pin.dataset_id,version=pin.version,raw_sha256=pin.raw_sha256,
+                         normalized_sha256=pin.normalized_sha256,source=_plain(meta.get("source")),
+                         license=_plain(meta.get("license")),doi=_plain(meta.get("doi")),retrieved=_plain(meta.get("retrieved")),
+                         coverage=_coverage(meta.get("collision_coverage")),hybrid=meta.get("hybrid") is True,
+                         synthetic=meta.get("synthetic") is True,parameters=pin.parameters()))
+    return {"configured":True,"available":True,"datasets":rows,"invalid_entries":invalid}
 
 
 def plasma_diagnostics(stats,meta):
@@ -692,7 +847,8 @@ class Server:
             {"name":"efem_capabilities","title":"Capabilities",
              "description":"Templates, units, warning categories, optimization variable classes, solver backend and server limits. Call this first.",
              "inputSchema":obj({"include_schema":{"type":"boolean","description":"Include the full project JSON schema (large)."},
-                                "include_warning_messages":{"type":"boolean","description":"Include the text of every warning code."}}),
+                                "include_warning_messages":{"type":"boolean","description":"Include the text of every warning code."},
+                                "include_collision_datasets":{"type":"boolean","description":"Read-only list of the verified pins of the user's electron collision registry (EFEM_COLLISION_REGISTRY): dataset_id, version, raw/normalized SHA-256, source, license, coverage, hybrid and the four collision_* parameters to pin a model. Never local paths; nothing can be registered here."}}),
              "annotations":ro},
             {"name":"efem_validate_model","title":"Validate model",
              "description":"Validate a template+parameters (or full model) without solving. Returns validity, model warnings and a preflight cost estimate from the generated mesh.",
@@ -702,7 +858,7 @@ class Server:
              "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) and SiH4/Ar PECVD (CoupledDriver, icp_sih4_ar) models use separate calibrations; all estimates are rough (±3x).",
              "inputSchema":obj(model|{"max_nodes":limits["max_nodes"]}),"annotations":ro},
             {"name":"efem_solve","title":"Solve",
-             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions, plus diagnostics.pecvd_r1 (C4b-2/2.1: nominal and actual Si supply limits and utilization eta_nominal/eta_actual with their excess over 1, port flows and backflow ratio, H2+ QSSA, higher-silane metrics, formation audit, fidelity axes, effective_parameters) and a mandatory 'decision' block (numerical_certified, split certification flags, operating_point_valid, blocking_reasons, model_limitations). Never returns nodal arrays.",
+             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions, plus diagnostics.pecvd_r1 (C4b-2/2.1: nominal and actual Si supply limits and utilization eta_nominal/eta_actual with their excess over 1, port flows and backflow ratio, H2+ QSSA, higher-silane metrics, formation audit, fidelity axes, effective_parameters, H2_plus_model / H2_plus_wall_fraction / H2_plus_relative_balance, thermalized_W / remaining_unassigned_W / electron_heat_fraction, higher_silane, film (pure-Si equivalent vs prescribed a-Si:H rate; the film H fraction is an input assumption) and collision_dataset) and a mandatory 'decision' block (five stages numerical_certified, boundary_valid, research_only, within_model_applicability, recommendation_eligible; split certification flags, operating_point_valid, blocking_reasons, model_limitations, certification_status_summary, witness_unavailable vs rate_cache_accuracy, verification_scope). research_only=true (sensitivity / research settings) is never a normal operating point. Never returns nodal arrays.",
              "inputSchema":obj(model|limits|{
                  "output":{"type":"string","maxLength":200,"pattern":OUTPUT_NAME.pattern+r"\.h5",
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
@@ -738,7 +894,7 @@ class Server:
                  required=["bounds"]),
              "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
-             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature, the C4b-2/2.1 'r1' block; never raw arrays); PECVD results always carry the top-level 'decision' block, and wafer.general integrates the wafer Gauss points with their exact quadrature weights, power ledger, field names, point samples or a 1D line cut.",
+             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature, the C4b-2/2.1 'r1' block; never raw arrays); PECVD results always carry the top-level 'decision' block (five-stage decision, certification_status_summary and verification_scope; other results carry verification_scope at the top level): verification_scope is stored_summary by default (lightweight stored HDF5 summary), content_hash_verified with verify='content_hash' (solution_id recomputed from the stored arrays) or full_certificate_recomputed with verify='full' (every certification check re-run) - never read a stored summary as an independently recomputed certificate. wafer.general (mean, std, cv, underflow, ...) integrates the wafer Gauss points with their exact quadrature weights, power ledger, field names, point samples or a 1D line cut.",
              "inputSchema":obj({
                  "file":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                  "job_id":{"type":"string","pattern":JOB_ID.pattern},
@@ -747,7 +903,14 @@ class Server:
                  "points":{"type":"array","maxItems":64,"items":point,"description":"(r, z) sample points in m."},
                  "fields":{"type":"array","maxItems":16,"items":{"type":"string","maxLength":96},"description":"Field names for points/line (prefix nodes. or cells. to disambiguate)."},
                  "line":obj({"start":point,"end":point,"count":{"type":"integer","minimum":2,"maximum":201},
-                             "material":{"type":["integer","null"],"minimum":0,"maximum":255}},required=["start","end"])}),
+                             "material":{"type":["integer","null"],"minimum":0,"maximum":255}},required=["start","end"]),
+                 "verify":{"type":"string","enum":["stored","content_hash","full"],
+                           "description":"Basis of summary/assessment/decision. 'stored' (default): the lightweight stored HDF5 summary, "
+                                         "assessment re-derived from it (verification_scope=stored_summary). 'content_hash': additionally "
+                                         "recompute the solution_id content hash from the stored arrays and compare it with the stored one "
+                                         "(content_hash_verified when they match). 'full': Result.load re-runs every independent "
+                                         "certification check and the decision is reported from that recomputed certificate "
+                                         "(full_certificate_recomputed)."}}),
              "annotations":ro},
         ]
 
@@ -771,7 +934,12 @@ class Server:
                                       "Only design and operating variables unless allow_non_design=true"),
                  strict_design_only=self.strict_design_only,policy_note=POLICY_NOTE,
                  data=caps["data"],limits=self.limits,
-                 workspace=dict(root=str(self.root),outputs=str(self.runs)))
+                 workspace=dict(root=str(self.root),outputs=str(self.runs)),
+                 # Read-only: efem_capabilities include_collision_datasets=true lists the verified pins.
+                 # Registration needs a local file and is never offered over MCP or REST.
+                 collision_registry=dict(configured=bool(os.environ.get("EFEM_COLLISION_REGISTRY")),
+                                         listing="efem_capabilities include_collision_datasets=true",
+                                         registration="local Python API only (CollisionRegistry.register)"))
         if include_messages:out["warnings"]=WARNINGS
         if include_schema:out["schema"]=caps["schema"]
         return out
@@ -917,12 +1085,16 @@ class Server:
         if diagnostics:
             out["diagnostics"]=diagnostics
             if "discharge_state" in diagnostics:out["discharge_state"]=diagnostics["discharge_state"]
-        if is_pecvd(summary):out["decision"]=decision(summary)
+        if is_pecvd(summary):
+            out["decision"]=decision(summary)|dict(verification_scope="stored_summary",verification=stored_verification())
+        if summary.get("wafer"):out["wafer_discretization"]=_plain(meta.get("wafer_discretization")) or "nodal_p1"
         return out
 
     # Tools ---------------------------------------------------------------
     def tool_capabilities(self,args,state,token):
-        return self.capabilities(bool(args.get("include_schema")),bool(args.get("include_warning_messages")))
+        out=self.capabilities(bool(args.get("include_schema")),bool(args.get("include_warning_messages")))
+        if args.get("include_collision_datasets"):out["collision_datasets"]=registered_collisions()
+        return out
 
     def tool_validate_model(self,args,state,token):
         try:
@@ -1367,7 +1539,7 @@ class Server:
                     cut=gauss_uniformity(series["r"],series["area"],values,edge,floor)
                 except ValueError as ex:
                     out[name]={"error":str(ex)[:200]};continue
-                pick=("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m","integral")
+                pick=("mean","std","cv","underflow","nonuniformity","minimum","maximum","edge_exclusion_m","integral")
                 out[name]=dict(edge_excluded={m:cut.get(m) for m in pick},full={m:full.get(m) for m in pick},
                                basis="boundary_gauss_quadrature")
             return out
@@ -1383,15 +1555,74 @@ class Server:
                 cut=table.uniformity(name)
             except ValueError as ex:
                 out[name]={"error":str(ex)[:200]};continue
-            pick=("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m")
+            pick=("mean","std","cv","underflow","nonuniformity","minimum","maximum","edge_exclusion_m")
             out[name]=dict(edge_excluded={m:cut.get(m) for m in pick},full={m:full.get(m) for m in pick})
         return out
+
+    @staticmethod
+    def content_hash(file):
+        """(stored solution_id, recomputed solution_id) of a result file. Rebuilds
+        the Result from the stored arrays without re-running its certification."""
+        import h5py
+        from .config import Model
+        from .mesh import Mesh
+        from .result import Result
+        with h5py.File(file,"r") as h:
+            data=json.loads(h.attrs["summary"])
+            def read(section):return {k:a[:] for k,a in h[section].items()}
+            r=Result(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
+                     dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),
+                          surface=read("surface") if "surface" in h else {},stats=data["stats"],
+                          warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
+        stored=(data.get("metadata") or {}).get("solution_id")
+        return (stored if isinstance(stored,str) else None),r.solution_id()
+
+    def verification(self,file,summary,mode):
+        """(summary to report, verification block). The scope names what the
+        reported summary, assessment and decision rest on, so a lightweight
+        stored summary is never mistaken for an independently recomputed
+        certificate."""
+        if mode=="full":
+            from .result import Result
+            loaded=Result.load(file)
+            fresh=json.loads(json.dumps(loaded.summary(),default=lambda x:x.tolist() if hasattr(x,"tolist") else str(x)))
+            stored,actual=loaded.metadata.get("solution_id"),loaded.solution_id()
+            gas=loaded.model.parameters.gas
+            out=dict(scope="full_certificate_recomputed",content_hash_verified=bool(stored) and stored==actual,
+                     certificate_recomputed=True,solution_id_short=short_digest(actual))
+            if "SiH4" not in gas and "O2" not in gas:
+                out["note"]="this model has no independent certification checks; summary and assessment recomputed from the loaded arrays"
+            if is_pecvd(summary):
+                before,after=decision(summary),decision(fresh)
+                out["changed_from_stored"]=sorted(k for k in (*STAGE_KEYS,*DECISION_FLAGS) if before[k]!=after[k])
+            return fresh,out
+        if mode=="content_hash":
+            stored,actual=self.content_hash(file)
+            ok=bool(stored) and stored==actual
+            return summary,dict(scope="content_hash_verified" if ok else "stored_summary",content_hash_verified=ok,
+                                certificate_recomputed=False,solution_id_short=short_digest(actual),
+                                **({} if ok else {"note":"no stored solution_id" if not stored else "content hash mismatch: "
+                                                  "the stored arrays differ from the archived solution"}))
+        return summary,stored_verification()
+
+    @staticmethod
+    def same_uniformity(stored,general):
+        """True when every stored uniformity metric equals the recomputed one (rel 1e-12)."""
+        if not isinstance(stored,dict) or not isinstance(general,dict) or not stored:return False
+        for key,value in stored.items():
+            if key not in general:return False
+            other=general[key]
+            if isinstance(value,bool) or value is None or isinstance(other,bool) or other is None:
+                if value!=other:return False
+            elif not math.isclose(float(value),float(other),rel_tol=1.e-12,abs_tol=1.e-300):return False
+        return True
 
     def tool_inspect_result(self,args,state,token):
         from .config import Model
         file=self.resolve_result(args)
         summary,model,series=self.inspect_structure(file)
         model=Model.model_validate_json(model)
+        summary,checked=self.verification(file,summary,args.get("verify","stored"))
         include=args.get("include") or (["summary"] if not (args.get("points") or args.get("line")) else [])
         out={"file":self.relpath(file),"name":model.name,"mode":model.parameters.mode}
         if "summary" in include:
@@ -1399,19 +1630,31 @@ class Server:
             out["summary"].pop("decision",None)            # reported once, at the top level
         if "assessment" in include:out["assessment"]=summary["assessment"]
         if "stats" in include:out["stats"]=summary.get("stats")
-        # PECVD: the decision block is attached to every response, whatever 'include' asks for.
-        if is_pecvd(summary):out["decision"]=decision(summary)
+        # PECVD: the decision block is attached to every response, whatever 'include' asks for,
+        # and names what it rests on; other results carry verification_scope at the top level.
+        if is_pecvd(summary):out["decision"]=decision(summary)|dict(verification_scope=checked["scope"],verification=checked)
+        else:out.update(verification_scope=checked["scope"],verification=checked)
         quadrature=bool((summary.get("fields") or {}).get("surface")) or \
             (summary.get("metadata") or {}).get("plasma_model")=="CoupledDriver"
         if "wafer" in include:
-            out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"))
+            out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"),
+                              discretization=_plain((summary.get("metadata") or {}).get("wafer_discretization")) or "nodal_p1")
             general=self.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {},quadrature)
             if general:out["wafer"]["general"]=general
             if general and quadrature:
                 import numpy as np
                 out["wafer"]["basis"]=("general: exact boundary Gauss-quadrature integration (series r/area, as "
-                                       "pecvd.uniformity); edge_excluded/full: stored summary")
+                                       "pecvd.uniformity); edge_excluded/full: stored summary rows that differ from general")
                 out["wafer"]["quadrature_area_m2"]=float(np.sum(series["area"]))
+                # Since Stage 0 the stored summary uses the same quadrature (result.gauss_uniformity):
+                # rows verified identical to 'general' are listed by name instead of repeated.
+                same=set()
+                for part in ("edge_excluded","full"):
+                    stored=out["wafer"][part] if isinstance(out["wafer"][part],dict) else {}
+                    twins={k for k,row in stored.items() if self.same_uniformity(row,(general.get(k) or {}).get(part))}
+                    out["wafer"][part]={k:v for k,v in stored.items() if k not in twins}
+                    same|=twins
+                out["wafer"]["stored_identical_to_general"]=sorted(same)
         if {"wafer","wafer_profile"}&set(include):
             names=sorted(k for k in series if k not in ("r","area"))
             out["wafer_series"]=dict(flux=[k for k in names if k.endswith("_flux")],
