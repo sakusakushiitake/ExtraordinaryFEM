@@ -31,6 +31,14 @@ inline double binary(const Species& a,const Species& b,double T,double p){
 }
 struct Mixture {
     std::vector<Species> species;
+    struct Pair {
+        double eps,sigma2,inv_mass,wilke,sqrt_ratio;
+    };
+    std::vector<Pair> pairs;
+    struct Scratch {
+        Vec viscosity,D;
+        explicit Scratch(size_t n):viscosity(n),D(n*n){}
+    };
     explicit Mixture(const Vec& table){
         require(!table.empty() && table.size()%11==0,"Invalid transport data");
         for(size_t i=0;i<table.size();i+=11){
@@ -38,6 +46,47 @@ struct Mixture {
             require(a.M>0 && a.sigma>0 && a.epsilon>0 && a.low<=reference && a.high>=reference,"Invalid LJ/heat data");
             std::copy_n(table.begin()+i+5,6,a.c.begin());
             species.push_back(a);
+        }
+        for(auto& a:species)for(auto& b:species)
+            pairs.push_back({std::sqrt(a.epsilon*b.epsilon),sq(.5*(a.sigma+b.sigma)),
+                1/a.M+1/b.M,std::pow(b.M/a.M,.25),std::sqrt(8.*(1.+a.M/b.M))});
+    }
+    // Same expressions and summation order as evaluate(). Reuse only
+    // symmetric binary coefficients and identical pure-species values.
+    void evaluate_cached(double T,double p,const Vec& X,Vec& D,Vec& cp,Vec& h,
+                         double& mu,double& lambda,Scratch& work)const{
+        const int n=int(species.size());
+        if(!(T>0 && p>0 && std::isfinite(T+p)))throw std::invalid_argument("Invalid gas state");
+        auto& v=work.viscosity;auto& table=work.D;
+        double M=0.;
+        for(int i=0;i<n;++i){
+            const auto& a=species[i];
+            M+=X[i]*a.M;
+            v[i]=a.viscosity(T);
+            auto [C,H]=a.heat(T);
+            cp[i]=C*1.e3/a.M;h[i]=H*1.e3/a.M;
+            for(int j=0;j<i;++j){
+                const auto& b=pairs[n*i+j];
+                double t=T/b.eps;
+                double omega=1.06036*std::pow(t,-.15610)+.193*std::exp(-.47635*t)+
+                    1.03587*std::exp(-1.52996*t)+1.76474*std::exp(-3.89411*t);
+                table[n*i+j]=table[n*j+i]=1.858e-7*(101325./p)*T*std::sqrt(T*b.inv_mass)/(b.sigma2*omega);
+            }
+        }
+        mu=lambda=0.;
+        for(int i=0;i<n;++i){
+            double d=0.,others=0.,den=0.;
+            for(int j=0;j<n;++j)if(X[j]>0){
+                if(i!=j){d+=X[j]/table[n*i+j];others+=X[j]*species[j].M;}
+                const auto& b=pairs[n*i+j];
+                den+=X[j]*sq(1.+std::sqrt(v[i]/v[j])*b.wilke)/b.sqrt_ratio;
+            }
+            D[i]=d>0.?others/(M*d):binary(species[i],species[i],T,p);
+            if(X[i]>0.){
+                double share=X[i]*v[i]/den;
+                mu+=share;
+                lambda+=share*(cp[i]+1.25*R*1000/species[i].M);
+            }
         }
     }
     // X and Y are normalized only over neutrals. Cp [J/kg/K], h [J/kg].

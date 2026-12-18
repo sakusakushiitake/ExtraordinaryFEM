@@ -28,7 +28,8 @@ template<int K> struct Charge {
     int age=0;
     std::vector<typename Blocks<K>::M> reference;
     double contraction=0.,linear_tol=1.e-5;
-    int iterations=0;
+    int iterations=0,stage=0;
+    double target=1.e-5;
     bool adaptive=true;
     bool mixed;
     Charge(const Gas& gas,bool reduced):g(gas),J(g.pattern),mixed(reduced){J.plan_solve();}
@@ -72,7 +73,7 @@ struct ReactingGas {
     double flow;
     int n;
     ReactingGas(const Gas&,const Values&,const chem::Network&,const Fields&);
-    void freeze(std::vector<Cell>&);
+    void freeze(std::vector<Cell>&,int threads=0);
     void reset_wall();
     void scatter_surface();
     void stokes(Values&);

@@ -79,33 +79,42 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
     if(get(p,"gas_heat") && init.contains("Tg"))Tg=init.at("Tg");
 }
 
-void ReactingGas::freeze(std::vector<Cell>& cells){
-    Vec X(layout.neutral.size()),D(X),cp(X),h(X);
-    for(int i=0;i<n;++i){
-        auto& c=cells[i];
-        if(fixed_feed && inlet[i]>0.){
-            for(int k:layout.neutral)Y[k][i]=feed[k];
-            Tg[i]=p.at("gas_temperature");
-        }
-        double volume=0.;
-        for(int k:layout.neutral)volume+=Y[k][i]/net.mass[k];
-        rho[i]=p.at("pressure")/(kb*Tg[i]*volume);
-        total_rho[i]=rho[i];
-        for(int k:layout.neutral)c.n[k]=Y[k][i]*rho[i]/net.mass[k];
-        for(int k:layout.charged)total_rho[i]+=net.mass[k]*c.n[k];
-        if(properties){
-            mean_mass[i]=1./volume;
-            for(size_t l=0;l<X.size();++l){
-                int k=layout.neutral[l];
-                X[l]=Y[k][i]/net.mass[k]/volume;
+void ReactingGas::freeze(std::vector<Cell>& cells,int threads){
+    std::vector<std::exception_ptr> failures(n);
+    const double p0=p.at("pressure"),Tin=p.at("gas_temperature");
+    #pragma omp parallel num_threads(threads?threads:1) if(threads>1)
+    {
+        Vec X(layout.neutral.size()),D(X),cp(X),h(X);
+        properties::Mixture::Scratch work(X.size());
+        #pragma omp for schedule(static)
+        for(int i=0;i<n;++i)try{
+            auto& c=cells[i];
+            if(fixed_feed && inlet[i]>0.){
+                for(int k:layout.neutral)Y[k][i]=feed[k];
+                Tg[i]=Tin;
             }
-            properties->evaluate(Tg[i],p.at("pressure"),X,D,cp,h,mu_field[i],conductivity[i]);
-            for(size_t l=0;l<X.size();++l){
-                int k=layout.neutral[l];rhoD[k][i]=rho[i]*D[l];
-                specific[k][i]=cp[l];h_field[k][i]=h[l];
+            double volume=0.;
+            for(int k:layout.neutral)volume+=Y[k][i]/net.mass[k];
+            rho[i]=p0/(kb*Tg[i]*volume);
+            total_rho[i]=rho[i];
+            for(int k:layout.neutral)c.n[k]=Y[k][i]*rho[i]/net.mass[k];
+            for(int k:layout.charged)total_rho[i]+=net.mass[k]*c.n[k];
+            if(properties){
+                mean_mass[i]=1./volume;
+                for(size_t l=0;l<X.size();++l){
+                    int k=layout.neutral[l];
+                    X[l]=Y[k][i]/net.mass[k]/volume;
+                }
+                if(threads)properties->evaluate_cached(Tg[i],p0,X,D,cp,h,mu_field[i],conductivity[i],work);
+                else properties->evaluate(Tg[i],p0,X,D,cp,h,mu_field[i],conductivity[i]);
+                for(size_t l=0;l<X.size();++l){
+                    int k=layout.neutral[l];rhoD[k][i]=rho[i]*D[l];
+                    specific[k][i]=cp[l];h_field[k][i]=h[l];
+                }
             }
-        }
+        }catch(...){failures[i]=std::current_exception();}
     }
+    for(auto& failure:failures)if(failure)std::rethrow_exception(failure);
 }
 
 void ReactingGas::reset_wall(){
