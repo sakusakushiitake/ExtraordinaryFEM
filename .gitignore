@@ -18,3 +18,9 @@ __pycache__/
 *.tmp
 .vscode/
 .idea/
+validation/phase*_results.json
+!validation/phase4b_em_p2_results.json
+validation/phase*_baseline.json
+validation/phase*_isolated.json
+docs/ExtraordinaryFEM_highlights_*.html
+docs/ExtraordinaryFEM_scientific_report_*.html

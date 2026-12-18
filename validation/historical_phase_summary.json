@@ -1,0 +1,474 @@
+{
+  "generated_from_count": 22,
+  "total_raw_bytes_replaced": 27505565,
+  "phases": {
+    "phase1_1_results": {
+      "raw_file": "phase1_1_results.json",
+      "raw_bytes": 234389,
+      "cases_count": 9
+    },
+    "phase1_2a_results": {
+      "raw_file": "phase1_2a_results.json",
+      "raw_bytes": 356479
+    },
+    "phase1_2b_results": {
+      "raw_file": "phase1_2b_results.json",
+      "raw_bytes": 413466,
+      "cases_count": 5
+    },
+    "phase1_3a_results": {
+      "raw_file": "phase1_3a_results.json",
+      "raw_bytes": 1215693
+    },
+    "phase1_3b_results": {
+      "raw_file": "phase1_3b_results.json",
+      "raw_bytes": 537120,
+      "cases_count": 6
+    },
+    "phase1_baseline": {
+      "raw_file": "phase1_baseline.json",
+      "raw_bytes": 103881,
+      "cases_count": 5
+    },
+    "phase2a_results": {
+      "raw_file": "phase2a_results.json",
+      "raw_bytes": 1613109
+    },
+    "phase2b_1_results": {
+      "raw_file": "phase2b_1_results.json",
+      "raw_bytes": 35248,
+      "checks": {
+        "keys_count": 7
+      }
+    },
+    "phase2b_2a_results": {
+      "raw_file": "phase2b_2a_results.json",
+      "raw_bytes": 454640,
+      "elapsed_s": 129.116811600019,
+      "checks": {
+        "keys_count": 78
+      }
+    },
+    "phase2b_2b_results": {
+      "raw_file": "phase2b_2b_results.json",
+      "raw_bytes": 863174,
+      "elapsed_s": 336.8144988999993,
+      "checks": {
+        "total": 45,
+        "passed": 45,
+        "failed": []
+      }
+    },
+    "phase2b_3a_results": {
+      "raw_file": "phase2b_3a_results.json",
+      "raw_bytes": 402553,
+      "checks": {
+        "keys_count": 203
+      }
+    },
+    "phase2b_3b_results": {
+      "raw_file": "phase2b_3b_results.json",
+      "raw_bytes": 1136521
+    },
+    "phase2b_3c_results": {
+      "raw_file": "phase2b_3c_results.json",
+      "raw_bytes": 676116
+    },
+    "phase2b_4a1_results": {
+      "raw_file": "phase2b_4a1_results.json",
+      "raw_bytes": 89756,
+      "checks": {
+        "total": 73,
+        "passed": 73,
+        "failed": []
+      },
+      "cases_count": 9,
+      "cases_sample": {
+        "standard": {
+          "seconds": 0.13535970001248643
+        },
+        "heated": {
+          "seconds": 0.1334010999999009
+        },
+        "fixed": {
+          "seconds": 0.1193587000016123
+        },
+        "balanced": {
+          "seconds": 0.13418980001006275
+        },
+        "external": {
+          "seconds": 0.1289696999883745
+        },
+        "transient": {
+          "seconds": 0.13137759998789988
+        },
+        "no_Si": {
+          "seconds": 0.014652699988801032
+        },
+        "argon_carrier": {
+          "seconds": 0.11458829999901354
+        },
+        "Si_release": {
+          "seconds": 0.012124600005336106
+        }
+      }
+    },
+    "phase2b_4a2_results": {
+      "raw_file": "phase2b_4a2_results.json",
+      "raw_bytes": 527625
+    },
+    "phase2b_4b1_results": {
+      "raw_file": "phase2b_4b1_results.json",
+      "raw_bytes": 642198
+    },
+    "phase2b_4b2_1_results": {
+      "raw_file": "phase2b_4b2_1_results.json",
+      "raw_bytes": 1394996,
+      "summary": {
+        "trials": 23,
+        "stationary": 23,
+        "numerically_certified": 19,
+        "operating_points": 10
+      },
+      "checks": {
+        "total": 14,
+        "passed": 14,
+        "failed": []
+      }
+    },
+    "phase2b_4b2_results": {
+      "raw_file": "phase2b_4b2_results.json",
+      "raw_bytes": 3803896,
+      "checks": {
+        "total": 13,
+        "passed": 13,
+        "failed": []
+      },
+      "cases_count": 59,
+      "cases_sample": {
+        "A1_P50": {
+          "seconds": 8.486088500008918
+        },
+        "A1_P100": {
+          "seconds": 4.6438448000117205
+        },
+        "A1_P200": {
+          "seconds": 5.86218219998409
+        },
+        "A1_P350": {
+          "seconds": 6.116380499996012
+        },
+        "A1_P500": {
+          "seconds": 5.6559070000075735
+        },
+        "A2_P50": {
+          "seconds": 11.777770999993663
+        },
+        "A2_P100": {
+          "seconds": 6.294146899977932
+        },
+        "A2_P200": {
+          "seconds": 7.352608899993356
+        },
+        "A2_P350": {
+          "seconds": 8.395419300009962
+        },
+        "A2_P500": {
+          "seconds": 7.7224503999750596
+        },
+        "B1_P50": {
+          "seconds": 23.221978599991417
+        },
+        "B1_P100": {
+          "seconds": 35.794803600001615
+        },
+        "B1_P200": {
+          "seconds": 55.01653170000645
+        },
+        "B1_P350": {
+          "seconds": 125.41716720000841
+        },
+        "B1_P500": {
+          "seconds": 38.72795309999492
+        }
+      }
+    },
+    "phase2b_4c1_results": {
+      "raw_file": "phase2b_4c1_results.json",
+      "raw_bytes": 3065943,
+      "checks": {
+        "total": 13,
+        "passed": 10,
+        "failed": [
+          "precision_all",
+          "precision_physical",
+          "cold2_physical"
+        ]
+      }
+    },
+    "phase2b_4c2_results": {
+      "raw_file": "phase2b_4c2_results.json",
+      "raw_bytes": 6300520,
+      "checks": {
+        "total": 17,
+        "passed": 17,
+        "failed": []
+      },
+      "cases_count": 96,
+      "cases_sample": {
+        "A1_CE": {
+          "converged": true,
+          "seconds": 9.134894200018607,
+          "deposition_A_min": 73.71796480384798
+        },
+        "A1_MS": {
+          "converged": true,
+          "seconds": 9.669543399999384,
+          "deposition_A_min": 73.71361035557419
+        },
+        "X10_CE": {
+          "converged": true,
+          "seconds": 11.289732800010825,
+          "deposition_A_min": 5.335043131857265
+        },
+        "X10_MS": {
+          "converged": true,
+          "seconds": 12.045487600000342,
+          "deposition_A_min": 5.334922131785312
+        },
+        "P500_CE": {
+          "converged": true,
+          "seconds": 34.963421699998435,
+          "deposition_A_min": 94.66233337178177
+        },
+        "P500_MS": {
+          "converged": true,
+          "seconds": 48.71416189998854,
+          "deposition_A_min": 94.71901823276808
+        },
+        "A2_CE": {
+          "converged": true,
+          "seconds": 13.440635399980238,
+          "deposition_A_min": 127.67575281248648
+        },
+        "E1_CE": {
+          "converged": true,
+          "seconds": 47.86938170000212,
+          "deposition_A_min": 73.76234758221534
+        },
+        "E2_CE": {
+          "converged": true,
+          "seconds": 192.66505270000198,
+          "deposition_A_min": 73.6644237358447
+        },
+        "E1_MS": {
+          "converged": true,
+          "seconds": 41.93662650001352,
+          "deposition_A_min": 73.75792302047387
+        },
+        "E2_MS": {
+          "converged": true,
+          "seconds": 170.80310839999584,
+          "deposition_A_min": 73.65994544505357
+        },
+        "MS_one": {
+          "converged": true,
+          "seconds": 15.477153699990595,
+          "deposition_A_min": 73.71361035557419
+        },
+        "E2_MS_one": {
+          "converged": true,
+          "seconds": 168.95158310001716,
+          "deposition_A_min": 73.65994544505357
+        },
+        "heat50": {
+          "converged": true,
+          "seconds": 9.267807500000345,
+          "deposition_A_min": 73.9919942698116
+        },
+        "heat100": {
+          "converged": true,
+          "seconds": 9.321259999996983,
+          "deposition_A_min": 74.24430632825928
+        }
+      }
+    },
+    "phase4_baseline": {
+      "raw_file": "phase4_baseline.json",
+      "raw_bytes": 1465182,
+      "protocol_id": "stage0-r1-serial-v1",
+      "reference_sha256": "86b1b816801a88deb9b5dc5404b74ec7377001356edfb65865fc6c9dfc95ccae",
+      "checks": {
+        "total": 9,
+        "passed": 9,
+        "failed": []
+      },
+      "cases_count": 43,
+      "cases_sample": {
+        "E1_CE_6T": {
+          "converged": true,
+          "seconds": 63.16652100000647,
+          "numerical_certified": true
+        },
+        "E1_CE_1T": {
+          "converged": true,
+          "seconds": 75.37776910001412,
+          "numerical_certified": true
+        },
+        "E2_CE_cold": {
+          "converged": true,
+          "seconds": 190.02062070000102,
+          "numerical_certified": true
+        },
+        "A1_CE": {
+          "converged": true,
+          "seconds": 7.8140672000008635,
+          "numerical_certified": true
+        },
+        "E2_CE_transfer": {
+          "converged": true,
+          "seconds": 123.44852559998981,
+          "numerical_certified": true
+        },
+        "A1_MS": {
+          "converged": true,
+          "seconds": 8.395742799999425,
+          "numerical_certified": true
+        },
+        "E2_MS_transfer": {
+          "converged": true,
+          "seconds": 108.82827750002616,
+          "numerical_certified": true
+        },
+        "step10.0": {
+          "converged": true,
+          "seconds": 4.262104299996281,
+          "numerical_certified": true
+        },
+        "step14.0": {
+          "converged": true,
+          "seconds": 4.443943500024034,
+          "numerical_certified": true
+        },
+        "step18.0": {
+          "converged": true,
+          "seconds": 4.878979799977969,
+          "numerical_certified": true
+        },
+        "corner22.0": {
+          "converged": true,
+          "seconds": 6.864220000017667,
+          "numerical_certified": true
+        },
+        "corner26.7": {
+          "converged": true,
+          "seconds": 7.805029599985573,
+          "numerical_certified": true
+        },
+        "corner35.0": {
+          "converged": true,
+          "seconds": 8.196368300006725,
+          "numerical_certified": true
+        },
+        "corner45.0": {
+          "converged": true,
+          "seconds": 8.508948399976362,
+          "numerical_certified": true
+        },
+        "corner60.0": {
+          "converged": true,
+          "seconds": 9.564198200008832,
+          "numerical_certified": true
+        }
+      }
+    },
+    "phase4a_results": {
+      "raw_file": "phase4a_results.json",
+      "raw_bytes": 2173060,
+      "checks": {
+        "total": 17,
+        "passed": 17,
+        "failed": []
+      },
+      "gates": "Relative to reference: major densities/Te/Tg/phi and deposition <1e-3, CV within 0.1 pp. Report 1e-10 precision separately; diagnostic residuals are retained, with absolute differences.",
+      "cases_count": 40,
+      "cases_sample": {
+        "oracle_reference": {
+          "converged": true,
+          "seconds": 5.226419099984923,
+          "numerical_certified": true
+        },
+        "current_reference": {
+          "converged": true,
+          "seconds": 5.8878235000011045,
+          "numerical_certified": true
+        },
+        "oracle_qssa": {
+          "converged": true,
+          "seconds": 4.944806300016353,
+          "numerical_certified": true
+        },
+        "current_qssa": {
+          "converged": true,
+          "seconds": 6.461730099981651,
+          "numerical_certified": true
+        },
+        "oracle_explicit": {
+          "converged": true,
+          "seconds": 5.0153026999905705,
+          "numerical_certified": true
+        },
+        "current_explicit": {
+          "converged": true,
+          "seconds": 5.975188000011258,
+          "numerical_certified": true
+        },
+        "oracle_E1_CE_6T": {
+          "converged": true,
+          "seconds": 67.12671569999657,
+          "numerical_certified": true
+        },
+        "oracle_E2_CE_transfer": {
+          "converged": true,
+          "seconds": 131.6023710000154,
+          "numerical_certified": true
+        },
+        "oracle_E2_MS_transfer": {
+          "converged": true,
+          "seconds": 117.51666719999048,
+          "numerical_certified": true
+        },
+        "stage1_signed260.0": {
+          "converged": true,
+          "seconds": 42.81226770000649,
+          "numerical_certified": true
+        },
+        "stage1_E2_CE_transfer": {
+          "converged": true,
+          "seconds": 131.3923155000084,
+          "numerical_certified": true
+        },
+        "stage2_signed260.0": {
+          "converged": true,
+          "seconds": 57.37545459999819,
+          "numerical_certified": true
+        },
+        "stage2_E2_CE_transfer": {
+          "converged": true,
+          "seconds": 131.56761359999655,
+          "numerical_certified": true
+        },
+        "stage3_signed260.0": {
+          "converged": true,
+          "seconds": 40.30514030001359,
+          "numerical_certified": true
+        },
+        "stage3_E2_CE_transfer": {
+          "converged": true,
+          "seconds": 100.92577810000512,
+          "numerical_certified": true
+        }
+      }
+    }
+  }
+}
