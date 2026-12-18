@@ -1,0 +1,24 @@
+# ExtraordinaryFEM × COMSOL 6.4 / v2027 交差検証パック（分離ラダー版）
+
+[docs/external_benchmark_protocol.md](../../docs/external_benchmark_protocol.md)（B0–B5 公平性規約）に基づき、ExtraordinaryFEM と COMSOL Multiphysics（6.4 / v2027）の間で **同一形状・同一公開断面積（`iaa-2023`, CC BY 4.0）・同一電力基準面・同一 $2\pi r$ 積分規約** による 1 往復交差検証を行うための自己完結型パックです。
+
+## 構成
+
+- [cases_spec.json](cases_spec.json): `C0`〜`C4` 全ケースの厳密な形状座標・物性・条件・プローブ仕様
+- [SOL_6_2_INSTRUCTIONS.md](SOL_6_2_INSTRUCTIONS.md): 別環境エージェント **Sol 6.2** 向け作業指示書（Java API 自動化＋GUI 手順の両対応）
+- [export_pack_inputs.py](export_pack_inputs.py): 内蔵公開データ `iaa-2023` から COMSOL 互換断面積ファイルおよび `C0` 解析的固定導電率サンプル表を `inputs/` へ出力
+- [run_efem_baselines.py](run_efem_baselines.py): ExtraordinaryFEM で `C0`〜`C3` のベースラインを実行し、`efem_results/` へ軽量 CSV と要約 JSON を出力
+- [compare_with_comsol.py](compare_with_comsol.py): `comsol_results/` 受領後に $2\pi r$ 重み付き $L^2$ 誤差・スカラー差・時間/Peak RSS 比を自動集計
+- `comsol_java/`: COMSOL Java API 自動構築テンプレート（`C0_FrozenEM.java` 〜 `C3_ArO2ICP.java`）
+- `inputs/`: SHA-256 固定済みの公開断面積・検証入力
+- `efem_results/`: EFEM 側の比較基準 CSV・サマリー JSON
+- `comsol_results/`: Sol 6.2 側の返却結果格納先
+
+## ローカル実行コマンド（EFEM 側）
+
+```powershell
+$env:PYTHONUTF8="1"
+.\.runtime\Scripts\python.exe benchmarks/comsol_pack/export_pack_inputs.py
+.\.runtime\Scripts\python.exe benchmarks/comsol_pack/run_efem_baselines.py --workdir runs/comsol_pack_work
+.\.runtime\Scripts\python.exe benchmarks/comsol_pack/compare_with_comsol.py
+```

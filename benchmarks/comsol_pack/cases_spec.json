@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "pack_version": "2026-12-18-separation-ladder-v1",
+  "protocol_reference": "docs/external_benchmark_protocol.md",
+  "rf_convention": {
+    "harmonic_time_dependence": "exp(+i*omega*t)",
+    "phasor_normalization": "peak (E_rms = |E|/sqrt(2), H_rms = |H|/sqrt(2))",
+    "axisymmetric_jacobian": "2*pi*r dr dz",
+    "units": "SI (m, Pa, K, W, m^-3, V, A/m, V/m, W/m^3) except Te in eV and cross-section energy in eV"
+  },
+  "collision_source": {
+    "id": "iaa-2023",
+    "license": "CC BY 4.0",
+    "doi": "https://doi.org/10.5281/zenodo.8192503",
+    "uncompressed_sha256": "a203418d62b3ff62d34f0d1d8ad670df27058bd62bb7d88a8f1405a6bdfa1c1b"
+  },
+  "cases": [
+    {
+      "case_id": "C0_icp_frozen_em",
+      "rung": "C0",
+      "priority": 1,
+      "stage": "B1",
+      "title": "13.56 MHz 4-turn Axisymmetric ICP — Frozen Analytical Drude Conductivity",
+      "efem_driver": "core/electromagnetics.cpp (Wave::te) + core/em_p2.hpp",
+      "comsol_interface": "AC/DC Module: Magnetic Fields (mf), Frequency Domain, 2D Axisymmetric",
+      "geometry": {
+        "kind": "icp_cylinder_4turn",
+        "R_m": 0.150,
+        "H_plasma_m": 0.080,
+        "window_thickness_m": 0.015,
+        "shield_height_m": 0.060,
+        "stage_height_m": 0.0,
+        "wafer_radius_m": 0.120,
+        "guard_m": 0.005,
+        "outlet_width_m": 0.020,
+        "inlet_height_m": 0.008,
+        "coil_rings_r_m": [0.030, 0.060, 0.090, 0.120],
+        "coil_width_m": 0.010,
+        "coil_height_m": 0.010,
+        "coil_standoff_m": 0.005,
+        "regions": {
+          "plasma": {"r": [0.0, 0.150], "z": [0.0, 0.080]},
+          "quartz_window": {"r": [0.0, 0.150], "z": [0.080, 0.095], "epsilon_r": 3.78, "loss_tangent": 0.0002},
+          "air_enclosure": {"r": [0.0, 0.150], "z": [0.095, 0.155], "epsilon_r": 1.0, "minus_coils": true},
+          "coil_turns_4": {"r_centers": [0.030, 0.060, 0.090, 0.120], "width": 0.010, "z": [0.100, 0.110], "sigma_S_m": 0.0, "impressed_Jphi_A_m2": 1.0}
+        }
+      },
+      "physics": {
+        "frequency_Hz": 13.56e6,
+        "wall_bc": "PEC (A_phi = 0 on all exterior conducting walls; symmetry axis r=0)",
+        "frozen_drude_profile": {
+          "formula_ne_m3": "ne0 * max(1e-3, J0(2.4048255577 * r / R) * sin(pi * z / H))",
+          "ne0_m3": 2.0e17,
+          "nu_m_s": 5.0e7,
+          "sigma_formula": "ne * q^2 / (me * (nu_m + i*omega))",
+          "power_normalization": "Total plasma absorbed power P_abs = 300.0 W (or linear 1 A-turn coil current I_coil = 1 A peak; both reported)"
+        }
+      },
+      "mesh_ladder_m": [0.006, 0.003, 0.0015],
+      "probes": {
+        "radial_line": {"z_m": 0.065, "r_start_m": 0.0, "r_end_m": 0.150, "n_points": 61, "fields": ["E_rms", "q_mw"]},
+        "axial_line": {"r_m": 0.060, "z_start_m": 0.0, "z_end_m": 0.080, "n_points": 41, "fields": ["E_rms", "q_mw"]}
+      },
+      "scalar_observables": ["absorbed_W", "dielectric_loss_W", "coil_resistance_ohm", "coil_inductance_uH", "em_error"]
+    },
+    {
+      "case_id": "C0_swp_frozen_em",
+      "rung": "C0",
+      "priority": 1,
+      "stage": "B1",
+      "title": "2.45 GHz Single-Coax Axisymmetric SWP — Frozen Analytical Drude (Subcritical & Overdense)",
+      "efem_driver": "core/electromagnetics.cpp (Wave::tm, subcell=True/False)",
+      "comsol_interface": "RF Module: Electromagnetic Waves, Frequency Domain (emw), 2D Axisymmetric, TM (H_phi, E_r, E_z)",
+      "geometry": {
+        "kind": "single_coax_swp_cylinder",
+        "R_m": 0.150,
+        "H_plasma_m": 0.100,
+        "window_thickness_m": 0.020,
+        "coax_r_inner_m": 0.010,
+        "coax_r_outer_m": 0.023,
+        "coax_length_m": 0.060,
+        "regions": {
+          "plasma": {"r": [0.0, 0.150], "z": [0.0, 0.100]},
+          "quartz_window": {"r": [0.0, 0.150], "z": [0.100, 0.120], "epsilon_r": 3.78, "loss_tangent": 0.0002},
+          "coax_air": {"r": [0.010, 0.023], "z": [0.120, 0.180], "epsilon_r": 1.0}
+        },
+        "boundaries": {
+          "port_inner": {"r": [0.010, 0.023], "z": [0.180, 0.180], "type": "Coaxial TEM port, P_incident = 300 W, matching = off"},
+          "axis": {"r": [0.0, 0.0], "z": [0.0, 0.120]},
+          "pec_walls": "All remaining outer boundaries (including r=0.010 coax inner conductor, r=0.023 coax outer conductor, top metal flange z=0.120, chamber side r=0.150, bottom wafer z=0.0)"
+        }
+      },
+      "physics": {
+        "frequency_Hz": 2.45e9,
+        "wall_bc": "PEC (wall_conductivity = 0)",
+        "incident_power_W": 300.0,
+        "subcases": [
+          {
+            "subcase_id": "subcritical",
+            "ne0_m3": 4.0e16,
+            "nu_m_s": 2.0e8,
+            "note": "Underdense everywhere (ne_max < n_c = 7.45e16 m^-3); isolates clean EM discretization."
+          },
+          {
+            "subcase_id": "overdense",
+            "ne0_m3": 2.0e17,
+            "nu_m_s": 2.0e8,
+            "note": "Overdense surface-wave regime (ne_max > n_c) with Re(eps)=0 critical-density layer."
+          }
+        ],
+        "frozen_drude_profile": {
+          "formula_ne_m3": "ne0 * max(1e-3, J0(2.4048255577 * r / R) * sin(pi * z / H))",
+          "eps_r_formula": "1.0 - (ne * q^2 / (me * eps0)) / (omega * (omega - i*nu_m))"
+        }
+      },
+      "mesh_ladder_m": [0.005, 0.003, 0.002],
+      "probes": {
+        "radial_line": {"z_m": 0.095, "r_start_m": 0.0, "r_end_m": 0.150, "n_points": 61, "fields": ["E_rms", "H_rms", "q_mw"]},
+        "axial_line": {"r_m": 0.030, "z_start_m": 0.0, "z_end_m": 0.100, "n_points": 51, "fields": ["E_rms", "H_rms", "q_mw"]}
+      },
+      "scalar_observables": ["incident_W", "reflected_W", "absorbed_W", "dielectric_loss_W", "S11_mag", "em_error"]
+    },
+    {
+      "case_id": "C1_pure_ar_icp",
+      "rung": "C1",
+      "priority": 2,
+      "stage": "B4",
+      "title": "Simple Cylindrical 13.56 MHz Pure Ar ICP — Fixed Absorbed Power",
+      "efem_driver": "core/plasma.cpp (kernel.discharge)",
+      "comsol_interface": "Plasma Module: Inductively Coupled Plasma (icp), 2D Axisymmetric",
+      "geometry_ref": "C0_icp_frozen_em",
+      "physics": {
+        "gas": {"Ar": 1.0},
+        "frequency_Hz": 13.56e6,
+        "gas_temperature_K": 300.0,
+        "wall_temperature_K": 300.0,
+        "gas_heat": false,
+        "flow_sccm": 0.0,
+        "icp_power_plane": "absorbed",
+        "wall_conductivity_S_m": 0.0,
+        "secondary_emission": 0.0,
+        "cross_sections_file": "inputs/iaa2023_Ar_bolsig.txt",
+        "operating_points": [
+          {"point_id": "20mTorr_100W_maxwell", "pressure_mTorr": 20.0, "P_abs_W": 100.0, "eedf": "maxwellian", "coulomb": "off"},
+          {"point_id": "20mTorr_300W_maxwell", "pressure_mTorr": 20.0, "P_abs_W": 300.0, "eedf": "maxwellian", "coulomb": "off"},
+          {"point_id": "50mTorr_300W_maxwell", "pressure_mTorr": 50.0, "P_abs_W": 300.0, "eedf": "maxwellian", "coulomb": "off"},
+          {"point_id": "20mTorr_300W_twoterm", "pressure_mTorr": 20.0, "P_abs_W": 300.0, "eedf": "two_term", "coulomb": "off"},
+          {"point_id": "50mTorr_300W_twoterm", "pressure_mTorr": 50.0, "P_abs_W": 300.0, "eedf": "two_term", "coulomb": "off"}
+        ],
+        "note": "Start with Maxwellian EEDF points to isolate transport/sheath/EM coupling before comparing Two-term Boltzmann EEDF tables."
+      },
+      "mesh_size_m": 0.003,
+      "probes": {
+        "radial_mid": {"z_m": 0.040, "r_start_m": 0.0, "r_end_m": 0.150, "n_points": 61, "fields": ["ne", "Te", "potential", "Ar_meta"]},
+        "axial_center": {"r_m": 0.0, "z_start_m": 0.0, "z_end_m": 0.080, "n_points": 41, "fields": ["ne", "Te", "potential", "q_mw"]}
+      },
+      "scalar_observables": ["ne_max_m3", "ne_center_m3", "Te_center_eV", "phi_center_V", "absorbed_W", "electron_wall_loss_W", "energy_error"]
+    },
+    {
+      "case_id": "C2_single_coax_ar_swp",
+      "rung": "C2",
+      "priority": 3,
+      "stage": "B4",
+      "title": "Clean Single-Coax 2.45 GHz Cylindrical Pure Ar SWP — Fixed Absorbed Power",
+      "efem_driver": "core/plasma.cpp + core/electromagnetics.cpp (Wave::tm)",
+      "comsol_interface": "Plasma Module: Microwave Plasma (mwpl), 2D Axisymmetric, TM",
+      "geometry_ref": "C0_swp_frozen_em",
+      "physics": {
+        "gas": {"Ar": 1.0},
+        "frequency_Hz": 2.45e9,
+        "gas_temperature_K": 300.0,
+        "wall_temperature_K": 300.0,
+        "gas_heat": false,
+        "flow_sccm": 0.0,
+        "matching": "off",
+        "microwave_reference": "absorbed",
+        "wall_conductivity_S_m": 0.0,
+        "secondary_emission": 0.0,
+        "cross_sections_file": "inputs/iaa2023_Ar_bolsig.txt",
+        "operating_points": [
+          {"point_id": "20mTorr_200W_maxwell", "pressure_mTorr": 20.0, "P_abs_W": 200.0, "eedf": "maxwellian"},
+          {"point_id": "50mTorr_200W_maxwell", "pressure_mTorr": 50.0, "P_abs_W": 200.0, "eedf": "maxwellian"},
+          {"point_id": "50mTorr_400W_maxwell", "pressure_mTorr": 50.0, "P_abs_W": 400.0, "eedf": "maxwellian"},
+          {"point_id": "50mTorr_200W_twoterm", "pressure_mTorr": 50.0, "P_abs_W": 200.0, "eedf": "two_term"}
+        ],
+        "note": "Clean 3-rectangle single-coax geometry eliminates multi-slot divider artifacts and lossless matching resonances."
+      },
+      "mesh_size_m": 0.0035,
+      "probes": {
+        "radial_probe": {"z_m": 0.045, "r_start_m": 0.0, "r_end_m": 0.150, "n_points": 61, "fields": ["ne", "Te", "potential", "Ar_meta"]},
+        "axial_center": {"r_m": 0.0, "z_start_m": 0.0, "z_end_m": 0.100, "n_points": 51, "fields": ["ne", "Te", "potential", "q_mw"]}
+      },
+      "scalar_observables": ["ne_max_m3", "ne_probe_center_m3", "Te_probe_center_eV", "Jis_mean_A_m2", "Jis_cv_pct", "absorbed_W", "incident_W", "reflected_W", "em_error", "energy_error"]
+    },
+    {
+      "case_id": "C3_ar_o2_icp",
+      "rung": "C3",
+      "priority": 4,
+      "stage": "B4",
+      "title": "13.56 MHz Electronegative Ar/O2 ICP — COMSOL 6.4 icp_argon_oxygen Reference",
+      "efem_driver": "core/general_plasma.cpp & core/coupled_driver.cpp (icp_ar_o2)",
+      "comsol_interface": "Plasma Module: Inductively Coupled Plasma (icp), COMSOL 6.4 icp_argon_oxygen model",
+      "geometry": {
+        "kind": "icp_ar_o2_template",
+        "R_m": 0.300,
+        "wafer_radius_m": 0.150,
+        "H_plasma_m": 0.150,
+        "stage_height_m": 0.050,
+        "window_thickness_m": 0.030,
+        "shield_height_m": 0.070,
+        "coil_rings_r_m": [0.035, 0.080, 0.125, 0.170],
+        "coil_width_m": 0.010,
+        "coil_height_m": 0.010,
+        "coil_standoff_m": 0.005
+      },
+      "physics": {
+        "gas": {"Ar": 0.1, "O2": 0.9},
+        "frequency_Hz": 13.56e6,
+        "pressure_Pa": 2.6664,
+        "pressure_mTorr": 20.0,
+        "P_coil_W": 500.0,
+        "icp_power_plane": "coil",
+        "flow_sccm": 250.0,
+        "gas_temperature_K": 300.0,
+        "wall_temperature_K": 300.0,
+        "gamma_O": 0.2,
+        "secondary_emission": 0.0,
+        "cross_sections_file": "inputs/iaa2023_Ar_O2_O_bolsig.txt",
+        "species_list": ["e", "Ar_plus", "O2_plus", "O_plus", "O_minus", "Ar", "O2", "O", "O2_a", "Ar_meta", "O_D"]
+      },
+      "mesh_size_m": 0.006,
+      "probes": {
+        "radial_mid": {"z_m": 0.075, "r_start_m": 0.0, "r_end_m": 0.300, "n_points": 61, "fields": ["ne", "O_minus", "O2_plus", "Ar_plus", "Te", "potential"]},
+        "axial_center": {"r_m": 0.0, "z_start_m": 0.0, "z_end_m": 0.150, "n_points": 51, "fields": ["ne", "O_minus", "O2_plus", "Te", "potential"]}
+      },
+      "scalar_observables": ["ne_max_m3", "O_minus_max_m3", "alpha_0", "alpha_s_max", "Te_center_eV", "phi_center_V", "absorbed_W", "element_error"]
+    },
+    {
+      "case_id": "C4_diagnostic_optional",
+      "rung": "C4",
+      "priority": 5,
+      "stage": "B4_diagnostic",
+      "title": "Optional Diagnostic Reference Specs (Yasaka 2013 2D Annular & SiH4/Ar Ledger)",
+      "non_blocking": true,
+      "notes": "Do NOT spend batch compute budget here until C0-C3 are complete. Return qualitative/modeling-difference notes only if time permits. For SiH4/Ar PECVD, EFEM currently uses synthetic placeholder cross sections (L0); do not return licensed COMSOL cross-section tables."
+    }
+  ]
+}

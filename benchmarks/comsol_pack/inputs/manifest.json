@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "source_id": "iaa-2023",
+  "source_license": "CC BY 4.0",
+  "source_uncompressed_sha256": "a203418d62b3ff62d34f0d1d8ad670df27058bd62bb7d88a8f1405a6bdfa1c1b",
+  "files": {
+    "iaa2023_Ar_bolsig.txt": {
+      "sha256": "cb080a4ebf6306b4ba399a6bf952b2527f3732a3334f024171280f433d15ed9a",
+      "bytes": 179701,
+      "targets": [
+        "Ar"
+      ],
+      "block_count": 32
+    },
+    "iaa2023_Ar_O2_O_bolsig.txt": {
+      "sha256": "3b8d633a8d77e9ac4bdb351ba3e9757a27edc027b8c53c6e8b725b8e20699cca",
+      "bytes": 1076834,
+      "targets": [
+        "Ar",
+        "O",
+        "O2"
+      ],
+      "block_count": 117
+    },
+    "C0_icp_frozen_sigma_samples.csv": {
+      "sha256": "96b9374208ff12e856027f939a54c4518ba5bbd090f156f4f0e1dd17eb21653f",
+      "bytes": 4452
+    },
+    "C0_swp_frozen_eps_samples.csv": {
+      "sha256": "4e159a58fc1d03560f32dc5cb5d1b402c0c380be48283990fba99993a7d11db1",
+      "bytes": 3209
+    }
+  }
+}

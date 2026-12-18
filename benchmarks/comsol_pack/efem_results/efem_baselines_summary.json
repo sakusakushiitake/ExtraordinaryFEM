@@ -1,0 +1,414 @@
+{
+  "schema_version": 1,
+  "solver": {
+    "name": "ExtraordinaryFEM",
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "omp_threads": "4"
+  },
+  "cases": {
+    "C0_icp_frozen_em": {
+      "case_id": "C0_icp_frozen_em",
+      "refinement_runs": [
+        {
+          "h_m": 0.006,
+          "nodes": 1056,
+          "elements": 1984,
+          "cold_wall_s": 0.0091,
+          "unit_absorbed_W": 9.117669868543567e-09,
+          "unit_dielectric_loss_W": 2.803928050857447e-15,
+          "scaled_300W_E_scale": 181392.236582,
+          "coil_plasma_resistance_ohm": 1.8235339737087133,
+          "em_error": 1.2701189208850073e-15
+        },
+        {
+          "h_m": 0.003,
+          "nodes": 3306,
+          "elements": 6384,
+          "cold_wall_s": 0.0158,
+          "unit_absorbed_W": 9.032868386522288e-09,
+          "unit_dielectric_loss_W": 2.810009948769393e-15,
+          "scaled_300W_E_scale": 182241.711832,
+          "coil_plasma_resistance_ohm": 1.8065736773044576,
+          "em_error": -2.3809368536811746e-15
+        },
+        {
+          "h_m": 0.0015,
+          "nodes": 11880,
+          "elements": 23326,
+          "cold_wall_s": 0.0557,
+          "unit_absorbed_W": 9.000940318897278e-09,
+          "unit_dielectric_loss_W": 2.812150501000483e-15,
+          "scaled_300W_E_scale": 182564.648918,
+          "coil_plasma_resistance_ohm": 1.8001880637794556,
+          "em_error": -3.6759730641992743e-16
+        }
+      ]
+    },
+    "C0_swp_frozen_em": {
+      "case_id": "C0_swp_frozen_em",
+      "subcases": {
+        "subcritical": [
+          {
+            "h_m": 0.005,
+            "nodes": 1076,
+            "elements": 2000,
+            "cold_wall_s": 0.0111,
+            "incident_W": 300.0,
+            "reflected_W": 299.1357171728554,
+            "absorbed_W": 0.42126892502901936,
+            "dielectric_loss_W": 0.44301390211498815,
+            "S11_mag": 0.998558,
+            "em_error": 2.0842586915629606e-15
+          },
+          {
+            "h_m": 0.003,
+            "nodes": 2564,
+            "elements": 4890,
+            "cold_wall_s": 0.0155,
+            "incident_W": 300.0,
+            "reflected_W": 299.0673233703846,
+            "absorbed_W": 0.45567719938725687,
+            "dielectric_loss_W": 0.4769994302282512,
+            "S11_mag": 0.998444,
+            "em_error": -3.789561257387201e-16
+          },
+          {
+            "h_m": 0.002,
+            "nodes": 5253,
+            "elements": 10162,
+            "cold_wall_s": 0.0329,
+            "incident_W": 300.0,
+            "reflected_W": 299.034508656693,
+            "absorbed_W": 0.4724867787384699,
+            "dielectric_loss_W": 0.4930045645685698,
+            "S11_mag": 0.99839,
+            "em_error": -1.8947806286936006e-16
+          }
+        ],
+        "overdense_subcell_on": [
+          {
+            "h_m": 0.005,
+            "nodes": 1076,
+            "elements": 2000,
+            "cold_wall_s": 0.0097,
+            "incident_W": 300.0,
+            "reflected_W": 265.2008381028256,
+            "absorbed_W": 34.339968354508834,
+            "dielectric_loss_W": 0.4591935426651622,
+            "S11_mag": 0.940214,
+            "em_error": 1.3263464400855204e-15
+          },
+          {
+            "h_m": 0.003,
+            "nodes": 2564,
+            "elements": 4890,
+            "cold_wall_s": 0.0161,
+            "incident_W": 300.0,
+            "reflected_W": 271.0293314356326,
+            "absorbed_W": 28.533153798192803,
+            "dielectric_loss_W": 0.43751476617408785,
+            "S11_mag": 0.95049,
+            "em_error": 1.5158245029548805e-15
+          },
+          {
+            "h_m": 0.002,
+            "nodes": 5253,
+            "elements": 10162,
+            "cold_wall_s": 0.0318,
+            "incident_W": 300.0,
+            "reflected_W": 272.72810867719795,
+            "absorbed_W": 26.840226908903343,
+            "dielectric_loss_W": 0.4316644138987456,
+            "S11_mag": 0.953464,
+            "em_error": -1.8947806286936006e-16
+          }
+        ],
+        "overdense_subcell_off": [
+          {
+            "h_m": 0.005,
+            "nodes": 1076,
+            "elements": 2000,
+            "cold_wall_s": 0.0082,
+            "incident_W": 300.0,
+            "reflected_W": 266.6791491406246,
+            "absorbed_W": 32.867793078638236,
+            "dielectric_loss_W": 0.45305778073680375,
+            "S11_mag": 0.942831,
+            "em_error": 1.1368683772161603e-15
+          },
+          {
+            "h_m": 0.003,
+            "nodes": 2564,
+            "elements": 4890,
+            "cold_wall_s": 0.0154,
+            "incident_W": 300.0,
+            "reflected_W": 271.719773418115,
+            "absorbed_W": 27.805263393707506,
+            "dielectric_loss_W": 0.4749631881779468,
+            "S11_mag": 0.9517,
+            "em_error": -1.5158245029548805e-15
+          },
+          {
+            "h_m": 0.002,
+            "nodes": 5253,
+            "elements": 10162,
+            "cold_wall_s": 0.0289,
+            "incident_W": 300.0,
+            "reflected_W": 274.8230314223066,
+            "absorbed_W": 24.72598835663238,
+            "dielectric_loss_W": 0.45098022106147295,
+            "S11_mag": 0.957119,
+            "em_error": -1.5158245029548805e-15
+          }
+        ]
+      }
+    },
+    "C1_pure_ar_icp": {
+      "case_id": "C1_pure_ar_icp",
+      "points": [
+        {
+          "point_id": "20mTorr_100W_maxwell",
+          "pressure_mTorr": 20.0,
+          "P_abs_W": 100.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 30,
+          "nodes": 3306,
+          "cold_wall_s": 0.653,
+          "ne_max_m3": 2.2105694240723747e+17,
+          "ne_center_m3": 2.2104248175894205e+17,
+          "Te_center_eV": 2.1859292338360783,
+          "phi_center_V": 17.692419607190022,
+          "Ar_meta_center_m3": 7.923882378573294e+17,
+          "absorbed_W": 100.00000000000048,
+          "electron_wall_loss_W": 18.73071592547148,
+          "energy_error": -4.379623145338467e-09,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "point_id": "20mTorr_300W_maxwell",
+          "pressure_mTorr": 20.0,
+          "P_abs_W": 300.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 29,
+          "nodes": 3306,
+          "cold_wall_s": 0.568,
+          "ne_max_m3": 6.861546477391021e+17,
+          "ne_center_m3": 6.860750788466049e+17,
+          "Te_center_eV": 2.165996997666018,
+          "phi_center_V": 17.552022037336585,
+          "Ar_meta_center_m3": 1.3951572836976008e+18,
+          "absorbed_W": 299.999999999999,
+          "electron_wall_loss_W": 57.88465209898434,
+          "energy_error": -9.65440590455619e-10,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "point_id": "50mTorr_300W_maxwell",
+          "pressure_mTorr": 50.0,
+          "P_abs_W": 300.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 28,
+          "nodes": 3306,
+          "cold_wall_s": 0.515,
+          "ne_max_m3": 1.7037768559286054e+18,
+          "ne_center_m3": 1.7036593321862141e+18,
+          "Te_center_eV": 1.724869964946641,
+          "phi_center_V": 15.961488297131574,
+          "Ar_meta_center_m3": 1.765598570507124e+18,
+          "absorbed_W": 300.0000000000001,
+          "electron_wall_loss_W": 42.321395171525126,
+          "energy_error": -7.72411577956792e-10,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "point_id": "20mTorr_300W_twoterm",
+          "pressure_mTorr": 20.0,
+          "P_abs_W": 300.0,
+          "eedf": "two_term",
+          "converged": true,
+          "iterations": 61,
+          "nodes": 3306,
+          "cold_wall_s": 1.667,
+          "ne_max_m3": 1.2510657333424294e+18,
+          "ne_center_m3": 1.2505047144613944e+18,
+          "Te_center_eV": 2.715804572501429,
+          "phi_center_V": 16.65701154789964,
+          "Ar_meta_center_m3": 2.0171549454964227e+18,
+          "absorbed_W": 300.00000000000085,
+          "electron_wall_loss_W": 41.152715360317764,
+          "energy_error": -1.1448710429804402e-09,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "point_id": "50mTorr_300W_twoterm",
+          "pressure_mTorr": 50.0,
+          "P_abs_W": 300.0,
+          "eedf": "two_term",
+          "converged": true,
+          "iterations": 125,
+          "nodes": 3306,
+          "cold_wall_s": 4.574,
+          "ne_max_m3": 1.9549107747954414e+18,
+          "ne_center_m3": 1.9545853475307156e+18,
+          "Te_center_eV": 3.2154534182744,
+          "phi_center_V": 21.194720209565773,
+          "Ar_meta_center_m3": 1.199715881803583e+18,
+          "absorbed_W": 299.9999999999983,
+          "electron_wall_loss_W": 49.7836521033041,
+          "energy_error": 1.278712741236494e-09,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "C2_single_coax_ar_swp": {
+      "case_id": "C2_single_coax_ar_swp",
+      "points": [
+        {
+          "point_id": "20mTorr_200W_maxwell",
+          "pressure_mTorr": 20.0,
+          "P_abs_W": 200.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 50,
+          "nodes": 1890,
+          "cold_wall_s": 0.662,
+          "ne_max_m3": 5.451720730346785e+17,
+          "ne_probe_center_m3": 5.360218337967767e+17,
+          "Te_probe_center_eV": 2.0841234064731426,
+          "Jis_area_mean_A_m2": 55.529,
+          "Jis_area_cv_pct": 55.167,
+          "incident_W": 6978.615767924592,
+          "reflected_W": 6772.512468865712,
+          "absorbed_W": 200.0,
+          "em_error": -1.8245632440955706e-15,
+          "energy_error": -3.1757978551829643e-09,
+          "warnings": [
+            "high_incident_power",
+            "nonlocal",
+            "low_pressure",
+            "outside_range",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        },
+        {
+          "point_id": "50mTorr_200W_maxwell",
+          "pressure_mTorr": 50.0,
+          "P_abs_W": 200.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 44,
+          "nodes": 1890,
+          "cold_wall_s": 0.775,
+          "ne_max_m3": 2.0532124363335345e+18,
+          "ne_probe_center_m3": 1.9219382220801485e+18,
+          "Te_probe_center_eV": 1.6870572534840935,
+          "Jis_area_mean_A_m2": 124.002,
+          "Jis_area_cv_pct": 76.894,
+          "incident_W": 2200.5834103093953,
+          "reflected_W": 1997.080958904254,
+          "absorbed_W": 199.99999999999997,
+          "em_error": -1.6531883272628255e-15,
+          "energy_error": -2.832801858133903e-09,
+          "warnings": [
+            "high_incident_power",
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "point_id": "50mTorr_400W_maxwell",
+          "pressure_mTorr": 50.0,
+          "P_abs_W": 400.0,
+          "eedf": "maxwellian",
+          "converged": true,
+          "iterations": 43,
+          "nodes": 1890,
+          "cold_wall_s": 0.572,
+          "ne_max_m3": 3.7645847713820687e+18,
+          "ne_probe_center_m3": 3.62556368623354e+18,
+          "Te_probe_center_eV": 1.6733738515229697,
+          "Jis_area_mean_A_m2": 257.205,
+          "Jis_area_cv_pct": 72.449,
+          "incident_W": 1539.151189339735,
+          "reflected_W": 1131.6081643046302,
+          "absorbed_W": 400.0,
+          "em_error": 1.9204466729678585e-15,
+          "energy_error": 5.717568970258505e-09,
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "point_id": "50mTorr_200W_twoterm",
+          "pressure_mTorr": 50.0,
+          "P_abs_W": 200.0,
+          "eedf": "two_term",
+          "converged": true,
+          "iterations": 126,
+          "nodes": 1890,
+          "cold_wall_s": 2.809,
+          "ne_max_m3": 3.10856733382275e+18,
+          "ne_probe_center_m3": 3.022736101391922e+18,
+          "Te_probe_center_eV": 1.3771938157171428,
+          "Jis_area_mean_A_m2": 193.197,
+          "Jis_area_cv_pct": 75.462,
+          "incident_W": 7242.3026673782615,
+          "reflected_W": 7037.486607028899,
+          "absorbed_W": 200.0,
+          "em_error": 7.534852465111087e-16,
+          "energy_error": -5.519072363991654e-10,
+          "warnings": [
+            "high_incident_power",
+            "nonlocal",
+            "outside_range",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        }
+      ]
+    },
+    "C3_ar_o2_icp": {
+      "case_id": "C3_ar_o2_icp",
+      "driver": "GeneralPlasma",
+      "converged": true,
+      "iterations": 39,
+      "nodes": 4088,
+      "cold_wall_s": 5.037,
+      "ne_max_m3": null,
+      "O_minus_max_m3": 9.874491973210837e+16,
+      "alpha_0": 1.7934,
+      "alpha_s_max": 0.03763954236172872,
+      "Te_center_eV": 2.6939705830313354,
+      "phi_center_V": 16.816284817073,
+      "absorbed_W": 499.99962062341353,
+      "element_error": 2.1427304375265525e-12,
+      "warnings": [
+        "oxygen_transport",
+        "low_pressure"
+      ]
+    }
+  },
+  "peak_rss_mb": 157.33,
+  "total_elapsed_s": 18.3
+}

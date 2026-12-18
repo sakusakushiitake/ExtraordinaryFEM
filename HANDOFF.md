@@ -1,4 +1,4 @@
-# ExtraordinaryFEM セッション引き継ぎ書（Strategic Reset 版）
+# ExtraordinaryFEM セッション引き継ぎ書（Strategic Reset v2：分離ラダー版）
 
 - **更新日**: 2026-12-18
 - **作業ルート**: `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（ブランチ: `main`）
@@ -16,82 +16,71 @@
    - `core/coupled_prepare.hpp`, `core/coupled_nonlinear.hpp`, `extraordinaryfem/silane_certification.py` へ責務を分離。
    - `signed260` の荷電因子分解を 260 回 → 2 回（重複 130 → 0）、GCR を 4,519 → 1,319 ステップへ削減。
    - 従来未収束だった **260 Pa 細格子（9,030 節点）〜 300 Pa 昇降圧全点・325 Pa まで数値認証通過**（350/400 Pa は排気部低温端の C2 有効分岐下限到達により停止）。
-   - ※ **残課題**: 低圧 `E2` では Anderson 候補検査が不要な中性線形求解まで回っており速度悪化あり（→ Task 3 で対処）。
+   - ※ **残課題**: 低圧 `E2` では `core/coupled_nonlinear.hpp` の `guarded()` が Anderson 候補棄却時に同一 `plain` 状態を計 3 回 `evaluate()` しており速度悪化あり（→ Phase S3 で局所補修）。
 2. **Track 2 — Phase 3B-4（GUI / REST / MCP 5段階状態統合）**:
-   - [api.py](extraordinaryfem/api.py), [mcp_server.py](extraordinaryfem/mcp_server.py), [gui/src/](gui/src) を統合し、GUI プロダクションビルド（`gui/dist`）も更新済み。
+   - `extraordinaryfem/api.py`, `extraordinaryfem/mcp_server.py`, `gui/src/` を統合し、GUI プロダクションビルド（`gui/dist`）も更新済み。
 3. **Track 3 — Phase 4B-1（2D EM P2 プロトタイプ & 3D 設計仕様）**:
-   - [core/em_p2.hpp](core/em_p2.hpp), [tests/phase4b_em_p2.cpp](tests/phase4b_em_p2.cpp), [docs/architecture_3d_interfaces.md](docs/architecture_3d_interfaces.md), [docs/external_benchmark_protocol.md](docs/external_benchmark_protocol.md) を統合。Case 4 ICP で `0.1% L2(Q)` 精度に対し単独 EM では P1 比 11.42 倍高速（ただし連成全体では EM 比率 4–8% のため Amdahl 上限 3.8–7.9%）。
+   - `core/em_p2.hpp`, `tests/phase4b_em_p2.cpp`, `docs/architecture_3d_interfaces.md`, `docs/external_benchmark_protocol.md` を統合。Case 4 ICP で `0.1% L2(Q)` 精度に対し単独 EM では P1 比 11.42 倍高速（ただし連成全体では EM 比率 4–8% のため Amdahl 上限 3.8–7.9%）。
 4. **リポジトリ軽量化とローカル成果物の扱い**:
-   - 計 約 25 MB 超の履歴生ダンプ（`validation/phase*_results.json` および `phase*_baseline.json`）を Git 管理から外し、主要数値指標のみを [validation/historical_phase_summary.json](validation/historical_phase_summary.json)（約 13 KB）に保存済み。
-   - `tests/test_phase4b_em_p2.py` が参照する [validation/phase4b_em_p2_results.json](validation/phase4b_em_p2_results.json) と全実験参照データ（`yasaka*`, `kang_2011*`, `shin_2022*`, `pic_comparison.json`, `reference/`）は保持済み。
-   - `.cache/`（過去の解・再起動データ等）は削除せずローカルに保持している。また以下のローカル生成 HTML モノグラフは `.gitignore` 指定により GitHub へは上げずローカルディスクに残置している：
-     - [docs/ExtraordinaryFEM_highlights_2026-12-17.html](docs/ExtraordinaryFEM_highlights_2026-12-17.html)
-     - [docs/ExtraordinaryFEM_scientific_report_2026-12-17.html](docs/ExtraordinaryFEM_scientific_report_2026-12-17.html)
-     - [docs/ExtraordinaryFEM_technical_report_2026-12-16.html](docs/ExtraordinaryFEM_technical_report_2026-12-16.html)（既存レポート）
-   - 隔離ワークツリー群（`phase3a-gui-mcp` 〜 `phase4b1-em-p2-spec`）はマージ完了済みのため、次セッションで `git worktree remove` 等により任意で整理可能。
+   - 計 約 25 MB 超の履歴生ダンプ（`validation/phase*_results.json` および `phase*_baseline.json`）を Git 管理から外し、主要数値指標のみを `validation/historical_phase_summary.json`（約 13 KB）に保存済み。
+   - `tests/test_phase4b_em_p2.py` が参照する `validation/phase4b_em_p2_results.json` と全実験参照データ（`yasaka*`, `kang_2011*`, `shin_2022*`, `pic_comparison.json`, `reference/`）は保持済み。
+   - `.cache/` およびローカル生成 HTML モノグラフ（`docs/ExtraordinaryFEM_*.html`）は `.gitignore` 指定により GitHub へ上げずローカル保持。
+   - 隔離ワークツリー群（`phase3a-gui-mcp` 〜 `phase4b1-em-p2-spec`、計 7 本）はマージ完了済みのため、Phase S4 で `git worktree remove` により整理可能。
 
 ---
 
-## 2. 第三者レビュー総括と開発戦略転換（Strategic Reset）
+## 2. 第三者レビュー総括・コード実態監査と戦略転換（分離ラダー型）
 
-ユーザー取得の 3 件の第三者レビューをリポジトリに収録し、方針を再設計しました：
+3 件の第三者レビューと実コード・検証データの突合により、現行の課題と C++ ソルバ構造を正確に整理しました：
 - [docs/architecture_and_practicality_review_2026-12-17.md](docs/architecture_and_practicality_review_2026-12-17.md)
 - [docs/practical_readiness_review_2026-12-17.md](docs/practical_readiness_review_2026-12-17.md)
 - [docs/review_2026-12-17.md](docs/review_2026-12-17.md)
 
-### 直面している現実の課題（実測値）
-1. **実験バリデーションの遅れ**:
-   - `Yasaka 2013`（2.45 GHz Ar SWP）: 平均イオン飽和電流は `103.8` vs 実測 `103.4 A/m²`（差 0.35%）だが、**径方向 CV は `19.74%` vs 実測 `0.99%`**（中心集中）。現行 [yasaka.json](validation/yasaka.json) は内側反射電力（100–150 W）を引かない `net=False` 条件で実行されており、`nonlocal`・`strong_matching` 警告も未解明。
-   - `Shin 2022`（Ar ICP）: $T_e$ 誤差 2.3% (10 mTorr) → 54.1% (30 mTorr)、**$n_e$ 誤差 74–172%**。`Kang 2011`（Ar/N₂ ICP）: **$n_e$ 中央値誤差 52.9%**。
-   - `SiH₄/Ar PECVD`: 合成断面積（`synthetic_ci`）のため L0 状態（COMSOL・実測比較なし）。
-2. **メタ報酬ハッキング・認証肥大化の是正**:
-   - [extraordinaryfem/silane_certification.py](extraordinaryfem/silane_certification.py) の 40 項目契約や `research_only` 失格判定が、ユーザーの物理パラメータ探索や拡張の足枷になっている。
-   - [core/coupled_driver.cpp](core/coupled_driver.cpp) 内に過去オラクルハッシュ一致用分岐（`solver.stage`）や種名ハードコード（`if constexpr(silane)`）が堆積している。
-   - 「対 COMSOL 100 倍高速化」を目標値として追う前に、**まず COMSOL 6.4 / v2027 との同一条件精度一致と公正な実測速度比を確立すること**を優先する。
+### 実コード・検証データで確認された現実の課題
+1. **C++ 2D 軸対称ドライバの 3 系統分断**:
+   - **系統 A (`core/plasma.cpp` / `kernel.discharge`)**: SWP 全種（`yasaka_2013`, `swp_*`, `nagatsu_1999`）、Ar/N₂ ICP（`kang_2011`, `shin_2022`, `icp_300mm`）、CCP、DC グロー。
+   - **系統 B (`core/general_plasma.cpp` / `kernel.general_plasma`)**: 電気陰性 Ar/O₂ ICP（`icp_ar_o2` の既定経路）。
+   - **系統 C (`core/coupled_driver.cpp` / `kernel.coupled_plasma`)**: SiH₄/Ar PECVD（`icp_sih4_ar`）および Ar/O₂ ICP（`coupled=True` 経路）。
+   - したがって **SWP の検証だけでは `general_plasma` / `coupled_driver` 系統は検証されない**ため、COMSOL 交差検証には必ず Ar/O₂ ICP（COMSOL 6.4 `icp_argon_oxygen` 準拠）を含める。
+2. **実験ベンチマークの実態と根本原因候補（事実訂正済み）**:
+   - **`Kang 2011` 純 Ar 条件（`N2_percent=0`, 20 / 50 / 200 mTorr, 160 W）**: 圧力上昇に伴い実測 $T_e$ は `2.74 → 2.22 → 1.39 eV` と単調低下するのに対し、現行計算 $T_e$ は **`3.20 → 3.57 → 3.60 eV` と逆方向に上昇**し、$n_e$ は `-31%`〜`-61%` 過小評価（既定 `coulomb="off"` による高電離度域 EEDF 高エネルギー裾枯渇、`electron_transport="einstein"`、$\mathrm{Ar}_m \to \mathrm{Ar}_r$ 電子衝突混合消光の欠落などを Phase S1-A で切り分け）。
+   - **`Yasaka 2013`（2.45 GHz Ar SWP）**: 平均イオン飽和電流は `103.8` vs 実測 `103.4 A/m²` だが **径方向 CV は `19.74%` vs 実測 `0.99%`**。3D 離散スロットを 8 本の全周環状開口（$m=0$ モード、軸上 $r=0$ に $J_0$ 極大）へ置換した不整合により `matching="automatic"` 下で `strong_matching`（循環電力 $>10\times$）が発火し、**内側入射電力 290→450 W（+160 W）時に給電空洞内の導体壁損＋反射が 59→135 W（+76 W）も増加**して均一性トレンドを逆転させている。
+   - **`Shin 2022`（純 $\mathrm{N}_2$ ICP, 10/20/30 mTorr, 400–800 W）** ※旧版の「純 Ar ICP」は誤記であり実態は `gas={"N2": 1.0}`: 10 mTorr で $T_e$ は 2–4% 一致する一方、結合効率 100% 仮定（`absorbed_W ≈ input_W`）により $n_e$ が約 3 倍過大。さらに 20–30 mTorr では既定 `vibration_model="off"` による超弾性 $\mathrm{e}\text{--}\mathrm{V}$ 加熱欠落のため $T_e$ が `1.10 eV`（`-54%`）へ急落している。
+   - **`SiH₄/Ar PECVD`**: 合成断面積（`synthetic_ci`）のため L0 状態（COMSOL・実測比較なし）。
+3. **メタ報酬ハッキング・認証肥大化の是正**:
+   - `extraordinaryfem/silane_certification.py` の 40 項目契約と `research_only` 失格判定が探索の足枷になっているが、`mcp_server.py`・`gui/src/`・`tests/test_phase3b*.py` に計 30 箇所以上結合しているため、Phase S3 で後方互換を保った非ブロック 2 層 `trust_summary` へ段階移行する。
+   - 「対 COMSOL 100 倍高速化」を追う前に、**まず COMSOL 6.4 / v2027 との同一条件精度一致と公正な等精度速度・Peak RSS 比を確立すること**を優先する。
 
 ### 新セッションで徹底する 4 つの開発鉄則
-1. **Validation Gate 突破まで新物理・新機能フリーズ**: 新規ガス系・新規放電モード・3D 実装・新ドライバ追加は、SWP 実験原因特定と COMSOL 交差検証の完了まで行わない。
+1. **Validation Gate 突破まで新物理・新機能フリーズ**: 新規ガス系・新規放電モード・3D 実装・新ドライバ追加は、分離ラダー（S1・S2）の完了まで行わない。
 2. **メタ報酬ハッキング禁止**: 新たな `certification_status` キー、過去オラクル互換分岐、数 MB 級生ベンチ JSON のコミットを禁止する。
-3. **Astra 6.3 のスコープ制御＋別モデル監査**: Astra には原因特定・バグ修正・整理を発注し、物理改変は Claude または Gemini がクロスチェックする。
-4. **COMSOL 環境（6.4 / v2027）との 1 往復バッチ連携**: 別途存在する COMSOL 環境（Plasma, RF, 電熱, 流体流れ, 化学種輸送, AC/DC, 音響, 構造力学, 数学 を保有）と向こうのエージェント（**Sol 6.2**）は手動往復になるため、GitHub 経由でそのまま渡せる自己完結型パックを整備する。
+3. **フィッティング禁止・変更前監査**: 実験データへの経験的係数合わせを行わず、コア方程式・既定値改変前には非破壊アブレーションとホールドアウト検証・別モデル監査を通す。
+4. **COMSOL 環境（6.4 / v2027）+ Sol 6.2 との 1 往復分離ラダー連携**: 別途存在する COMSOL 環境（Plasma, RF, AC/DC, 電熱, 流体流れ, 化学種輸送 等を保有）との手動 1 往復で原因分離を完結させるため、**「固定導電率 EM → 固定吸収電力の単純円筒 Ar ICP / 単一同軸 Ar SWP → Ar/O₂ ICP」** の自動スクリプト＋GUI 手順両対応パックを整備する。
 
 ---
 
-## 3. 次セッションで着手する優先タスク（案 B：2.45 GHz / 2 GHz SWP 主軸）
+## 3. 改訂ロードマップ（分離ラダー型：Phase S1 → S4）
 
-ユーザー合意済みの優先順位です（**第1軸＝マイクロ波 SWP**、第2軸＝ICP / PECVD）。
+### Phase S1（完了・ローカル非破壊根因分解）：`validation/diagnose_s1_physics.py`
+- **実行済み・確定診断**（詳細は [docs/s1_physics_diagnosis_2026-12-18.md](docs/s1_physics_diagnosis_2026-12-18.md) および `validation/s1_root_cause_summary.json` を参照）：
+  - **S1-A（純 Ar 基礎：`Kang 2011` `N2=0%`）**: `eedf="maxwellian"` + `electron_transport="eedf"` で $T_e(p)$ 単調減少が回復し中央値誤差 **`60.7% → 6.3%`**（10 倍改善）。`coulomb="ee_ei"` でも単調減少回復を確認。副次発見として `rate_cache="adaptive"` + `coulomb="ee_ei"` の純 Ar 低 $T_e$ 域で `local_rates.py` の Landau 反復停滞を検知。
+  - **S1-B（2.45 GHz Ar SWP：`Yasaka 2013`）**: `net=True` で勾配トレンド符号が実測一致へ回復。`matching="automatic"`（循環電力 29–68 kW、空洞壁損 40–92 W、中心集中 `grad=-0.359`）と `matching="off"`（壁損 3.7 W、外周集中 `grad=+0.203`、CV `14.4%`）が実測（`grad=+0.003`）を両側から挟む構造を実証。`wave_refinements=1, wave_pressure=3` の影響は `0.1%` 未満であり共鳴層分解不足が主因ではないことを棄却。
+  - **S1-C（純 $\mathrm{N}_2$ ICP：`Shin 2022`）**: `vibration_model="transport"` + `electron_transport="eedf"` で 600 W 中央値 $T_e$ 誤差が **`26.2% → 8.7%`** へ回復。単一固定効率 $\eta_{\mathrm{RF}}=0.40$ で全 9 条件収束・中央値誤差 **$T_e$ `10.7%` / $n_e$ `29.7%`**（既定 `96.1%` から大幅改善）。
 
-### Task 1（Phase R1-SWP・最優先）：COMSOL 交差検証パック `benchmarks/comsol_pack/` の作成と GitHub Push
-- `benchmarks/comsol_pack/` に設計仕様・同一形状/条件表・EFEM 出力スクリプト `run_efem_baselines.py`・Sol 6.2 用指示書 `SOL_6_2_INSTRUCTIONS.md`・自動比較集計 `compare_with_comsol.py` を一式作成する：
-  - **Rung 1（最優先）— 2.45 GHz / 2 GHz Ar SWP（Microwave Plasma）**:
-    - (1a) `yasaka_2013` 準拠（2.45 GHz 同軸・スロット励起＋石英窓、RF + Plasma 連成）
-    - (1b) 簡潔な 2 GHz 円筒 SWP（同一 IAA-2023 Ar 断面積、同一境界・吸収電力規定でコード対コード差と Wall-clock 時間・Peak RAM を公正比較）
-  - **Rung 2 — 13.56 MHz 純 Ar ICP**（単純円筒 20/50 mTorr, 100/300/500 W、IAA-2023 統一）
-  - **Rung 3 — 13.56 MHz Ar/O₂ ICP**（COMSOL 6.4 `icp_argon_oxygen` 準拠）
-  - **Rung 4（調査枠）— SiH₄/Ar ICP-PECVD**（COMSOL 6.4 `icp_pecvd_sih4_ar` 準拠の反応・境界・Si 供給収支照合）
-- Sol 6.2 にはライセンス保護データそのものではなく、同一スキーマの `comsol_results/*.csv, *_summary.json` とモデリング差分所見のみを返却させる契約にする。
-- 完成後に `git push origin main` し、ユーザーが別環境の COMSOL + Sol 6.2 へ引き渡せる状態にする。
+### Phase S2（EFEM 側パック構築・Push 完了 → Sol 6.2 返却待ち）：`benchmarks/comsol_pack/`
+`docs/external_benchmark_protocol.md`（B0–B5 規約）に準拠し、**Sol 6.2 向け自動スクリプト（`comsol_java/*.java`）＋ GUI 手順書（`SOL_6_2_INSTRUCTIONS.md`）の両対応パック**を構築・EFEM ベースライン全点収束（計 20 秒・Peak RSS 157.33 MB、`pytest` 60/60 通過）まで完了済み：
+- **Case C0（固定複素導電率 EM：`B1-icp` & `B1-swp`）**: 13.56 MHz 4 ターン ICP（`Wave::te` / `em_p2`）と 2.45 GHz 単一同軸 SWP（臨界密度未満・超えの解析的 $\sigma_p(r,z)$、`subcell=True/False`）で電磁場離散化差を純粋分離。
+- **Case C1（単純円筒 13.56 MHz 純 Ar ICP・固定吸収電力）**: $R=0.15\text{ m}, H=0.08\text{ m}$, `p=20/50 mTorr`, `P_abs=100/300 W`, 同一 `iaa-2023` Ar 断面積（Maxwellian & Two-term EEDF）。`core/plasma.cpp` を直接検証。
+- **Case C2（単一同軸給電 2.45 GHz 単純円筒 純 Ar SWP・固定吸収電力）**: 50 Ω 単一同軸導波管＋石英窓＋単純円筒（$R=0.15\text{ m}, H=0.10\text{ m}$）, `p=20/50 mTorr`, `P_abs=200/400 W`, 同一 `iaa-2023` Ar 断面積。8 スロット共振アーティファクトを排除して `core/plasma.cpp` + `Wave::tm` を検証。
+- **Case C3（13.56 MHz 電気陰性 Ar/O₂ ICP）**: COMSOL 6.4 `icp_argon_oxygen` 準拠（`icp_ar_o2`）。`core/general_plasma.cpp` および `core/coupled_driver.cpp` の正負イオン・電気陰性フロントを直接検証。
+- **Case C4（任意・診断仕様のみ）**: `yasaka_2013` 2D 環状仕様と `icp_sih4_ar` 元素収支・輸送仕様（L0・非ブロッキング）。
+- 返却契約: ライセンス保護データや `.mph` 本体は返却不要。`comsol_results/*.csv, *_summary.json` とモデリング差分所見のみを受領し、`compare_with_comsol.py` で $2\pi r$ 重み付き $L^2$ 差・電力収支・等精度時間/Peak RSS 比を自動集計する。
 
-### Task 2（Phase R2-SWP・ローカル並列）：実験ベンチマークの根因解明（フィット禁止）
-- **最優先：`Yasaka 2013` 径方向 CV `19.74%` vs `0.99%` の分解調査**（`validation/yasaka.py` 周辺）
-  - 仮説 A：内側反射電力（100–150 W）未控除（`--net`）の影響切り分け
-  - 仮説 B：同軸スロット給電・導波管整合・窓誘電率平均（`strong_matching` 警告の由来）
-  - 仮説 C：非局所電子熱伝導・両極性輸送／プローブ換算式（`0.61 e n_i c_s`、`nonlocal` 警告の由来）
-  - 目的：内側電力 290→450 W の均一性トレンドが実測と整合する物理原因を突き止めること。
-- **次点：`Shin 2022`（純 Ar ICP）& `Kang 2011`（Ar/N₂ ICP）の要因分解**
-  - RF 結合効率 $\eta_{\mathrm{RF}}$（コイル入力 vs プラズマ吸収電力）、$\mathrm{Ar}^*$ 多段電離、ガス温度 $T_g$ 希薄化、プローブ位置勾配を切り分け、ホールドアウト条件でのスケーリング精度を確認する。
+### Phase S3（次マイルストーン：非ブロック 2 層信頼性 UX ＆ 局所性能補修）
+- `extraordinaryfem/result.py` / `silane_certification.py` に対し、既存 GUI/MCP 契約を壊さない後方互換アダプタを保ちながら、全ガス系共通の **非ブロック型 2 層 `trust_summary`**（Layer 1: 数値健全性 4 項目 / Layer 2: 来歴・検証水準 `L0`–`L3`・注意喚起）へ移行し、`research_only` による失格ブロックを解除する。
+- 高圧・細格子を 1 回の `solve()` で自動段階継続する `auto_continue=True` とローカル LXCat 取込 UX を整備する。
+- `core/coupled_nonlinear.hpp` の `guarded()` における Anderson 棄却時の重複再評価を除去し、低圧 `E2` の速度回帰を解消する。
 
-### Task 3（Phase 4A-2・局所性能補修）：低圧 `E2` の速度回帰解消
-- [core/coupled_nonlinear.hpp](core/coupled_nonlinear.hpp) の Anderson 候補検査が、真残差チェック時に次回更新用の不要な中性線形求解まで実行していた箇所を残差専用評価へ分離する。
-- 260–325 Pa の高圧収束を壊さずに低圧 `E2` の実行時間を回復させ、`.\.runtime\Scripts\python.exe validation\phase4a_validate.py --isolated-bench` で記録・確認する（生ベンチ出力は `.gitignore` 済みなので git にはサマリーのみ記録）。
-
-### Task 4（Phase R3）：認証制度の軽量 2 層化 ＆ 実用 UX 整備
-- [extraordinaryfem/result.py](extraordinaryfem/result.py) と [extraordinaryfem/silane_certification.py](extraordinaryfem/silane_certification.py) の肥大化した 40 項目契約および `research_only` 失格ルールを廃止し、全ガス系共通の**非ブロック型 2 層表示**へ刷新する：
-  - **Layer 1（数値健全性 4 項目）**: `converged`, `conservation_ok`, `mesh_checked`, `branch_status`
-  - **Layer 2（来歴・検証水準バッジ）**: `data_source` (`verified_literature` / `user_supplied` / `synthetic_demo`), `validation_tier` (`L0`–`L3`), `advisories`
-  - R1 専用の詳細不変量チェックはランタイムから外し `tests/` へ移管する。
-- 高圧・細格子を 1 回の `solve()` で自動段階継続する `auto_continue=True`（手動シード不要化）と、ローカル LXCat 断面積テキストの簡易取込 UX を整える。
-
-### Task 5（Phase R4・Task 1〜2 の物理確定後）：コード整理・負債返済
-- 物理方程式と境界条件の正解が確定した段階で、`core/coupled_driver.cpp` の `solver.stage` 互換分岐・種名ハードコード（`if constexpr(silane)`）を撤去。
-- 巨大ファイル分割（`extraordinaryfem/mcp_server.py` 96 KB、`config.py` 56 KB、`gui/src/Controls.tsx` 69 KB）、`tests/` の機能ドメイン別再編、マージ済み旧ワークツリー（`phase3a-gui-mcp` 〜 `phase4b1-em-p2-spec`）のクリーンアップを実施する。
+### Phase S4（Validation Gate 通過後：ドライバ統合・負債返済）
+- COMSOL 照合と S1 物理確定後に、`plasma.cpp` / `general_plasma.cpp` / `coupled_driver.cpp` の統合方針を確定し、`core/coupled_driver.cpp` の `solver.stage` 互換分岐・`if constexpr(silane)` ハードコードを撤去する。
+- 巨大ファイル分割（`extraordinaryfem/mcp_server.py`, `config.py`, `gui/src/Controls.tsx`）、`tests/` の機能ドメイン別再編、およびマージ済み旧ワークツリー 7 本のクリーンアップを実施する。

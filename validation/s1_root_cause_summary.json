@@ -1,0 +1,1387 @@
+{
+  "phase": "S1_root_cause_ablation",
+  "calibration": false,
+  "notes": "Non-destructive physical ablation with zero empirical fitting.",
+  "s1a_pure_ar_kang2011": {
+    "baseline": {
+      "te_monotonic_decreasing": false,
+      "median_abs_Te_err": 0.6068,
+      "median_abs_ne_err": 0.5393,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 0.59,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 3.2027,
+          "Te_rel_err": 0.1676,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 2.7153e+17,
+          "ne_rel_err": -0.5393,
+          "Ar_meta_probe_m3": 1.6189e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 0.493,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 3.5654,
+          "Te_rel_err": 0.6068,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 3.4852e+17,
+          "ne_rel_err": -0.6073,
+          "Ar_meta_probe_m3": 2.4252e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 2.112,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 3.5975,
+          "Te_rel_err": 1.5919,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 8.3887e+17,
+          "ne_rel_err": -0.3163,
+          "Ar_meta_probe_m3": 1.3155e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "eedf_transport": {
+      "te_monotonic_decreasing": false,
+      "median_abs_Te_err": 0.5146,
+      "median_abs_ne_err": 0.1915,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 0.631,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 2.9211,
+          "Te_rel_err": 0.0649,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 7.0227e+17,
+          "ne_rel_err": 0.1915,
+          "Ar_meta_probe_m3": 2.0272e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 1.644,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 3.361,
+          "Te_rel_err": 0.5146,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 1.1869e+18,
+          "ne_rel_err": 0.3375,
+          "Ar_meta_probe_m3": 2.6847e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 1.787,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 3.6223,
+          "Te_rel_err": 1.6097,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 1.0707e+18,
+          "ne_rel_err": -0.1273,
+          "Ar_meta_probe_m3": 1.6673e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "coulomb_ee_ei": {
+      "te_monotonic_decreasing": true,
+      "median_abs_Te_err": 0.4064,
+      "median_abs_ne_err": 0.6268,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 1.534,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 3.5808,
+          "Te_rel_err": 0.3054,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 2.1994e+17,
+          "ne_rel_err": -0.6268,
+          "Ar_meta_probe_m3": 1.4596e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 1.824,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 3.4668,
+          "Te_rel_err": 0.5623,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 5.4511e+17,
+          "ne_rel_err": -0.3857,
+          "Ar_meta_probe_m3": 3.1257e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 3.576,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 1.952,
+          "Te_rel_err": 0.4064,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 6.2984e+18,
+          "ne_rel_err": 4.1332,
+          "Ar_meta_probe_m3": 5.1541e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "maxwellian_eedf": {
+      "te_monotonic_decreasing": true,
+      "median_abs_Te_err": 0.0631,
+      "median_abs_ne_err": 0.3096,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 0.495,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 2.6624,
+          "Te_rel_err": -0.0294,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 4.0691e+17,
+          "ne_rel_err": -0.3096,
+          "Ar_meta_probe_m3": 1.2293e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 0.34,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 2.0789,
+          "Te_rel_err": -0.0631,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 9.8531e+17,
+          "ne_rel_err": 0.1103,
+          "Ar_meta_probe_m3": 2.0279e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 0.442,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 1.4966,
+          "Te_rel_err": 0.0782,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 3.8486e+18,
+          "ne_rel_err": 2.1366,
+          "Ar_meta_probe_m3": 2.6936e+18,
+          "Tg_probe_K": 400.0,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "coulomb_ee_ei_arm_quench_heat": {
+      "te_monotonic_decreasing": false,
+      "median_abs_Te_err": 0.7201,
+      "median_abs_ne_err": 0.7611,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 0.593,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 3.7418,
+          "Te_rel_err": 0.3641,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 1.6907e+17,
+          "ne_rel_err": -0.7132,
+          "Ar_meta_probe_m3": 1.6196e+17,
+          "Tg_probe_K": 494.04,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 0.551,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 3.8169,
+          "Te_rel_err": 0.7201,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 2.1198e+17,
+          "ne_rel_err": -0.7611,
+          "Ar_meta_probe_m3": 2.5703e+17,
+          "Tg_probe_K": 480.8,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 0.589,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 3.659,
+          "Te_rel_err": 1.6361,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 1.5177e+17,
+          "ne_rel_err": -0.8763,
+          "Ar_meta_probe_m3": 2.8298e+17,
+          "Tg_probe_K": 462.41,
+          "absorbed_W": 160.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "coulomb_ee_ei_arm_quench_heat_eta070": {
+      "te_monotonic_decreasing": false,
+      "median_abs_Te_err": 0.7245,
+      "median_abs_ne_err": 0.8358,
+      "cases": [
+        {
+          "pressure_mTorr": 20.0,
+          "converged": true,
+          "seconds": 0.717,
+          "Te_obs_eV": 2.743,
+          "Te_pred_eV": 3.6896,
+          "Te_rel_err": 0.3451,
+          "ne_obs_m3": 5.894e+17,
+          "ne_pred_m3": 1.2274e+17,
+          "ne_rel_err": -0.7918,
+          "Ar_meta_probe_m3": 1.6217e+17,
+          "Tg_probe_K": 463.8,
+          "absorbed_W": 112.0,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 50.0,
+          "converged": true,
+          "seconds": 0.553,
+          "Te_obs_eV": 2.219,
+          "Te_pred_eV": 3.8268,
+          "Te_rel_err": 0.7245,
+          "ne_obs_m3": 8.874e+17,
+          "ne_pred_m3": 1.4571e+17,
+          "ne_rel_err": -0.8358,
+          "Ar_meta_probe_m3": 2.5967e+17,
+          "Tg_probe_K": 454.75,
+          "absorbed_W": 112.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 200.0,
+          "converged": true,
+          "seconds": 1.911,
+          "Te_obs_eV": 1.388,
+          "Te_pred_eV": 3.6992,
+          "Te_rel_err": 1.6651,
+          "ne_obs_m3": 1.227e+18,
+          "ne_pred_m3": 9.6783e+16,
+          "ne_rel_err": -0.9211,
+          "Ar_meta_probe_m3": 2.6626e+17,
+          "Tg_probe_K": 443.43,
+          "absorbed_W": 112.0,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    }
+  },
+  "s1b_ar_swp_yasaka2013": {
+    "baseline_incident_automatch": {
+      "gradient_trend_matches_exp_sign": false,
+      "cases": [
+        {
+          "incident_inner_W": 290,
+          "model_input_W": 470.0,
+          "inner_fraction": 0.617,
+          "converged": true,
+          "iterations": 53,
+          "seconds": 1.941,
+          "measured": {
+            "mean_A_m2": 100.284,
+            "cv_pct": 1.766,
+            "gradient": 0.0289
+          },
+          "predicted": {
+            "mean_A_m2": 82.724,
+            "cv_pct": 22.256,
+            "gradient": -0.3581
+          },
+          "relative_L2": 0.2635,
+          "normalized_profile_rms": 0.2359,
+          "power_W": {
+            "incident": 470.0,
+            "reflected": 4.3496800053417175,
+            "conductor_loss": 49.4048542728317,
+            "dielectric_loss": 2.0289770951059856,
+            "absorbed": 414.2164886267768,
+            "feed_forward": 36207.075630179555
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        },
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 530.0,
+          "inner_fraction": 0.6604,
+          "converged": true,
+          "iterations": 57,
+          "seconds": 2.1,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 91.191,
+            "cv_pct": 22.15,
+            "gradient": -0.3589
+          },
+          "relative_L2": 0.2291,
+          "normalized_profile_rms": 0.2225,
+          "power_W": {
+            "incident": 530.0,
+            "reflected": 10.235051319573882,
+            "conductor_loss": 64.79149642241536,
+            "dielectric_loss": 2.342465658500341,
+            "absorbed": 452.6309865996326,
+            "feed_forward": 47587.9256458657
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        },
+        {
+          "incident_inner_W": 400,
+          "model_input_W": 580.0,
+          "inner_fraction": 0.6897,
+          "converged": true,
+          "iterations": 92,
+          "seconds": 3.265,
+          "measured": {
+            "mean_A_m2": 104.5,
+            "cv_pct": 1.127,
+            "gradient": -0.0096
+          },
+          "predicted": {
+            "mean_A_m2": 97.265,
+            "cv_pct": 21.316,
+            "gradient": -0.3488
+          },
+          "relative_L2": 0.2065,
+          "normalized_profile_rms": 0.2093,
+          "power_W": {
+            "incident": 580.0,
+            "reflected": 16.025602798025965,
+            "conductor_loss": 77.66437320820788,
+            "dielectric_loss": 2.6357853649644807,
+            "absorbed": 483.67423862889484,
+            "feed_forward": 57113.004092269715
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        },
+        {
+          "incident_inner_W": 450,
+          "model_input_W": 630.0,
+          "inner_fraction": 0.7143,
+          "converged": true,
+          "iterations": 80,
+          "seconds": 3.389,
+          "measured": {
+            "mean_A_m2": 106.835,
+            "cv_pct": 1.837,
+            "gradient": -0.0271
+          },
+          "predicted": {
+            "mean_A_m2": 101.344,
+            "cv_pct": 19.939,
+            "gradient": -0.33
+          },
+          "relative_L2": 0.1891,
+          "normalized_profile_rms": 0.1923,
+          "power_W": {
+            "incident": 630.0,
+            "reflected": 24.781836060094093,
+            "conductor_loss": 92.45051248067759,
+            "dielectric_loss": 2.991479897482164,
+            "absorbed": 509.77617156187,
+            "feed_forward": 68044.28217761124
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        }
+      ]
+    },
+    "net_power_automatch": {
+      "gradient_trend_matches_exp_sign": true,
+      "cases": [
+        {
+          "incident_inner_W": 290,
+          "model_input_W": 370.0,
+          "inner_fraction": 0.5135,
+          "converged": true,
+          "iterations": 52,
+          "seconds": 1.782,
+          "measured": {
+            "mean_A_m2": 100.284,
+            "cv_pct": 1.766,
+            "gradient": 0.0289
+          },
+          "predicted": {
+            "mean_A_m2": 61.376,
+            "cv_pct": 18.161,
+            "gradient": -0.2932
+          },
+          "relative_L2": 0.4075,
+          "normalized_profile_rms": 0.195,
+          "power_W": {
+            "incident": 370.0,
+            "reflected": 1.2204091700564068,
+            "conductor_loss": 31.22687041443751,
+            "dielectric_loss": 1.6860871804498676,
+            "absorbed": 335.8666332350606,
+            "feed_forward": 22710.79867935495
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 420.0,
+          "inner_fraction": 0.5714,
+          "converged": true,
+          "iterations": 71,
+          "seconds": 2.979,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 72.555,
+            "cv_pct": 20.863,
+            "gradient": -0.3353
+          },
+          "relative_L2": 0.3328,
+          "normalized_profile_rms": 0.2096,
+          "power_W": {
+            "incident": 420.0,
+            "reflected": 2.4543694948167554,
+            "conductor_loss": 39.88260182227969,
+            "dielectric_loss": 1.8404666372622898,
+            "absorbed": 375.8225620456846,
+            "feed_forward": 29141.482646451077
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 400,
+          "model_input_W": 460.0,
+          "inner_fraction": 0.6087,
+          "converged": true,
+          "iterations": 61,
+          "seconds": 2.604,
+          "measured": {
+            "mean_A_m2": 104.5,
+            "cv_pct": 1.127,
+            "gradient": -0.0096
+          },
+          "predicted": {
+            "mean_A_m2": 80.812,
+            "cv_pct": 22.042,
+            "gradient": -0.3546
+          },
+          "relative_L2": 0.2811,
+          "normalized_profile_rms": 0.2161,
+          "power_W": {
+            "incident": 460.0,
+            "reflected": 3.8493436407550172,
+            "conductor_loss": 47.32395371139972,
+            "dielectric_loss": 1.98710564682284,
+            "absorbed": 406.8395970010671,
+            "feed_forward": 34664.95689887575
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 450,
+          "model_input_W": 480.0,
+          "inner_fraction": 0.625,
+          "converged": true,
+          "iterations": 69,
+          "seconds": 2.599,
+          "measured": {
+            "mean_A_m2": 106.835,
+            "cv_pct": 1.837,
+            "gradient": -0.0271
+          },
+          "predicted": {
+            "mean_A_m2": 84.493,
+            "cv_pct": 22.402,
+            "gradient": -0.3606
+          },
+          "relative_L2": 0.2687,
+          "normalized_profile_rms": 0.2154,
+          "power_W": {
+            "incident": 480.0,
+            "reflected": 4.9529282113457445,
+            "conductor_loss": 51.61438288388772,
+            "dielectric_loss": 2.073312695698601,
+            "absorbed": 421.35937620909607,
+            "feed_forward": 37843.72094666911
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "strong_matching",
+            "resonance_thin",
+            "transit_kick"
+          ]
+        }
+      ]
+    },
+    "matching_off_absorbed_net": {
+      "gradient_trend_matches_exp_sign": false,
+      "cases": [
+        {
+          "incident_inner_W": 290,
+          "model_input_W": 370.0,
+          "inner_fraction": 0.5135,
+          "converged": true,
+          "iterations": 51,
+          "seconds": 1.853,
+          "measured": {
+            "mean_A_m2": 100.284,
+            "cv_pct": 1.766,
+            "gradient": 0.0289
+          },
+          "predicted": {
+            "mean_A_m2": 36.936,
+            "cv_pct": 14.11,
+            "gradient": 0.1977
+          },
+          "relative_L2": 0.6329,
+          "normalized_profile_rms": 0.1289,
+          "power_W": {
+            "incident": 1912.5411600703333,
+            "reflected": 1540.8832334295025,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 1.6579266408307871,
+            "absorbed": 370.0,
+            "feed_forward": 1912.5411600703333
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 420.0,
+          "inner_fraction": 0.5714,
+          "converged": true,
+          "iterations": 37,
+          "seconds": 1.421,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 40.958,
+            "cv_pct": 14.439,
+            "gradient": 0.2034
+          },
+          "relative_L2": 0.6066,
+          "normalized_profile_rms": 0.144,
+          "power_W": {
+            "incident": 2178.6326150124796,
+            "reflected": 1756.8547149803917,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 1.77790003208871,
+            "absorbed": 420.0,
+            "feed_forward": 2178.63261501248
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 400,
+          "model_input_W": 460.0,
+          "inner_fraction": 0.6087,
+          "converged": true,
+          "iterations": 44,
+          "seconds": 1.603,
+          "measured": {
+            "mean_A_m2": 104.5,
+            "cv_pct": 1.127,
+            "gradient": -0.0096
+          },
+          "predicted": {
+            "mean_A_m2": 44.497,
+            "cv_pct": 14.325,
+            "gradient": 0.2022
+          },
+          "relative_L2": 0.5779,
+          "normalized_profile_rms": 0.1477,
+          "power_W": {
+            "incident": 2423.6561185865257,
+            "reflected": 1961.7745635234944,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 1.8815550630341518,
+            "absorbed": 460.0,
+            "feed_forward": 2423.6561185865257
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 450,
+          "model_input_W": 480.0,
+          "inner_fraction": 0.625,
+          "converged": true,
+          "iterations": 37,
+          "seconds": 1.396,
+          "measured": {
+            "mean_A_m2": 106.835,
+            "cv_pct": 1.837,
+            "gradient": -0.0271
+          },
+          "predicted": {
+            "mean_A_m2": 46.116,
+            "cv_pct": 14.331,
+            "gradient": 0.2026
+          },
+          "relative_L2": 0.5728,
+          "normalized_profile_rms": 0.1525,
+          "power_W": {
+            "incident": 2552.3473492043304,
+            "reflected": 2070.4104306890868,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 1.9369185152457273,
+            "absorbed": 480.0,
+            "feed_forward": 2552.347349204331
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        }
+      ]
+    },
+    "matching_off_net_realwall": {
+      "gradient_trend_matches_exp_sign": false,
+      "cases": [
+        {
+          "incident_inner_W": 290,
+          "model_input_W": 370.0,
+          "inner_fraction": 0.5135,
+          "converged": true,
+          "iterations": 46,
+          "seconds": 1.627,
+          "measured": {
+            "mean_A_m2": 100.284,
+            "cv_pct": 1.766,
+            "gradient": 0.0289
+          },
+          "predicted": {
+            "mean_A_m2": 36.551,
+            "cv_pct": 14.035,
+            "gradient": 0.1965
+          },
+          "relative_L2": 0.6367,
+          "normalized_profile_rms": 0.1282,
+          "power_W": {
+            "incident": 1913.5594053779228,
+            "reflected": 1543.5594053779228,
+            "conductor_loss": 3.2559052148607472,
+            "dielectric_loss": 1.644301176417687,
+            "absorbed": 365.0997936087214,
+            "feed_forward": 1913.5594053779228
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 420.0,
+          "inner_fraction": 0.5714,
+          "converged": true,
+          "iterations": 52,
+          "seconds": 2.06,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 40.512,
+            "cv_pct": 14.409,
+            "gradient": 0.2028
+          },
+          "relative_L2": 0.6108,
+          "normalized_profile_rms": 0.1437,
+          "power_W": {
+            "incident": 2181.423050882025,
+            "reflected": 1761.4230508820249,
+            "conductor_loss": 3.702124370934661,
+            "dielectric_loss": 1.7678116702412656,
+            "absorbed": 414.53006395882517,
+            "feed_forward": 2181.423050882025
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 400,
+          "model_input_W": 460.0,
+          "inner_fraction": 0.6087,
+          "converged": true,
+          "iterations": 45,
+          "seconds": 1.586,
+          "measured": {
+            "mean_A_m2": 104.5,
+            "cv_pct": 1.127,
+            "gradient": -0.0096
+          },
+          "predicted": {
+            "mean_A_m2": 44.015,
+            "cv_pct": 14.303,
+            "gradient": 0.2018
+          },
+          "relative_L2": 0.5824,
+          "normalized_profile_rms": 0.1475,
+          "power_W": {
+            "incident": 2422.302358060735,
+            "reflected": 1962.302358060735,
+            "conductor_loss": 4.102231962470313,
+            "dielectric_loss": 1.8659907311298602,
+            "absorbed": 454.0317773063998,
+            "feed_forward": 2422.302358060735
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 450,
+          "model_input_W": 480.0,
+          "inner_fraction": 0.625,
+          "converged": true,
+          "iterations": 41,
+          "seconds": 1.708,
+          "measured": {
+            "mean_A_m2": 106.835,
+            "cv_pct": 1.837,
+            "gradient": -0.0271
+          },
+          "predicted": {
+            "mean_A_m2": 45.632,
+            "cv_pct": 14.302,
+            "gradient": 0.2021
+          },
+          "relative_L2": 0.5772,
+          "normalized_profile_rms": 0.1523,
+          "power_W": {
+            "incident": 2546.888622715645,
+            "reflected": 2066.888622715645,
+            "conductor_loss": 4.3125193621985245,
+            "dielectric_loss": 1.917394157595381,
+            "absorbed": 473.77008648021143,
+            "feed_forward": 2546.8886227156454
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        }
+      ]
+    },
+    "ar_closure_ee_matching_off_absorbed": {
+      "gradient_trend_matches_exp_sign": false,
+      "cases": [
+        {
+          "incident_inner_W": 290,
+          "model_input_W": 370.0,
+          "inner_fraction": 0.5135,
+          "converged": true,
+          "iterations": 116,
+          "seconds": 10.68,
+          "measured": {
+            "mean_A_m2": 100.284,
+            "cv_pct": 1.766,
+            "gradient": 0.0289
+          },
+          "predicted": {
+            "mean_A_m2": 21.865,
+            "cv_pct": 16.474,
+            "gradient": 0.2373
+          },
+          "relative_L2": 0.7823,
+          "normalized_profile_rms": 0.1526,
+          "power_W": {
+            "incident": 2190.3478075426033,
+            "reflected": 1818.1857552392846,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 2.1620523033291095,
+            "absorbed": 370.0,
+            "feed_forward": 2190.3478075426033
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 420.0,
+          "inner_fraction": 0.5714,
+          "converged": true,
+          "iterations": 48,
+          "seconds": 1.837,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 22.857,
+            "cv_pct": 18.598,
+            "gradient": 0.2673
+          },
+          "relative_L2": 0.78,
+          "normalized_profile_rms": 0.1853,
+          "power_W": {
+            "incident": 2210.4984594431703,
+            "reflected": 1788.380280207258,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 2.1181792359104152,
+            "absorbed": 420.0,
+            "feed_forward": 2210.4984594431708
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        },
+        {
+          "incident_inner_W": 450,
+          "model_input_W": 480.0,
+          "inner_fraction": 0.625,
+          "converged": true,
+          "iterations": 45,
+          "seconds": 1.729,
+          "measured": {
+            "mean_A_m2": 106.835,
+            "cv_pct": 1.837,
+            "gradient": -0.0271
+          },
+          "predicted": {
+            "mean_A_m2": 24.474,
+            "cv_pct": 19.747,
+            "gradient": 0.283
+          },
+          "relative_L2": 0.7728,
+          "normalized_profile_rms": 0.2056,
+          "power_W": {
+            "incident": 2382.139569970722,
+            "reflected": 1899.953165842164,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 2.1864041285640874,
+            "absorbed": 480.0,
+            "feed_forward": 2382.1395699707223
+          },
+          "warnings": [
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        }
+      ]
+    },
+    "wave_refined_p3_350W": {
+      "gradient_trend_matches_exp_sign": false,
+      "cases": [
+        {
+          "incident_inner_W": 350,
+          "model_input_W": 420.0,
+          "inner_fraction": 0.5714,
+          "converged": true,
+          "iterations": 50,
+          "seconds": 2.668,
+          "measured": {
+            "mean_A_m2": 103.403,
+            "cv_pct": 0.991,
+            "gradient": 0.0029
+          },
+          "predicted": {
+            "mean_A_m2": 40.782,
+            "cv_pct": 14.428,
+            "gradient": 0.2035
+          },
+          "relative_L2": 0.6082,
+          "normalized_profile_rms": 0.1438,
+          "power_W": {
+            "incident": 2200.7543224453393,
+            "reflected": 1778.9507177103555,
+            "conductor_loss": 0.0,
+            "dielectric_loss": 1.803604734994744,
+            "absorbed": 420.0,
+            "feed_forward": 2200.7543224453398
+          },
+          "warnings": [
+            "longitudinal_resolution",
+            "wave_pressure",
+            "nonlocal",
+            "outside_range",
+            "resonance_thin"
+          ]
+        }
+      ]
+    }
+  },
+  "s1c_pure_n2_shin2022": {
+    "baseline_600W": {
+      "converged_count": 3,
+      "total_count": 3,
+      "median_abs_Te_err": 0.2622,
+      "median_abs_ne_err": 0.7426,
+      "cases": [
+        {
+          "pressure_mTorr": 10.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 0.849,
+          "Te_obs_eV": 3.089,
+          "Te_pred_eV": 2.9983,
+          "Te_rel_err": -0.0294,
+          "ne_obs_m3": 4252000000000000.0,
+          "ne_pred_m3": 1.1471e+16,
+          "ne_rel_err": 1.6979,
+          "Tg_probe_K": 374.38,
+          "Tv_max_K": null,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 20.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 0.667,
+          "Te_obs_eV": 2.604,
+          "Te_pred_eV": 1.9211,
+          "Te_rel_err": -0.2622,
+          "ne_obs_m3": 3773000000000000.0,
+          "ne_pred_m3": 6551500000000000.0,
+          "ne_rel_err": 0.7364,
+          "Tg_probe_K": 356.23,
+          "Tv_max_K": null,
+          "warnings": [
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 30.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 0.607,
+          "Te_obs_eV": 2.443,
+          "Te_pred_eV": 1.12,
+          "Te_rel_err": -0.5416,
+          "ne_obs_m3": 3096000000000000.0,
+          "ne_pred_m3": 5395000000000000.0,
+          "ne_rel_err": 0.7426,
+          "Tg_probe_K": 352.48,
+          "Tv_max_K": null,
+          "warnings": [
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "vib_transport_600W": {
+      "converged_count": 3,
+      "total_count": 3,
+      "median_abs_Te_err": 0.0868,
+      "median_abs_ne_err": 0.8159,
+      "cases": [
+        {
+          "pressure_mTorr": 10.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 2.52,
+          "Te_obs_eV": 3.089,
+          "Te_pred_eV": 3.3572,
+          "Te_rel_err": 0.0868,
+          "ne_obs_m3": 4252000000000000.0,
+          "ne_pred_m3": 1.1989e+16,
+          "ne_rel_err": 1.8197,
+          "Tg_probe_K": 393.64,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 20.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 2.513,
+          "Te_obs_eV": 2.604,
+          "Te_pred_eV": 2.5349,
+          "Te_rel_err": -0.0265,
+          "ne_obs_m3": 3773000000000000.0,
+          "ne_pred_m3": 6851600000000000.0,
+          "ne_rel_err": 0.8159,
+          "Tg_probe_K": 372.09,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 30.0,
+          "generator_W": 600.0,
+          "model_W": 600.0,
+          "converged": true,
+          "seconds": 2.213,
+          "Te_obs_eV": 2.443,
+          "Te_pred_eV": 2.0016,
+          "Te_rel_err": -0.1807,
+          "ne_obs_m3": 3096000000000000.0,
+          "ne_pred_m3": 5041500000000000.0,
+          "ne_rel_err": 0.6284,
+          "Tg_probe_K": 366.8,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal"
+          ]
+        }
+      ]
+    },
+    "vib_transport_eta040_all9": {
+      "converged_count": 9,
+      "total_count": 9,
+      "median_abs_Te_err": 0.1069,
+      "median_abs_ne_err": 0.2966,
+      "cases": [
+        {
+          "pressure_mTorr": 10.0,
+          "generator_W": 400.0,
+          "model_W": 160.0,
+          "converged": true,
+          "seconds": 2.434,
+          "Te_obs_eV": 3.013,
+          "Te_pred_eV": 3.1124,
+          "Te_rel_err": 0.033,
+          "ne_obs_m3": 2428000000000000.0,
+          "ne_pred_m3": 2834000000000000.0,
+          "ne_rel_err": 0.1672,
+          "Tg_probe_K": 360.6,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 10.0,
+          "generator_W": 600.0,
+          "model_W": 240.0,
+          "converged": true,
+          "seconds": 1.307,
+          "Te_obs_eV": 3.089,
+          "Te_pred_eV": 3.1772,
+          "Te_rel_err": 0.0286,
+          "ne_obs_m3": 4252000000000000.0,
+          "ne_pred_m3": 4367200000000000.0,
+          "ne_rel_err": 0.0271,
+          "Tg_probe_K": 366.37,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 10.0,
+          "generator_W": 800.0,
+          "model_W": 320.0,
+          "converged": true,
+          "seconds": 1.086,
+          "Te_obs_eV": 3.228,
+          "Te_pred_eV": 3.227,
+          "Te_rel_err": -0.0003,
+          "ne_obs_m3": 5975000000000000.0,
+          "ne_pred_m3": 5973300000000000.0,
+          "ne_rel_err": -0.0003,
+          "Tg_probe_K": 372.28,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 20.0,
+          "generator_W": 400.0,
+          "model_W": 160.0,
+          "converged": true,
+          "seconds": 2.524,
+          "Te_obs_eV": 2.546,
+          "Te_pred_eV": 2.2738,
+          "Te_rel_err": -0.1069,
+          "ne_obs_m3": 2177000000000000.0,
+          "ne_pred_m3": 1630800000000000.0,
+          "ne_rel_err": -0.2509,
+          "Tg_probe_K": 355.41,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 20.0,
+          "generator_W": 600.0,
+          "model_W": 240.0,
+          "converged": true,
+          "seconds": 1.313,
+          "Te_obs_eV": 2.604,
+          "Te_pred_eV": 2.354,
+          "Te_rel_err": -0.096,
+          "ne_obs_m3": 3773000000000000.0,
+          "ne_pred_m3": 2502200000000000.0,
+          "ne_rel_err": -0.3368,
+          "Tg_probe_K": 358.35,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 20.0,
+          "generator_W": 800.0,
+          "model_W": 320.0,
+          "converged": true,
+          "seconds": 0.9,
+          "Te_obs_eV": 2.746,
+          "Te_pred_eV": 2.4107,
+          "Te_rel_err": -0.1221,
+          "ne_obs_m3": 5298000000000000.0,
+          "ne_pred_m3": 3409700000000000.0,
+          "ne_rel_err": -0.3564,
+          "Tg_probe_K": 361.34,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal",
+            "low_pressure"
+          ]
+        },
+        {
+          "pressure_mTorr": 30.0,
+          "generator_W": 400.0,
+          "model_W": 160.0,
+          "converged": true,
+          "seconds": 2.429,
+          "Te_obs_eV": 2.392,
+          "Te_pred_eV": 1.6821,
+          "Te_rel_err": -0.2968,
+          "ne_obs_m3": 1772000000000000.0,
+          "ne_pred_m3": 1246300000000000.0,
+          "ne_rel_err": -0.2966,
+          "Tg_probe_K": 354.2,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 30.0,
+          "generator_W": 600.0,
+          "model_W": 240.0,
+          "converged": true,
+          "seconds": 0.733,
+          "Te_obs_eV": 2.443,
+          "Te_pred_eV": 1.7862,
+          "Te_rel_err": -0.2689,
+          "ne_obs_m3": 3096000000000000.0,
+          "ne_pred_m3": 1884500000000000.0,
+          "ne_rel_err": -0.3913,
+          "Tg_probe_K": 356.43,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal"
+          ]
+        },
+        {
+          "pressure_mTorr": 30.0,
+          "generator_W": 800.0,
+          "model_W": 320.0,
+          "converged": true,
+          "seconds": 0.719,
+          "Te_obs_eV": 2.521,
+          "Te_pred_eV": 1.8565,
+          "Te_rel_err": -0.2636,
+          "ne_obs_m3": 4207000000000000.0,
+          "ne_pred_m3": 2546000000000000.0,
+          "ne_rel_err": -0.3948,
+          "Tg_probe_K": 358.71,
+          "Tv_max_K": null,
+          "warnings": [
+            "vibration_thermal",
+            "nonlocal"
+          ]
+        }
+      ]
+    }
+  },
+  "elapsed_seconds": 94.12
+}
