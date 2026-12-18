@@ -5,10 +5,10 @@
 ## 構成
 
 - [cases_spec.json](cases_spec.json): `C0`〜`C4` 全ケースの厳密な形状座標・物性・条件・プローブ仕様
-- [SOL_6_2_INSTRUCTIONS.md](SOL_6_2_INSTRUCTIONS.md): 別環境エージェント **Sol 6.2** 向け作業指示書（Java API 自動化＋GUI 手順の両対応）
+- [SOL_6_2_INSTRUCTIONS.md](SOL_6_2_INSTRUCTIONS.md): 別環境エージェント **Sol 6.2** 向け作業指示書（MCP 不要・Java サーバー経由実行＋**超軽量 1 ファイル `comsol_bundle.json`（5〜15 KB）**返却仕様）
 - [export_pack_inputs.py](export_pack_inputs.py): 内蔵公開データ `iaa-2023` から COMSOL 互換断面積ファイルおよび `C0` 解析的固定導電率サンプル表を `inputs/` へ出力
 - [run_efem_baselines.py](run_efem_baselines.py): ExtraordinaryFEM で `C0`〜`C3` のベースラインを実行し、`efem_results/` へ軽量 CSV と要約 JSON を出力
-- [compare_with_comsol.py](compare_with_comsol.py): `comsol_results/` 受領後に $2\pi r$ 重み付き $L^2$ 誤差・スカラー差・時間/Peak RSS 比を自動集計
+- [compare_with_comsol.py](compare_with_comsol.py): `comsol_results/comsol_bundle.json`（または個別 CSV/JSON）受領後に $2\pi r$ 重み付き $L^2$ 誤差・スカラー差・時間/Peak RSS 比を自動集計
 - `comsol_java/`: COMSOL Java API 自動構築テンプレート（`C0_FrozenEM.java` 〜 `C3_ArO2ICP.java`）
 - `inputs/`: SHA-256 固定済みの公開断面積・検証入力
 - `efem_results/`: EFEM 側の比較基準 CSV・サマリー JSON

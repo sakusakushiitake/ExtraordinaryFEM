@@ -128,3 +128,70 @@ def test_efem_baselines_summary_present_and_compact():
     assert data["schema_version"] == 1
     for key in ("C0_icp_frozen_em", "C0_swp_frozen_em", "C1_pure_ar_icp", "C2_single_coax_ar_swp", "C3_ar_o2_icp"):
         assert key in data["cases"]
+
+
+def test_compact_single_file_comsol_bundle_under_15kb(tmp_path):
+    """Verify full C0-C3 return bundle fits well within a few-to-15 KB transfer budget."""
+    cmp_mod = _load_module("compare_with_comsol", PACK / "compare_with_comsol.py")
+    efem_dir = PACK / "efem_results"
+    comsol_dir = tmp_path / "comsol_results"
+    comsol_dir.mkdir()
+
+    def round4(arr):
+        return [float(f"{v:.4g}") for v in arr]
+
+    # Sample 11 uniform points from 13 key EFEM profiles to simulate a full C0-C3 COMSOL bundle
+    selected_keys = [
+        "C0_icp_radial",
+        "C0_icp_axial",
+        "C0_swp_sub_radial",
+        "C0_swp_over_radial",
+        "C1_20mT_300W_maxwell_radial",
+        "C1_20mT_300W_maxwell_axial",
+        "C1_20mT_300W_twoterm_radial",
+        "C1_50mT_300W_twoterm_radial",
+        "C2_50mT_200W_maxwell_radial",
+        "C2_50mT_200W_maxwell_axial",
+        "C2_50mT_200W_twoterm_radial",
+        "C3_aro2_radial",
+        "C3_aro2_axial",
+    ]
+    profiles = {}
+    for key in selected_keys:
+        csv_name = cmp_mod.BUNDLE_PROFILE_MAP[key]
+        _, x_ref, d_ref = cmp_mod._load_csv_columns(efem_dir / csv_name)
+        x11 = np.linspace(float(x_ref[0]), float(x_ref[-1]), 11)
+        profiles[key] = {col: round4(np.interp(x11, x_ref, vals)) for col, vals in d_ref.items()}
+
+    bundle = {
+        "schema_version": 1,
+        "meta": {
+            "comsol_version": "6.4",
+            "execution_mode": "java_server",
+            "threads": 6,
+            "linear_solver": "MUMPS",
+            "notes": ["Persistent comsolmphserver; startup excluded."],
+        },
+        "cases": {
+            cid: {"cold_wall_s": 10.0, "server_peak_rss_mb": 900.0, "scalars": {"ok": 1.0}}
+            for cid in ("C0_icp_frozen_em", "C0_swp_frozen_em", "C1_pure_ar_icp", "C2_single_coax_ar_swp", "C3_ar_o2_icp")
+        },
+        "profiles": profiles,
+    }
+    bundle_path = comsol_dir / "comsol_bundle.json"
+    bundle_path.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf8")
+    size_bytes = bundle_path.stat().st_size
+    assert size_bytes < 15_000, f"Full C0-C3 bundle too large: {size_bytes} bytes"
+
+    rep = cmp_mod.compare_directories(efem_dir, comsol_dir)
+    assert rep["bundle_bytes"] == size_bytes
+    assert rep["matched_profiles"] == len(selected_keys)
+    assert rep["matched_summaries"] == 5
+    assert all(not s["schema_errors"] for s in rep["summaries"])
+    # Self-consistency check on smooth C1 radial profile: 11-pt 4-sig-fig interpolation error < 2%
+    c1_prof = next(p for p in rep["profiles"] if p["file"].startswith("C1_20mT_300W_maxwell_radial"))
+    assert c1_prof["fields"]["ne_m3"]["relative_L2"] < 0.02
+    assert c1_prof["fields"]["Te_eV"]["relative_L2"] < 0.01
+    md = cmp_mod.render_markdown(rep)
+    assert "Compact bundle size" in md and "java_server" in md
+

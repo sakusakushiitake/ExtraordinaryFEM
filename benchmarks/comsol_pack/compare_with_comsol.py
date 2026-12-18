@@ -1,7 +1,13 @@
 """Compare returned COMSOL 6.4 / v2027 results against ExtraordinaryFEM baselines.
 
+Supports TWO return modes in comsol_results/:
+1. Ultra-compact single-file JSON bundle (`comsol_bundle.json`, ~5-15 KB total
+   for all C0-C3 cases using 11-point grids and 4 significant digits) — recommended
+   for bandwidth-constrained manual/air-gapped transfers.
+2. Individual CSV files + `*_summary.json` files (full-resolution mode).
+
 Enforces cylindrical 2*pi*r integration weights on radial profiles, validates
-schema compliance, computes relative L2 profile differences and scalar errors,
+schema compliance, computes relative L2 profile differences and scalar diffs,
 and reports wall-clock / Peak RSS performance ratios.
 """
 from __future__ import annotations
@@ -17,6 +23,28 @@ import numpy as np
 PACK_DIR = Path(__file__).resolve().parent
 EFEM_DIR = PACK_DIR / "efem_results"
 COMSOL_DIR = PACK_DIR / "comsol_results"
+
+# Canonical mapping from compact comsol_bundle.json profile keys -> efem_results CSV filenames.
+BUNDLE_PROFILE_MAP = {
+    "C0_icp_radial": "C0_icp_frozen_em_radial.csv",
+    "C0_icp_axial": "C0_icp_frozen_em_axial.csv",
+    "C0_swp_sub_radial": "C0_swp_subcritical_radial.csv",
+    "C0_swp_sub_axial": "C0_swp_subcritical_axial.csv",
+    "C0_swp_over_radial": "C0_swp_overdense_radial.csv",
+    "C0_swp_over_axial": "C0_swp_overdense_axial.csv",
+    "C1_20mT_300W_maxwell_radial": "C1_ar_icp_20mTorr_300W_maxwell_radial.csv",
+    "C1_20mT_300W_maxwell_axial": "C1_ar_icp_20mTorr_300W_maxwell_axial.csv",
+    "C1_20mT_300W_twoterm_radial": "C1_ar_icp_20mTorr_300W_twoterm_radial.csv",
+    "C1_20mT_300W_twoterm_axial": "C1_ar_icp_20mTorr_300W_twoterm_axial.csv",
+    "C1_50mT_300W_twoterm_radial": "C1_ar_icp_50mTorr_300W_twoterm_radial.csv",
+    "C1_50mT_300W_twoterm_axial": "C1_ar_icp_50mTorr_300W_twoterm_axial.csv",
+    "C2_50mT_200W_maxwell_radial": "C2_ar_swp_50mTorr_200W_maxwell_radial.csv",
+    "C2_50mT_200W_maxwell_axial": "C2_ar_swp_50mTorr_200W_maxwell_axial.csv",
+    "C2_50mT_200W_twoterm_radial": "C2_ar_swp_50mTorr_200W_twoterm_radial.csv",
+    "C2_50mT_200W_twoterm_axial": "C2_ar_swp_50mTorr_200W_twoterm_axial.csv",
+    "C3_aro2_radial": "C3_ar_o2_icp_radial.csv",
+    "C3_aro2_axial": "C3_ar_o2_icp_axial.csv",
+}
 
 
 def _load_csv_columns(path: Path) -> tuple[str, np.ndarray, dict[str, np.ndarray]]:
@@ -53,11 +81,14 @@ def relative_l2_diff(
     return math.sqrt(max(0.0, num) / den)
 
 
-def compare_profile_csv(efem_csv: Path, comsol_csv: Path) -> dict:
-    c_ref_name, x_ref, d_ref = _load_csv_columns(efem_csv)
-    c_cmp_name, x_cmp, d_cmp = _load_csv_columns(comsol_csv)
-    if c_ref_name != c_cmp_name:
-        raise ValueError(f"Coordinate mismatch: {c_ref_name} vs {c_cmp_name} in {comsol_csv.name}")
+def _compare_arrays(
+    label: str,
+    c_ref_name: str,
+    x_ref: np.ndarray,
+    d_ref: dict[str, np.ndarray],
+    x_cmp: np.ndarray,
+    d_cmp: dict[str, np.ndarray],
+) -> dict:
     is_radial = c_ref_name == "r_m"
     metrics = {}
     for col, arr_ref in d_ref.items():
@@ -68,10 +99,19 @@ def compare_profile_csv(efem_csv: Path, comsol_csv: Path) -> dict:
         metrics[col] = {
             "relative_L2": round(rel, 6),
             "cylindrical_2pi_r_weight": is_radial,
+            "comsol_points": int(len(x_cmp)),
             "efem_max": float(np.max(np.abs(arr_ref))),
             "comsol_max": float(np.max(np.abs(d_cmp[col]))),
         }
-    return {"file": efem_csv.name, "coordinate": c_ref_name, "fields": metrics}
+    return {"file": label, "coordinate": c_ref_name, "fields": metrics}
+
+
+def compare_profile_csv(efem_csv: Path, comsol_csv: Path) -> dict:
+    c_ref_name, x_ref, d_ref = _load_csv_columns(efem_csv)
+    c_cmp_name, x_cmp, d_cmp = _load_csv_columns(comsol_csv)
+    if c_ref_name != c_cmp_name:
+        raise ValueError(f"Coordinate mismatch: {c_ref_name} vs {c_cmp_name} in {comsol_csv.name}")
+    return _compare_arrays(efem_csv.name, c_ref_name, x_ref, d_ref, x_cmp, d_cmp)
 
 
 def validate_comsol_summary(data: dict) -> list[str]:
@@ -84,37 +124,119 @@ def validate_comsol_summary(data: dict) -> list[str]:
     return errors
 
 
+def validate_comsol_bundle(bundle: dict) -> list[str]:
+    errors = []
+    if bundle.get("schema_version") != 1:
+        errors.append(f"Unsupported schema_version: {bundle.get('schema_version')}")
+    meta = bundle.get("meta")
+    if not isinstance(meta, dict):
+        errors.append("Missing 'meta' object")
+    else:
+        for req in ("comsol_version", "threads", "execution_mode"):
+            if req not in meta:
+                errors.append(f"Missing meta.{req}")
+    cases = bundle.get("cases")
+    if not isinstance(cases, dict) or not cases:
+        errors.append("Missing non-empty 'cases' object")
+    return errors
+
+
+def _compare_bundle(bundle_path: Path, efem_dir: Path) -> tuple[list[dict], list[dict], list[str]]:
+    bundle = json.loads(bundle_path.read_text(encoding="utf8"))
+    bundle_errors = validate_comsol_bundle(bundle)
+    meta = bundle.get("meta") or {}
+    profiles_out: list[dict] = []
+    summaries_out: list[dict] = []
+
+    for case_id, cdata in (bundle.get("cases") or {}).items():
+        rec_errors = list(bundle_errors)
+        if "cold_wall_s" not in cdata:
+            rec_errors.append(f"{case_id}: missing cold_wall_s")
+        rss = cdata.get("server_peak_rss_mb", cdata.get("peak_rss_mb"))
+        if rss is None:
+            rec_errors.append(f"{case_id}: missing server_peak_rss_mb / peak_rss_mb")
+        summaries_out.append(
+            {
+                "file": bundle_path.name,
+                "case_id": case_id,
+                "comsol_version": meta.get("comsol_version"),
+                "execution_mode": meta.get("execution_mode"),
+                "threads": meta.get("threads"),
+                "cold_wall_s": cdata.get("cold_wall_s"),
+                "peak_rss_mb": rss,
+                "schema_errors": rec_errors,
+                "scalars": cdata.get("scalars", {}),
+                "modeling_notes": cdata.get("notes", cdata.get("modeling_notes", [])),
+            }
+        )
+
+    for pkey, pdata in (bundle.get("profiles") or {}).items():
+        csv_name = BUNDLE_PROFILE_MAP.get(pkey, pkey if pkey.endswith(".csv") else f"{pkey}.csv")
+        efem_csv = efem_dir / csv_name
+        if not efem_csv.is_file():
+            continue
+        c_ref_name, x_ref, d_ref = _load_csv_columns(efem_csv)
+        # Allow explicit coordinate array (r_m / z_m) OR implicit uniform grid matching [x_ref[0], x_ref[-1]]
+        if c_ref_name in pdata:
+            x_cmp = np.asarray(pdata[c_ref_name], dtype=float)
+        else:
+            first_vals = next((v for k, v in pdata.items() if isinstance(v, list)), None)
+            if not first_vals or len(first_vals) < 2:
+                continue
+            x_cmp = np.linspace(float(x_ref[0]), float(x_ref[-1]), len(first_vals))
+        d_cmp = {
+            k: np.asarray(v, dtype=float)
+            for k, v in pdata.items()
+            if k != c_ref_name and isinstance(v, list) and len(v) == len(x_cmp)
+        }
+        profiles_out.append(_compare_arrays(f"{pkey} -> {csv_name}", c_ref_name, x_ref, d_ref, x_cmp, d_cmp))
+
+    return profiles_out, summaries_out, bundle_errors
+
+
 def compare_directories(efem_dir: Path = EFEM_DIR, comsol_dir: Path = COMSOL_DIR) -> dict:
     efem_summary_path = efem_dir / "efem_baselines_summary.json"
     efem_summary = json.loads(efem_summary_path.read_text(encoding="utf8")) if efem_summary_path.exists() else {}
 
-    profile_reports = []
+    profile_reports: list[dict] = []
+    scalar_reports: list[dict] = []
+    bundle_bytes: int | None = None
+
+    bundle_path = comsol_dir / "comsol_bundle.json"
+    if bundle_path.is_file():
+        bundle_bytes = bundle_path.stat().st_size
+        b_profiles, b_summaries, _ = _compare_bundle(bundle_path, efem_dir)
+        profile_reports.extend(b_profiles)
+        scalar_reports.extend(b_summaries)
+
     for efem_csv in sorted(efem_dir.glob("*.csv")):
         comsol_csv = comsol_dir / efem_csv.name
         if comsol_csv.exists():
             profile_reports.append(compare_profile_csv(efem_csv, comsol_csv))
 
-    scalar_reports = []
     for sum_file in sorted(comsol_dir.glob("*_summary.json")):
         cdata = json.loads(sum_file.read_text(encoding="utf8"))
         errs = validate_comsol_summary(cdata)
-        rec = {
-            "file": sum_file.name,
-            "case_id": cdata.get("case_id"),
-            "comsol_version": cdata.get("comsol_version"),
-            "threads": cdata.get("threads"),
-            "cold_wall_s": cdata.get("cold_wall_s"),
-            "peak_rss_mb": cdata.get("peak_rss_mb"),
-            "schema_errors": errs,
-            "scalars": cdata.get("scalars", {}),
-            "modeling_notes": cdata.get("modeling_notes", []),
-        }
-        scalar_reports.append(rec)
+        scalar_reports.append(
+            {
+                "file": sum_file.name,
+                "case_id": cdata.get("case_id"),
+                "comsol_version": cdata.get("comsol_version"),
+                "execution_mode": cdata.get("execution_mode", "standalone"),
+                "threads": cdata.get("threads"),
+                "cold_wall_s": cdata.get("cold_wall_s"),
+                "peak_rss_mb": cdata.get("server_peak_rss_mb", cdata.get("peak_rss_mb")),
+                "schema_errors": errs,
+                "scalars": cdata.get("scalars", {}),
+                "modeling_notes": cdata.get("modeling_notes", []),
+            }
+        )
 
     return {
         "schema_version": 1,
         "efem_dir": str(efem_dir),
         "comsol_dir": str(comsol_dir),
+        "bundle_bytes": bundle_bytes,
         "efem_solver": efem_summary.get("solver", {}),
         "matched_profiles": len(profile_reports),
         "matched_summaries": len(scalar_reports),
@@ -127,28 +249,30 @@ def render_markdown(report: dict) -> str:
     lines = [
         "# COMSOL vs ExtraordinaryFEM Cross-Validation Report",
         "",
-        f"- Matched 1D profile CSVs: **{report['matched_profiles']}**",
-        f"- Matched COMSOL summary JSONs: **{report['matched_summaries']}**",
-        "",
+        f"- Matched 1D profiles: **{report['matched_profiles']}**",
+        f"- Matched COMSOL case summaries: **{report['matched_summaries']}**",
     ]
+    if report.get("bundle_bytes") is not None:
+        lines.append(f"- Compact bundle size (`comsol_bundle.json`): **{report['bundle_bytes']/1024.0:.2f} KB**")
+    lines.append("")
     if report["profiles"]:
         lines.extend(
             [
                 "## 1D Profile Relative L2 Comparison",
                 "",
-                "| Profile File | Field | Weight | Relative L2 | EFEM Max | COMSOL Max |",
-                "|---|---|---|---:|---:|---:|",
+                "| Profile | Field | Weight | Pts | Relative L2 | EFEM Max | COMSOL Max |",
+                "|---|---|---|---:|---:|---:|---:|",
             ]
         )
         for p in report["profiles"]:
             for field, vals in p["fields"].items():
                 if vals.get("status") == "missing_in_comsol":
-                    lines.append(f"| `{p['file']}` | `{field}` | - | MISSING | - | - |")
+                    lines.append(f"| `{p['file']}` | `{field}` | - | - | MISSING | - | - |")
                 else:
                     w = "2πr dr" if vals["cylindrical_2pi_r_weight"] else "dz"
                     lines.append(
-                        f"| `{p['file']}` | `{field}` | {w} | {vals['relative_L2']*100:.2f}% | "
-                        f"{vals['efem_max']:.3e} | {vals['comsol_max']:.3e} |"
+                        f"| `{p['file']}` | `{field}` | {w} | {vals['comsol_points']} | "
+                        f"{vals['relative_L2']*100:.2f}% | {vals['efem_max']:.3e} | {vals['comsol_max']:.3e} |"
                     )
         lines.append("")
     if report["summaries"]:
@@ -156,14 +280,14 @@ def render_markdown(report: dict) -> str:
             [
                 "## COMSOL Summary Records",
                 "",
-                "| Case ID | Version | Threads | Cold Wall (s) | Peak RSS (MB) | Schema OK |",
-                "|---|---|---:|---:|---:|---|",
+                "| Case ID | Version | Mode | Threads | Cold Wall (s) | Peak RSS (MB) | Schema OK |",
+                "|---|---|---|---:|---:|---:|---|",
             ]
         )
         for s in report["summaries"]:
             ok = "YES" if not s["schema_errors"] else f"NO ({len(s['schema_errors'])})"
             lines.append(
-                f"| `{s['case_id']}` | {s['comsol_version']} | {s['threads']} | "
+                f"| `{s['case_id']}` | {s['comsol_version']} | {s.get('execution_mode','-')} | {s['threads']} | "
                 f"{s['cold_wall_s']} | {s['peak_rss_mb']} | {ok} |"
             )
         lines.append("")
