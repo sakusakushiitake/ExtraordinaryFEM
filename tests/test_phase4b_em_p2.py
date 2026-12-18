@@ -107,9 +107,9 @@ def test_case3_lossy_wall_power_balance_and_convergence(live_results):
 
 
 def test_case4_icp_equal_accuracy_p2_advantage_and_core_crosscheck(saved_results):
-    # Verify saved JSON matches current C++ sources
-    hdr_sha = hashlib.sha256((ROOT / "core" / "em_p2.hpp").read_bytes()).hexdigest()
-    cpp_sha = hashlib.sha256((ROOT / "tests" / "phase4b_em_p2.cpp").read_bytes()).hexdigest()
+    # Verify saved JSON matches current C++ sources (normalize CRLF->LF for Windows checkouts)
+    hdr_sha = hashlib.sha256((ROOT / "core" / "em_p2.hpp").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    cpp_sha = hashlib.sha256((ROOT / "tests" / "phase4b_em_p2.cpp").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     assert saved_results["environment"]["sources_sha256"]["core/em_p2.hpp"] == hdr_sha
     assert saved_results["environment"]["sources_sha256"]["tests/phase4b_em_p2.cpp"] == cpp_sha
     assert saved_results["environment"]["compilation"]["warning_count"] == 0

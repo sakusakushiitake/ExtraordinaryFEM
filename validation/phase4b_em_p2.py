@@ -382,8 +382,8 @@ def main() -> int:
             "python": sys.version.split()[0],
             "compilation": comp_info,
             "sources_sha256": {
-                "core/em_p2.hpp": hashlib.sha256(HDR_SRC.read_bytes()).hexdigest(),
-                "tests/phase4b_em_p2.cpp": hashlib.sha256(CPP_SRC.read_bytes()).hexdigest(),
+                "core/em_p2.hpp": hashlib.sha256(HDR_SRC.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+                "tests/phase4b_em_p2.cpp": hashlib.sha256(CPP_SRC.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
             },
         },
         **raw,
