@@ -26,9 +26,55 @@ export function Fixed({label,value,why}:{label:string,value:string,why:string}){
 }
 // Schema defaults of the R1 controls (config.py Controls): the API omits them from
 // the project JSON while they hold their default value.
-export const R1_DEFAULTS:Record<string,string|number>={chemistry_profile:"reference",h2_plus_model:"qssa",abstraction_rate:"arthur_miles",silyl_sticking:.09,
+export const R1_DEFAULTS:Record<string,string|number|boolean|null>={chemistry_profile:"reference",h2_plus_model:"qssa",abstraction_rate:"arthur_miles",silyl_sticking:.09,
  silyl_loss:.26,inlet_bc:"total_species_flux",deposition_wall:"wafer_and_chamber",outlet_backflow_policy:"reject",
- neutral_transport:"common",collision_profile:"reference",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329}
+ neutral_transport:"common",collision_profile:"reference",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329,
+ silyl_non_growth_branch:"coverage_split",film_hydrogen_fraction:0,hydrogenated_density:null,electron_heat_fraction:0,
+ slip_length_mfp:0,temperature_jump_mfp:0,r1_signed_potential:false}
+// C4c-2 settings that only r1_physical accepts (config.py): reset whenever the profile
+// leaves r1_physical, so the saved project always passes the backend validation.
+// r1_min_field_td and h2_plus_rate_scale are research knobs kept out of the GUI (Advisor #5 §9.3).
+const R1_PHYSICAL_ONLY={silyl_non_growth_branch:"coverage_split",film_hydrogen_fraction:0,hydrogenated_density:null,
+ electron_heat_fraction:0,slip_length_mfp:0,temperature_jump_mfp:0,r1_signed_potential:false,energy_cells:480,
+ collision_dataset_id:null,collision_dataset_version:null,collision_raw_sha256:null,collision_normalized_sha256:null}
+// Default a-Si:H density paired with a nonzero film H fraction (the backend requires both or neither).
+export const DEFAULT_HYDROGENATED_DENSITY=2200
+// GET /v1/collisions/registered: verified pins of the user's registry (never local paths).
+type Pin={dataset_id:string,version:string,raw_sha256:string,normalized_sha256:string,source?:string|null,license?:string|null,hybrid?:boolean,synthetic?:boolean,parameters:Record<string,string>}
+type Registry={configured:boolean,available?:boolean,message?:string|null,datasets:Pin[],invalid_entries?:number}
+let registryRequest:Promise<Registry>|null=null
+function useRegistry(){
+ const [data,set]=useState<Registry|null>(null)
+ useEffect(()=>{
+  let live=true
+  registryRequest??=api<Registry>("collisions/registered").catch(e=>{registryRequest=null;return {configured:false,datasets:[],message:errText(e)}})
+  registryRequest.then(v=>{if(live)set(v)})
+  return ()=>{live=false}
+ },[])
+ return data
+}
+// Read-only selection of a registered, verified collision catalogue. Registration
+// needs a local file and is done with the Python API, never from the browser.
+function RegisteredCollisions({p,update}:{p:Record<string,any>,update:(v:Record<string,any>)=>void}){
+ const registry=useRegistry()
+ const pins=registry?.datasets??[]
+ const current=p.collision_dataset_id?p.collision_dataset_id+"@"+p.collision_dataset_version:""
+ const options:Record<string,string>={"":"組み込み（合成 R1 データ）"}
+ for(const x of pins)options[x.dataset_id+"@"+x.version]=x.dataset_id+" @ "+x.version+(x.hybrid?" · hybrid":"")+" · "+x.raw_sha256.slice(0,8)
+ if(current&&!(current in options))options[current]=current+"（この環境の登録に見つかりません）"
+ const choose=(key:string)=>{
+  const pin=pins.find(x=>x.dataset_id+"@"+x.version===key)
+  update(pin?{...pin.parameters}:{collision_dataset_id:null,collision_dataset_version:null,collision_raw_sha256:null,collision_normalized_sha256:null})
+ }
+ return <>
+  <Select label="登録済み衝突データ" value={current} options={options} onChange={choose} disabled={!registry}
+   title="collision_dataset_id / version / raw・normalized SHA-256 · 登録済みで検証できた固定ピンのみ（読み取り専用）"/>
+  <small className="note" data-registry={registry?.configured?"configured":"unset"}>{!registry?"登録済み衝突データを確認しています…":!registry.configured?
+   "EFEM_COLLISION_REGISTRY が未設定のため、組み込みの合成データのみ使用できます。":registry.available===false?"衝突データ登録を利用できません: "+(registry.message??""):
+   pins.length?"内容ハッシュで固定した登録データです。登録はローカルの Python API（CollisionRegistry）で行います。"+(registry.invalid_entries?" 検証できない登録 "+registry.invalid_entries+" 件は表示しません。":""):
+   "検証済みの登録データがありません。"}</small>
+ </>
+}
 export function NumberBox({label,value,onChange,unit="",factor=1,min,max}:{label:string,value:number,onChange:(x:number)=>void,unit?:string,factor?:number,min?:number,max?:number}){
  const scaled=value/factor
  const str=Math.abs(scaled)>1e7||Math.abs(scaled)>0&&Math.abs(scaled)<1e-4?
@@ -291,7 +337,7 @@ function StudyForm({study,busy,report,config}:Pick<Props,"study"|"busy"|"report"
 export function Controls(props:Props){
  const {config:c,set,panel,setPanel,draft,tool,setTool,setDraft,mesh,rebuild,report,busy}=props
  const p=c.parameters,g=c.geometry,m=c.mesh
- const update=(v:Record<string,any>)=>set({...c,parameters:{...p,...v,...(v.mode&&!["swp","icp","ccp"].includes(v.mode)?{rate_model:"inlet",gas_model:"reservoir"}:{}),...(v.vibration_model==="transport"?{hybrid_iterations:0}:{}),...(v.gas&&!(v.gas.N2>0)||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{vibration_model:"off"}:{}),...(v.transport_model==="ambipolar"||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{ion_transport:"drift_diffusion"}:{}),...(v.eedf==="maxwellian"||(v.mode&&!["swp","icp","ccp"].includes(v.mode))?{coulomb:"off"}:{})}})
+ const update=(v:Record<string,any>)=>set({...c,parameters:{...p,...v,...(v.gas_heat===false?{electron_heat_fraction:0,temperature_jump_mfp:0}:{}),...(v.mode&&!["swp","icp","ccp"].includes(v.mode)?{rate_model:"inlet",gas_model:"reservoir"}:{}),...(v.vibration_model==="transport"?{hybrid_iterations:0}:{}),...(v.gas&&!(v.gas.N2>0)||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{vibration_model:"off"}:{}),...(v.transport_model==="ambipolar"||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{ion_transport:"drift_diffusion"}:{}),...(v.eedf==="maxwellian"||(v.mode&&!["swp","icp","ccp"].includes(v.mode))?{coulomb:"off"}:{})}})
  const geo=(v:Record<string,any>)=>set({...c,geometry:{...g,...v}})
  const number=(k:string,l:string,u="",s=1,low?:number,high?:number)=><NumberBox label={l} value={p[k]} unit={u} factor={s} onChange={v=>update({[k]:v})} min={low} max={high}/>
  const dim=(k:string,l:string,i=-1)=><NumberBox label={l} unit="mm" value={i<0?g[k]:g[k][i]} factor={.001} onChange={v=>geo({[k]:i<0?v:g[k].map((x:number,j:number)=>j===i?v:x)})}/>
@@ -320,7 +366,12 @@ export function Controls(props:Props){
  // r1_physical forces Chapman–Enskog and distinct cross sections (config.py);
  // the reference profile rejects non-default silyl / abstraction parameters.
  const chemistry=(x:string)=>update(x==="r1_physical"?{chemistry_profile:x,neutral_transport:"chapman_enskog",collision_profile:"distinct",binary_diffusion:2e-5}:
-  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26,h2_plus_model:"qssa"})
+  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26,h2_plus_model:"qssa",...R1_PHYSICAL_ONLY,
+   ...(r1("neutral_transport")==="maxwell_stefan"?{neutral_transport:"chapman_enskog"}:{})})
+ const explicitH2=physical&&r1("h2_plus_model")==="explicit"
+ const filmH=Number(r1("film_hydrogen_fraction"))||0
+ const research=physical&&(r1("silyl_non_growth_branch")!=="coverage_split"||filmH>0||Number(r1("electron_heat_fraction"))>0||
+  Number(r1("slip_length_mfp"))>0||Number(r1("temperature_jump_mfp"))>0||r1("r1_signed_potential")===true||Number(p.h2_plus_rate_scale??1)!==1)
  return <aside className="leftPanel">
   <nav>{panels.map(([id,title,Icon])=><button key={id} aria-label={title} title={title} className={id===panel?"active":""} onClick={()=>{setPanel(id);end()}}><Icon/><span>{title}</span></button>)}</nav>
   <div className="optionPanel" key={panel}>
@@ -474,7 +525,7 @@ export function Controls(props:Props){
     <Select label="反応系" value={String(r1("chemistry_profile"))} options={R1_OPTIONS.chemistry_profile} onChange={chemistry}
      title="chemistry_profile · r1_physical では Chapman–Enskog 輸送と化学種別の断面積が自動で有効になります"/>
     {physical&&<>
-     <Select label="H₂⁺ 輸送モデル" value={String(r1("h2_plus_model"))} options={R1_OPTIONS.h2_plus_model} onChange={x=>update({h2_plus_model:x})} title="h2_plus_model"/>
+     <Select label="H₂⁺ 輸送モデル" value={String(r1("h2_plus_model"))} options={R1_OPTIONS.h2_plus_model} onChange={x=>update(x==="explicit"?{h2_plus_model:x}:{h2_plus_model:x,energy_cells:480})} title="h2_plus_model · 明示輸送では EEDF のエネルギー分割 960・1920 も選べます（数値設定）"/>
      <Select label="H 引き抜き反応の速度式" value={String(r1("abstraction_rate"))} options={R1_OPTIONS.abstraction_rate} onChange={x=>update({abstraction_rate:x})} title="abstraction_rate · H + SiH₄ → SiH₃ + H₂"/>
      <NumberBox label="SiH₃ 実効付着確率 s" value={Number(r1("silyl_sticking"))} min={0} max={1} onChange={v=>update({silyl_sticking:v})}/>
      <NumberBox label="SiH₃ 損失確率 β" value={Number(r1("silyl_loss"))} min={0} max={1} onChange={v=>update({silyl_loss:v})}/>
@@ -486,13 +537,43 @@ export function Controls(props:Props){
     <Select label="成膜する境界" value={String(r1("deposition_wall"))} options={R1_OPTIONS.deposition_wall} onChange={x=>update({deposition_wall:x})} title="deposition_wall"/>
     <Select label="出口逆流の扱い" value={String(r1("outlet_backflow_policy"))} options={R1_OPTIONS.outlet_backflow_policy} onChange={x=>update({outlet_backflow_policy:x})} title="outlet_backflow_policy"/>
     {r1("outlet_backflow_policy")==="inert_reservoir"&&<small className="r1Hint">不活性リザーバは比較用の出口条件です。結果は通常運転対象外（comparison_reservoir）になります。</small>}
-    <Select label="中性輸送" value={String(r1("neutral_transport"))} options={R1_OPTIONS.neutral_transport} disabled={physical}
+    <Select label="中性輸送" value={physical?"species":String(r1("neutral_transport"))} disabled={physical}
+     options={physical?{species:"化学種別（r1_physical で必須）"}:{common:R1_OPTIONS.neutral_transport.common,chapman_enskog:R1_OPTIONS.neutral_transport.chapman_enskog}}
      onChange={x=>update(x==="chapman_enskog"?{neutral_transport:x,binary_diffusion:2e-5}:{neutral_transport:x})}
-     title={physical?"r1_physical ではバックエンドが Chapman–Enskog に固定します":"neutral_transport"}/>
+     title={physical?"r1_physical では共通拡散係数は使えず、化学種別の中性輸送が必須です（輸送式は下で選択）":"neutral_transport"}/>
+    {physical&&<Select label="化学種別の輸送式" value={String(r1("neutral_transport"))}
+     options={{chapman_enskog:R1_OPTIONS.neutral_transport.chapman_enskog,maxwell_stefan:R1_OPTIONS.neutral_transport.maxwell_stefan}}
+     onChange={x=>update({neutral_transport:x,binary_diffusion:2e-5})}
+     title="neutral_transport · Chapman–Enskog（補正速度）または Maxwell–Stefan（多成分の自己無撞着な拡散）"/>}
     <Select label="電子衝突断面積" value={String(r1("collision_profile"))} options={R1_OPTIONS.collision_profile} disabled={physical}
      onChange={x=>update({collision_profile:x})} title={physical?"r1_physical ではバックエンドが化学種別（distinct）に固定します":"collision_profile"}/>
     <NumberBox label="負イオン温度" unit="K" value={Number(r1("negative_ion_temperature"))} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
     <small>負イオン温度 0 K は局所ガス温度に追従します。R1 は無バイアスの二項近似 ICP で、RF バイアス・電子 MCC・入射イオン MCC・二次電子放出は使用しないため、それらの設定は表示しません。</small>
+   </Group>}
+   {physical&&<Group name="感度・膜厚仮定・研究設定" icon={<SlidersHorizontal/>} closed>
+    {research&&<small className="r1Hint researchNote" role="note">研究・感度設定が有効です。結果は research_only（通常運転対象外）として扱われ、設計推奨には使えません。</small>}
+    <Select label="SiH₃ 非成長損失の分岐" value={String(r1("silyl_non_growth_branch"))} options={R1_OPTIONS.silyl_non_growth_branch}
+     onChange={x=>update({silyl_non_growth_branch:x})} title="silyl_non_growth_branch · 不確かさ変数（β − s の非成長損失を H 引き抜きと対再結合へ分ける仮定）"/>
+    <small>不確かさ変数です。標準（被覆率で分配）以外は感度評価用で、結果は research_only になります。</small>
+    <h4 className="miniTitle">膜厚の換算（膜中 H の仮定）</h4>
+    <NumberBox label="膜中 H 比率（仮定）" unit="at.%" factor={.01} min={0} max={50} value={filmH}
+     onChange={v=>update(v>0?{film_hydrogen_fraction:v,hydrogenated_density:p.hydrogenated_density??DEFAULT_HYDROGENATED_DENSITY}:{film_hydrogen_fraction:0,hydrogenated_density:null})}/>
+    {filmH>0&&<NumberBox label="a-Si:H 膜密度（仮定）" unit="kg/m³" min={1} max={30000} value={Number(p.hydrogenated_density??DEFAULT_HYDROGENATED_DENSITY)}
+     onChange={v=>update({hydrogenated_density:v})}/>}
+    <small>{filmH>0?"a-Si:H 換算の成膜速度を追加で出力します。H 比率と密度は入力した仮定値で、予測した膜組成ではありません。":"0 で無効（純 Si 換算のみ）。正の値では a-Si:H 膜密度（既定 2200 kg/m³）と組で使用します。"}</small>
+    <RegisteredCollisions p={p} update={update}/>
+    <details className="r1Research">
+     <summary><span className="researchBadge">研究用</span>熱・壁面・電位の研究設定</summary>
+     <Select label="電子損失の気体加熱移行" value={String(Number(r1("electron_heat_fraction")))} options={{"0":"0（移行しない・標準）","0.5":"0.5","1":"1（全量を移行）"}}
+      disabled={!p.gas_heat} onChange={x=>update({electron_heat_fraction:Number(x)})}
+      title="electron_heat_fraction · 行き先未確定の電子損失のうちガスのエネルギー式に加える割合（研究用の上下限評価）"/>
+     <NumberBox label="すべり長（平均自由行程比）" value={Number(r1("slip_length_mfp"))} min={0} max={10} onChange={v=>update({slip_length_mfp:v})}/>
+     {p.gas_heat?<NumberBox label="温度跳躍長（平均自由行程比）" value={Number(r1("temperature_jump_mfp"))} min={0} max={10} onChange={v=>update({temperature_jump_mfp:v})}/>:
+      <small className="r1Hint">気体加熱移行と温度跳躍はガス熱連成（熱・壁面反応）が有効なときのみ使用できます。</small>}
+     <Select label="符号付き電位（浮遊窓）" value={String(r1("r1_signed_potential")===true)} options={{"false":"無効（標準）","true":"有効（研究用）"}}
+      onChange={x=>update({r1_signed_potential:x==="true"})} title="r1_signed_potential · 誘電体窓を浮遊電位として符号付きの電位を解く研究用設定"/>
+     <small>すべり・温度跳躍は一次の感度評価で、遷移流・自由分子流での妥当性は未検証です。符号付き電位は浮遊窓のシース領域を追加で認証する研究用の設定です（既定は無効）。いずれも結果は research_only になります。</small>
+    </details>
    </Group>}
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
@@ -568,7 +649,9 @@ export function Controls(props:Props){
    {!planar&&<Group name="数値設定" icon={<Settings2/>} closed>
     {silane&&<>
       <Fixed label="EEDF" value="二項近似" why="R1 は eedf=two_term を要求します"/>
-      <Fixed label="エネルギー分割" value="480（固定）" why="R1 の EEDF キャッシュは energy_cells=480 に固定されます（他の値は検証で拒否）"/>
+      {explicitH2?<Select label="エネルギー分割" value={String(p.energy_cells)} options={{480:"480",960:"960",1920:"1920"}}
+        onChange={x=>update({energy_cells:Number(x)})} title="energy_cells · H₂⁺ 明示輸送の R1 では 480・960・1920 を選択できます"/>:
+       <Fixed label="エネルギー分割" value="480（固定）" why="R1 の EEDF キャッシュは energy_cells=480 に固定されます（960・1920 は H₂⁺ 明示輸送の r1_physical のみ。他の値は検証で拒否）"/>}
       <Fixed label="クーロン衝突" value="無効" why="R1 は coulomb=off を要求します"/>
       <Fixed label="荷電粒子輸送" value="Poisson 連成" why="R1 は transport_model=poisson を要求します"/>
       <Fixed label="イオン輸送" value="ドリフト拡散" why="R1 は ion_transport=drift_diffusion を要求します（運動量式は拒否）"/>

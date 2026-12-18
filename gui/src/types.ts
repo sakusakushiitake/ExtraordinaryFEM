@@ -12,7 +12,7 @@ export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}
 export type Mesh={xy:Float32Array,tri:Uint32Array,material:Int32Array,boundary:Int32Array,bcols:number,nodes:number,elements:number,quality:Numbers,hash:string,bounds:Bounds}
 export type JsonMesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
 export type Warning={code:string,message:string,category?:string}
-export type Assessment={operating_point_valid?:boolean|null,blocking_reasons?:string[],model_limitations?:string[],stationary_residual_passed?:boolean|null,element_balance_passed?:boolean|null,strict_utilization_passed?:boolean|null,utilization_bound_resolved?:boolean|null,numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
+export type Assessment={numerical_certified?:boolean|null,boundary_valid?:boolean|null,research_only?:boolean|null,operating_point_valid?:boolean|null,blocking_reasons?:string[],model_limitations?:string[],stationary_residual_passed?:boolean|null,element_balance_passed?:boolean|null,strict_utilization_passed?:boolean|null,utilization_bound_resolved?:boolean|null,numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
 export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
 export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
 type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
@@ -53,7 +53,10 @@ export const fields:Labels={
  SiH3_plus:"SiH₃⁺ イオン密度",SiH2_plus:"SiH₂⁺ イオン密度",H3_plus:"H₃⁺ イオン密度",H2_plus:"H₂⁺ イオン密度",SiH3_minus:"SiH₃⁻ 負イオン密度",
  Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度",mixture_conductivity:"混合ガス熱伝導率",mixture_viscosity:"混合ガス粘性係数"}
 export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
- SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",H2_plus_flux:"H₂⁺",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ"}
+ SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",H2_plus_flux:"H₂⁺",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ",
+ SiH_flux:"SiH ラジカル到達束",a_Si_H_rate:"a-Si:H 換算成膜速度",H_film_atoms_m2_s:"膜中 H 取り込み束"}
+// Thickness-rate wafer series stored in m/s and shown in Å/min (60 s × 10¹⁰ Å/m).
+export const RATE_SERIES=["deposition_rate","a_Si_H_rate"]
 // C4b-2 / C4b-2.1 R1 controls (extraordinaryfem/config.py Controls). Shared by the
 // physics controls and the PECVD panel so both name every option identically.
 export const R1_OPTIONS:Record<string,Labels>={
@@ -62,11 +65,22 @@ export const R1_OPTIONS:Record<string,Labels>={
  inlet_bc:{total_species_flux:"全化学種流束（公称供給）",fixed_mole_fraction:"固定モル分率（比較用）"},
  deposition_wall:{wafer_and_chamber:"ウェハ＋チャンバー壁",wafer_only:"ウェハのみ"},
  outlet_backflow_policy:{reject:"逆流を拒否",inert_reservoir:"不活性リザーバ（比較用）"},
- neutral_transport:{common:"共通拡散係数",chapman_enskog:"Chapman–Enskog（化学種別）"},
+ neutral_transport:{common:"共通拡散係数",chapman_enskog:"Chapman–Enskog（化学種別）",maxwell_stefan:"Maxwell–Stefan（化学種別・自己無撞着）"},
+ // C4c-2 uncertainty / research controls (config.py Controls).
+ silyl_non_growth_branch:{coverage_split:"被覆率で分配（標準）",all_abstraction:"すべて H 引き抜き",all_recombination:"すべて対再結合"},
  collision_profile:{reference:"参照（共通弾性）",distinct:"化学種別（distinct）"},
  abstraction_rate:{arthur_miles:"Arthur–Miles（測定）",de_bleecker:"De Bleecker（モデル）"}}
 // Server blocking_reasons (silane.decisions) and failed certification checks.
-export const BLOCKING_NAMES:Labels={feed_flux_mismatch:"入口の実 Si 流束が公称供給と不一致",outlet_backflow:"圧力出口で逆流",
+export const BLOCKING_NAMES:Labels={research_only:"研究・感度設定（通常運転対象外）",boundary_invalid:"境界条件の契約が不成立",
+ witness_unavailable:"電子衝突モーメントの直接照合が未実施（未評価・不合格ではない）",rate_cache_accuracy:"電子衝突モーメントの直接照合が基準外",
+ witness:"検証点の照合",witness_pairs:"検証点ペアの照合",witness_extrema:"検証点の極値配置",h2_balance:"H₂⁺ 明示輸送の収支",
+ qssa:"H₂⁺ QSSA の収支",H2_wall:"H₂⁺ 壁面損失の照合",formation_audit:"生成エンタルピー監査",thermal_transfer:"電子損失の気体加熱移行",
+ electron_heat:"気体加熱移行の照合",channel_ledger:"電子損失チャネルの収支",pinned_collision:"登録衝突データの照合",
+ manifest:"衝突データの識別",solution_id:"保存解の内容ハッシュ",sheath_domain:"符号付き電位のシース領域",
+ film_atoms:"膜中 H 原子数",film_volume:"a-Si:H 膜体積",film_mean:"a-Si:H 平均成膜速度",film_series:"a-Si:H 分布",film_mass:"膜中 H の元素収支",
+ non_growth:"SiH₃ 非成長損失",non_growth_branch:"SiH₃ 非成長分岐",effective_sticking:"SiH₃ 実効付着",ports:"ポート流量",
+ port_directions:"ポートの流れ方向",real_flow:"流れの指標",flow_mass_error:"流れの質量収支",
+ feed_flux_mismatch:"入口の実 Si 流束が公称供給と不一致",outlet_backflow:"圧力出口で逆流",
  inlet_backflow:"入口で逆流",comparison_inlet:"固定モル分率入口（比較用の境界条件）",comparison_reservoir:"不活性リザーバ出口（比較用の境界条件）",
  utilization_bound_unresolved:"Si 利用率の上限を残差の範囲内で分解できない",stationary_residual:"定常残差が基準外",
  element_balance:"元素収支が基準外",strict_utilization:"Si 利用率が実 Si 流入を超過",feed:"入口 Si 流束の照合",
@@ -119,7 +133,21 @@ export function waferKeys(res:{wafer:Record<string,Numbers>,field_metadata?:Reco
  return [...new Set([...Object.keys(res.wafer||{}),...meta])].filter(k=>!NOT_WAFER.test(k)&&(!res.series||Object.hasOwn(res.series,k)))
 }
 export const waferLabel=(key:string,res?:HasMeta)=>species[key]??fieldMeta(res,key)?.label??(key.endsWith("_flux")&&formula(key.slice(0,-5))?formula(key.slice(0,-5)):key)
-export const waferUnit=(key:string,res?:HasMeta)=>fieldMeta(res,key)?.unit||(key==="ion_heat_flux"?"W/m²":key.endsWith("_flux")||key==="N_recombined"||key==="Si_atoms_m2_s"?"m⁻² s⁻¹":key==="deposition_rate"?"m/s":key.startsWith("theta_")?"1":"")
+export const waferUnit=(key:string,res?:HasMeta)=>fieldMeta(res,key)?.unit||(key==="ion_heat_flux"?"W/m²":key.endsWith("_flux")||key==="N_recombined"||key.endsWith("_atoms_m2_s")?"m⁻² s⁻¹":RATE_SERIES.includes(key)?"m/s":key.startsWith("theta_")?"1":"")
+// Stage 0 five-stage decision of a PECVD (CoupledDriver) result, each stage on its own
+// (silane.decisions). value: the server flag; good: the value that passes the stage.
+// research_only=true is a research / sensitivity setting, never a normal operating point.
+export type DecisionStage={key:string,label:string,value:boolean|null,good:boolean,pass:string,miss:string,hint:string}
+export function decisionStages(a:Record<string,any>|undefined,meta:Record<string,any>|undefined):DecisionStage[]{
+ if(!a&&!meta)return []
+ const v=(k:string)=>{const x=a&&k in a?a[k]:meta?.[k];return typeof x==="boolean"?x:null}
+ return [
+  {key:"numerical_certified",label:"数値認証",value:v("numerical_certified"),good:true,pass:"認証",miss:"未認証",hint:"numerical_certified · 独立した全認証チェック・収束・定常残差・元素収支"},
+  {key:"boundary_valid",label:"境界成立",value:v("boundary_valid"),good:true,pass:"成立",miss:"不成立",hint:"boundary_valid · 全化学種流束入口・逆流拒否出口・ポート照合"},
+  {key:"research_only",label:"研究・感度設定",value:v("research_only"),good:false,pass:"通常設定",miss:"研究用（通常運転対象外）",hint:"research_only · 感度・研究用の設定（膜中 H、気体加熱移行、すべり、符号付き電位、非成長分岐など）を含むか"},
+  {key:"within_model_applicability",label:"モデル適用性",value:v("within_model_applicability"),good:true,pass:"範囲内",miss:"要注意",hint:"within_model_applicability · モデルの適用範囲（model_limitations）"},
+  {key:"recommendation_eligible",label:"設計推奨適格",value:v("recommendation_eligible"),good:true,pass:"適格",miss:"不適格",hint:"recommendation_eligible · 設計適格・適用範囲・格子検証・分岐確認・実験検証をすべて満たすか"}]
+}
 export const errText=(e:unknown)=>e instanceof Error?e.message:String(e)
 export const finalStates=["completed","cancelled","failed","memory_limit","timeout","interrupted"]
 export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}

@@ -40,6 +40,7 @@ from .swarm import SwarmStudy
 from .edge import EdgeStudy
 from .launcher import LauncherOptions
 from .pecvd import PATCH as SURFACE_PATCHES
+from .mcp_server import registered_collisions,result_status
 
 class LoadRef(Strict):
     id:str=Field(pattern=r"^[0-9a-f]{32}$")
@@ -351,7 +352,10 @@ _LABELS={
     "Kn_SiH3":"クヌーセン数 Kn（SiH₃ モル分率勾配）","Re_gap":"レイノルズ数 Re（ギャップ基準）",
     "flow_inertia_ratio":"流れの慣性比（慣性 / 粘性）","mass_residual":"質量保存の局所残差（符号付き）",
     "mixture_total_density":"混合ガス全質量密度","element_residual_Ar":"Ar 元素の局所残差（符号付き）",
-    "element_residual_Si":"Si 元素の局所残差（符号付き）","element_residual_H":"H 元素の局所残差（符号付き）"}
+    "element_residual_Si":"Si 元素の局所残差（符号付き）","element_residual_H":"H 元素の局所残差（符号付き）",
+    # C4c-2 film and passive-wall quantities: a-Si:H thickness rate of the PRESCRIBED film
+    # H fraction (not a predicted stoichiometry), retained H atoms, SiH arrivals.
+    "a_Si_H_rate":"a-Si:H 換算成膜速度","H_film_atoms_m2_s":"膜中 H 取り込み束","SiH_flux":"SiH ラジカル到達束"}
 _QUANTITY={"m⁻³":"number_density","eV":"energy","K":"temperature","V":"potential","W/m³":"power_density",
            "m/s":"velocity","Pa":"pressure","C/m³":"charge_density","1":"ratio","V/m":"electric_field",
            "A/m":"magnetic_field","T":"magnetic_flux_density","T m":"vector_potential","W/m²":"energy_flux",
@@ -371,14 +375,20 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
                    "Kn_SiH4":"knudsen_number","Kn_SiH3":"knudsen_number","Re_gap":"reynolds_number",
                    "flow_inertia_ratio":"ratio","mass_residual":"mass_residual","mixture_total_density":"mass_density",
                    "element_residual_Ar":"element_residual","element_residual_Si":"element_residual",
-                   "element_residual_H":"element_residual"}
+                   "element_residual_H":"element_residual","a_Si_H_rate":"deposition_rate",
+                   "H_film_atoms_m2_s":"particle_flux","SiH_flux":"particle_flux"}
 # Units for datasets stored without one (dimensionless ratios, coordinates).
 _UNIT_FALLBACK={"z":"m","Tw":"K","theta_vacant":"1","theta_H_ads":"1","site_residual":"1","Kn_gap":"1",
                 "rho":"kg/m³","electrode":"m⁻² s⁻¹","H2_plus_qssa":"m⁻³","H2_plus_source":"m⁻³ s⁻¹",
                 "Re_gap":"1","flow_inertia_ratio":"1","mass_residual":"kg/s","mixture_total_density":"kg/m³",
-                "element_residual_Ar":"atoms/s","element_residual_Si":"atoms/s","element_residual_H":"atoms/s"}
+                "element_residual_Ar":"atoms/s","element_residual_Si":"atoms/s","element_residual_H":"atoms/s",
+                "a_Si_H_rate":"m/s","H_film_atoms_m2_s":"m⁻² s⁻¹"}
 # Fixed (unit-independent) species of derived C4b-2 fields whose key is not a plain species name.
-_FIELD_SPECIES={"H2_plus_qssa":"H2_plus","H2_plus_source":"H2_plus"}
+_FIELD_SPECIES={"H2_plus_qssa":"H2_plus","H2_plus_source":"H2_plus","H_film_atoms_m2_s":"H"}
+# Boundary quantities whose primary description is the boundary Gauss quadrature
+# (domain "boundary") even when a wafer subset is also stored as a radial series:
+# film H uptake is defined on every depositing patch, SiH arrives at every wall.
+SURFACE_PRIMARY=frozenset({"H_film_atoms_m2_s","SiH_flux"})
 _NONNEGATIVE_QUANTITY=("number_density","electron_temperature","temperature","electronegativity","surface_coverage",
                        "knudsen_number","reynolds_number","mass_density","mass_fraction","area","thermal_conductivity",
                        "viscosity","diffusivity")
@@ -458,7 +468,7 @@ def _wafer_entry(name,unit,location="wafer",growth=None):
     # Explicit quantities first: mass_flux (kg m⁻² s⁻¹) is never a particle flux.
     quantity="heat_flux" if heat else special or ("particle_flux" if name.endswith(("_flux","_recombined")) else
              _QUANTITY.get(unit,"surface_rate" if name.endswith("_rate") else "scalar"))
-    species=stem if formula else None
+    species=stem if formula else _FIELD_SPECIES.get(name)
     label=_LABELS.get(name) or (f"{formula} 束" if formula else name)
     # Solid growth channel growth_<k> of a CoupledDriver result: species from metadata.surface_growth_species.
     if growth and species_label(growth):
@@ -525,16 +535,21 @@ def field_metadata(summary,wafer_names=()):
     for name in sorted(surface if isinstance(surface,dict) else ()):
         species=growth.get(name) if isinstance(growth.get(name),str) else None
         entry=_surface_entry(name,surface[name] if isinstance(surface[name],str) else units(name),species)
-        if name in out:out[name]["locations"].append("surface_quadrature")
+        if name in out:
+            out[name]["locations"].append("surface_quadrature")
+            if name in SURFACE_PRIMARY:out[name]=entry|{"locations":out[name]["locations"]}
         else:out[name]=entry|{"locations":["surface_quadrature"]}
     return {k:out[k] for k in sorted(out)}
 
 
 def with_field_metadata(data,file=None):
-    """Attach field_metadata to a single-result summary or full result."""
+    """Attach field_metadata to a single-result summary or full result, and the
+    compact path-free result_status (wafer discretization, five-stage decision,
+    certification counts, film / thickness basis, public collision catalogue)."""
     if isinstance(data,dict) and isinstance(data.get("fields"),dict):
         names=wafer_series_names(file) if file is not None and Path(file).is_file() else ()
         data=dict(data,field_metadata=field_metadata(data,names))
+        if isinstance(data.get("metadata"),dict):data["result_status"]=result_status(data)
     return data
 
 
@@ -632,6 +647,12 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     @app.get("/v1/chemistry/library")
     def library():
         return chemistry.library()
+
+    @app.get("/v1/collisions/registered")
+    def registered():
+        """Read-only list of verified collision pins of EFEM_COLLISION_REGISTRY
+        (never local paths). Registration needs a local file and is not offered here."""
+        return registered_collisions()
 
     @app.post("/v1/chemistry",status_code=201)
     def register_data(upload:CrossSectionUpload):
