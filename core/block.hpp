@@ -52,6 +52,19 @@ template<int N> struct Blocks {
     bool split=false;
     Int dag_child_count,dag_leaves;
     bool dag_planned=false;
+    // Reused tree-dependency counters (no per-factor heap allocation).
+    std::unique_ptr<std::atomic<int>[]> dag_deps;
+    int dag_deps_n=0;
+    // Team size of the elimination-tree DAG. Each worker owns two dense
+    // n-block scratch arrays; keep their sum L3 sized, and require enough
+    // block flops per worker to amortize the atomics and cache migration.
+    // Column arithmetic and its order are identical for any team size.
+    int dag_threads()const{
+        const size_t scratch_bytes=std::max<size_t>(1,2*size_t(s.n)*sizeof(M));
+        const int mem_cap=std::max(1,int((size_t(24)<<20)/scratch_bytes));
+        const int work_cap=std::max(1,int(s.updates*double(N)*N*N/1.5e7));
+        return std::min({omp_get_max_threads(),(int)dag_leaves.size(),mem_cap,work_cap});
+    }
     void plan_dag(){
         if(dag_planned)return;
         dag_planned=true;
@@ -75,8 +88,10 @@ template<int N> struct Blocks {
         std::sort(dag_leaves.begin(),dag_leaves.end(),
                   [&](int a,int b){return chain[a]!=chain[b]?chain[a]>chain[b]:a<b;});
     }
+    // Below ~2k nodes the two triangular sweeps take tens of microseconds;
+    // team barriers would dominate, so the serial sweep is used instead.
     void plan_solve(){
-        if(split || s.n<1024)return;
+        if(split || s.n<2048)return;
         split=true;
         Int size(s.n,1),group(s.n,-1);
         for(int i=0;i<s.n;++i)if(s.parent[i]>=0)size[s.parent[i]]+=size[i];
@@ -98,6 +113,22 @@ template<int N> struct Blocks {
             jobs.back().insert(jobs.back().end(),leaf.begin(),leaf.end());
         }
         leaves.swap(jobs);
+        // Longest job first (factor entries touched by both sweeps), so the
+        // dynamic schedule of split_solve() is LPT. Jobs write disjoint
+        // subtrees, so their order cannot change any arithmetic.
+        {
+            std::vector<std::pair<double,int>> work(leaves.size());
+            for(size_t j=0;j<leaves.size();++j){
+                double w=0.;
+                for(int i:leaves[j])w+=1.+double(s.start[i+1]-s.start[i]);
+                work[j]={w,int(j)};
+            }
+            std::stable_sort(work.begin(),work.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+            std::vector<Int> sorted;
+            sorted.reserve(leaves.size());
+            for(auto& [w,j]:work)sorted.push_back(std::move(leaves[j]));
+            leaves.swap(sorted);
+        }
         cut.resize(s.n);
         for(int i=0;i<s.n;++i){
             int j=s.start[i];
@@ -195,9 +226,7 @@ template<int N> struct Blocks {
                     // column runs as soon as all its tree children finish, so
                     // intermediate separators execute in parallel with exact
                     // bit-for-bit column dependency order.
-                    const size_t scratch_bytes=2*size_t(s.n)*sizeof(M);
-                    const int mem_cap=std::max(1,int((512ull<<20)/std::max<size_t>(1,scratch_bytes)));
-                    const int nt=std::min({omp_get_max_threads(),(int)dag_leaves.size(),mem_cap});
+                    const int nt=dag_threads();
                     if(nt>1){
                         if((int)scratch_x.size()<nt){
                             scratch_x.resize(nt);scratch_y.resize(nt);
@@ -208,7 +237,11 @@ template<int N> struct Blocks {
                                 scratch_y[t].assign(s.n,M::Zero());
                             }
                         }
-                        auto deps=std::make_unique<std::atomic<int>[]>(s.n);
+                        if(dag_deps_n!=s.n){
+                            dag_deps=std::make_unique<std::atomic<int>[]>(s.n);
+                            dag_deps_n=s.n;
+                        }
+                        auto& deps=dag_deps;
                         for(int i=0;i<s.n;++i)deps[i].store(dag_child_count[i],std::memory_order_relaxed);
                         std::atomic<int> next_leaf{0};
                         std::atomic<bool> failed{false};
@@ -301,9 +334,14 @@ template<int N> struct Blocks {
             out[s.perm[i]]=y[i];
         };
         for(int i=0;i<s.n;++i)y[i]=rhs[s.perm[i]];
-        #pragma omp parallel
+        // Jobs are sorted by descending work, so dynamic dispatch is LPT.
+        // Use the same team as apply() and the GCR kernels: on libgomp a
+        // team-size change between consecutive regions re-docks threads and
+        // costs more than these sweeps (measured 2x slower apply()).
+        const int nt=std::max(1,std::min(omp_get_max_threads(),(int)leaves.size()));
+        #pragma omp parallel num_threads(nt)
         {
-            #pragma omp for schedule(dynamic)
+            #pragma omp for schedule(dynamic,1)
             for(int j=0;j<(int)leaves.size();++j){
                 const auto& group=leaves[j];
                 for(auto it=group.rbegin();it!=group.rend();++it)
@@ -317,7 +355,7 @@ template<int N> struct Blocks {
                     backward(i);
                 }
             }
-            #pragma omp for schedule(dynamic)
+            #pragma omp for schedule(dynamic,1)
             for(int j=0;j<(int)leaves.size();++j)
                 for(int i:leaves[j]){
                     y[i]=(inverse[i]*y[i]).eval();
@@ -345,6 +383,8 @@ template<int N> struct Blocks {
     Vector apply(const Vector&x)const {
         Vector f(s.n);
         if constexpr(N>=5 && N<=9){
+            // Rows are independent: identical results for any team size.
+            // Keep the full team (no cap): see split_solve().
             #pragma omp parallel for schedule(static) if(s.n>=1024)
             for(int i=0;i<s.n;++i){
                 V v=diagonal[i]*x[i];
@@ -368,6 +408,101 @@ template<int N> struct Blocks {
             }
         }
         return f;
+    }
+};
+
+// Vector kernels of the block GCR iterations (GeneralPlasma, Charge<K>).
+// Every inner product is the node-ordered serial sum of the per-node dot
+// products: the reference rounding of the original dots[]+accumulate
+// kernel, for every team size.
+// Below 16k nodes every kernel is a serial fused sweep: a Gram-Schmidt step
+// updates (u,v) and accumulates the next projection in the same pass, with
+// no fork/join per basis vector. Larger systems use one parallel region per
+// Gram-Schmidt step replaces two fork/joins per basis vector: each phase
+// applies the previous projection and forms the next per-node products on
+// the same static node partition as Blocks::apply (so every core keeps its
+// slice of u, v and r in cache), then a single thread sums them in order.
+template<class Vector> struct BlockKrylov {
+    static constexpr int parallel_min=16384;
+    int n;
+    std::vector<double> dots,dots2;
+    explicit BlockKrylov(int size):n(size){if(parallel()){dots.resize(n);dots2.resize(n);}}
+    bool parallel()const{return n>=parallel_min && omp_get_max_threads()>1 && !omp_in_parallel();}
+    double ordered(const std::vector<double>& a)const{
+        double s=0.;
+        for(int i=0;i<n;++i)s+=a[i];
+        return s;
+    }
+    double inner(const Vector& x,const Vector& y){
+        if(!parallel()){
+            double s=0.;
+            for(int i=0;i<n;++i)s+=x[i].dot(y[i]);
+            return s;
+        }
+        #pragma omp parallel for schedule(static)
+        for(int i=0;i<n;++i)dots[i]=x[i].dot(y[i]);
+        return ordered(dots);
+    }
+    // Modified Gram-Schmidt of (u,v) against the images V (and bases U).
+    // Returns {v.v, v.r} of the orthogonalized direction.
+    std::pair<double,double> orthogonalize(Vector& u,Vector& v,const std::vector<Vector>& U,
+                                           const std::vector<Vector>& V,const Vector& r){
+        const size_t m=V.size();
+        double t=0.,vv=0.,vr=0.;
+        if(parallel()){
+            #pragma omp parallel
+            for(size_t j=0;j<=m;++j){
+                #pragma omp for schedule(static)
+                for(int i=0;i<n;++i){
+                    if(j){u[i]-=t*U[j-1][i];v[i]-=t*V[j-1][i];}
+                    if(j<m)dots[i]=v[i].dot(V[j][i]);
+                    else{dots[i]=v[i].dot(v[i]);dots2[i]=v[i].dot(r[i]);}
+                }
+                #pragma omp single
+                {
+                    if(j<m)t=ordered(dots);
+                    else{vv=ordered(dots);vr=ordered(dots2);}
+                }
+            }
+            return {vv,vr};
+        }
+        if(m)t=inner(v,V[0]);
+        for(size_t j=0;j+1<m;++j){
+            const auto& Uj=U[j];const auto& Vj=V[j];const auto& Vn=V[j+1];
+            double next=0.;
+            for(int i=0;i<n;++i){
+                u[i]-=t*Uj[i];v[i]-=t*Vj[i];
+                next+=v[i].dot(Vn[i]);
+            }
+            t=next;
+        }
+        if(m){
+            const auto& Uj=U[m-1];const auto& Vj=V[m-1];
+            for(int i=0;i<n;++i){
+                u[i]-=t*Uj[i];v[i]-=t*Vj[i];
+                vv+=v[i].dot(v[i]);vr+=v[i].dot(r[i]);
+            }
+        }else for(int i=0;i<n;++i){vv+=v[i].dot(v[i]);vr+=v[i].dot(r[i]);}
+        return {vv,vr};
+    }
+    // u/=d, v/=d, r-=t*v, dx+=t*u. Returns r.r of the updated residual.
+    double step(Vector& u,Vector& v,Vector& r,Vector& dx,double d,double t){
+        if(parallel()){
+            #pragma omp parallel for schedule(static)
+            for(int i=0;i<n;++i){
+                u[i]/=d;v[i]/=d;
+                r[i]-=t*v[i];dx[i]+=t*u[i];
+                dots[i]=r[i].dot(r[i]);
+            }
+            return ordered(dots);
+        }
+        double rr=0.;
+        for(int i=0;i<n;++i){
+            u[i]/=d;v[i]/=d;
+            r[i]-=t*v[i];dx[i]+=t*u[i];
+            rr+=r[i].dot(r[i]);
+        }
+        return rr;
     }
 };
 } // namespace ef

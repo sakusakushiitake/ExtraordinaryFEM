@@ -137,10 +137,14 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
         }
         const int maxits=std::clamp(3+g.pattern.start.back()/g.n/8,4,10);
         const double weight=production/number;
+        // Krylov vector kernels are a few flops per node: below 16k nodes a
+        // fork/join costs more than the sweep. Results are identical for
+        // every team size.
+        const bool wide=g.n>=BlockKrylov<Vector>::parallel_min;
         auto product=[&](const Vector& a,const Vector& b) {
-            // Evaluate independent terms in parallel, then sum in node
-            // order to retain the FP64 reference rounding at every team size.
-            #pragma omp parallel for schedule(static) if(g.n>=1024)
+            // Evaluate independent terms, then sum in node order to retain
+            // the FP64 reference rounding at every team size.
+            #pragma omp parallel for schedule(static) if(wide)
             for(int i=0;i<g.n;++i)
                 products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<NI+1>().dot(b[i].template tail<NI+1>());
             return std::accumulate(products.begin(),products.end(),0.);
@@ -226,7 +230,7 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
                 double a=product(v,images[j]);
-                #pragma omp parallel for schedule(static) if(g.n>=1024)
+                #pragma omp parallel for schedule(static) if(wide)
                 for(int i=0;i<g.n;++i){
                     z[i]-=a*basis[j][i];
                     v[i]-=a*images[j][i];
@@ -236,7 +240,7 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             if(!(den>0. && std::isfinite(den)))break;
             const double scale=1./den;
             const double alpha=product(r,v)*scale;
-            #pragma omp parallel for schedule(static) if(g.n>=1024)
+            #pragma omp parallel for schedule(static) if(wide)
             for(int i=0;i<g.n;++i){
                 z[i]*=scale;v[i]*=scale;
                 x[i]+=alpha*z[i];
@@ -246,7 +250,6 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             if(now<=cutoff){
                 if(mixed){
                     auto exact=A.apply(x);
-                    #pragma omp parallel for schedule(static) if(g.n>=1024)
                     for(int i=0;i<g.n;++i)exact[i]=A.b[i]-exact[i];
                     now=residual(exact);
                     if(!(now<=cutoff))break;
