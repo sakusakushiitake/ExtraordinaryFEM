@@ -145,7 +145,9 @@ def test_coupled_block_element_transport():
 
 # ------------------------------------------------------------- preset API
 def test_preset_levels():
-    assert AR_N2_LEVELS == ("validated", "full")
+    from extraordinaryfem import ar_n2_physics as exported
+    assert exported is ar_n2_physics
+    assert AR_N2_LEVELS == ("validated", "full", "high_pressure")
     assert Model().model_dump_json() == Model.model_validate(Model().model_dump()).model_dump_json()
     default = Project.from_template("kang_2011").model
     v = Project.from_template("kang_2011").with_ar_n2_physics().model
@@ -153,13 +155,25 @@ def test_preset_levels():
     assert (p.vibration_model, p.n2_predissociation, p.n2_plus_closure, p.vib_ct_v4_rate) == \
         ("transport", "iaa_full", "two_group", 1e-16)
     assert p.ar_resonance_model == "off" and p.n_excited_model == "off" and not p.vv_heating
+    assert p.cluster_ions == "off" and p.vibration_vdf == "boltzmann"
     assert v.mechanism == ar_n2_mechanism(fix_n_plus=True, ar_bc_split=True, pooling_heat="pintassilgo_2017")
     f = Project.from_template("kang_2011").with_ar_n2_physics("full").model
     q = f.parameters
     assert (q.ar_resonance_model, q.ar_trapping_mode, q.n_excited_model, q.vv_heating) == \
         ("two_state", "continuous", "state_resolved", True)
+    assert q.cluster_ions == "off" and q.vibration_vdf == "boltzmann"
     assert {t.name for t in f.mechanism.tracers} == {"Ar_res4", "Ar_res2", "N_2D", "N_2P", "N2_ap"}
     assert f.mechanism == full_mechanism()
+    hp = Project.from_template("kang_2011").with_ar_n2_physics("high_pressure").model
+    hq = hp.parameters
+    assert (hq.cluster_ions, hq.vibration_vdf, hq.vv_heating) == ("n3_n4", "two_moment", True)
+    # Clean downgrade high_pressure -> full -> validated leaves no stale flags.
+    back_full = Project(hp).with_ar_n2_physics("full").model.parameters
+    assert (back_full.cluster_ions, back_full.vibration_vdf) == ("off", "boltzmann")
+    back_val = Project(hp).with_ar_n2_physics("validated").model.parameters
+    assert (back_val.ar_resonance_model, back_val.n_excited_model, back_val.vv_heating,
+            back_val.cluster_ions, back_val.vibration_vdf, back_val.vv_rate_model) == \
+        ("off", "off", False, "off", "boltzmann", "ssh_suppressed")
     # Legacy defaults untouched; overrides applied last.
     assert Project.from_template("kang_2011").model == default and Mechanism() == Model().mechanism
     o = Project.from_template("kang_2011").with_ar_n2_physics("full", vv_heating=False, pressure="20 mTorr").model

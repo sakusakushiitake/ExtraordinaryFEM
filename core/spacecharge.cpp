@@ -109,6 +109,10 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             stats["charge_factorizations"]+=1.;
             Stopwatch clock;
             A.factor(mixed);
+            if(mixed && A.precision_fallback){
+                mixed=false;
+                stats["charge_double_fallbacks"]+=1.;
+            }
             stats["seconds_charge_factor"]+=clock.lap();
             stats["charge_factor_bytes"]=static_cast<double>(A.bytes());
             stats["charge_factor_precision"]=mixed?32.:64.;
@@ -412,7 +416,7 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
         auto prior=std::move(cache.factors);
         if(schur || !prior || !g.reused_pattern || !mixed || prior->n_ions!=NI || prior->gauge<0 || prior->gauge>=g.n)return;
         auto* saved=dynamic_cast<BlockFactors<K>*>(prior.get());
-        if(!saved)return;
+        if(!saved || saved->reduced.L.empty() || saved->reduced.U.empty() || saved->inverse.empty())return;
         A.reduced.exchange(saved->reduced);
         A.inverse.swap(saved->inverse);
         A.tree=std::move(saved->tree);
@@ -427,7 +431,7 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
     }
     void save(StageCache& cache)override{
         cache.factors.reset();
-        if(!prepared || !mixed)return;
+        if(!prepared || !mixed || A.reduced.L.empty() || A.reduced.U.empty() || A.inverse.empty())return;
         auto prior=std::make_shared<BlockFactors<K>>();
         prior->n_ions=NI;
         prior->reduced.exchange(A.reduced);

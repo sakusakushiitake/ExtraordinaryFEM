@@ -222,3 +222,23 @@ def test_2torr_self_consistent_n4():
     # Phase 3B screening: 27.5 % volume / 45.7 % wafer; the self-consistent
     # transport depletes N2+ further (N4+ is the dominant cold-edge ion).
     assert s["N4_plus_fraction_avg"] > .2 and s["N4_plus_wafer_flux_fraction"] > .457
+
+
+def test_combined_n3n4_and_v4_with_stage_cache():
+    """Wave 6/7 combined high_pressure preset (Blocks<7> + V4 Blocks<2>) and
+    mixed-precision StageCache reuse (empty-factor guard)."""
+    from extraordinaryfem import ar_n2_physics
+    p = Project.from_template("kang_2011").set_parameters(
+        **ar_n2_physics("high_pressure", pressure="450 mTorr", gas={"Ar": .1, "N2": .9},
+                        gas_heat=True, size=.006, max_iterations=800, relaxation=.25))
+    r = p.solve()
+    s = r.stats
+    assert r.convergence["converged"]
+    assert abs(s["particle_error"]) < 1e-3 and abs(s["N_balance_error"]) < 1e-3
+    assert abs(s["vibration_error"]) < 1e-3 and abs(s["gas_energy_error"]) < 1e-3
+    assert abs(s["cost_error"]) < 1e-12
+    assert abs(s["vibration_vv_W"] - s["gas_vv_W"]) < 1e-12
+    assert s["N4_plus_fraction_avg"] > .1 and s["N3_plus_fraction_avg"] > .05
+    c = kang(cluster_ions="n3_n4", sheath_domain="mean", charge_solver="mixed").solve()
+    assert c.convergence["converged"] and c.stats["charge_stage_reused"] == 1.
+    assert c.stats["charge_factor_precision"] in (32., 64.)

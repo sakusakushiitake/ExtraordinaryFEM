@@ -6,7 +6,7 @@
   - **Primary**: 10–60 Pa (~75–450 mTorr) Ar/N₂ ICP & SWP
   - **Secondary**: 2–3 Torr (267–400 Pa) Ar/N₂ SWP & ICP
 - **Primary Corpus**: 20 local PDFs cataloged in [`docs/references/README.md`](references/README.md) (all copyrighted PDFs remain local and gitignored).
-- **Status**: Design consensus finalized. No solver code modified yet; implementation follows the reversible phased roadmap in Section 8.
+- **Status**: Implemented & validated through **Phase 4 (Waves 1–7, complete)**; all new controls remain opt-in with legacy defaults preserved (`Model()`/`Mechanism()` byte-identical) and accessible via `ar_n2_physics(level="validated" | "full" | "high_pressure")` / `Project.with_ar_n2_physics(...)`.
 
 ---
 
@@ -220,3 +220,37 @@ Before expanding EFEM's native C++ 3-ion transport solver (`Ar+`, `N2+`, `N+`), 
 4. **High-$v$ VDF & V–V rate matrix**: single-$T_v$ Boltzmann closure cannot represent the Treanor plateau or high-$v$ dissociation; requires Phase 3B offline 46-level reference and documented V–V rate source.
 5. **High-$T_g$ (>400 K) $\mathrm{N}_4^+$ clustering, Ar third-body efficiency $\xi_{\mathrm{Ar}}$, and thermal breakup law** (`C51` vs `R29`): expose all three as screening parameters in Phase 3B.
 6. **Surface recombination $\gamma_N$**: use one fixed material-specific $\gamma_N$ across each reactor's pressure/power series (never refit per operating point).
+
+---
+
+## 10. Implementation & Final Validation Summary (Phases 0–4, Waves 1–7)
+
+All planned phases through **Phase 4** are implemented on `main`, independently reviewed by separate GPT-6.3-Astra (`effort: high`) advisor sessions at every wave gate, and verified without altering legacy `Model()`/`Mechanism()` defaults or breaking `SiH4`/`O2` validators.
+
+### 10.1 Delivered Presets & Validation Artifacts
+
+| Preset (`ar_n2_physics`) | Scope | Key Modules & Artifacts |
+|---|---|---|
+| Legacy default (`Model()`) | Unchanged baseline (bit-for-bit identical) | `validation/ar_n2_phase0_baseline.json` (21/21), `validation/ar_n2_phase1a_factorial.json` (54/54) |
+| `"validated"` (Waves 1–2) | `iaa_full` predissociation, `fix_n_plus` (R25–R27), 50:50 `Ar_to_B/C` + Pintassilgo 4.0/0.4 eV pooling (`vib_energy_ev` + `unresolved_energy_ledger`), `two_group` `N2+` (`vib_ct_v4_rate=1e-16`, charge-conserving Jacobian) | `core/{mechanism,vibration,spacecharge}.*`, `extraordinaryfem/network.py`, `validation/ar_n2_wave2_validation.json` (16/16) |
+| `"full"` (Waves 1–3 + 5) | Adds `two_state` `Ar(4s)` with coupled `Blocks<3>` mixing & continuous trapping, `state_resolved` `N(²D,²P)/N₂(a′)` with Kimura Table III `k43/k44` & `(1-γ_N)` wall return, revised SSH V–V heating (`ssh_suppressed`) | `core/plasma.cpp`, `extraordinaryfem/{vibration,collision_data,chemistry,local_rates}.py`, `validation/ar_n2_wave3_validation.json` (18/21) |
+| `"high_pressure"` (Phase 4, Waves 6–7) | Opt-in 60 Pa–3 Torr preset adding native `Blocks<5|6|7>` general positive-ion transport (`cluster_ions="n3_n4"`: `N₄⁺`, `N₃⁺`, coupled ambipolar block, `C41/C42`, `R23/R24/R28/R52`, `C51/R29`, `μ_ref` 2.34e-4 / 1.90e-4) and native `Blocks<2>` two-moment V4 VDF (`vibration_vdf="two_moment"`, 537 KB 1D tables, simplex realizability, strict `< 1e-3` certification) | `core/{spacecharge,momentum,vibration,residual}.*`, `validation/cluster_ion_screening_summary.json`, `validation/vdf_46level_summary.json`, `validation/ar_n2_phase4_final_validation.json` (21/21) |
+
+### 10.2 Key Quantitative Benchmarks
+
+- **Singh & Graves (2000) Table II** (30 mTorr N₂, 400 W abs, `γ_N=0.20`): double ratio `(N⁺/N₂⁺)/(N/N₂)` improved from `0.02` (Phase 1A) → `1.75` (`validated`) → **`13.67`** (`full`) → **`13.13`** (`high_pressure`, Table II band `9.2–16.9`; `N₃⁺/N₂⁺ = 0.0414` bulk / `0.0372` wafer vs Table II `0.05–0.08`, `N₄⁺/nₑ = 1.25%` vol).
+- **Guerra (2004) Fig. 3** (440 Pa MW, 46-level V3): `p₃₀` discrepancy vs Fig. 3 dropped from `92.6×` → **`1.39×`** (dominated by unattenuated `1.0×` atomic V–T + open upper dissociation boundary); offline V4 reduced mean error across 38 points vs V2 (`Q_VV`: `19.4% → 1.87%`, `T₀₁`: `80.7% → 5.04%`, `p₄₋₆`: `16.4% → 0.65%`, `p₁₄₋₂₄`: `57.8% → 5.12%`).
+- **10–60 Pa primary & 2 Torr secondary self-consistent `high_pressure` (`N₃⁺/N₄⁺ + V4`)**:
+  - `10 Pa (50% N₂)`: `N₄⁺ = 0.66%` vol / `0.87%` wafer, `Q_VV = 0.037 W`
+  - `30 Pa (50% N₂)`: `N₄⁺ = 2.39%` vol / `3.29%` wafer, `Q_VV = 0.364 W`
+  - `60 Pa (50% N₂)`: `N₄⁺ = 4.86%` vol / `7.49%` wafer, `Q_VV = 1.053 W`
+  - `60 Pa (90% N₂)`: `N₄⁺ = 14.18%` vol / `29.45%` wafer, `N₃⁺ = 9.56%` vol, `Q_VV = 1.591 W`
+  - `2 Torr (50% N₂)`: `N₄⁺ = 35.19%` vol / `72.48%` wafer (`C51` vs `R29`: `34.96%/72.47%`; `ξ_Ar=0..1`: `31.5–41.5%` vol), `N₃⁺ = 12.32%` vol, `Tg_max = 717.0 K`, `Q_VV = 7.638 W`, `|cost_error| ≤ 1.2e-15`.
+- **SWP 300 mm (30 Pa, Ar/20% N₂, `high_pressure`, `relaxation=0.12`)**: converged cleanly with `|cost_error| = 7.66e-16`, `|particle_error| = 5.44e-5`, `|vibration_error| = 2.07e-5`, `|gas_energy_error| = 1.02e-4`.
+
+### 10.3 Remaining Open Items (Future Work)
+- **V4 ladder dissociation product coupling**: open upper-boundary escape tracks `vibration_diss_W` separately without yet injecting `2 N` into `heavy()`.
+- **Cold electron rate-table floor (`< 0.25 eV`)**: extending `extraordinaryfem/chemistry.py` below `0.25 eV` is required for strict certification of `2 Torr 90% N₂` and `3 Torr 50% N₂` (cold-wall nodes hit the `0.06 eV` floor).
+- **Outer global Newton for high-density pure Ar (100–200 mTorr)**: `pure_ar_kang 200mT_continuous` converges in 481 iterations (`ar_res_coupled` + stiff pseudo-time damping), but outer stepwise-ionization feedback remains sensitive to mesh/relaxation.
+- **State-resolved e–V pumping in V4**: electron rates still read the low-moment Boltzmann lookup while routing net e–V into `E_lo`.
+

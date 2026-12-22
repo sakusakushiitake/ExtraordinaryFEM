@@ -695,7 +695,7 @@ class Model(Strict):
         vals.update(self.mechanism.controls(p))
         return vals
 
-AR_N2_LEVELS = ("validated", "full")
+AR_N2_LEVELS = ("validated", "full", "high_pressure")
 
 
 def ar_n2_physics(level="validated", **overrides):
@@ -708,6 +708,8 @@ def ar_n2_physics(level="validated", **overrides):
     level="full" (Waves 1-3) adds two-state Ar(4s) with continuous trapping,
     state-resolved N(2D,2P)/N2(a'), V-V gas heating and the matching
     ar_resonance/n_excited tracers.
+    level="high_pressure" (Phase 4, opt-in for 60 Pa-3 Torr Ar/N2) extends
+    "full" with native N3+/N4+ cluster ions and the two-moment V4 VDF.
 
     ``overrides`` (any set_parameters key, including ``mechanism``) are applied
     last. Nothing here alters the Model()/Mechanism() defaults; incompatible
@@ -723,10 +725,12 @@ def ar_n2_physics(level="validated", **overrides):
     # Explicit resets: downgrading full -> validated never leaves stale flags.
     params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
                   vv_heating=False, vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
-    if level == "full":
+    if level in ("full", "high_pressure"):
         mech.update(ar_resonance=True, n_excited=True)
         params.update(ar_resonance_model="two_state", ar_trapping_mode="continuous",
                       n_excited_model="state_resolved", vv_heating=True)
+    if level == "high_pressure":
+        params.update(cluster_ions="n3_n4", vibration_vdf="two_moment")
     params["mechanism"] = ar_n2_mechanism(**mech)
     known = set(Controls.model_fields) | set(Shape.model_fields) | set(MeshControl.model_fields)
     for key in overrides:

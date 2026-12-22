@@ -1,6 +1,6 @@
-# ExtraordinaryFEM セッション引き継ぎ書（Phase S1–S4 完了 → Ar/N₂ キネティクス高度化トラック）
+# ExtraordinaryFEM セッション引き継ぎ書（Phase S1–S4 & Ar/N₂ Phase 0–4 完了）
 
-- **更新日**: 2026-12-22（Phase S1–S4-5 完了・Ar/N₂ 一次論文 20 本精読＆Astra 6.3 合意設計完了）
+- **更新日**: 2026-12-23（Phase S1–S4-5 および Ar/N₂ キネティクス高度化 Phase 0–4 / Waves 1–7 完了・全テスト通過）
 - **作業ルート**: `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（ブランチ: `main`）
 - **GitHub リモート**: `https://github.com/sakusakushiitake/ExtraordinaryFEM`
 - **Python 実行環境**: `.\.runtime\Scripts\python.exe`（`PYTHONUTF8=1` 推奨、一時ファイルは `runs\` へ逃がして最後に削除）
@@ -142,7 +142,11 @@ Phase S1–S4（COMSOL 交差検証・安定化・軽量化・多コア/GPU 化�
    - $\mathrm{N}_3^+$（`singh2000` Table II で 4 Pa でも 5–8%）および $\mathrm{N}_4^+$（2–3 Torr 900 K では $\mathrm{N}_2(a')$ 会合電離が鍵）は、まず `chem_model.py`＋解後フィールド診断でスクリーニング（$\xi_{\mathrm{Ar}}$, $T^{-1.64}$ vs $T^{-3.8}$, C51 vs R29 解離法則）し、影響が 5–10% を超える場合に Phase 4 の C++ 汎用多イオン輸送へ進む。
    - `ArN` / `ArN+` / `ArN2+` は 0.1–850 Pa の主要モデルいずれでも不要のため**見送り**。
 
-### 4.3 次セッションの最初のアクション
-1. `docs/ar_n2_kinetics_design_2026-12-22.md` のロードマップに従い、まず **Phase 0（現行ベースライン＆エネルギー収支診断スナップショット固定）＋ Phase 1A〜1C** から着手する。
-2. 変更のたびに `.\.runtime\Scripts\python.exe -m pytest -q`（既存 94 件＋新規回帰テスト）全通過と、既存デフォルト非破壊（opt-in 切替＋要因比較完了後にデフォルト昇格判断）を厳守すること。
-3. C++ を変更した場合は `.\.runtime\Scripts\python.exe build.py`（または `.\Build.cmd`）で `_core` を再ビルドして検証すること。
+### 4.3 実装完了状況（Ar/N₂ Phase 0–4 / Waves 1–7 完了）
+全フェーズ（Phase 0〜4）が `main` に統合・Astra High Advisor 監査済・回帰テスト通過済。**既定 `Model()` / `Mechanism()` はビット一致で完全維持**し、`from extraordinaryfem import ar_n2_physics`（または `Project.with_ar_n2_physics(level=...)`）で段階的に有効化可能：
+
+- `level="validated"`（Waves 1–2）: `iaa_full` 前期解離、`fix_n_plus`（R25–R27）、50:50 `Ar_to_B/C` + Pintassilgo 4.0/0.4 eV プーリング（`vib_energy_ev`・`unresolved_energy_ledger`）、正規化 2 群 `N₂⁺`（`vib_ct_v4_rate=1e-16`）。
+- `level="full"`（Waves 1–3 + 5）: 上記＋`Ar(4s)` 2 状態 `Blocks<3>` 強結合＋連続捕獲、`N(²D,²P)/N₂(a′)`（Kimura Table III `k43/k44`、`12.15/10.96 eV` 実エネルギー差・`(1-γ_N)` 壁帰還）、改訂 SSH V–V 加熱（`ssh_suppressed`）。
+- `level="high_pressure"`（Phase 4, Waves 6–7, 60 Pa–3 Torr 向け opt-in）: 上記＋ネイティブ C++ 汎用正イオン輸送 `Blocks<5|6|7>`（`cluster_ions="n3_n4"`：`N₄⁺`/`N₃⁺` 連成・両極性ブロック解法・`StageCache` 空因子防御済）＋2 群振動モデル V4 `Blocks<2>`（`vibration_vdf="two_moment"`、537 KB 1D テーブル・シンプレックス実行可能領域・`< 1e-3` 厳密認証）。
+- **検証サマリ JSON（全 7 ファイル `< 40 KB`）**: `ar_n2_phase0_baseline.json`, `ar_n2_phase1a_factorial.json`, `ar_n2_wave2_validation.json`, `ar_n2_wave3_validation.json`, `cluster_ion_screening_summary.json`, `vdf_46level_summary.json`, `ar_n2_phase4_final_validation.json`（21/21 収束）。
+- **今後の研究課題**: V4 開放上限解離の `2 N` 原子生成接続、`extraordinaryfem/chemistry.py` の `< 0.25 eV` 低温端拡張（`2 Torr 90% N₂` / `3 Torr 50% N₂`）、100–200 mTorr 純 Ar の大域 Newton 化、V4 の状態別 e–V 励起テーブル化。詳細は `docs/ar_n2_kinetics_design_2026-12-22.md` §10 を参照。

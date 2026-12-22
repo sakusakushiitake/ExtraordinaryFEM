@@ -9,8 +9,8 @@ if "OMP_NUM_THREADS" not in os.environ:
     os.environ["OMP_NUM_THREADS"] = str(max(4, min(32, _cores)))
 from .project import Project, VERSION as __version__, capabilities
 from .result import Result
-from .config import Model
+from .config import Model, ar_n2_physics
 
 from .edge import EdgeResult, EdgeStudy
 from .swarm import SwarmStudy
-__all__=["SwarmStudy","EdgeResult","EdgeStudy","Model","Project","Result","capabilities","__version__"]
+__all__=["SwarmStudy","EdgeResult","EdgeStudy","Model","Project","Result","ar_n2_physics","capabilities","__version__"]
