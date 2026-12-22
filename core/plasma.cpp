@@ -2069,7 +2069,7 @@ struct Plasma {
             else inv_dt*=norm<.001?.1:.25;
         }
         v["vibration_newton_residual"]=norm;
-        vibration_inexact=norm>goal;
+        vibration_inexact=(tol>goal && norm>goal);
         Vec next(n);next_hi.resize(n);
         #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
         for(int i=0;i<n;++i){
