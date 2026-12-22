@@ -451,12 +451,11 @@ struct GeneralPlasma {
             report["seconds_gcr_ortho"]+=to;
             report["seconds_h_solve"]+=th;
         };
-        Vec dots(n);
-        auto inner=[&](const State& x,const State& y){
-            #pragma omp parallel for schedule(static) if(n>=1024)
-            for(int i=0;i<n;++i)dots[i]=x[i].dot(y[i]);
-            return std::accumulate(dots.begin(),dots.end(),0.);
-        };
+        // Fused serial kernels below 16k nodes, one parallel region per
+        // Gram-Schmidt step above; node-ordered sums, so the iterates are
+        // bit-identical for every thread count (and to the former kernel).
+        BlockKrylov<State> krylov(n);
+        auto inner=[&](const State& x,const State& y){return krylov.inner(x,y);};
         for(int attempt=0;attempt<2;++attempt){
             if(!age || age>=8 || attempt){
                 phase.lap();a.factor(mixed);tf+=phase.lap();age=1;
@@ -480,21 +479,13 @@ struct GeneralPlasma {
                 phase.lap();h=H.solve(h);th+=phase.lap();
                 for(int i=0;i<n;++i)u[i][6]=h[i];
                 phase.lap();auto v=J.apply(u);tj+=phase.lap();
-                for(size_t j=0;j<V.size();++j){
-                    double t=inner(v,V[j]);
-                    #pragma omp parallel for schedule(static) if(n>=1024)
-                    for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
-                }
-                double d=std::sqrt(inner(v,v));
+                auto [vv,vr]=krylov.orthogonalize(u,v,U,V,r);
+                double d=std::sqrt(vv);
                 if(!(d>0 && std::isfinite(d)))break;
-                double t=inner(v,r)/d;
-                #pragma omp parallel for schedule(static) if(n>=1024)
-                for(int i=0;i<n;++i){
-                    u[i]/=d;v[i]/=d;
-                    r[i]-=t*v[i];dx[i]+=t*u[i];
-                }
+                double t=vr/d;
+                double rr=krylov.step(u,v,r,dx,d,t);
                 to+=phase.lap();
-                if(inner(r,r)<norm*1.e-10){
+                if(rr<norm*1.e-10){
                     phase.lap();auto check=J.apply(dx);tj+=phase.lap();
                     for(int i=0;i<n;++i)check[i]-=J.b[i];
                     double defect=std::sqrt(inner(check,check)/norm);

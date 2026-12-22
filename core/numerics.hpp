@@ -59,6 +59,19 @@ public:
     std::vector<std::vector<T>> scratch_y;
     Int dag_child_count, dag_leaves;
     bool dag_planned=false;
+    // Reused tree-dependency counters: factor() performs no heap allocation
+    // once the scratch has been sized for a team.
+    std::unique_ptr<std::atomic<int>[]> dag_deps;
+    int dag_deps_n=0;
+    // Elimination-tree DAG team size. Small 2D matrices (a few thousand
+    // nodes, ~1e5-1e6 rank-1 updates) are memory bound: beyond a few
+    // threads, atomics and cache-line migration cost more than they save.
+    // The column arithmetic is identical for every team size.
+    int dag_threads()const{
+        if(s.n<1024 || s.updates<2.5e5 || omp_in_parallel())return 1;
+        const int cap=std::max(1,int(s.updates/2.0e5));
+        return std::max(1,std::min({omp_get_max_threads(),cap,dag_leaves.empty()?cap:(int)dag_leaves.size()}));
+    }
     Sym(const Pattern& p):s(p),a(p.addr.size()-p.n-1),d(p.n),l(p.start.back()){}
     T& operator()(int i,int j) {return a[s.at(i,j)];}
     void clear(){std::fill(a.begin(),a.end(),T{});}
@@ -80,7 +93,7 @@ public:
                 throw std::runtime_error("Singular FEM system: check constraints, disconnected regions and excitation.");
             d[k]=pivot;
         };
-        if(n>=1024 && !omp_in_parallel() && omp_get_max_threads()>1){
+        if(dag_threads()>1){
             if(!dag_planned){
                 dag_planned=true;
                 dag_child_count.assign(n,0);
@@ -93,11 +106,15 @@ public:
                 std::sort(dag_leaves.begin(),dag_leaves.end(),
                           [&](int u,int v){return chain[u]!=chain[v]?chain[u]>chain[v]:u<v;});
             }
-            if(dag_leaves.size()>1){
-                const int nt=std::min(omp_get_max_threads(),(int)dag_leaves.size());
+            const int nt=dag_threads();
+            if(dag_leaves.size()>1 && nt>1){
                 if((int)scratch_y.size()<nt)scratch_y.resize(nt);
                 for(int t=0;t<nt;++t)if((int)scratch_y[t].size()!=n)scratch_y[t].assign(n,T{});
-                auto deps=std::make_unique<std::atomic<int>[]>(n);
+                if(dag_deps_n!=n){
+                    dag_deps=std::make_unique<std::atomic<int>[]>(n);
+                    dag_deps_n=n;
+                }
+                auto& deps=dag_deps;
                 for(int i=0;i<n;++i)deps[i].store(dag_child_count[i],std::memory_order_relaxed);
                 std::atomic<int> next_leaf{0};
                 std::atomic<bool> failed{false};

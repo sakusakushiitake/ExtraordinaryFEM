@@ -109,12 +109,11 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             report["seconds_gcr_ortho"]+=to;
             report["seconds_h_solve"]+=th;
         };
-        Vec dots(n);
-        auto inner=[&](const State& x,const State& y){
-            #pragma omp parallel for schedule(static) if(n>=1024)
-            for(int i=0;i<n;++i)dots[i]=x[i].dot(y[i]);
-            return std::accumulate(dots.begin(),dots.end(),0.);
-        };
+        // Fused serial kernels below 16k nodes, one parallel region per
+        // Gram-Schmidt step above; node-ordered sums, so the iterates are
+        // bit-identical for every thread count (and to the former kernel).
+        BlockKrylov<State> krylov(n);
+        auto inner=[&](const State& x,const State& y){return krylov.inner(x,y);};
         bool freshly_factored=false;
         double attempt_start=tf+ts+tj+to+th;
         for(int attempt=0;attempt<2;++attempt){
@@ -171,21 +170,12 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                     report["schur_return_sum"]+=damping;++report["schur_directions"];
                     phase.lap();
                 }
-                for(size_t j=0;j<V.size();++j){
-                    double t=inner(v,V[j]);
-                    #pragma omp parallel for schedule(static) if(n>=1024)
-                    for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
-                }
-                double d=std::sqrt(inner(v,v));
+                auto [vv,vr]=krylov.orthogonalize(u,v,U,V,r);
+                double d=std::sqrt(vv);
                 if(!(d>0 && std::isfinite(d))){to+=phase.lap();++report["charge_breakdowns"];break;}
-                double t=inner(v,r)/d;
-                #pragma omp parallel for schedule(static) if(n>=1024)
-                for(int i=0;i<n;++i){
-                    u[i]/=d;v[i]/=d;
-                    r[i]-=t*v[i];dx[i]+=t*u[i];
-                }
+                double t=vr/d;
+                double rr=krylov.step(u,v,r,dx,d,t);
                 to+=phase.lap();
-                double rr=inner(r,r);
                 if(!inverse.empty() && (step==6 || (step==2 && rr>norm*.5)) && rr>=norm*sq(target)){
                     // Keep the Krylov basis; switch the right preconditioner
                     // when the local Schur approximation is insufficient.

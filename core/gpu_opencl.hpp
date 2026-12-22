@@ -85,6 +85,7 @@ using fn_CreateKernel = cl_kernel (*)(cl_program, const char*, cl_int*);
 using fn_SetKernelArg = cl_int (*)(cl_kernel, cl_uint, size_t, const void*);
 using fn_EnqueueNDRangeKernel = cl_int (*)(cl_command_queue, cl_kernel, cl_uint, const size_t*, const size_t*, const size_t*, cl_uint, const void*, void*);
 using fn_EnqueueReadBuffer = cl_int (*)(cl_command_queue, cl_mem, cl_uint, size_t, size_t, void*, cl_uint, const void*, void*);
+using fn_EnqueueWriteBuffer = cl_int (*)(cl_command_queue, cl_mem, cl_uint, size_t, size_t, const void*, cl_uint, const void*, void*);
 using fn_Finish = cl_int (*)(cl_command_queue);
 using fn_ReleaseMemObject = cl_int (*)(cl_mem);
 using fn_ReleaseKernel = cl_int (*)(cl_kernel);
@@ -111,6 +112,9 @@ __kernel void fma_fp64(__global const double* a, __global const double* b,
 static const char* kIonTraceSource = R"CL(
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 
+// Mirrors ef::kinetic::ion_trace (core/ions.cpp) and IonGas (core/kinetic.hpp)
+// operation by operation, including the random-number consumption order of
+// every history, so GPU tallies are statistically identical to the CPU.
 inline ulong sm64_next(ulong* s) {
     ulong z = (*s += 0x9e3779b97f4a7c15UL);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
@@ -118,68 +122,66 @@ inline ulong sm64_next(ulong* s) {
     return z ^ (z >> 31);
 }
 
+// Open interval (0,1), identical to Random::uniform(): never log(0).
 inline double rng_u(ulong* s) {
-    return (double)(sm64_next(s) >> 11) * (1.0 / 9007199254740992.0);
+    return ((double)(sm64_next(s) >> 12) + 0.5) * (1.0 / 4503599627370496.0);
 }
 
 inline double rng_exp(ulong* s) {
-    double u = rng_u(s);
-    if (u < 1.0e-16) u = 1.0e-16;
-    return -log(u);
+    return -log(rng_u(s));
 }
 
+// Random::gaussian2 and, for the third component, Random::normal().
 inline void rng_gauss2(ulong* s, double* g0, double* g1) {
-    double u1 = rng_u(s);
-    if (u1 < 1.0e-16) u1 = 1.0e-16;
-    double r = sqrt(-2.0 * log(u1));
+    double r = sqrt(2.0 * rng_exp(s));
     double a = 6.28318530717958647692 * rng_u(s);
     *g0 = r * cos(a);
     *g1 = r * sin(a);
 }
 
-inline double field_eval(__global const double* pot, int n_phase, int segments,
-                         double L, double scale, double x, double ph) {
-    // Exact match to core/ions.cpp Profile::field(x, time):
-    // half-cell shifted linear derivative interpolation of increasing potential.
+inline double field_at(__global const double* pot, int k, int stride, int idx, double dj, double scale) {
+    __global const double* p = pot + k * stride + idx;
+    return ((p[1] - p[0]) + dj * (p[2] - 2.0 * p[1] + p[0])) * scale;
+}
+
+// Profile::field(x, time): half-cell shifted derivative of the linear
+// potential, linear in RF phase unless the profile is time independent.
+inline double field_eval(__global const double* pot, int n_phase, int segments, int fixed,
+                         double scale, double x, double ph) {
     double j = clamp(x * scale - 0.5, 0.0, (double)segments - 1.0000000001);
     int idx = (int)j;
     double dj = j - (double)idx;
     int stride = segments + 1;
-    double p = ph - floor(ph / (double)n_phase) * (double)n_phase;
-    int k0 = (int)floor(p);
-    if (k0 < 0) k0 = 0;
-    if (k0 >= n_phase) k0 = n_phase - 1;
-    int k1 = (k0 + 1 == n_phase) ? 0 : (k0 + 1);
-    double frac = p - (double)k0;
-    int o0 = k0 * stride + idx;
-    int o1 = k1 * stride + idx;
-    double e0 = ((pot[o0 + 1] - pot[o0]) + dj * (pot[o0 + 2] - 2.0 * pot[o0 + 1] + pot[o0])) * scale;
-    double e1 = ((pot[o1 + 1] - pot[o1]) + dj * (pot[o1 + 2] - 2.0 * pot[o1 + 1] + pot[o1])) * scale;
-    return (1.0 - frac) * e0 + frac * e1;
+    if (fixed) return field_at(pot, 0, stride, idx, dj, scale);
+    int k = (int)ph;
+    double f = ph - (double)k;
+    k %= n_phase;
+    int k1 = (k + 1 == n_phase) ? 0 : (k + 1);
+    return (1.0 - f) * field_at(pot, k, stride, idx, dj, scale) + f * field_at(pot, k1, stride, idx, dj, scale);
 }
 
 __kernel void trace_ions_fp64(
     __global const double* pot,
     const int n_phase, const int segments, const int count, const int max_steps,
+    const int fixed, const int phelps_ar,
     const double L, const double scale_m, const double qm, const double vs,
     const double thermal, const double A_max, const double period, const double freq,
-    const double max_dx, const double max_dt,
+    const double freq_nphase, const double max_dx, const double max_dt,
     const double N_ar, const double m_ar, const double th_ar, const double iso_ar, const double cx_ar,
+    const double iso_rate_ar, const double fac_ar,
     const double N_n2, const double m_n2, const double th_n2, const double iso_n2, const double cx_n2,
-    const double mass_ion, const ulong seed,
-    __global double* out_energy, __global double* out_angle,
-    __global double* out_time, __global double* out_phase,
-    __global double* out_cx, __global double* out_iso,
-    __global double* out_steps, __global double* out_status)
+    const double fac_n2, const ulong seed,
+    __global double* out)
 {
-    int i = get_global_id(0);
+    const int i = get_global_id(0);
     if (i >= count) return;
+    const double rad2deg = 180.0 / 3.14159265358979323846;
     ulong st = seed + 0xd1b54a32d192ed03UL * (ulong)(i + 1);
     double t = period * rng_u(&st);
-    double t0 = t;
+    const double t0 = t;
     double x = 0.0;
     double vx = 0.0, vy = 0.0, vz = vs;
-    if (thermal > 0.0) {
+    if (thermal != 0.0) {
         double g0, g1;
         rng_gauss2(&st, &g0, &g1);
         vx = g0 * thermal;
@@ -188,22 +190,21 @@ __kernel void trace_ions_fp64(
     double depth = rng_exp(&st);
     double cxc = 0.0, isoc = 0.0, stat = 0.0, used = 0.0;
     double en = 0.0, ang = 0.0, flt = 0.0, phs = 0.0;
-    double Ntot = N_ar + N_n2;
+    const double Ntot = N_ar + N_n2;
 
     for (int step = 0; step < max_steps; ++step) {
         used = (double)(step + 1);
-        double a0 = qm * field_eval(pot, n_phase, segments, L, scale_m, x, t * freq * (double)n_phase);
+        double a0 = qm * field_eval(pot, n_phase, segments, fixed, scale_m, x, t * freq_nphase);
         double dt = fmin(max_dt, 2.0 * max_dx / (fabs(vz) + sqrt(vz * vz + 2.0 * (a0 + 1.0e-8 * A_max) * max_dx)));
         double rate = 0.0, rar = 0.0;
         int collision = 0;
         if (Ntot > 0.0) {
-            double vnorm = sqrt(vx * vx + vy * vy + vz * vz);
-            double vmax = vnorm + A_max * dt;
-            double bar = N_ar * (iso_ar + cx_ar) * (vmax + 4.0 * th_ar);
-            double bn2 = N_n2 * (iso_n2 + cx_n2) * (vmax + 4.0 * th_n2);
-            rar = bar;
-            rate = bar + bn2;
-            if (rate > 0.0 && depth < rate * dt) {
+            double vmax = sqrt(vx * vx + vy * vy + vz * vz) + A_max * dt;
+            // IonGas::bound(): majorant at the relative speed vmax + 7 sigma.
+            rar = phelps_ar ? N_ar * (iso_rate_ar + 5.3e-19 * (vmax + 7.0 * th_ar))
+                            : N_ar * ((iso_ar + cx_ar) * (vmax + 7.0 * th_ar));
+            rate = rar + N_n2 * ((iso_n2 + cx_n2) * (vmax + 7.0 * th_n2));
+            if (depth < rate * dt) {
                 dt = depth / rate;
                 collision = 1;
             } else {
@@ -211,16 +212,16 @@ __kernel void trace_ions_fp64(
             }
         }
         double mid_x = x + 0.5 * dt * (vz + 0.25 * dt * a0);
-        double a = qm * field_eval(pot, n_phase, segments, L, scale_m, mid_x, (t + 0.5 * dt) * freq * (double)n_phase);
+        double a = qm * field_eval(pot, n_phase, segments, fixed, scale_m, mid_x, (t + 0.5 * dt) * freq_nphase);
         double xnew = x + dt * (vz + 0.5 * dt * a);
         if (xnew >= L) {
             double dz = L - x;
-            dt = 2.0 * dz / (vz + sqrt(fmax(0.0, vz * vz + 2.0 * a * dz)));
-            a = qm * field_eval(pot, n_phase, segments, L, scale_m, x + 0.5 * dt * (vz + 0.25 * dt * a), (t + 0.5 * dt) * freq * (double)n_phase);
-            vz = sqrt(fmax(0.0, vz * vz + 2.0 * a * dz));
+            dt = 2.0 * dz / (vz + sqrt(vz * vz + 2.0 * a * dz));
+            a = qm * field_eval(pot, n_phase, segments, fixed, scale_m, x + 0.5 * dt * (vz + 0.25 * dt * a), (t + 0.5 * dt) * freq_nphase);
+            vz = sqrt(vz * vz + 2.0 * a * dz);
             t += dt;
             en = 0.5 * (vx * vx + vy * vy + vz * vz) / qm;
-            ang = atan2(hypot(vx, vy), vz) * (180.0 / 3.14159265358979323846);
+            ang = atan2(hypot(vx, vy), vz) * rad2deg;
             flt = t - t0;
             phs = 360.0 * (t * freq - floor(t * freq));
             stat = 1.0;
@@ -234,49 +235,54 @@ __kernel void trace_ions_fp64(
             break;
         }
         if (collision) {
-            int first = (rate * rng_u(&st) < rar) ? 1 : 0;
-            double Ni = first ? N_ar : N_n2;
-            double mg = first ? m_ar : m_n2;
-            double thg = first ? th_ar : th_n2;
-            double isog = first ? iso_ar : iso_n2;
-            double cxg = first ? cx_ar : cx_n2;
-            double bound = first ? rar : (rate - rar);
+            // IonGas::candidate() of the selected target.
+            const int first = (rate * rng_u(&st) < rar) ? 1 : 0;
+            const double bound = first ? rar : rate - rar;
+            const double Ni = first ? N_ar : N_n2;
+            const double mg = first ? m_ar : m_n2;
+            const double thg = first ? th_ar : th_n2;
+            const double fac = first ? fac_ar : fac_n2;
             double g0, g1, g2, g3;
             rng_gauss2(&st, &g0, &g1);
             rng_gauss2(&st, &g2, &g3);
-            double ux = g0 * thg, uy = g1 * thg, uz = g2 * thg;
-            double rx = vx - ux, ry = vy - uy, rz = vz - uz;
-            double g = sqrt(rx * rx + ry * ry + rz * rz);
-            double p_cx = (bound > 0.0) ? (Ni * cxg * g / bound) : 0.0;
-            double p_iso = (bound > 0.0) ? (Ni * isog * g / bound) : 0.0;
-            double u = rng_u(&st);
-            if (u < p_cx) {
+            const double ux = g0 * thg, uy = g1 * thg, uz = g2 * thg;
+            const double rx = vx - ux, ry = vy - uy, rz = vz - uz;
+            const double g = sqrt(rx * rx + ry * ry + rz * rz);
+            double elastic_rate, cx_rate;
+            if (first && phelps_ar) {
+                // Phelps Ar+/Ar fit: COM energy M g^2 / (4 e) in eV.
+                double e = fmax(1.0e-14, mg * g * g / (4.0 * 1.602176634e-19));
+                elastic_rate = iso_rate_ar;
+                cx_rate = g * 52.0e-20 / (pow(e, 0.08) * (1.0 + 0.08 / e) * pow(1.0 + 0.001 * e, 0.3));
+            } else {
+                elastic_rate = g * (first ? iso_ar : iso_n2);
+                cx_rate = g * (first ? cx_ar : cx_n2);
+            }
+            const double u = bound * rng_u(&st);
+            if (u < Ni * cx_rate) {
                 vx = ux; vy = uy; vz = uz;
                 cxc += 1.0;
-            } else if (u < p_cx + p_iso) {
-                double cs = 1.0 - 2.0 * rng_u(&st);
-                double sn = sqrt(fmax(0.0, 1.0 - cs * cs));
+            } else if (u < Ni * (cx_rate + elastic_rate)) {
+                // elastic(): isotropic relative velocity in the COM frame.
+                double cs = 2.0 * rng_u(&st) - 1.0;
+                double sn = sqrt(1.0 - cs * cs);
                 double phi = 6.28318530717958647692 * rng_u(&st);
-                double cx_cm = (mass_ion * vx + mg * ux) / (mass_ion + mg);
-                double cy_cm = (mass_ion * vy + mg * uy) / (mass_ion + mg);
-                double cz_cm = (mass_ion * vz + mg * uz) / (mass_ion + mg);
-                double fac = mg / (mass_ion + mg);
-                vx = cx_cm + fac * g * sn * cos(phi);
-                vy = cy_cm + fac * g * sn * sin(phi);
-                vz = cz_cm + fac * g * cs;
+                vx += (sn * cos(phi) * g - rx) * fac;
+                vy += (sn * sin(phi) * g - ry) * fac;
+                vz += (cs * g - rz) * fac;
                 isoc += 1.0;
             }
             depth = rng_exp(&st);
         }
     }
-    out_energy[i] = en;
-    out_angle[i] = ang;
-    out_time[i] = flt;
-    out_phase[i] = phs;
-    out_cx[i] = cxc;
-    out_iso[i] = isoc;
-    out_steps[i] = used;
-    out_status[i] = stat;
+    out[i] = en;
+    out[count + i] = ang;
+    out[2 * count + i] = flt;
+    out[3 * count + i] = phs;
+    out[4 * count + i] = cxc;
+    out[5 * count + i] = isoc;
+    out[6 * count + i] = used;
+    out[7 * count + i] = stat;
 }
 )CL";
 
@@ -300,6 +306,7 @@ public:
     fn_SetKernelArg pSetKernelArg = nullptr;
     fn_EnqueueNDRangeKernel pEnqueueNDRangeKernel = nullptr;
     fn_EnqueueReadBuffer pEnqueueReadBuffer = nullptr;
+    fn_EnqueueWriteBuffer pEnqueueWriteBuffer = nullptr;
     fn_Finish pFinish = nullptr;
     fn_ReleaseMemObject pReleaseMemObject = nullptr;
     fn_ReleaseKernel pReleaseKernel = nullptr;
@@ -314,10 +321,18 @@ public:
     cl_kernel kern_bench = nullptr;
     cl_program prog_ions = nullptr;
     cl_kernel kern_ions = nullptr;
+    // Persistent ion-trace device buffers, grown on demand and reused by
+    // warm calls (guarded by mu like every other queue operation).
+    cl_mem bpot = nullptr;
+    size_t pot_cap = 0;
+    cl_mem bout = nullptr;
+    size_t out_cap = 0;
 
     Runtime() { init(); }
 
     ~Runtime() {
+        release_buffer(bout, out_cap);
+        release_buffer(bpot, pot_cap);
         if (kern_ions && pReleaseKernel) pReleaseKernel(kern_ions);
         if (prog_ions && pReleaseProgram) pReleaseProgram(prog_ions);
         if (kern_bench && pReleaseKernel) pReleaseKernel(kern_bench);
@@ -356,6 +371,30 @@ public:
         return kern;
     }
 
+    void release_buffer(cl_mem& buf, size_t& cap) {
+        if (buf && pReleaseMemObject) pReleaseMemObject(buf);
+        buf = nullptr;
+        cap = 0;
+    }
+
+    // Reuse buf if it holds at least bytes; otherwise release it (the queue
+    // must be idle, which every caller guarantees with a final clFinish)
+    // and allocate a new one. On failure buf is null and false is returned.
+    bool ensure_buffer(cl_mem& buf, size_t& cap, size_t bytes, cl_bitfield flags) {
+        if (buf && cap >= bytes) return true;
+        release_buffer(buf, cap);
+        if (!ensure_context() || bytes == 0) return false;
+        cl_int err = 0;
+        cl_mem fresh = pCreateBuffer(ctx, flags, bytes, nullptr, &err);
+        if (err != CL_SUCCESS || !fresh) {
+            if (fresh) pReleaseMemObject(fresh);
+            return false;
+        }
+        buf = fresh;
+        cap = bytes;
+        return true;
+    }
+
 private:
     void init() {
 #ifdef _WIN32
@@ -381,6 +420,7 @@ private:
         pSetKernelArg = reinterpret_cast<fn_SetKernelArg>(sym("clSetKernelArg"));
         pEnqueueNDRangeKernel = reinterpret_cast<fn_EnqueueNDRangeKernel>(sym("clEnqueueNDRangeKernel"));
         pEnqueueReadBuffer = reinterpret_cast<fn_EnqueueReadBuffer>(sym("clEnqueueReadBuffer"));
+        pEnqueueWriteBuffer = reinterpret_cast<fn_EnqueueWriteBuffer>(sym("clEnqueueWriteBuffer"));
         pFinish = reinterpret_cast<fn_Finish>(sym("clFinish"));
         pReleaseMemObject = reinterpret_cast<fn_ReleaseMemObject>(sym("clReleaseMemObject"));
         pReleaseKernel = reinterpret_cast<fn_ReleaseKernel>(sym("clReleaseKernel"));
@@ -390,7 +430,7 @@ private:
         if (!pGetPlatformIDs || !pGetDeviceIDs || !pGetDeviceInfo || !pCreateContext ||
             !pCreateCommandQueue || !pCreateBuffer || !pCreateProgramWithSource ||
             !pBuildProgram || !pCreateKernel || !pSetKernelArg || !pEnqueueNDRangeKernel ||
-            !pEnqueueReadBuffer || !pFinish || !pReleaseMemObject) return;
+            !pEnqueueReadBuffer || !pEnqueueWriteBuffer || !pFinish || !pReleaseMemObject) return;
 
         cl_uint nplat = 0;
         if (pGetPlatformIDs(0, nullptr, &nplat) != CL_SUCCESS || nplat == 0) return;
@@ -536,53 +576,70 @@ struct IonTraceParams {
     double N_n2 = 0, m_n2 = 0, th_n2 = 0, iso_n2 = 0, cx_n2 = 0;
     double mass_ion = 0;
     uint64_t seed = 0;
+    int fixed = 0;           // time-independent sheath profile: skip phase lerp
+    int phelps_ar = 0;       // Ar+ on Ar with the Phelps fit (IonGas argon)
+    double iso_rate_ar = 0;  // IonGas::iso_rate of the Ar target
 };
 
+// Returns false (and leaves the outputs unspecified) on any OpenCL failure;
+// the caller then runs the CPU path. All queue work is drained before return.
 inline bool trace_ions_fp64(const IonTraceParams& p,
                             double* energy, double* angle, double* flight, double* phase,
                             double* cx_count, double* iso_count, double* used, double* status) {
     auto& rt = detail::runtime();
     std::lock_guard<std::mutex> lock(rt.mu);
-    if (rt.selected < 0 || p.count <= 0) return false;
+    if (rt.selected < 0 || p.count <= 0 || p.n_phase <= 0 || p.segments <= 0 || !p.potential) return false;
     auto kern = rt.ensure_kernel(rt.prog_ions, rt.kern_ions, detail::kIonTraceSource, "trace_ions_fp64");
     if (!kern) return false;
-    detail::cl_int err = 0;
-    size_t pot_bytes = size_t(p.n_phase) * size_t(p.segments + 1) * sizeof(double);
-    size_t out_bytes = size_t(p.count) * sizeof(double);
-    auto bpot = rt.pCreateBuffer(rt.ctx, detail::CL_MEM_READ_ONLY | detail::CL_MEM_COPY_HOST_PTR,
-                                 pot_bytes, const_cast<double*>(p.potential), &err);
-    detail::cl_mem bout[8] = {};
-    bool ok = (err == detail::CL_SUCCESS && bpot != nullptr);
-    for (int k = 0; k < 8 && ok; ++k) {
-        bout[k] = rt.pCreateBuffer(rt.ctx, detail::CL_MEM_WRITE_ONLY, out_bytes, nullptr, &err);
-        if (err != detail::CL_SUCCESS || !bout[k]) ok = false;
-    }
+    const size_t count = size_t(p.count);
+    const size_t pot_bytes = size_t(p.n_phase) * size_t(p.segments + 1) * sizeof(double);
+    const size_t out_bytes = 8 * count * sizeof(double);  // coalesced [8][count]
+    if (!rt.ensure_buffer(rt.bpot, rt.pot_cap, pot_bytes, detail::CL_MEM_READ_ONLY)) return false;
+    if (!rt.ensure_buffer(rt.bout, rt.out_cap, out_bytes, detail::CL_MEM_WRITE_ONLY)) return false;
+    const double freq_nphase = p.freq * double(p.n_phase);
+    const double fac_ar = p.m_ar / (p.mass_ion + p.m_ar);
+    const double fac_n2 = p.m_n2 / (p.mass_ion + p.m_n2);
+    bool ok = true;
+    int arg = 0;
+    auto set = [&](const auto& v) {
+        if (ok && rt.pSetKernelArg(kern, detail::cl_uint(arg++), sizeof(v), &v) != detail::CL_SUCCESS) ok = false;
+    };
+    set(rt.bpot);
+    set(p.n_phase); set(p.segments); set(p.count); set(p.max_steps);
+    set(p.fixed); set(p.phelps_ar);
+    set(p.L); set(p.scale_m); set(p.qm); set(p.vs);
+    set(p.thermal); set(p.A_max); set(p.period); set(p.freq);
+    set(freq_nphase); set(p.max_dx); set(p.max_dt);
+    set(p.N_ar); set(p.m_ar); set(p.th_ar); set(p.iso_ar); set(p.cx_ar);
+    set(p.iso_rate_ar); set(fac_ar);
+    set(p.N_n2); set(p.m_n2); set(p.th_n2); set(p.iso_n2); set(p.cx_n2);
+    set(fac_n2); set(p.seed);
+    set(rt.bout);
+    if (!ok) return false;
+    // In-order queue: write -> kernel -> reads, one host synchronization.
+    // p.potential and the outputs outlive the final clFinish below.
+    bool queued = false;
+    if (rt.pEnqueueWriteBuffer(rt.queue, rt.bpot, 0, 0, pot_bytes, p.potential, 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
+    else queued = true;
     if (ok) {
-        int arg = 0;
-        auto set = [&](const auto& v) {
-            if (ok && rt.pSetKernelArg(kern, detail::cl_uint(arg++), sizeof(v), &v) != detail::CL_SUCCESS) ok = false;
-        };
-        set(bpot);
-        set(p.n_phase); set(p.segments); set(p.count); set(p.max_steps);
-        set(p.L); set(p.scale_m); set(p.qm); set(p.vs);
-        set(p.thermal); set(p.A_max); set(p.period); set(p.freq);
-        set(p.max_dx); set(p.max_dt);
-        set(p.N_ar); set(p.m_ar); set(p.th_ar); set(p.iso_ar); set(p.cx_ar);
-        set(p.N_n2); set(p.m_n2); set(p.th_n2); set(p.iso_n2); set(p.cx_n2);
-        set(p.mass_ion); set(p.seed);
-        for (int k = 0; k < 8; ++k) set(bout[k]);
-    }
-    if (ok) {
-        size_t global = size_t(p.count);
-        if (rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, nullptr, 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
-        if (ok && rt.pFinish(rt.queue) != detail::CL_SUCCESS) ok = false;
+        const size_t local = 128;
+        const size_t global = (count + local - 1) / local * local;
+        if (rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, &local, 0, nullptr, nullptr) != detail::CL_SUCCESS &&
+            rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, nullptr, 0, nullptr, nullptr) != detail::CL_SUCCESS)
+            ok = false;
     }
     double* dsts[8] = {energy, angle, flight, phase, cx_count, iso_count, used, status};
     for (int k = 0; k < 8 && ok; ++k) {
-        if (rt.pEnqueueReadBuffer(rt.queue, bout[k], 1, 0, out_bytes, dsts[k], 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
+        if (rt.pEnqueueReadBuffer(rt.queue, rt.bout, 0, size_t(k) * count * sizeof(double), count * sizeof(double),
+                                  dsts[k], 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
     }
-    for (int k = 0; k < 8; ++k) if (bout[k]) rt.pReleaseMemObject(bout[k]);
-    if (bpot) rt.pReleaseMemObject(bpot);
+    // Always drain: a failed enqueue must not leave reads pending into host
+    // memory that the CPU fallback is about to overwrite.
+    if (queued && rt.pFinish(rt.queue) != detail::CL_SUCCESS) ok = false;
+    if (!ok) {
+        rt.release_buffer(rt.bout, rt.out_cap);
+        rt.release_buffer(rt.bpot, rt.pot_cap);
+    }
     return ok;
 }
 
