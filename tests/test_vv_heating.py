@@ -30,31 +30,33 @@ def test_controls_and_legacy_tables():
         assert legacy[key].tobytes() == off[key].tobytes()
 
 
-def test_balance_and_sign():
-    table = heavy_table(BUILTIN, vv_heating=True)
+@pytest.mark.parametrize("model", ["legacy_surrogate", "ssh_resonant", "ssh_suppressed"])
+def test_balance_and_sign(model):
+    table = heavy_table(BUILTIN, vv_heating=True, vv_rate_model=model)
     knots = table["rx_vib_T"]
     diagonal = np.r_[knots, .5*(knots[1:] + knots[:-1])]
-    assert np.all(vv_coefficient(diagonal, diagonal) == 0.)
+    assert np.all(vv_coefficient(diagonal, diagonal, vv_rate_model=model) == 0.)
     assert np.all(table["rx_vib_phi_vv"] > 0.)
     T = np.linspace(200., 3000., 29)[:, None]
     Tv = np.geomspace(300., 15000., 57)
-    np.testing.assert_array_equal(np.sign(vv_coefficient(T, Tv)), np.sign(Tv-T))
+    np.testing.assert_array_equal(np.sign(vv_coefficient(T, Tv, vv_rate_model=model)), np.sign(Tv-T))
     for fn in (vv_kernel, vv_coefficient):
-        assert np.all(fn(T, Tv, levels=np.arange(16)*.289) == 0.)
+        assert np.all(fn(T, Tv, levels=np.arange(16)*.289, vv_rate_model=model) == 0.)
 
 
-def test_single_pair_limit_and_density():
+@pytest.mark.parametrize("model", ["legacy_surrogate", "ssh_resonant", "ssh_suppressed"])
+def test_single_pair_limit_and_density(model):
     # Only (1,1) -> (0,2), so the incoming pair count is halved.
     levels = np.array([0., .29, .57])
     T = 1200.
     weights = np.exp(-levels*EV/(KB*T))
     p1 = weights[1]/weights.sum()
-    limit = .5*(2*2.5e-20*(T/300.)**1.5)*p1**2*.01**2*EV/KB
+    limit = .5*(vibration._vv_rate(T, 1, 2, model))*p1**2*.01**2*EV/KB
     for tv in (T, T+1.e-7, T-1.e-7):
-        assert vv_kernel(T, tv, levels=levels) == pytest.approx(limit, rel=1.e-9, abs=0.)
+        assert vv_kernel(T, tv, levels=levels, vv_rate_model=model) == pytest.approx(limit, rel=1.e-9, abs=0.)
     pressure = np.array([0., 1., 2., 4.])
     density = pressure/(KB*T)
-    heat = EV*density**2*vv_coefficient(T, 4500.)
+    heat = EV*density**2*vv_coefficient(T, 4500., vv_rate_model=model)
     np.testing.assert_array_equal(heat, heat[1]*np.array([0., 1., 4., 16.]))
 
 
@@ -79,7 +81,8 @@ def test_native_affinity(monkeypatch, offset):
 
 
 @pytest.mark.parametrize("pressure,cache", [(50, "off"), (50, "adaptive"), (2000, "off")])
-def test_chamber(pressure, cache):
+@pytest.mark.parametrize("model", ["legacy_surrogate", "ssh_resonant", "ssh_suppressed"])
+def test_chamber(pressure, cache, monkeypatch, model):
     options = dict(tolerance=1.e-5) if pressure == 50 else dict(
         max_iterations=800, relaxation=.25, n2_predissociation="iaa_full",
         n2_plus_closure="two_group",
@@ -95,9 +98,17 @@ def test_chamber(pressure, cache):
         off = p.set_parameters(vv_heating=False).solve()
         for key in before.nodes:
             assert before.nodes[key].tobytes() == off.nodes[key].tobytes()
+    def report(label, stats):
+        print(pressure, cache, label, *(stats.get(k, 0.) for k in (
+            "Tg_max", "vibration_vv_W", "gas_vv_W", "vibration_error", "gas_energy_error")))
+
+    report("off", before.stats)
+    monkeypatch.setattr(vibration, "heavy_table",
+                        lambda *a, **kw: heavy_table(*a, **kw, vv_rate_model=model))
     r = p.set_parameters(vv_heating=True).solve()
     assert r.convergence["converged"]
     s = r.stats
+    report(model, s)
     assert abs(s["vibration_error"]) < 1.e-3
     assert abs(s["gas_energy_error"]) < 1.e-2
     assert s["worst_power_error"] < .01
@@ -107,3 +118,15 @@ def test_chamber(pressure, cache):
     nodes = r.mesh.kernel.gas_nodes
     np.testing.assert_array_equal(np.sign(r.nodes["q_vv"][nodes]),
                                   np.sign((r.nodes["Tv"]-r.nodes["Tg"])[nodes]))
+
+
+def test_ssh_normalization_and_mismatch():
+    for T in (300., 1000., 3000.):
+        w = np.arange(2, 46)
+        k = vibration._vv_rate(T, 1, w, "ssh_resonant")
+        np.testing.assert_allclose(k, 8e-21*(T/300)**1.5*w, atol=0)
+        np.testing.assert_allclose(vibration._vv_rate(T, 1, w, "legacy_surrogate")/k, 3.125)
+        expected = np.exp(-.28*(np.hypot(w-1, 6)-6)*np.cbrt(300/T))
+        np.testing.assert_allclose(vibration._vv_rate(T, 1, w)/k, expected)
+    with pytest.raises(ValueError):
+        vv_kernel(300, 1000, vv_rate_model="unknown")

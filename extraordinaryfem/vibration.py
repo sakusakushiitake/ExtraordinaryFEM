@@ -166,18 +166,17 @@ def vt_coefficients(temperature,vibrational_temperature,key=BUILTIN):
     return molec,atoms
 
 
-def _vv_rate(T,v,w):
-    """Exothermic N2(v)+N2(w-1) -> N2(v-1)+N2(w), m³/s.
+def _vv_rate(T,v,w,model="ssh_suppressed"):
+    """Forward m³/s. Rounded SSH mismatch fit to Pintassilgo 2017 Fig. 1."""
+    if model=="legacy_surrogate":
+        return v*w*2.5e-20*(T/300.)**1.5
+    rate=8.e-21*(T/300.)**1.5*v*w
+    if model=="ssh_resonant":return rate
+    if model!="ssh_suppressed":raise ValueError(model)
+    return rate*np.exp(-.28*(np.hypot(w-v,6.)-6.)*np.cbrt(300./T))
 
-    SSH single-quantum oscillator scaling with an approximate resonant
-    normalization for screening over the 100–6000 K table. We neglect
-    mismatch suppression. This is a surrogate for the Billing & Fisher
-    (1979) matrix, not a fit to individual state-to-state rates.
-    """
-    return v*w*2.5e-20*(T/300.)**1.5
 
-
-def vv_kernel(T,Tv,key=BUILTIN,levels=None):
+def vv_kernel(T,Tv,key=BUILTIN,levels=None,vv_rate_model="ssh_suppressed"):
     """V–V heat coefficient divided by 1/T - 1/Tv, eV K m³/s.
 
     Detailed-balance pair sum (Guerra et al. 2004, Eq. 31) reduced to
@@ -202,13 +201,13 @@ def vv_kernel(T,Tv,key=BUILTIN,levels=None):
             ratio=np.divide(-np.expm1(x),theta,where=abs(x)>=1.e-8,
                             out=np.asarray(scale*(1.+.5*x+x*x/6.)))
             symmetry=1./(1+(w==v+1))
-            phi+=symmetry*_vv_rate(T,v,w)*delta*p[...,v]*p[...,w-1]*ratio
+            phi+=symmetry*_vv_rate(T,v,w,vv_rate_model)*delta*p[...,v]*p[...,w-1]*ratio
     return phi
 
 
-def vv_coefficient(T,Tv,key=BUILTIN,levels=None):
+def vv_coefficient(T,Tv,key=BUILTIN,levels=None,vv_rate_model="ssh_suppressed"):
     """Net vibrational loss to translation per N2 collider, eV m³/s."""
-    phi=vv_kernel(T,Tv,key,levels)
+    phi=vv_kernel(T,Tv,key,levels,vv_rate_model)
     return (1./np.asarray(T,float)-1./np.asarray(Tv,float))*phi
 
 
@@ -228,7 +227,7 @@ def charge_transfer(temperature,key=BUILTIN,v4_rate=1.2e-17):
 
 
 @lru_cache(maxsize=4)
-def heavy_table(key,v4_rate=1.2e-17,vv_heating=False):
+def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppressed"):
     T=np.geomspace(100,6000,97)
     Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
     km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
@@ -243,7 +242,5 @@ def heavy_table(key,v4_rate=1.2e-17,vv_heating=False):
         rx_vib_v4=np.array([v4_rate]),rx_vib_tail=p[:,4:].sum(axis=1),
         rx_vib_tail_energy=(p[:,4:]*levels[4:]).sum(axis=1),
         rx_vib_ct=ct,rx_vib_ctv=ctv)
-    if vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key).ravel()
+    if vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key,vv_rate_model=vv_rate_model).ravel()
     return table
-
-
