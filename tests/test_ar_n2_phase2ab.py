@@ -28,8 +28,9 @@ def test_controls_hidden_and_registered():
     dump = p.model.parameters.model_dump()
     native = p.model.native()
     assert not CONTROLS.keys() & dump.keys()
-    assert not {"ar_res_two_state", "ar_trapping", "n_exc_resolved", "chamber_radius", "rx_N_step"} & native.keys()
-    assert "n_excited_stepwise" not in p.model.mechanism.model_dump()
+    assert not {"ar_res_two_state", "ar_trapping", "n_exc_resolved", "chamber_radius", "rx_N_step",
+                "rx_N_step_scale", "ar_res_coupled", "ar_res_dt_scale"} & native.keys()
+    assert not {"n_excited_stepwise", "n_excited_stepwise_scale"} & p.model.mechanism.model_dump().keys()
     assert not CONTROLS.keys() & R1_CONTROLS
     for key in CONTROLS:
         assert VARIABLE_CLASSES[key] == "uncertainty"
@@ -182,6 +183,9 @@ def test_mechanism_partition_and_conservation():
     assert Mechanism.model_validate(FULL.model_dump()) == FULL
     m = ar_n2_mechanism(n_excited=True, base=Mechanism(n_excited_stepwise=3e-15))
     assert m.controls(Project.from_template("kang_2011").model.parameters)["rx_N_step"] == 3e-15
+    # Default: Kimura & Kasugai k43/k44 (no legacy prefactor), scale hidden at 1.
+    ctl = FULL.controls(Project.from_template("kang_2011").model.parameters)
+    assert FULL.n_excited_stepwise is None and not {"rx_N_step", "rx_N_step_scale"} & ctl.keys()
 
 
 # ------------------------------------------------------- end-to-end solves
@@ -209,6 +213,7 @@ def test_pure_ar(pure_ar, mode):
     r = pure_ar[mode]
     s = r.stats
     assert r.convergence["converged"]
+    assert s["ar_res_coupled"] == 1.   # coupled (Ar_meta, Ar_res4, Ar_res2) block solve
     assert abs(s["cost_error"]) < 1e-12
     assert abs(s["particle_error"]) < 1e-3
     assert s["ar_resonance_radiation_W"] > 0 and s["event_ar_res4_step_s"] > 0

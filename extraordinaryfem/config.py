@@ -662,6 +662,45 @@ class Model(Strict):
         vals.update(self.mechanism.controls(p))
         return vals
 
+AR_N2_LEVELS = ("validated", "full")
+
+
+def ar_n2_physics(level="validated", **overrides):
+    """Return ``Project.set_parameters`` changes for the Ar/N2 physical preset.
+
+    level="validated" (Waves 1-2): N2(X,v) transport, iaa_full predissociation,
+    two-group N2+ closure, v>=4 charge transfer 1e-16 m^3/s and
+    network.ar_n2_mechanism(fix_n_plus=True, ar_bc_split=True,
+    pooling_heat="pintassilgo_2017").
+    level="full" (Waves 1-3) adds two-state Ar(4s) with continuous trapping,
+    state-resolved N(2D,2P)/N2(a'), V-V gas heating and the matching
+    ar_resonance/n_excited tracers.
+
+    ``overrides`` (any set_parameters key, including ``mechanism``) are applied
+    last. Nothing here alters the Model()/Mechanism() defaults; incompatible
+    projects (O2, SiH4, no N2 for vibrational transport) are rejected by the
+    regular Model validators when the changes are applied.
+    """
+    from .network import ar_n2_mechanism
+    if level not in AR_N2_LEVELS:
+        raise ValueError(f"level must be one of {AR_N2_LEVELS}")
+    mech = dict(fix_n_plus=True, ar_bc_split=True, pooling_heat="pintassilgo_2017")
+    params = dict(vibration_model="transport", n2_predissociation="iaa_full",
+                  n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
+    if level == "full":
+        mech.update(ar_resonance=True, n_excited=True)
+        params.update(ar_resonance_model="two_state", ar_trapping_mode="continuous",
+                      n_excited_model="state_resolved", vv_heating=True)
+    params["mechanism"] = ar_n2_mechanism(**mech)
+    known = set(Controls.model_fields) | set(Shape.model_fields) | set(MeshControl.model_fields)
+    for key in overrides:
+        if key not in known and key not in ("mechanism", "chemistry", "materials") and not key.startswith(
+                ("gas.", "mechanism.", "rings.", "slot_radii.", "feed_radii.")):
+            raise ValueError(f"Unknown parameter: {key}")
+    params.update(overrides)
+    return params
+
+
 UNITS = {
     "frequency":{"Hz":1,"kHz":1e3,"MHz":1e6,"GHz":1e9},
     "power":{"W":1,"kW":1e3,"mW":1e-3},
