@@ -19,7 +19,7 @@ struct Mechanism {
         bool electron;
         Int input;
         std::vector<std::pair<int,int>> changes;
-        double integrated=0.;
+        double vib_ev=0.,integrated=0.;
         Vec local;
         double rate(double Te,double Tg)const{
             double t=electron?Te:Tg;
@@ -30,7 +30,7 @@ struct Mechanism {
     std::vector<Tracer> tracers;
     std::vector<Event> events;
     std::vector<Vec> production,destruction;
-    Vec energy,heat,light;
+    Vec energy,heat,light,vib;
     bool track,two_stream;
     struct Wall {
         double T,accommodation,diatomic,atomic;
@@ -38,7 +38,7 @@ struct Mechanism {
     };
     std::array<Wall,3> walls;
     Mechanism(int n,const Fields& data,const Values& p):
-        energy(n),heat(n),light(n),track(get(p,"rx_track")>0),two_stream(get(p,"rx_two_stream")>0){
+        energy(n),heat(n),light(n),vib(n),track(get(p,"rx_track")>0),two_stream(get(p,"rx_two_stream")>0){
         for(int i=0;i<3;++i){
             std::string base="rx_"+std::to_string(i)+"_";
             auto& w=walls[i];
@@ -57,13 +57,17 @@ struct Mechanism {
         for(const auto& t:tracers)require(!t.name.empty(),"Incomplete tracer table");
         size_t count=tracers.size()+Count;
         for(const auto& [key,a]:data)if(key.starts_with("rx_event_")){
-            require(a.size()==8+count*2 && a[0]>=0 && a[2]>0,"Invalid mass-action reaction");
+            // 9-float header with vib_ev; the legacy 8-float header implies vib_ev=0.
+            size_t head=a.size()==9+count*2?9:8;
+            require(a.size()==head+count*2 && a[0]>=0 && a[2]>0,"Invalid mass-action reaction");
             Event r{};
             r.name=key.substr(9);r.prefactor=a[0];r.exponent=a[1];r.t0=a[2];
             r.activation=a[3];r.electron=(a[4]!=0);r.loss_ev=a[5];r.heat_ev=a[6];r.light_ev=a[7];
+            if(head==9)r.vib_ev=a[8];
             for(int s=0;s<(int)count;++s){
-                require(a[8+2*s]>=0 && a[8+2*s]<=3 && a[9+2*s]>=0 && a[9+2*s]<=8,"Bad reaction stoichiometry");
-                int in=(int)a[8+2*s],out=(int)a[9+2*s];
+                double x=a[head+2*s],y=a[head+1+2*s];
+                require(x>=0 && x<=3 && y>=0 && y<=8,"Bad reaction stoichiometry");
+                int in=(int)x,out=(int)y;
                 for(int k=0;k<in;++k)r.input.push_back(s);
                 if(out!=in)r.changes.emplace_back(s,out-in);
             }
@@ -84,7 +88,7 @@ struct Mechanism {
         std::vector<const Vec*> density={&electrons,&atoms,&molecules,&u.N,&u.ni[0],&u.ni[1],&u.ni[2],&u.ArM,&u.N2A};
         for(const auto& x:u.aux)density.push_back(&x);
         for(auto* list:{&production,&destruction})for(auto& v:*list)std::fill(v.begin(),v.end(),0.);
-        for(auto* v:{&energy,&heat,&light})std::fill(v->begin(),v->end(),0.);
+        for(auto* v:{&energy,&heat,&light,&vib})std::fill(v->begin(),v->end(),0.);
         // Positivity-preserving semi-implicit chemical sinks. The product
         // excluding one reactant is defined even at zero initial density.
         for(auto& r:events){
@@ -108,6 +112,7 @@ struct Mechanism {
                 }
                 r.integrated+=volume[i]*rate;
                 energy[i]+=rate*r.loss_ev;heat[i]+=rate*r.heat_ev;light[i]+=rate*r.light_ev;
+                vib[i]+=rate*r.vib_ev;
                 if(track)r.local[i]=rate;
             }
         }
@@ -120,6 +125,7 @@ struct Mechanism {
         out.stats["reaction_radiation_W"]=q*dot(light,g.vol);
         out.stats["reaction_heat_W"]=q*dot(heat,g.vol);
         out.stats["reaction_electron_loss_W"]=q*dot(energy,g.vol);
+        out.stats["reaction_vib_W"]=q*dot(vib,g.vol);
         if(track){
             Vec p=light;
             for(double& w:p)w*=q;
