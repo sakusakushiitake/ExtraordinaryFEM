@@ -323,20 +323,20 @@ class CrossSections:
         if n2_predissociation!="legacy":
             self._predissociation(n2_predissociation)
         if ar_resonance_model!="off" or n_excited_model!="off":
-            self._excited(ar_resonance_model,n_excited_model)
+            self._excited(ar_resonance_model,n_excited_model,n2_predissociation)
 
-    def _excited(self,*modes):
+    def _excited(self,ar_mode,n_mode,n2_predissociation="legacy"):
         """Append rate-only product moments. Processes, momentum transfer,
         elastic data and every *_loss column stay untouched: the parent
         excitations already belong to <gas>_loss and the EEDF operator."""
-        from .collision_data import excited_state_moments
+        from .collision_data import excited_state_moments,n2_predissociation_table
         base,omit=selection(self.key)
         raw=load(base)
         groups={i:g for g in duplicate_groups(raw) for i in g}
         local={}
         for i,c in enumerate(raw):
             local.setdefault(c.gas,[]).append(i)
-        for (gas,index),(name,threshold) in excited_state_moments(*modes).items():
+        for (gas,index),(name,threshold) in excited_state_moments(ar_mode,n_mode).items():
             if gas not in self.gases:continue
             i=local[gas][index]
             parent=raw[i]
@@ -345,6 +345,19 @@ class CrossSections:
             # A canonical ~omit selection keeps one member of a duplicate group.
             kept=[j for j in groups.get(i,[i]) if j not in omit]
             self.channels[name]=sum((raw[j].interpolate(self.u) for j in kept),np.zeros_like(self.u))
+        if n_mode=="state_resolved" and "N2" in self.gases:
+            # Thermodynamic threshold for N2(X,0) -> N(4S) + N(2D) is 9.7537 + 2.384 = 12.1377 eV.
+            # Exclude block 20 (a 1Pi_g), which predissociates to 2 N(4S) only.
+            diss_2d=np.zeros_like(self.u)
+            for index,(eta,gate) in n2_predissociation_table(n2_predissociation).items():
+                if index==20:continue
+                i=local["N2"][index]
+                if i in omit:continue
+                thr=max(gate or 0.,12.1377)
+                branch=eta*raw[i].interpolate(self.u)
+                branch[self.u<thr]=0.
+                diss_2d+=branch
+            self.channels["N2_diss_2D"]=np.minimum(diss_2d,self.channels["N2_diss"])
 
     def _predissociation(self,mode):
         """Reconstruct product moments only. Parent collisions retain all energy costs."""

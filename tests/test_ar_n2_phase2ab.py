@@ -17,6 +17,7 @@ from validation import ar_n2_kinetics_benchmark as bench
 CONTROLS = dict(ar_resonance_model=("off", "two_state"), ar_trapping_mode=("continuous", "asymptotic"),
                 n_excited_model=("off", "state_resolved"))
 NEW = {"Ar_res4", "Ar_res2", "N_2D", "N_2P", "N2_ap"}
+NEW_MOMENTS = NEW | {"N2_diss_2D"}
 FULL = ar_n2_mechanism(fix_n_plus=True, ar_resonance=True, n_excited=True)
 AR_ONLY = ar_n2_mechanism(fix_n_plus=False, ar_bc_split=False, pooling_heat="legacy", ar_resonance=True)
 
@@ -77,9 +78,9 @@ def test_native_require_without_tracers(monkeypatch):
 def test_rate_only_moments_invariance():
     base = CrossSections(n=1200)
     xs = CrossSections(n=1200, ar_resonance_model="two_state", n_excited_model="state_resolved")
-    assert set(xs.channels) - set(base.channels) == NEW
+    assert set(xs.channels) - set(base.channels) == NEW_MOMENTS
     assert list(xs.channels)[:len(base.channels)] == list(base.channels)
-    assert not any(k.endswith("_loss") for k in NEW)
+    assert not any(k.endswith("_loss") for k in NEW_MOMENTS)
     for k in base.channels:
         np.testing.assert_array_equal(xs.channels[k], base.channels[k])
     for name in ("mt", "elastic"):
@@ -112,7 +113,7 @@ def test_rate_table_and_selection():
     table, _, f1 = chemistry.rate_table("iaa-2023", "two_term", .2, 400., 6.67, 13.56e6,
                                         ar_resonance_model="two_state", n_excited_model="state_resolved")
     np.testing.assert_array_equal(f0, f1)
-    assert set(table) - set(ref) == NEW
+    assert set(table) - set(ref) == NEW_MOMENTS
     for k in ref:
         np.testing.assert_array_equal(table[k], ref[k])
     # Canonical ~omit selection keeps one duplicate; moments are unaffected.
@@ -278,3 +279,23 @@ def test_full_stack(case, monkeypatch):
     assert off.stats["N_excited_return_s"] == 0.
     assert np.mean(off.nodes["N"][nodes]) < .5*atoms["N"]
     print(case, "no wall return", "N+/N2+={:.4g} N/N2={:.4g} double={:.4g}".format(*ratios(off, case)))
+
+
+def test_p0_n2_diss_2d_threshold_and_n2ap_vib():
+    """Wave 3 Advisor P0 regressions: no subthreshold N(2D) and N2(a') vib sink active."""
+    from extraordinaryfem.chemistry import CrossSections
+    xs_full = CrossSections(n2_predissociation="iaa_full", n_excited_model="state_resolved")
+    xs_core = CrossSections(n2_predissociation="core4", n_excited_model="state_resolved")
+    u = xs_full.u
+    assert np.all(xs_full.channels["N2_diss_2D"][u < 12.1377] == 0.)
+    assert np.all(xs_full.channels["N2_diss_2D"] <= xs_full.channels["N2_diss"])
+    assert np.all(xs_full.channels["N2_diss_2D"] >= 0.)
+    # Block 20 (a 1Pi_g) yields 2 N(4S) only, so below 12.1377 eV iaa_full == core4 == 0.
+    assert np.all(xs_core.channels["N2_diss_2D"][u < 12.1377] == 0.)
+    assert np.any(xs_full.channels["N2_diss_2D"][u > 13.0] > 0.)
+    # Combined state-resolved + V-V heating closes vibrational balance.
+    r = full_stack("singh_2000", vv_heating=True, wall_n_recombination=.20).solve()
+    assert r.convergence["converged"]
+    assert abs(r.stats["vibration_error"]) < 1e-3
+    assert abs(r.stats["cost_error"]) < 1e-12
+    assert r.stats["vibration_vv_W"] == pytest.approx(r.stats["gas_vv_W"], rel=1e-10, abs=1e-12)

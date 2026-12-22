@@ -30,7 +30,7 @@ struct Coeff {
     double meta=0,diss=0,di=0,exc_A=0,exc_B=0,exc_C=0,step=0,ac=0,inertia=0,muN=0,DN=0,field=0,ei=0;
     // Phase 2A/2B rate-only product moments (no energy: the parent cost is
     // in loss[]) and native stepwise ionization of the resolved states.
-    double res4=0,res2=0,n2d=0,n2p=0,n2ap=0,step4=0,step2=0,step_n2d=0,step_n2p=0;
+    double res4=0,res2=0,n2d=0,n2p=0,n2ap=0,diss_2d=0,step4=0,step2=0,step_n2d=0,step_n2p=0;
 };
 // Stepwise ionization of resolved excited states [m^3/s], Te in eV.
 // Ar(1s4,1s2): the rx_Ar_step prefactor and Te^0.67 law of Ar_meta with the
@@ -110,7 +110,7 @@ struct Rates{
             c.step=get(p,"rx_Ar_step",6.80e-15)*std::pow(t,.67)*std::exp(-4.20/t);
             if(ar_two_state || n_resolved){
                 c.res4=f("Ar_res4");c.res2=f("Ar_res2");
-                c.n2d=f("N_2D");c.n2p=f("N_2P");c.n2ap=f("N2_ap");
+                c.n2d=f("N_2D");c.n2p=f("N_2P");c.n2ap=f("N2_ap");c.diss_2d=f("N2_diss_2D");
                 excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.80e-15),get(p,"rx_N_step",9.e-15));
             }
             c.ac=f("ac_collision_N");c.inertia=f("ac_inertia");
@@ -134,7 +134,7 @@ struct Rates{
         c.muN=mix(a.muN,b.muN);c.DN=mix(a.DN,b.DN);
         c.field=mix(a.field,b.field);c.ei=mix(a.ei,b.ei);
         c.res4=mix(a.res4,b.res4);c.res2=mix(a.res2,b.res2);
-        c.n2d=mix(a.n2d,b.n2d);c.n2p=mix(a.n2p,b.n2p);c.n2ap=mix(a.n2ap,b.n2ap);
+        c.n2d=mix(a.n2d,b.n2d);c.n2p=mix(a.n2p,b.n2p);c.n2ap=mix(a.n2ap,b.n2ap);c.diss_2d=mix(a.diss_2d,b.diss_2d);
         c.step4=mix(a.step4,b.step4);c.step2=mix(a.step2,b.step2);
         c.step_n2d=mix(a.step_n2d,b.step_n2d);c.step_n2p=mix(a.step_n2p,b.step_n2p);
         return c;
@@ -479,11 +479,11 @@ struct Plasma {
         std::map<std::string,int> columns;
         std::array<std::vector<std::pair<std::string,int>>,3> costs;
         // Optional Phase 2A/2B rate-only columns, -1 when absent.
-        std::array<int,5> excited{-1,-1,-1,-1,-1};
+        std::array<int,6> excited{-1,-1,-1,-1,-1,-1};
         void init(const moment::FrozenRateView& v){
             columns=v.columns;
             int e=0;
-            for(auto k:{"Ar_res4","Ar_res2","N_2D","N_2P","N2_ap"}){
+            for(auto k:{"Ar_res4","Ar_res2","N_2D","N_2P","N2_ap","N2_diss_2D"}){
                 auto it=v.columns.find(k);
                 excited[e++]=it==v.columns.end()?-1:it->second;
             }
@@ -538,7 +538,7 @@ struct Plasma {
         c.step=get(p,"rx_Ar_step",6.8e-15)*std::pow(t,.67)*std::exp(-4.20/t);
         if(ar_two_state || n_resolved){
             auto opt=[&](int e){int k=layout.excited[e];return k<0?0.:y.get(k,false,!view->linear[k]);};
-            c.res4=opt(0);c.res2=opt(1);c.n2d=opt(2);c.n2p=opt(3);c.n2ap=opt(4);
+            c.res4=opt(0);c.res2=opt(1);c.n2d=opt(2);c.n2p=opt(3);c.n2ap=opt(4);c.diss_2d=opt(5);
             excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.8e-15),get(p,"rx_N_step",9.e-15));
         }
         auto& count=lookups[omp_get_thread_num()];
@@ -1341,11 +1341,11 @@ struct Plasma {
                 s+=r27_rate*u.ni[2][i];
             }else if(j==2){
                 if(n_resolved){
-                    // One of the two atoms from dissociation and from N2+
-                    // dissociative recombination is N(2D) (Thorsteinsson 2009,
-                    // Kimura 2010); R27 yields N(2P). Excitation to 2D/2P
-                    // removes ground atoms.
-                    f+=ne[i]*((k.diss+k.di)*N2[i]+alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
+                    // Threshold-gated N(4S)+N(2D) dissociation excludes block 20
+                    // (a 1Pi_g -> 2 N(4S)) and u < 12.1377 eV. Total N atoms
+                    // produced remain 2*k.diss identically.
+                    double d2d=std::clamp(k.diss_2d,0.,k.diss);
+                    f+=ne[i]*((2*k.diss-d2d+k.di)*N2[i]+alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
                     f+=(freq_21[i]-r27_rate*u.N2A[i])*u.ni[2][i];
                     s+=ne[i]*(k.ion[2]+k.n2d+k.n2p)+k25(i)*u.ni[1][i];
                 }else{
@@ -1363,7 +1363,8 @@ struct Plasma {
                 f+=ne[i]*(four?k.res4:k.res2)*Ar[i];
                 s+=ne[i]*(four?k.step4:k.step2)+trap.A*trap.eta;
             }else if(n_resolved && j==3+idx_n2d){
-                f+=ne[i]*(k.n2d*(N_fresh?*N_fresh:u.N)[i]+k.diss*N2[i]+alpha(T)*u.ni[1][i]);
+                double d2d=std::clamp(k.diss_2d,0.,k.diss);
+                f+=ne[i]*(k.n2d*(N_fresh?*N_fresh:u.N)[i]+d2d*N2[i]+alpha(T)*u.ni[1][i]);
                 s+=ne[i]*k.step_n2d;
             }else if(n_resolved && j==3+idx_n2p){
                 f+=ne[i]*k.n2p*(N_fresh?*N_fresh:u.N)[i]+r27_rate*u.N2A[i]*u.ni[2][i];
@@ -1461,7 +1462,7 @@ struct Plasma {
             double up=ne[i]*k.vibr,down=-ne[i]*k.super;
             double energy=up-down;
             double other=rx.destruction[Mechanism::Nitrogen2][i]+u.ni[2][i]*exchange+
-                         ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C);
+                         ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C+(n_resolved?k.n2ap:0.));
             double ct_loss=a.cx_energy*u.ni[0][i];
             // Reaction-network vibrational injection (e.g. N2(A) pooling) is
             // already in eV/m^3/s; convert to per-N2(X) molecule.
