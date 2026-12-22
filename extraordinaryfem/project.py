@@ -261,6 +261,9 @@ class Project:
             if p.mode in ("swp","icp","ccp"):
                 meta.update(vibration_model=p.vibration_model,bulk_ion_transport=p.ion_transport,gas_model=p.gas_model,rate_model=p.rate_model,
                             rate_axes={k:rates[k].tolist() for k in ("tg_grid","fraction_grid","dissociation_grid","vibration_energy_grid","ionization_grid") if k in rates})
+                if p.cluster_ions!="off":
+                    meta["cluster_ions"]=dict(model=p.cluster_ions,ions=["Ar_plus","N2_plus","N_plus","N4_plus"]+(["N3_plus"] if p.cluster_ions=="n3_n4" else []),
+                                              n4_ar_efficiency=p.n4_ar_efficiency,n4_breakup_law=p.n4_breakup_law,n4_b4=p.n4_b4)
             if p.mode in ("swp","icp","ccp") or (p.mode=="dc_glow" and not native["glow_lfa"]):
                 meta["reaction_network"]=model.mechanism.catalog()
             if p.mode=="rf_fluid":

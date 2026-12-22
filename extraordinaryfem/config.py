@@ -148,6 +148,9 @@ R1_CONTROLS=frozenset("""
 # Phase 2A/2B excited-state controls. Deliberately absent from R1_CONTROLS.
 PHASE2_DEFAULTS={"ar_resonance_model":"off","ar_trapping_mode":"continuous","n_excited_model":"off"}
 PHASE2_TRACERS={"ar_resonance_model":("Ar_res4","Ar_res2"),"n_excited_model":("N_2D","N_2P","N2_ap")}
+# Phase 4 native cluster ions (N4+, N3+). Hidden at defaults; legacy digests unchanged.
+CLUSTER_DEFAULTS={"cluster_ions":"off","n4_ar_efficiency":.3,"n4_breakup_law":"guerra_c51","n4_b4":.5}
+CLUSTER_NATIVE={"off":0,"n4":1,"n3_n4":2}
 
 
 class Controls(Strict):
@@ -312,6 +315,13 @@ class Controls(Strict):
     n2_plus_k_hc_ar: float = Field(default=0., ge=0., le=1.e-14, exclude_if=lambda x: x == 0.)
     n2_plus_beta_f: float = Field(default=0.95, ge=0., le=1., exclude_if=lambda x: x == 0.95)
     n2_plus_beta_e_offset: float = Field(default=0., ge=-0.5, le=0.5, exclude_if=lambda x: x == 0.)
+    # Phase 4 (design 2026-12-22 Sec. 7): native positive cluster ions. "n4" adds N4+
+    # (N2+ + N2 + M <-> N4+ + M, M = N2 + n4_ar_efficiency*Ar; N2(A)/N2(a') associative
+    # ionization with N4+ branching n4_b4); "n3_n4" also adds N3+ (R23, R24, R52).
+    cluster_ions: Literal["off", "n4", "n3_n4"] = Field(default="off", exclude_if=lambda x: x == "off")
+    n4_ar_efficiency: Fraction = Field(default=0.3, exclude_if=lambda x: x == 0.3)
+    n4_breakup_law: Literal["guerra_c51", "thorsteinsson_r29"] = Field(default="guerra_c51", exclude_if=lambda x: x == "guerra_c51")
+    n4_b4: Fraction = Field(default=0.5, exclude_if=lambda x: x == 0.5)
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
@@ -423,6 +433,16 @@ class Controls(Strict):
             self.rate_model="local"
         if self.n2_plus_closure=="two_group" and self.mode not in ("swp","icp","ccp"):
             raise ValueError("Two-group N2+ closure requires swp, icp or ccp")
+        if self.cluster_ions=="off":
+            for key,default in CLUSTER_DEFAULTS.items():
+                if getattr(self,key)!=default:raise ValueError(f"{key} requires cluster_ions='n4' or 'n3_n4'")
+        else:
+            if "O2" in self.gas or "SiH4" in self.gas or self.gas.get("N2",0.)<=0:
+                raise ValueError("cluster_ions requires an Ar/N2 or N2 plasma")
+            if self.mode not in ("swp","icp","ccp"):
+                raise ValueError("cluster_ions requires a swp, icp or ccp discharge")
+            if self.hybrid_iterations:
+                raise ValueError("Hybrid MCC feedback does not resolve cluster ions. Disable feedback for cluster_ions.")
         if "O2" in self.gas:
             if self.vv_heating:raise ValueError("O2 does not support changing vv_heating")
             for key,field in type(self).model_fields.items():
@@ -645,6 +665,11 @@ class Model(Strict):
         vals["vv_heating"]=float(p.vv_heating)
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
         vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
+        # Phase 4 native cluster-ion switches only when active (legacy inputs unchanged).
+        for key in CLUSTER_DEFAULTS:vals.pop(key,None)
+        if p.cluster_ions!="off":
+            vals.update(cluster_ions=float(CLUSTER_NATIVE[p.cluster_ions]),n4_ar_efficiency=p.n4_ar_efficiency,
+                        n4_b4=p.n4_b4,n4_breakup_law=float(p.n4_breakup_law=="thorsteinsson_r29"))
         # Phase 2A/2B native switches only when active (legacy inputs unchanged).
         if p.ar_resonance_model=="two_state":
             vals.update(ar_res_two_state=1.,chamber_radius=self.geometry.radius,
@@ -687,6 +712,9 @@ def ar_n2_physics(level="validated", **overrides):
     mech = dict(fix_n_plus=True, ar_bc_split=True, pooling_heat="pintassilgo_2017")
     params = dict(vibration_model="transport", n2_predissociation="iaa_full",
                   n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
+    # Explicit resets: downgrading full -> validated never leaves stale flags.
+    params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
+                  vv_heating=False, **CLUSTER_DEFAULTS)
     if level == "full":
         mech.update(ar_resonance=True, n_excited=True)
         params.update(ar_resonance_model="two_state", ar_trapping_mode="continuous",

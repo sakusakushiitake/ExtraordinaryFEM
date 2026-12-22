@@ -19,7 +19,7 @@ namespace {
 double sum(const Vec&x){return std::accumulate(x.begin(),x.end(),0.);}
 double maximum(const Vec&x){return *std::max_element(x.begin(),x.end());}
 double minimum(const Vec&x){return *std::min_element(x.begin(),x.end());}
-constexpr std::array<const char*,3> ions={"Ar_plus","N2_plus","N_plus"};
+constexpr std::array<const char*,max_ions> ions={"Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"};
 double thermal(double T,double mass){return std::sqrt(kb*T/(2*pi*mass));}
 // Sum incident neutral fluxes, including excited states of each species.
 double wall_heat(double T,double ar,double n2,double n){
@@ -204,20 +204,23 @@ struct Rates{
 };
 struct State {
     int n;
-    Triple ni;
+    IonVecs ni;
     Vec Te,Tg,N,ArM,N2A,electron,phi,mix,ev;
     std::vector<Vec> aux;
     const Mechanism& rx;
     State(int n,const Values&p,const Fields&init,const Mechanism& network):n(n),Te(n,get(p,"te_initial")),Tg(n,get(p,"gas_temperature")),
         N(n),ArM(n),N2A(n),aux(network.tracers.size(),Vec(n)),rx(network){
         double frac=get(p,"fraction_n2"),seed=get(p,"ne_initial");
+        // Phase 4: optional N4+ (slot 3) and N3+ (slot 4) start empty.
+        ni.resize(ion_metadata(p).size());
         ni[0].assign(n,seed*(1-frac));ni[1].assign(n,seed*frac);ni[2].assign(n,0.);
+        for(size_t k=3;k<ni.size();++k)ni[k].assign(n,0.);
         auto read=[&](const std::string &key,Vec&x){
             if(!init.contains(key))return;
             const auto& val=init.at(key);require((int)val.size()==n && minimum(val)>=0 && std::isfinite(maximum(val)),"Invalid checkpoint");
             x=val;
         };
-        for(int k=0;k<3;++k)read(ions[k],ni[k]);
+        for(int k=0;k<(int)ni.size();++k)read(ions[k],ni[k]);
         if(get(p,"space_charge") && init.contains("electron")){
             read("electron",electron);
             require(minimum(electron)>0,"Nonpositive checkpoint electron density");
@@ -238,7 +241,9 @@ struct State {
         require(minimum(Te)>.01 && minimum(Tg)>1,"Checkpoint temperatures must be positive");
     }
     std::vector<Vec*> parts(){
-        std::vector<Vec*> a{&ni[0],&ni[1],&ni[2],&Te,&Tg,&N,&ArM,&N2A};
+        std::vector<Vec*> a{&ni[0],&ni[1],&ni[2]};
+        for(size_t k=3;k<ni.size();++k)a.push_back(&ni[k]);
+        for(Vec* x:{&Te,&Tg,&N,&ArM,&N2A})a.push_back(x);
         if(!electron.empty()){a.push_back(&electron);a.push_back(&phi);}
         if(!mix.empty())a.push_back(&mix);
         if(!ev.empty())a.push_back(&ev);
@@ -253,6 +258,7 @@ struct State {
     Fields fields()const{
         Fields out={{"Te",Te},{"Tg",Tg},{"N",N},{"Ar_meta",ArM},{"N2_A",N2A},
             {ions[0],ni[0]},{ions[1],ni[1]},{ions[2],ni[2]}};
+        for(size_t k=3;k<ni.size();++k)out[ions[k]]=ni[k];
         for(size_t i=0;i<aux.size();++i)out[rx.tracers[i].name]=aux[i];
         if(!ev.empty())out["vibration_energy"]=ev;
         if(!mix.empty())out["N2_equivalent"]=mix;
@@ -581,7 +587,7 @@ struct Plasma {
         return k;
     }
     Vec ne,nu,Ar,N2,neutral,Q,Qrf,Qi,loss,bohm,drift,ac_loss,ac_mass;
-    Triple surface;
+    IonVecs surface;
     Vec enthalpy,electric_work,ion_work;
     int mode;
     double fraction,pressure,Tin,emit,flow,per_area,ac_freq,cex,exchange,recomb_rate;
@@ -615,6 +621,28 @@ struct Plasma {
         ~FreshGuard(){a.excited_fresh={nullptr,nullptr};a.N_fresh=nullptr;}
     };
     Vec freq_10,freq_12,freq_21,hot,reverse,Da_h;
+    // Phase 4 general positive ions: cluster 0 off (Ar+, N2+, N+), 1 adds
+    // N4+ (slot 3), 2 adds N4+ and N3+ (slot 4). Slots >= 3 have no
+    // Mechanism ids: never index Mechanism::ArIon+j for j >= 3 (ArMeta).
+    int cluster=0,n_ions=3;
+    double xi_ar=.3,b4=.5;
+    bool thorsteinsson=false;
+    std::vector<IonMeta> ion_meta;
+    // Per node: M=N2+xi_Ar Ar, k3*M (1/s per N2 molecule and N2+), breakup
+    // kb*M, R28 k28*N, R23 k23*N2(A), R24 k24*N, R52 k52*N*M (1/s per
+    // parent ion) and the associative ionization rate R_ai (m^-3 s^-1).
+    Vec third,k3m,breakup,r28f,r23f,r24f,r52f,ai_rate;
+    std::vector<std::unique_ptr<TransportWork>> ion_ops;
+    std::unique_ptr<Blocks<4>> ion_system4;
+    std::unique_ptr<Blocks<5>> ion_system5;
+    static constexpr double k28=1.0e-17,k23=5.5e-17,k24=6.6e-17,k_c41=1.0e-17,k_c42=5.0e-17;
+    static double alpha4(double T){return 2.0e-12*std::sqrt(.025852/T);}
+    static double alpha3(double T){return 2.0e-13*std::sqrt(.025852/T);}
+    double n3(int i)const{return n_ions>4?u.ni[4][i]:0.;}
+    // Cluster dissociative recombination frequency per electron (1/s).
+    double cluster_recombination(int i,double T)const{
+        return cluster?alpha4(T)*u.ni[3][i]+alpha3(T)*n3(i):0.;
+    }
     RFState rf;
     bool full_rf=true,rf_reused=false,energy_inexact=false,strict_inner=false;
     double transport_tol=transport_goal;
@@ -739,6 +767,19 @@ struct Plasma {
             n_wall_return=get(p,"n_exc_wall_return",1.)!=0.;
         }
         require(pressure>0 && Tin>0 && fraction>=0 && fraction<=1,"Invalid neutral conditions");
+        ion_meta=ion_metadata(p);
+        n_ions=(int)ion_meta.size();
+        cluster=n_ions-3;
+        require((int)u.ni.size()==n_ions,"Inconsistent ion layout");
+        surface.resize(n_ions);
+        if(cluster){
+            xi_ar=get(p,"n4_ar_efficiency",.3);
+            b4=get(p,"n4_b4",.5);
+            thorsteinsson=get(p,"n4_breakup_law")!=0.;
+            require(xi_ar>=0 && xi_ar<=1 && b4>=0 && b4<=1,"Invalid cluster ion controls");
+            for(Vec* x:{&third,&k3m,&breakup,&r28f,&r23f,&r24f,&r52f,&ai_rate})x->assign(n,0.);
+            v["cluster_ions"]=cluster;
+        }
         for(auto &a:surface)a.resize(n);
         double aout=sum(g.exit);
         flow=aout && sum(g.inlet)?get(p,"flow_sccm")*1e-6/60.*101325./pressure*Tin/273.15:0.;
@@ -759,11 +800,17 @@ struct Plasma {
         for(int i=0;i<n;++i){
             double T=u.Te[i];
             ne[i]=charge?u.electron[i]:u.ni[0][i]+u.ni[1][i]+u.ni[2][i];
+            if(!charge)for(int k=3;k<n_ions;++k)ne[i]+=u.ni[k][i];
             require(ne[i]>0 && std::isfinite(ne[i]),"Non-positive charged density");
             neutral[i]=pressure/(kb*u.Tg[i]);
             double count=neutral[i]-.5*(u.N[i]+u.ni[2][i]);
             double occupiedAr=u.ArM[i]+u.ni[0][i];
             double occupiedN2=.5*(u.N[i]+u.ni[2][i])+u.N2A[i]+u.ni[1][i];
+            if(cluster){
+                // One particle each, carrying 2 (N4+) and 1.5 (N3+) N2 equivalents.
+                count+=u.ni[3][i]+.5*n3(i);
+                occupiedN2+=2.*u.ni[3][i]+1.5*n3(i);
+            }
             for(size_t j=0;j<u.aux.size();++j){
                 const auto& s=rx.tracers[j];
                 count+=(s.ar+.5*s.nitrogen-1.)*u.aux[j][i];
@@ -803,13 +850,14 @@ struct Plasma {
             }
             require(nu[i]>0 && ne[i]<.5*neutral[i],"Weak ionization assumption failed");
             bohm[i]=0;
-            for(int j=0;j<3;++j){
-                surface[j][i]=u.ni[j][i]*std::sqrt(q*T/masses[j]);
+            for(int j=0;j<n_ions;++j){
+                surface[j][i]=u.ni[j][i]*std::sqrt(q*T/ion_meta[j].mass);
                 bohm[i]+=surface[j][i];
             }
         }
         rx.evaluate(u,Ar,N2,ne,g.vol);
         if(ar_coupled)ar_mixing();
+        if(cluster)cluster_rates();
         if(two_group || r25_rate || r26_rate || r27_rate)update_transfer();
     }
     // Linear conversion frequencies between the coupled Ar(4s) species, from
@@ -840,6 +888,34 @@ struct Plasma {
         return j==0?0:j==3+idx_res4?1:j==3+idx_res2?2:-1;
     }
     const Vec& ar_density(int b)const{return b==0?u.ArM:u.aux[b==1?idx_res4:idx_res2];}
+    // Phase 4 native cluster-ion kinetics at the frozen state. The
+    // effective third body is M = N2 + xi_Ar Ar.
+    //   N2+ + N2 + M -> N4+ + M   k3 = 6.8e-41 (300/Tg)^1.64 m^6/s
+    //   N4+ + M -> N2+ + N2 + M   kb: Guerra C51 2.1e-22 exp(Tg/121) or
+    //                             Thorsteinsson R29 8.67e-23 (Tg/300)^6.45 exp(900/Tg)
+    //   N + N4+ -> 2 N2 + N+      k28 = 1e-17
+    //   N2(A)+N2(a'), 2 N2(a') -> b4 N4+ + (1-b4) (N2+ + N2) + e   (C41, C42)
+    //   N2(A) + N2+ -> N + N3+    k23 = 5.5e-17       (n3_n4 only)
+    //   N + N3+ -> N2(A) + N2+    k24 = 6.6e-17
+    //   N2 + N + N2+ -> N2 + N3+  k52 = 9e-42 exp(400/Tg) m^6/s
+    void cluster_rates(){
+        for(int i=0;i<n;++i){
+            double Tg=u.Tg[i],M=N2[i]+xi_ar*Ar[i];
+            third[i]=M;
+            k3m[i]=6.8e-41*std::pow(300./Tg,1.64)*M;
+            double kb=thorsteinsson?8.67e-23*std::pow(Tg/300.,6.45)*std::exp(900./Tg)
+                                   :2.1e-22*std::exp(std::min(Tg/121.,80.));
+            breakup[i]=kb*M;
+            r28f[i]=k28*u.N[i];
+            if(n_ions>4){
+                r23f[i]=k23*u.N2A[i];
+                r24f[i]=k24*u.N[i];
+                r52f[i]=9.0e-42*std::exp(400./Tg)*u.N[i]*M;
+            }
+            double ap=idx_n2ap>=0?u.aux[idx_n2ap][i]:0.;
+            ai_rate[i]=k_c41*u.N2A[i]*ap+k_c42*ap*ap;
+        }
+    }
     double k25(int i)const{return r25_rate*(u.Tg[i]/300.);}
     double freq_26(int i)const{return vib.active?r26_rate*vib.gas[i].p46*N2[i]:0.;}
 
@@ -861,6 +937,8 @@ struct Plasma {
                 double forward=vib.transfer(i,cex)*N2[i]*u.ni[0][i];
                 double electron=ne[i]*local_rates(i,t).ion[1]*N2[i];
                 double other=freq_21[i]*u.ni[2][i]+rx.production[Mechanism::N2Ion][i];
+                // Cluster returns enter the cold group of the actual N2+.
+                if(cluster)other+=breakup[i]*u.ni[3][i]+r24f[i]*n3(i)+(1.-b4)*ai_rate[i];
                 double sh=beta_f*forward+beta_e*electron;
                 double sc=std::max(0.,forward+electron+other-sh);
                 double down=N2[i]*p0*k_hc+Ar[i]*k_hc_ar,up=N2[i]*(1.-p0)*k_ch_eff;
@@ -873,7 +951,9 @@ struct Plasma {
                 double mu=mu_ref[1]*nstp/neutral[i];
                 double diff=mu*(t+kb*u.Tg[i]/q)/(1.+mu*me*nu[i]/q);
                 double transport=std::sqrt(q*t/masses[1])*g.wall[i]/g.vol[i]+diff/sq(.5*get(p,"gap"));
-                Da_h[i]=(down+up+k_rh*Ar[i]+alpha(t)*ne[i]+freq_12[i])/std::max(transport,1.e-12);
+                double removal=down+up+k_rh*Ar[i]+alpha(t)*ne[i]+freq_12[i];
+                if(cluster)removal+=k3m[i]*N2[i]+r23f[i]+r52f[i];
+                Da_h[i]=removal/std::max(transport,1.e-12);
             }
             coupled|=freq_10[i]!=0. || freq_12[i]!=0.;
         }
@@ -1073,6 +1153,7 @@ struct Plasma {
         double e=Ar[i]*k.loss[0]+N2[i]*k.loss[1]+u.N[i]*k.loss[2]+4.2*u.ArM[i]*k.step+
               elastic(i,T,k)+1.5*T*alpha(T)*u.ni[1][i]+rx.energy[i]/ne[i];
         if(ar_two_state || n_resolved)e+=stepwise_energy(i,k);
+        if(cluster)e+=1.5*T*cluster_recombination(i,T);
         return e;
     }
     double edge_loss(int i,double T)const{
@@ -1088,6 +1169,8 @@ struct Plasma {
             gas_mix.add(charge->individual[0],1.,0.);
             gas_mix.add(charge->individual[1],0.,1.);
             gas_mix.add(charge->individual[2],0.,.5);
+            if(cluster)gas_mix.add(charge->individual[3],0.,2.);
+            if(n_ions>4)gas_mix.add(charge->individual[4],0.,1.5);
         }
         enthalpy.resize(g.links.size());
         electric_work.assign(n,0.);ion_work.assign(n,0.);
@@ -1221,7 +1304,7 @@ struct Plasma {
     }
     double alpha(double T)const{return recomb_rate*std::sqrt(.5/T);}
     Continuity coefficients(const Vec &T) const{
-        Continuity c(n);
+        Continuity c(n,n_ions);
         c.neutral=neutral;c.temperature=T;c.gas_temperature=u.Tg;
         for(int i=0;i<n;++i){
             double t=T[i];
@@ -1240,6 +1323,31 @@ struct Plasma {
             bool swarm=get(p,"swarm_transport") && k.muN>0 && k.DN>0;
             c.electron_mu[i]=swarm?k.muN/neutral[i]:q/(me*nu[i]);
             c.electron_diffusion[i]=swarm?k.DN/neutral[i]:t*c.electron_mu[i];
+            if(cluster){
+                c.source[1][i]+=(1.-b4)*ai_rate[i];
+                c.source[3][i]=b4*ai_rate[i];
+                c.loss[3][i]=alpha4(t)*ne[i];
+                if(n_ions>4)c.loss[4][i]=alpha3(t)*ne[i];
+            }
+        }
+        if(cluster){
+            // General layout: loss[] are pure sinks, so the legacy charge
+            // transfer to N2+ (loss[0], loss[2]) becomes explicit edges.
+            auto edge=[&](int from,int to,Vec f){
+                if(std::any_of(f.begin(),f.end(),[](double x){return x!=0.;}))
+                    c.transfers.push_back({from,to,std::move(f)});
+            };
+            edge(0,1,std::exchange(c.loss[0],Vec(n)));
+            edge(2,1,std::exchange(c.loss[2],Vec(n)));
+            edge(1,0,freq_10);edge(1,2,freq_12);
+            Vec assoc(n);
+            for(int i=0;i<n;++i)assoc[i]=k3m[i]*N2[i];
+            edge(1,3,std::move(assoc));edge(3,1,breakup);edge(3,2,r28f);
+            if(n_ions>4){
+                Vec form(n);
+                for(int i=0;i<n;++i)form[i]=r23f[i]+r52f[i];
+                edge(1,4,std::move(form));edge(4,1,r24f);
+            }
         }
         return c;
     }
@@ -1259,16 +1367,33 @@ struct Plasma {
             if(ar_two_state || n_resolved)birth+=ne[i]*(stepwise(i,k,0)+stepwise(i,k,2))*g.vol[i];
             recomb+=rx.destruction[Mechanism::Electron][i]*ne[i]*g.vol[i];
             recomb+=alpha(u.Te[i])*ne[i]*u.ni[1][i]*g.vol[i];
+            if(cluster){
+                birth+=ai_rate[i]*g.vol[i];
+                recomb+=cluster_recombination(i,u.Te[i])*ne[i]*g.vol[i];
+            }
         }
         double boundary=dot(bohm,g.wall);
         v["production_s"]=birth;v["recombination_s"]=recomb;v["wall_ions_s"]=boundary;
+        if(cluster){
+            double ai=0.,r4=0.,r3=0.;
+            for(int i=0;i<n;++i){
+                ai+=ai_rate[i]*g.vol[i];
+                r4+=alpha4(u.Te[i])*ne[i]*u.ni[3][i]*g.vol[i];
+                r3+=alpha3(u.Te[i])*ne[i]*n3(i)*g.vol[i];
+            }
+            v["associative_ionization_s"]=ai;
+            v["N4_plus_recomb_s"]=r4;
+            if(n_ions>4)v["N3_plus_recomb_s"]=r3;
+        }
         v["particle_error"]=(birth-boundary-recomb)/std::max({birth,boundary+recomb,1.});
     }
-    Triple particles(const Vec&T,bool diagnostics=false){
-        Triple next;
+    IonVecs particles(const Vec&T,bool diagnostics=false){
+        if(n_ions==4)return coupled_particles<4>(T,diagnostics);
+        if(n_ions==5)return coupled_particles<5>(T,diagnostics);
+        IonVecs next(3);
         if(coupled)next=u.ni;
         for(int sweep=0;sweep<20;++sweep){
-            Triple previous;
+            IonVecs previous;
             if(coupled && !diagnostics)previous=next;
             for(int j:{0,2,1}){
                 for(int i=0;i<n;++i){
@@ -1317,6 +1442,71 @@ struct Plasma {
         }
         return next;
     }
+    // Phase 4 ambipolar transport of NI positive ions as one coupled solve.
+    // Each ion keeps the scalar SG operator of particles() (diffusion, drift,
+    // Bohm wall loss and local sinks); every directed conversion of
+    // coefficients() enters the NI x NI nodal block implicitly, so the stiff
+    // reversible N2+ <-> N4+ clustering at Torr pressures needs no sweeps.
+    template<int NI> IonVecs coupled_particles(const Vec& T,bool diagnostics){
+        auto c=coefficients(T);
+        while((int)ion_ops.size()<NI)ion_ops.emplace_back(std::make_unique<TransportWork>(g));
+        for(int j=0;j<NI;++j){
+            auto& [op,D,sink,source]=*ion_ops[j];
+            Vec log_t(n);
+            for(int i=0;i<n;++i){
+                double t=T[i],cs=std::sqrt(q*t/ion_meta[j].mass),Ti=kb*u.Tg[i]/q;
+                sink[i]=(c.loss[j][i]+c.chemical[j][i])*g.vol[i]+cs*g.wall[i];
+                source[i]=c.source[j][i]*g.vol[i];
+                double mu=ion_meta[j].mu_ref*nstp/neutral[i];
+                D[i]=mu*(t+Ti)/(1+mu*me*nu[i]/q);
+                log_t[i]=std::log(t+Ti);
+            }
+            op.assemble(D,sink,&log_t,false);
+            // Element transport uses frozen densities once per outer step.
+            if(gas_mix.active)gas_mix.add(op.edge_flux(u.ni[j]),j==0,j==0?0.:(j==1?1.:j==2?.5:j==3?2.:1.5));
+        }
+        if(diagnostics)return u.ni;
+        auto& slot=[&]()->std::unique_ptr<Blocks<NI>>&{
+            if constexpr(NI==4)return ion_system4;
+            else return ion_system5;
+        }();
+        if(!slot)slot=std::make_unique<Blocks<NI>>(g.pattern);
+        auto& A=*slot;
+        A.clear();
+        for(int i=0;i<n;++i)
+            for(int a=0;a<NI;++a){
+                A.diagonal[i](a,a)=ion_ops[a]->op.a(i,i);
+                A.b[i][a]=ion_ops[a]->source[i];
+            }
+        for(const auto& t:c.transfers)
+            for(int i=0;i<n;++i){
+                double rate=t.freq[i]*g.vol[i];
+                A.diagonal[i](t.from,t.from)+=rate;
+                A.diagonal[i](t.to,t.from)-=rate;
+            }
+        // Operator::flux: row i gets a_ij u_j + adv (u_i+u_j), row j the
+        // negative advective part. Links satisfy i<j, so above[k] is (i,j).
+        for(size_t e=0;e<g.links.size();++e){
+            auto [i,j,di,dj,k,w]=g.links[e];
+            for(int a=0;a<NI;++a){
+                const auto& op=ion_ops[a]->op;
+                double off=op.a.a[k],f=op.adv[e];
+                A.diagonal[i](a,a)+=f;A.above[k](a,a)+=off+f;
+                A.diagonal[j](a,a)-=f;A.below[k](a,a)+=off-f;
+            }
+        }
+        for(int i=0;i<n;++i)require(A.diagonal[i].allFinite() && A.b[i].allFinite(),
+                                    "Non-finite coupled ion transport system");
+        A.factor();
+        auto y=A.solve(A.b);
+        // One FP64 iterative refinement step on the original operator.
+        auto r=A.apply(y);
+        for(int i=0;i<n;++i)r[i]=A.b[i]-r[i];
+        auto dy=A.solve(r);
+        IonVecs next=ion_vecs(NI,n);
+        for(int i=0;i<n;++i)for(int a=0;a<NI;++a)next[a][i]=std::max(0.,y[i][a]+dy[i][a]);
+        return next;
+    }
     // Neutral diffusion, convection, recombination and surface conversion.
     // The three surfaces use separately integrated boundary weights so that
     // incident and consumed flux are different even at a material corner.
@@ -1330,6 +1520,8 @@ struct Plasma {
         const auto& w=rx.walls[side];
         double r=w.atomic*surface[2][i]+2*w.diatomic*surface[1][i];
         if(n_resolved)r+=excited_return(side,i);
+        // N3+ neutralizes to N2 + N; N4+ returns two N2 (no atoms).
+        if(n_ions>4)r+=surface[4][i];
         return r;
     }
     // Phase 2B: N(2D) and N(2P) quenched at a surface return as ground N,
@@ -1452,6 +1644,7 @@ struct Plasma {
                 f+=ne[i]*k.n2p*(N_fresh?*N_fresh:u.N)[i]+r27_rate*u.N2A[i]*u.ni[2][i];
                 s+=ne[i]*k.step_n2p;
             }else if(n_resolved && j==3+idx_n2ap)f+=ne[i]*k.n2ap*N2[i];
+            if(cluster)cluster_neutral(i,j,T,f,s);
             if(block>=0){
                 double linked=0.;
                 for(int b=0;b<3;++b)if(b!=block)linked+=ar_cross[block][b][i]*ar_density(b)[i];
@@ -1515,6 +1708,25 @@ struct Plasma {
         if(gas_mix.active)for(int i=0;i<n;++i)y[i]*=gas_mix.W[i];
         bound(j,y,v);
         return y;
+    }
+    // Phase 4 cluster-ion sources f (m^-3 s^-1) and sink frequencies s (1/s)
+    // of the neutral heavy species j at node i (frozen ion densities).
+    void cluster_neutral(int i,int j,double T,double& f,double& s)const{
+        const auto& ni=u.ni;
+        double ap=idx_n2ap>=0?u.aux[idx_n2ap][i]:0.;
+        if(j==1){
+            s+=k_c41*ap;                                   // C41 consumes N2(A)
+            if(n_ions>4){
+                s+=k23*ni[1][i];                           // R23 consumes N2(A)
+                f+=r24f[i]*ni[4][i];                       // R24 produces N2(A)
+            }
+        }else if(j==2){
+            s+=k28*ni[3][i];                               // R28
+            if(n_ions>4){
+                f+=k23*u.N2A[i]*ni[1][i]+alpha3(T)*ne[i]*ni[4][i];  // R23, e+N3+ -> N2+N
+                s+=k24*ni[4][i]+9.0e-42*std::exp(400./u.Tg[i])*third[i]*ni[1][i];  // R24, R52
+            }
+        }else if(idx_n2ap>=0 && j==3+idx_n2ap)s+=k_c41*u.N2A[i]+2.*k_c42*ap;  // C41, C42 (two a')
     }
     // Reservoir limit of a solved neutral density (per-particle composition).
     void bound(int j,Vec& y,Values& v)const{
@@ -1666,6 +1878,7 @@ struct Plasma {
             double energy=up-down;
             double other=rx.destruction[Mechanism::Nitrogen2][i]+u.ni[2][i]*exchange+
                          ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C+(n_resolved?k.n2ap:0.));
+            if(cluster)other+=k3m[i]*u.ni[1][i];  // N2+ + N2 + M -> N4+ consumes one N2(X)
             double ct_loss=a.cx_energy*u.ni[0][i];
             // Reaction-network vibrational injection (e.g. N2(A) pooling) is
             // already in eV/m^3/s; convert to per-N2(X) molecule.
@@ -1819,7 +2032,7 @@ struct Plasma {
         timer("seconds_projection");
         Vec T=energy();
         timer("seconds_electron_energy");
-        Triple ni;
+        IonVecs ni;
         BulkState next;
         balances();
         if(charge){
@@ -1888,7 +2101,7 @@ struct Plasma {
         // resonant modes when the electron-energy equation is stiff.
         double global=std::clamp(ratio,.15,5.)/ratio;
         double change=0;
-        for(int j=0;j<3;++j)for(int i=0;i<n;++i){
+        for(int j=0;j<n_ions;++j)for(int i=0;i<n;++i){
             double d=ni[j][i]*global-u.ni[j][i];
             change+=std::abs(d)*g.vol[i];
             u.ni[j][i]+=relax*d;
@@ -1987,6 +2200,7 @@ struct Plasma {
         r["ne_avg"]=r["ne_max"]=r["bias_power"]=r["absorbed"]=0.;
         for(std::string key:{"ne","N","N2_A","Ar_meta","N_plus","N2_plus","Ar_plus","q_rf","space_charge"})
             o.nodes[key]=Vec(m.n);
+        for(int j=3;j<n_ions;++j)o.nodes[ions[j]]=Vec(m.n);
         o.nodes["Ar"]=m.extend(Vec(n,(1.-fraction)*pressure/(kb*Tin)));
         o.nodes["N2"]=m.extend(Vec(n,fraction*pressure/(kb*Tin)));
         o.nodes["Tg"]=m.extend(Vec(n,Tin));
@@ -1995,6 +2209,7 @@ struct Plasma {
             o.series["area"].push_back(g.wafer[i]);
             for(std::string key:{"ion_flux","Ar_plus_flux","N2_plus_flux","N_plus_flux","N_flux","Ar_meta_flux","N_recombined"})
                 o.series[key].push_back(0.);
+            for(int j=3;j<n_ions;++j)o.series[std::string(ions[j])+"_flux"].push_back(0.);
         }
         g.diagnose(o);
         o.warnings.emplace_back(no_drive?"unpowered":"extinction");
@@ -2039,6 +2254,7 @@ struct Plasma {
             if(ar_two_state)step+=amount*stepwise_energy(i,k,0);
             if(n_resolved)nstep+=amount*stepwise_energy(i,k,2);
             recomb+=amount*1.5*t*alpha(t)*u.ni[1][i];
+            if(cluster)recomb+=amount*1.5*t*cluster_recombination(i,t);
             elastic_W+=amount*elastic(i,t,k);
             if(!kine.empty()){
                 auto base=rates(t,z);
@@ -2218,6 +2434,23 @@ struct Plasma {
         }
         if(charge)charge->fields(result,{u.phi,u.electron,u.ni},coefficients(u.Te));
         auto &o=result;auto &r=o.stats;
+        if(cluster){
+            // Species-resolved wafer and total wall fluxes of the cluster ions.
+            double wafer_ions=dot(bohm,g.wafer),charge_total=dot(ne,g.vol);
+            for(int j=3;j<n_ions;++j){
+                std::string name=ions[j];
+                double wafer=dot(surface[j],g.wafer);
+                r[name+"_wafer_flux_s"]=wafer;
+                r[name+"_wall_flux_s"]=dot(surface[j],g.wall);
+                r[name+"_fraction_avg"]=dot(u.ni[j],g.vol)/charge_total;
+                r[name+"_wafer_flux_fraction"]=wafer_ions>0.?wafer/wafer_ions:0.;
+            }
+            for(int j=0;j<3;++j){
+                r[std::string(ions[j])+"_wafer_flux_s"]=dot(surface[j],g.wafer);
+                r[std::string(ions[j])+"_wall_flux_s"]=dot(surface[j],g.wall);
+            }
+            for(int j=0;j<n_ions;++j)r[std::string(ions[j])+"_inventory"]=dot(u.ni[j],g.vol);
+        }
         for(auto &[name,value]:v)if(!r.contains(name))r[name]=value;
         r["iterations"]=it;r["converged"]=converged;r["extinct"]=extinct;
         r["ne_avg"]=dot(ne,g.vol)/sum(g.vol);r["Te_max"]=maximum(u.Te);
@@ -2269,7 +2502,7 @@ struct Plasma {
         for(int i=0;i<n;++i)if(g.wafer[i]>0){
             o.series["r"].push_back(m.x[m.node[i]][0]);o.series["area"].push_back(g.wafer[i]);
             o.series["ion_flux"].push_back(bohm[i]);
-            for(int j=0;j<3;++j)o.series[std::string(ions[j])+"_flux"].push_back(surface[j][i]);
+            for(int j=0;j<n_ions;++j)o.series[std::string(ions[j])+"_flux"].push_back(surface[j][i]);
             double arriving=wafer_flux(i,2,u.N[i]);
             o.series["N_flux"].push_back(arriving);
             o.series["Ar_meta_flux"].push_back(wafer_flux(i,0,u.ArM[i]));

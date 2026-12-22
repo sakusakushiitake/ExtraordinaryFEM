@@ -7,8 +7,6 @@
 namespace ef {
 namespace {
 constexpr int phi=0,electron=1,ion=2;
-using System=Blocks<5>;
-using Vector=System::Vector;
 double mean(double x,double y){return 2*x*y/(x+y);}
 struct Norms {
     double gauss=0,charge=0,ion_balance=0;
@@ -19,28 +17,51 @@ struct Norms {
     }
 };
 }
+// Cached mixed-precision preconditioner of one stage, keyed by the number
+// of positive ions (block size n_ions+2). restore() rejects other sizes.
 struct ChargeFactors {
-    System::Factors<float> reduced;
-    std::vector<System::M> inverse;
+    int n_ions=3;
     std::shared_ptr<const Pattern::Dependencies> tree;
-    int gauge;
+    int gauge=-1;
+    virtual ~ChargeFactors()=default;
 };
 struct ChargeSolve::Impl {
+    virtual ~Impl()=default;
+    virtual bool momentum_active()const=0;
+    virtual const Vec& kinetic_divergence()const=0;
+    virtual void restore(StageCache&,Values&)=0;
+    virtual void save(StageCache&)=0;
+    virtual void project(ChargeSolve&,Vec&,const Vec&,const IonVecs&,const Continuity&,Values&,bool)=0;
+    virtual BulkState solve(ChargeSolve&,const BulkState&,const Continuity&,Values&,int)=0;
+    virtual void fields(ChargeSolve&,Output&,const BulkState&,const Continuity&)=0;
+};
+namespace {
+template<int N> struct BlockFactors final:ChargeFactors {
+    typename Blocks<N>::template Factors<float> reduced;
+    std::vector<typename Blocks<N>::M> inverse;
+};
+// Rows/columns: potential, electrons, then NI positive ions. NI=3 is the
+// legacy Blocks<5> system with unchanged arithmetic order.
+template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
+    static constexpr int K=NI+2;
+    using System=Blocks<K>;
+    using Vector=typename System::Vector;
     const Gas& g;
     System A;
     std::unique_ptr<ChargeSchur<System>> schur;
     Fields trace;
+    std::vector<IonMeta> meta;
     Momentum momentum;
     double cross_section;
     Vec length,products;
-    std::vector<std::array<EdgeTransport,4>> transport;
+    std::vector<std::array<EdgeTransport,NI+1>> transport;
     Int begin,incident;
     Vector x;
     int gauge=-1;
     bool reuse,mixed,prepared=false;
     double scale,number,production;
-    Impl(const Gas& gas,const Values&p):g(gas),A(gas.pattern),momentum(gas,p),
-           cross_section(get(p,"ion_cx_cross_section",5e-19)),x(g.n){
+    ChargeImpl(const Gas& gas,const Values&p,std::vector<IonMeta> ions):g(gas),A(gas.pattern),meta(std::move(ions)),
+           momentum(gas,p,meta),cross_section(get(p,"ion_cx_cross_section",5e-19)),x(g.n){
         reuse=get(p,"charge_reuse",1.)>0;
         mixed=reuse && get(p,"charge_mixed")>0;
         if(get(p,"charge_stage_reuse"))A.plan_solve();
@@ -71,7 +92,7 @@ struct ChargeSolve::Impl {
         for(int i=0;i<g.n;++i){
             x[i][phi]=u.potential[i]-u.potential[gauge];
             x[i][electron]=u.electrons[i]/scale;
-            for(int j=0;j<3;++j){
+            for(int j=0;j<NI;++j){
                 x[i][ion+j]=u.ions[j][i]/scale;
                 production+=c.source[j][i]*g.vol[i]/scale;
             }
@@ -117,7 +138,7 @@ struct ChargeSolve::Impl {
             // order to retain the FP64 reference rounding at every team size.
             #pragma omp parallel for schedule(static) if(g.n>=1024)
             for(int i=0;i<g.n;++i)
-                products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
+                products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<NI+1>().dot(b[i].template tail<NI+1>());
             return std::accumulate(products.begin(),products.end(),0.);
         };
         auto residual=[&](const Vector& a){
@@ -125,7 +146,7 @@ struct ChargeSolve::Impl {
             for(const auto &v:a){
                 p+=std::abs(v[phi]);
                 e+=std::abs(v[electron]);
-                h+=v.template tail<3>().cwiseAbs().sum();
+                h+=v.template tail<NI>().cwiseAbs().sum();
             }
             return std::max({p/number,e/production,h/production});
         };
@@ -136,8 +157,8 @@ struct ChargeSolve::Impl {
             stats.try_emplace("charge_factor_precision",0.);
             stats.try_emplace("charge_krylov_steps",0.);
             Stopwatch attempt;
-            stats["schur_basis_bytes"]=double(25*g.n)*sizeof(System::V);
-            stats["schur_local_bytes"]=double(g.n)*(sizeof(System::M)+sizeof(System::V));
+            stats["schur_basis_bytes"]=double(25*g.n)*sizeof(typename System::V);
+            stats["schur_local_bytes"]=double(g.n)*(sizeof(typename System::M)+sizeof(typename System::V));
             bool retry=bool(schur->hierarchy);
             for(int pass=0;pass<=(retry?1:0);++pass){
                 try{
@@ -159,7 +180,7 @@ struct ChargeSolve::Impl {
                             if(!v.allFinite())return false;
                             seen.gauss+=std::abs(v[phi])/number;
                             seen.charge+=std::abs(v[electron])/production;
-                            seen.ion_balance+=v.template tail<3>().cwiseAbs().sum()/production;
+                            seen.ion_balance+=v.template tail<NI>().cwiseAbs().sum()/production;
                         }
                         for(auto [key,value]:{std::pair{"schur_gauss",seen.gauss},
                               {"schur_current",seen.charge},{"schur_ions",seen.ion_balance}})
@@ -247,9 +268,11 @@ struct ChargeSolve::Impl {
         refactor();
         return substitute(A.b);
     }
-    Norms assemble(const Vector&y,const Continuity&c,bool jac,Vec &fe,Vec&fi,Triple* species=nullptr){
+    Norms assemble(const Vector&y,const Continuity&c,bool jac,Vec &fe,Vec&fi,IonVecs* species=nullptr){
         // Row 0 = integrated Poisson, row 1 = the difference of continuity
-        // equations (ion minus electron), rows 2..4 = individual ion balances.
+        // equations (ion minus electron), rows 2..NI+1 = individual ion balances.
+        // Pair creation, recombination and ion-to-ion conversion cancel
+        // locally in row 1, which carries only the transport divergence.
         // No sheath nodes: a matched sheath takes the Bohm flux and returns
         // the same cycle-averaged net electron flux on each wall face.
         double displacement=eps0/(q*scale);
@@ -259,7 +282,7 @@ struct ChargeSolve::Impl {
             double dv=y[i][phi]-y[j][phi];
             fi[edge]=0.;
             double neutral=.5*(c.neutral[i]+c.neutral[j]);
-            for(int h=electron;h<5;++h){
+            for(int h=electron;h<K;++h){
                 bool e=h==electron;
                 double z=e?-1:1;
                 double ti,tj,mobility,deriv=0.;
@@ -271,7 +294,7 @@ struct ChargeSolve::Impl {
                     ti=c.gas_temperature[i]*kb/q;
                     tj=c.gas_temperature[j]*kb/q;
                     int s=h-ion;
-                    auto mobility_data=ion_mobility(mu_ref[s]*nstp/neutral,masses[s],
+                    auto mobility_data=ion_mobility(meta[s].mu_ref*nstp/neutral,meta[s].mass,
                              1/(cross_section*neutral),dv,length[edge]);
                     mobility=mobility_data.first;
                     deriv=mobility_data.second;
@@ -280,7 +303,7 @@ struct ChargeSolve::Impl {
                 if(!e && momentum.count){
                     int s=h-ion;
                     effective+=momentum.drive[s][edge];
-                    mobility=q/(masses[s]*momentum.drag[s][edge]);
+                    mobility=q/(meta[s].mass*momentum.drag[s][edge]);
                     deriv=0.;
                 }
                 auto f=sg(y[i][h],y[j][h],w,z,effective,ti,tj,mobility,deriv);
@@ -301,28 +324,44 @@ struct ChargeSolve::Impl {
             double volume=g.vol[i];
             r[phi]=volume*y[i][electron];
             if(jac)d(phi,electron)=volume;
-            for(int s=0;s<3;++s){
-                double wall=g.wall[i]*std::sqrt(q*c.temperature[i]/masses[s])+volume*c.chemical[s][i];
+            for(int s=0;s<NI;++s){
+                double wall=g.wall[i]*std::sqrt(q*c.temperature[i]/meta[s].mass)+volume*c.chemical[s][i];
                 double loss=c.loss[s][i]*volume;
                 double v=y[i][ion+s];
                 r[phi]-=volume*v;
                 r[ion+s]+=(wall+loss)*v-volume*c.source[s][i]/scale;
-                if(s!=1)r[ion+1]-=loss*v;
+                if constexpr(NI==3)if(s!=1)r[ion+1]-=loss*v;
                 if(jac){
                     d(phi,ion+s)=-volume;
                     d(ion+s,ion+s)+=wall+loss;
-                    if(s!=1)d(ion+1,ion+s)-=loss;
+                    if constexpr(NI==3)if(s!=1)d(ion+1,ion+s)-=loss;
                 }
             }
-            double a=c.transfer_10[i],b=c.transfer_12[i],v1=y[i][ion+1];
-            if(a!=0. || b!=0.){
-                r[ion]-=volume*a*v1;
-                r[ion+1]+=volume*(a+b)*v1;
-                r[ion+2]-=volume*b*v1;
-                if(jac){
-                    d(ion,ion+1)-=volume*a;
-                    d(ion+1,ion+1)+=volume*(a+b);
-                    d(ion+2,ion+1)-=volume*b;
+            if constexpr(NI==3){
+                double a=c.transfer_10[i],b=c.transfer_12[i],v1=y[i][ion+1];
+                if(a!=0. || b!=0.){
+                    r[ion]-=volume*a*v1;
+                    r[ion+1]+=volume*(a+b)*v1;
+                    r[ion+2]-=volume*b*v1;
+                    if(jac){
+                        d(ion,ion+1)-=volume*a;
+                        d(ion+1,ion+1)+=volume*(a+b);
+                        d(ion+2,ion+1)-=volume*b;
+                    }
+                }
+            }else{
+                // Directed conversion from -> to. Each Jacobian column sums
+                // to zero over the ion rows: charge is moved, never created.
+                for(const auto& t:c.transfers){
+                    double rate=volume*t.freq[i];
+                    if(rate==0.)continue;
+                    double v=y[i][ion+t.from];
+                    r[ion+t.from]+=rate*v;
+                    r[ion+t.to]-=rate*v;
+                    if(jac){
+                        d(ion+t.from,ion+t.from)+=rate;
+                        d(ion+t.to,ion+t.from)-=rate;
+                    }
                 }
             }
             // Incident edges are in the original order. The endpoint
@@ -339,7 +378,7 @@ struct ChargeSolve::Impl {
                     off.setZero();
                     d(phi,phi)+=cap;off(phi,phi)=-cap;
                 }
-                for(int h=electron;h<5;++h){
+                for(int h=electron;h<K;++h){
                     auto f=transport[edge][h-1];
                     double flux=f.value(y[left][h],y[right][h]);
                     if(!first)flux=-flux;
@@ -360,149 +399,172 @@ struct ChargeSolve::Impl {
         for(auto&r:A.b){
             norm.gauss+=std::abs(r[phi])/number;
             norm.charge+=std::abs(r[electron])/production;
-            norm.ion_balance+=r.template tail<3>().cwiseAbs().sum()/production;
+            norm.ion_balance+=r.template tail<NI>().cwiseAbs().sum()/production;
         }
         // Anchor only the additive potential constant. All physical equations
         // participate in the convergence test, including the anchor node.
         if(jac)A.diagonal[gauge](electron,phi)+=production;
         return norm;
     }
+    bool momentum_active()const override{return momentum.active;}
+    const Vec& kinetic_divergence()const override{return momentum.moment_energy;}
+    void restore(StageCache& cache,Values& stats)override{
+        auto prior=std::move(cache.factors);
+        if(schur || !prior || !g.reused_pattern || !mixed || prior->n_ions!=NI || prior->gauge<0 || prior->gauge>=g.n)return;
+        auto* saved=dynamic_cast<BlockFactors<K>*>(prior.get());
+        if(!saved)return;
+        A.reduced.exchange(saved->reduced);
+        A.inverse.swap(saved->inverse);
+        A.tree=std::move(saved->tree);
+        gauge=saved->gauge;
+        // This only seeds the right preconditioner. assemble() still rebuilds
+        // every numeric entry and mixed GCR checks b-A*x in double.
+        prepared=true;
+        stats["charge_stage_reused"]=1.;
+        stats["charge_factor_bytes"]=double(A.bytes());
+        stats["charge_factor_precision"]=32.;
+        stats["charge_factorizations"]=0.;
+    }
+    void save(StageCache& cache)override{
+        cache.factors.reset();
+        if(!prepared || !mixed)return;
+        auto prior=std::make_shared<BlockFactors<K>>();
+        prior->n_ions=NI;
+        prior->reduced.exchange(A.reduced);
+        prior->inverse.swap(A.inverse);
+        prior->tree=std::move(A.tree);
+        prior->gauge=gauge;
+        cache.factors=std::move(prior);
+    }
+    // A scalar current-continuity projection at the current temperatures. A
+    // small inconsistent potential may otherwise produce very large electron
+    // fluxes during the temperature and mobility updates of the outer iteration.
+    void project(ChargeSolve& owner,Vec& potential,const Vec& electrons,const IonVecs& ions,
+                 const Continuity&c,Values&r,bool final)override{
+        start({potential,electrons,ions},c);
+        Sym<double> lap(g.pattern);
+        Vec residual(g.n);
+        auto& individual=owner.individual;
+        for(int it=0;it<8;++it){
+            auto norm=assemble(x,c,true,owner.flux_e,owner.flux_plus,individual[0].empty()?nullptr:&individual);
+            norm.save(r);
+            if(norm.charge<1.e-8 || it==7)break;
+            for(int i=0;i<g.n;++i){
+                lap(i,i)=A.diagonal[i](electron,phi);
+                residual[i]=A.b[i][electron];
+            }
+            for(auto [i,j,di,dj,k,w]:g.links)lap.a[k]=A.above[k](electron,phi);
+            lap.factor();
+            auto delta=lap.solve(residual);
+            for(int i=0;i<g.n;++i)x[i][phi]-=delta[i];
+        }
+        double ref=x[0][phi]-potential[0];
+        for(int i=0;i<g.n;++i)potential[i]=x[i][phi]-ref;
+        momentum.update(potential,ions,c,individual,r,final);
+    }
+    BulkState solve(ChargeSolve& owner,const BulkState& u,const Continuity& c,Values&r,int steps)override{
+        start(u,c);
+        Vector trial(g.n);
+        auto evaluate=[&](const Vector& state,bool jac){
+            Stopwatch clock;
+            auto value=assemble(state,c,jac,owner.flux_e,owner.flux_plus);
+            r["seconds_charge_assemble"]+=clock.lap();
+            return value;
+        };
+        Norms norm=evaluate(x,true);
+        if(!steps)return u;
+        int it=0;
+        double goal=std::max(1.e-10,get(owner.params,"tolerance")*.01);
+        for(;it<steps && norm.error()>goal;++it){
+            if(it)norm=evaluate(x,true);
+            // Time the complete direction once, even on a recursive precision
+            // fallback. Count triangular solves and SpMV, excluding refactors.
+            double previous=r["seconds_charge_factor"];
+            Stopwatch clock;
+            Vector du=direction(norm.error(),goal,r);
+            r["seconds_charge_krylov"]+=clock.lap()-(r["seconds_charge_factor"]-previous);
+            double rate=1.;
+            // Damped Newton. Clip only in the line-search trial so the complete
+            // nonlinear residual tests every positivity correction.
+            for(int k=0;k<13;++k){
+                for(int i=0;i<g.n;++i){
+                    trial[i]=x[i]-rate*du[i];
+                    for(int j=1;j<K;++j)trial[i][j]=std::max(0.,trial[i][j]);
+                    trial[i][electron]=std::max(1.e-20,trial[i][electron]);
+                }
+                auto next=evaluate(trial,false);
+                if(next.error()<goal || next.error()<norm.error()*(1.-.001*rate)){
+                    norm=next;
+                    break;
+                }
+                rate*=.5;
+            }
+            if(rate<.0002)break;
+            x.swap(trial);
+        }
+        r["newton_steps"]+=it;
+        r["charge_newton_error"]=norm.error();
+        BulkState out=u;
+        for(int i=0;i<g.n;++i){
+            out.potential[i]=x[i][phi];out.electrons[i]=x[i][electron]*scale;
+            for(int j=0;j<NI;++j)out.ions[j][i]=x[i][ion+j]*scale;
+        }
+        return out;
+    }
+    void fields(ChargeSolve& owner,Output&o,const BulkState&u,const Continuity& c)override{
+        start(u,c);
+        auto norm=assemble(x,c,false,owner.flux_e,owner.flux_plus);
+        norm.save(o.stats);momentum.record(o);
+        o.series.merge(trace);
+        Vec rho(g.n),electron_div(g.n),ion_div(g.n);
+        double power=0.,net=0.;
+        for(int i=0;i<g.n;++i){
+            double sum=u.ions[0][i];
+            for(int j=1;j<NI;++j)sum+=u.ions[j][i];
+            rho[i]=q*(sum-u.electrons[i]);
+            net+=rho[i]*g.vol[i];
+        }
+        const auto& flux_e=owner.flux_e;
+        const auto& flux_plus=owner.flux_plus;
+        for(size_t h=0;h<g.links.size();++h){
+            auto [i,j,di,dj,k,w]=g.links[h];
+            power+=q*flux_e[h]*(u.potential[j]-u.potential[i]);
+            electron_div[i]+=flux_e[h]/g.vol[i];electron_div[j]-=flux_e[h]/g.vol[j];
+            ion_div[i]+=flux_plus[h]/g.vol[i];ion_div[j]-=flux_plus[h]/g.vol[j];
+        }
+        o.nodes["space_charge"]=g.m.extend(rho);
+        o.nodes["electron_divergence"]=g.m.extend(electron_div);
+        o.nodes["ion_divergence"]=g.m.extend(ion_div);
+        o.stats["electron_pressure_work"]=power;
+        o.stats["bulk_net_charge"]=net;
+        if(norm.error()>.01)o.warnings.push_back("charge_residual");
+    }
 };
+std::unique_ptr<ChargeSolve::Impl> charge_impl(const Gas& g,const Values& p){
+    auto meta=ion_metadata(p);
+    switch(meta.size()){
+        case 3:return std::make_unique<ChargeImpl<3>>(g,p,std::move(meta));
+        case 4:return std::make_unique<ChargeImpl<4>>(g,p,std::move(meta));
+        case 5:return std::make_unique<ChargeImpl<5>>(g,p,std::move(meta));
+    }
+    throw std::invalid_argument("Unsupported number of positive ions");
+}
+} // namespace
 ChargeSolve::ChargeSolve(const Gas&gas,const Values&p):g(gas),params(p),
-    solver(std::make_unique<Impl>(gas,p)),flux_e(g.links.size()),flux_plus(g.links.size()){
-    if(get(p,"reactive_mixture") || solver->momentum.active)for(auto& v:individual)v.resize(g.links.size());
+    solver(charge_impl(gas,p)),ions((int)ion_metadata(p).size()),flux_e(g.links.size()),flux_plus(g.links.size()),
+    individual(ion_vecs(ions)){
+    if(get(p,"reactive_mixture") || solver->momentum_active())for(auto& v:individual)v.resize(g.links.size());
 }
 ChargeSolve::~ChargeSolve()=default;
-void ChargeSolve::restore(StageCache& cache,Values& stats){
-    auto prior=std::move(cache.factors);
-    auto& s=*solver;
-    if(s.schur || !prior || !g.reused_pattern || !s.mixed || prior->gauge<0 || prior->gauge>=g.n)return;
-    s.A.reduced.exchange(prior->reduced);
-    s.A.inverse.swap(prior->inverse);
-    s.A.tree=std::move(prior->tree);
-    s.gauge=prior->gauge;
-    // This only seeds the right preconditioner. assemble() still rebuilds
-    // every numeric entry and mixed GCR checks b-A*x in double.
-    s.prepared=true;
-    stats["charge_stage_reused"]=1.;
-    stats["charge_factor_bytes"]=double(s.A.bytes());
-    stats["charge_factor_precision"]=32.;
-    stats["charge_factorizations"]=0.;
-}
-void ChargeSolve::save(StageCache& cache){
-    auto& s=*solver;
-    cache.factors.reset();
-    if(!s.prepared || !s.mixed)return;
-    auto prior=std::make_shared<ChargeFactors>();
-    prior->reduced.exchange(s.A.reduced);
-    prior->inverse.swap(s.A.inverse);
-    prior->tree=std::move(s.A.tree);
-    prior->gauge=s.gauge;
-    cache.factors=std::move(prior);
-}
-const Vec& ChargeSolve::kinetic_divergence()const{return solver->momentum.moment_energy;}
-
-// A scalar current-continuity projection at the current temperatures. A
-// small inconsistent potential may otherwise produce very large electron
-// fluxes during the temperature and mobility updates of the outer iteration.
-void ChargeSolve::project(Vec& potential,const Vec& electrons,const Triple& ions,
+void ChargeSolve::restore(StageCache& cache,Values& stats){solver->restore(cache,stats);}
+void ChargeSolve::save(StageCache& cache){solver->save(cache);}
+const Vec& ChargeSolve::kinetic_divergence()const{return solver->kinetic_divergence();}
+void ChargeSolve::project(Vec& potential,const Vec& electrons,const IonVecs& ions,
                           const Continuity&c,Values&r,bool final){
-    auto &s=*solver;
-    s.start({potential,electrons,ions},c);
-    Sym<double> lap(g.pattern);
-    Vec residual(g.n);
-    for(int it=0;it<8;++it){
-        auto norm=s.assemble(s.x,c,true,flux_e,flux_plus,individual[0].empty()?nullptr:&individual);
-        norm.save(r);
-        if(norm.charge<1.e-8 || it==7)break;
-        for(int i=0;i<g.n;++i){
-            lap(i,i)=s.A.diagonal[i](electron,phi);
-            residual[i]=s.A.b[i][electron];
-        }
-        for(auto [i,j,di,dj,k,w]:g.links)lap.a[k]=s.A.above[k](electron,phi);
-        lap.factor();
-        auto delta=lap.solve(residual);
-        for(int i=0;i<g.n;++i)s.x[i][phi]-=delta[i];
-    }
-    double ref=s.x[0][phi]-potential[0];
-    for(int i=0;i<g.n;++i)potential[i]=s.x[i][phi]-ref;
-    s.momentum.update(potential,ions,c,individual,r,final);
+    solver->project(*this,potential,electrons,ions,c,r,final);
 }
 BulkState ChargeSolve::solve(const BulkState& u,const Continuity& c,Values&r,int steps){
-    auto &s=*solver;
-    s.start(u,c);
-    auto& x=s.x;
-    Vector trial(g.n);
-    auto assemble=[&](const Vector& state,bool jac){
-        Stopwatch clock;
-        auto value=s.assemble(state,c,jac,flux_e,flux_plus);
-        r["seconds_charge_assemble"]+=clock.lap();
-        return value;
-    };
-    Norms norm=assemble(x,true);
-    if(!steps)return u;
-    int it=0;
-    double goal=std::max(1.e-10,get(params,"tolerance")*.01);
-    for(;it<steps && norm.error()>goal;++it){
-        if(it)norm=assemble(x,true);
-        // Time the complete direction once, even on a recursive precision
-        // fallback. Count triangular solves and SpMV, excluding refactors.
-        double previous=r["seconds_charge_factor"];
-        Stopwatch clock;
-        Vector du=s.direction(norm.error(),goal,r);
-        r["seconds_charge_krylov"]+=clock.lap()-(r["seconds_charge_factor"]-previous);
-        double rate=1.;
-        // Damped Newton. Clip only in the line-search trial so the complete
-        // nonlinear residual tests every positivity correction.
-        for(int k=0;k<13;++k){
-            for(int i=0;i<g.n;++i){
-                trial[i]=x[i]-rate*du[i];
-                for(int j=1;j<5;++j)trial[i][j]=std::max(0.,trial[i][j]);
-                trial[i][electron]=std::max(1.e-20,trial[i][electron]);
-            }
-            auto next=assemble(trial,false);
-            if(next.error()<goal || next.error()<norm.error()*(1.-.001*rate)){
-                norm=next;
-                break;
-            }
-            rate*=.5;
-        }
-        if(rate<.0002)break;
-        x.swap(trial);
-    }
-    r["newton_steps"]+=it;
-    r["charge_newton_error"]=norm.error();
-    BulkState out=u;
-    for(int i=0;i<g.n;++i){
-        out.potential[i]=x[i][phi];out.electrons[i]=x[i][electron]*s.scale;
-        for(int j=0;j<3;++j)out.ions[j][i]=x[i][ion+j]*s.scale;
-    }
-    return out;
+    return solver->solve(*this,u,c,r,steps);
 }
-void ChargeSolve::fields(Output&o,const BulkState&u,const Continuity& c){
-    auto&s=*solver;
-    s.start(u,c);
-    auto norm=s.assemble(s.x,c,false,flux_e,flux_plus);
-    norm.save(o.stats);s.momentum.record(o);
-    o.series.merge(s.trace);
-    Vec rho(g.n),electron_div(g.n),ion_div(g.n);
-    double power=0.,net=0.;
-    for(int i=0;i<g.n;++i){
-        double sum=u.ions[0][i]+u.ions[1][i]+u.ions[2][i];
-        rho[i]=q*(sum-u.electrons[i]);
-        net+=rho[i]*g.vol[i];
-    }
-    for(size_t h=0;h<g.links.size();++h){
-        auto [i,j,di,dj,k,w]=g.links[h];
-        power+=q*flux_e[h]*(u.potential[j]-u.potential[i]);
-        electron_div[i]+=flux_e[h]/g.vol[i];electron_div[j]-=flux_e[h]/g.vol[j];
-        ion_div[i]+=flux_plus[h]/g.vol[i];ion_div[j]-=flux_plus[h]/g.vol[j];
-    }
-    o.nodes["space_charge"]=g.m.extend(rho);
-    o.nodes["electron_divergence"]=g.m.extend(electron_div);
-    o.nodes["ion_divergence"]=g.m.extend(ion_div);
-    o.stats["electron_pressure_work"]=power;
-    o.stats["bulk_net_charge"]=net;
-    if(norm.error()>.01)o.warnings.push_back("charge_residual");
-}
+void ChargeSolve::fields(Output&o,const BulkState&u,const Continuity& c){solver->fields(*this,o,u,c);}
 }

@@ -17,13 +17,16 @@ struct Momentum {
     struct LS {double rr=0,rz=0,zz=0;};
     std::vector<LS> inverse;
     std::vector<Edge> metric;
-    Triple drag,drive,vr,vz;
+    std::vector<IonMeta> meta;
+    IonVecs drag,drive,vr,vz;
     Vec moment_energy; // net kinetic-energy transport out of each control volume in W
-    explicit Momentum(const Gas& gas,const Values& p):g(gas){
+    explicit Momentum(const Gas& gas,const Values& p,std::vector<IonMeta> ions=ion_metadata(3)):g(gas),meta(std::move(ions)){
         active=get(p,"ion_momentum")>0;
         if(!active)return;
         relax=get(p,"momentum_relaxation",.45);
         cx=get(p,"ion_cx_cross_section",5.e-19);
+        int species=(int)meta.size();
+        for(auto* a:{&drag,&drive,&vr,&vz})a->resize(species);
         for(auto* a:{&drag,&drive})for(auto& v:*a)v.resize(g.links.size());
         for(auto* a:{&vr,&vz})for(auto& v:*a)v.resize(g.n);
         inverse.resize(g.n);metric.reserve(g.links.size());
@@ -79,14 +82,15 @@ struct Momentum {
             vz[s][i]=a.rz*r[i]+a.zz*z[i];
         }
     }
-    void update(const Vec& phi,const Triple& ions,const Continuity& c,const Triple& face,
+    void update(const Vec& phi,const IonVecs& ions,const Continuity& c,const IonVecs& face,
                 Values& report,bool final){
         if(!active)return;
         double force=0.,error=0.,inertia=0.,bohm=0.;
         moment_energy.assign(g.n,0.);
         Vec velocity_normal(metric.size()),mean(metric.size());
-        for(int s=0;s<3;++s){
-            double mass=masses[s];
+        const int species=(int)meta.size();
+        for(int s=0;s<species;++s){
+            double mass=meta[s].mass;
             const auto& n=ions[s];
             const auto& f=face[s];
             velocity(s,phi,n,c.gas_temperature,f,velocity_normal,mean);
@@ -95,7 +99,9 @@ struct Momentum {
             for(int i=0;i<g.n;++i){
                 ke[i]=.5*mass*(sq(r[i])+sq(z[i]));
                 birth[i]=c.source[s][i];
-                if(s==1)birth[i]+=c.loss[0][i]*ions[0][i]+c.loss[2][i]*ions[2][i];
+                if(species==3){
+                    if(s==1)birth[i]+=c.loss[0][i]*ions[0][i]+c.loss[2][i]*ions[2][i];
+                }else for(const auto& t:c.transfers)if(t.to==s)birth[i]+=t.freq[i]*ions[t.from][i];
                 birth[i]*=g.vol[i];
                 double leak=g.wall[i]*n[i]*std::sqrt(q*c.temperature[i]/mass);
                 // The residual acceleration to the Bohm speed occurs in
@@ -122,7 +128,7 @@ struct Momentum {
                 double gas=ur*l.r+uz*l.z;
                 double transverse=-(.5*(r[i]+r[j])-ur)*l.z+(.5*(z[i]+z[j])-uz)*l.r;
                 double speed=std::hypot(velocity_normal[e]-gas,transverse);
-                double collisions=drag_rate(mass,mu_ref[s]*nstp/nr,speed,1./(cx*nr));
+                double collisions=drag_rate(mass,meta[s].mu_ref*nstp/nr,speed,1./(cx*nr));
                 double resistance=collisions+created+adv;
                 double bias=mass*l.length/q*(upstream+(collisions+created)*gas);
                 double driving=std::abs(phi[i]-phi[j])*q/(mass*l.length);
@@ -147,11 +153,11 @@ struct Momentum {
     }
     void record(Output& o)const{
         if(!active)return;
-        int s=0;
-        for(std::string name:{"Ar_plus","N2_plus","N_plus"}){
+        const char* names[max_ions]={"Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"};
+        for(int s=0;s<(int)meta.size();++s){
+            std::string name=names[s];
             o.nodes[name+"_ur"]=g.m.extend(vr[s]);
             o.nodes[name+"_uz"]=g.m.extend(vz[s]);
-            ++s;
         }
     }
 };
@@ -182,7 +188,7 @@ inline Output prescribed_ions(const Mesh& mesh,Values p,const Fields& data){
         require(c.gas_temperature[i]>0 && c.temperature[i]>0,"Nonpositive temperature");
         c.neutral[i]=get(p,"pressure")/(kb*c.gas_temperature[i]);
     }
-    Triple ions,flux;
+    IonVecs ions(3),flux(3);
     std::array<std::string,3> name{"Ar_plus","N2_plus","N_plus"};
     for(int s=0;s<3;++s){
         flux[s].resize(g.links.size());

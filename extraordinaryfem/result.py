@@ -19,7 +19,7 @@ UNITS = {
     "surface_charge":"C/m²","ions":"m⁻³","reduced_field":"Td","q_electron":"W/m³","q_ion":"W/m³","ionization":"m⁻³ s⁻¹",
     "mode_Hphi":"1","mode_Ephi":"1","q_pressure":"W/m³","nu_ac":"s⁻¹","ac_inertia":"1","space_charge":"C/m³","electron_divergence":"m⁻³ s⁻¹","ion_divergence":"m⁻³ s⁻¹",
     "ne":"m⁻³","Te":"eV","Tg":"K","N":"m⁻³","Ar":"m⁻³","N2":"m⁻³",
-    "N2_equivalent":"1","ground_N2_fraction":"1","element_divergence":"m⁻³ s⁻¹","Ar_plus":"m⁻³","N2_plus":"m⁻³","N_plus":"m⁻³","N2_A":"m⁻³","Ar_meta":"m⁻³",
+    "N2_equivalent":"1","ground_N2_fraction":"1","element_divergence":"m⁻³ s⁻¹","Ar_plus":"m⁻³","N2_plus":"m⁻³","N_plus":"m⁻³","N4_plus":"m⁻³","N3_plus":"m⁻³","N2_A":"m⁻³","Ar_meta":"m⁻³",
     "velocity_r":"m/s","velocity_z":"m/s","pressure_delta":"Pa","nu_m":"s⁻¹","ionization_fraction":"1","nu_ei":"s⁻¹","eedf_field_td":"Td","mfp":"m","energy_relaxation":"m","lambda_D":"m",
     "density_potential_rms":"V","q_phase_mixing":"W/m³","chi_rms":"V","chi_inner_re":"V","chi_inner_im":"V","chi_outer_re":"V","chi_outer_im":"V",
     "pressure_flux_r":"W/m²","pressure_flux_z":"W/m²","J_mw_rms":"A/m²","q_em_work":"W/m³","drude_Te":"eV",
@@ -641,6 +641,8 @@ class Result:
             cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
                                  "O","Ar_meta","O2_a","O_D","O2_equivalent")}
         if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
+        cols.update({k:k for k in ("N4_plus","N3_plus") if k in self.nodes and "SiH4" not in self.model.parameters.gas
+                     and "O2" not in self.model.parameters.gas})
         if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
         cols.update({x.name:x.name for x in self.model.mechanism.states if x.name in self.nodes})
         if "space_charge" in self.nodes:
