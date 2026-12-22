@@ -1,3 +1,4 @@
+#include "block.hpp"
 #include "residual.hpp"
 #include "moment_cache.hpp"
 #include "harmonics.hpp"
@@ -35,20 +36,30 @@ struct Coeff {
 // Stepwise ionization of resolved excited states [m^3/s], Te in eV.
 // Ar(1s4,1s2): the rx_Ar_step prefactor and Te^0.67 law of Ar_meta with the
 // state ionization energies 15.76-11.62=4.14 and 15.76-11.83=3.93 eV.
-// N(2D,2P): Arrhenius estimate 9e-15 Te^0.5 exp(-E/Te) after Thorsteinsson &
-// Gudmundsson (2009) / Kimura & Kasugai (2010), E=14.53-2.38=12.15 and
-// 14.53-3.58=10.96 eV (hidden native knob rx_N_step, default 9e-15; at
-// E=14.53 eV the same law is within 1.6x of the IAA ground N ionization for
-// Te=2-5 eV). Energies below must match electron_loss/account.
+// N(2D,2P): Kimura & Kasugai (2010) Table III fits (default),
+//   k43 N(2D)+e->N+ +2e = 1.7e-14 Te^0.5  exp(-13.07/Te),
+//   k44 N(2P)+e->N+ +2e = 9.4e-15 Te^0.67 exp(-11.25/Te),
+// times the hidden scale rx_N_step_scale (default 1, 0 disables). The fitted
+// activation energies are not the energy given up by the electron: each
+// event costs the physical threshold E=14.53-2.38=12.15 and 14.53-3.58=10.96
+// eV (step_ev_n2d/n2p), which must match electron_loss/account. A
+// non-negative legacy rx_N_step=A selects the former shared estimate
+// A Te^0.5 exp(-E/Te) (Thorsteinsson & Gudmundsson 2009) with the same E.
 constexpr double step_ev_res4=4.14,step_ev_res2=3.93,step_ev_n2d=12.15,step_ev_n2p=10.96;
-void excited_steps(Coeff& c,double t,bool ar,bool nitrogen,double prefactor,double n_prefactor){
+constexpr double kimura_k43=1.7e-14,kimura_e43=13.07,kimura_k44=9.4e-15,kimura_e44=11.25;
+void excited_steps(Coeff& c,double t,bool ar,bool nitrogen,double prefactor,double n_prefactor,double n_scale){
     if(ar){
         double a=prefactor*std::pow(t,.67);
         c.step4=a*std::exp(-step_ev_res4/t);c.step2=a*std::exp(-step_ev_res2/t);
     }
     if(nitrogen){
-        double b=n_prefactor*std::sqrt(t);
-        c.step_n2d=b*std::exp(-step_ev_n2d/t);c.step_n2p=b*std::exp(-step_ev_n2p/t);
+        if(n_prefactor>=0.){
+            double b=n_prefactor*std::sqrt(t);
+            c.step_n2d=b*std::exp(-step_ev_n2d/t);c.step_n2p=b*std::exp(-step_ev_n2p/t);
+        }else{
+            c.step_n2d=n_scale*kimura_k43*std::sqrt(t)*std::exp(-kimura_e43/t);
+            c.step_n2p=n_scale*kimura_k44*std::pow(t,.67)*std::exp(-kimura_e44/t);
+        }
     }
 }
 // Escape factor of a Doppler resonance line at line-centre optical depth tau.
@@ -111,7 +122,8 @@ struct Rates{
             if(ar_two_state || n_resolved){
                 c.res4=f("Ar_res4");c.res2=f("Ar_res2");
                 c.n2d=f("N_2D");c.n2p=f("N_2P");c.n2ap=f("N2_ap");c.diss_2d=f("N2_diss_2D");
-                excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.80e-15),get(p,"rx_N_step",9.e-15));
+                excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.80e-15),get(p,"rx_N_step",-1.),
+                              get(p,"rx_N_step_scale",1.));
             }
             c.ac=f("ac_collision_N");c.inertia=f("ac_inertia");
             c.muN=f("mobility_N");c.DN=f("diffusion_N");
@@ -539,7 +551,8 @@ struct Plasma {
         if(ar_two_state || n_resolved){
             auto opt=[&](int e){int k=layout.excited[e];return k<0?0.:y.get(k,false,!view->linear[k]);};
             c.res4=opt(0);c.res2=opt(1);c.n2d=opt(2);c.n2p=opt(3);c.n2ap=opt(4);c.diss_2d=opt(5);
-            excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.8e-15),get(p,"rx_N_step",9.e-15));
+            excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.8e-15),get(p,"rx_N_step",-1.),
+                          get(p,"rx_N_step_scale",1.));
         }
         auto& count=lookups[omp_get_thread_num()];
         ++count.calls;count.seconds+=timer.lap();
@@ -579,6 +592,20 @@ struct Plasma {
     int idx_res4=-1,idx_res2=-1,idx_n2d=-1,idx_n2p=-1,idx_n2ap=-1,trapping=0;
     bool ar_two_state=false,n_resolved=false,n_wall_return=true;
     double L_eff=0.;
+    // Phase 2A coupled neutral solve of (Ar_meta, Ar_res4, Ar_res2), block
+    // slots 0..2. Every mass-action event with exactly one block reactant
+    // that produces another block species (the Ar_res*_mix_up/down electron
+    // mixing) is moved from the frozen explicit production into the 3x3
+    // nodal block, so the stiff mixing (~30x faster than trapped decay at
+    // 200 mTorr) is implicit. Same discrete equations and fixed point.
+    // Hidden knob ar_res_coupled=0 restores the uncoupled parallel update.
+    struct ArLink {int from,to,event;double nu;};
+    bool ar_coupled=false;
+    std::vector<ArLink> ar_links;
+    std::array<std::array<Vec,3>,3> ar_cross; // [to][from] events/s per 'from' particle
+    std::array<std::unique_ptr<TransportWork>,3> ar_work;
+    std::unique_ptr<Blocks<3>> ar_system;
+    double ar_dt=0.;
     // Fresh N(2D), N(2P) densities for the serial Gauss-Seidel N solve in
     // iterate(); null (frozen u.aux) everywhere else, including OpenMP jobs.
     std::array<const Vec*,2> excited_fresh{nullptr,nullptr};
@@ -684,6 +711,27 @@ struct Plasma {
             // Effective escape length of a finite cylinder (radius R, height H).
             double R=std::max(get(p,"chamber_radius",get(p,"wafer_radius")),1.e-4),H=std::max(get(p,"gap"),1.e-4);
             L_eff=1./(1./R+2./H);
+            if(get(p,"ar_res_coupled",1.)!=0.){
+                const std::array<int,3> ids{Mechanism::ArMeta,Mechanism::Count+idx_res4,Mechanism::Count+idx_res2};
+                auto slot=[&](int s){for(int b=0;b<3;++b)if(ids[b]==s)return b;return -1;};
+                for(size_t e=0;e<rx.events.size();++e){
+                    const auto& r=rx.events[e];
+                    int from=-1,count=0;
+                    for(int a:r.input)if(slot(a)>=0){from=slot(a);++count;}
+                    if(count!=1)continue;
+                    for(auto [s,nu]:r.changes){
+                        int to=slot(s);
+                        if(to>=0 && to!=from && nu>0)ar_links.push_back({from,to,(int)e,double(nu)});
+                    }
+                }
+                ar_coupled=!ar_links.empty();
+            }
+            if(ar_coupled){
+                for(auto& row:ar_cross)for(auto& x:row)x.assign(n,0.);
+                for(auto& w:ar_work)w=std::make_unique<TransportWork>(g);
+                ar_system=std::make_unique<Blocks<3>>(g.pattern);
+            }
+            v["ar_res_coupled"]=ar_coupled;
         }
         if(n_resolved){
             require(idx_n2d>=0 && idx_n2p>=0 && idx_n2ap>=0,"n_excited_model='state_resolved' requires the N_2D, "
@@ -761,8 +809,37 @@ struct Plasma {
             }
         }
         rx.evaluate(u,Ar,N2,ne,g.vol);
+        if(ar_coupled)ar_mixing();
         if(two_group || r25_rate || r26_rate || r27_rate)update_transfer();
     }
+    // Linear conversion frequencies between the coupled Ar(4s) species, from
+    // the very densities and rate law of Mechanism::evaluate(): the explicit
+    // production of 'to' by a link is nu*k*prod(other inputs)*n_from.
+    void ar_mixing(){
+        const std::array<int,3> ids{Mechanism::ArMeta,Mechanism::Count+idx_res4,Mechanism::Count+idx_res2};
+        std::vector<const Vec*> density={&ne,&Ar,&N2,&u.N,&u.ni[0],&u.ni[1],&u.ni[2],&u.ArM,&u.N2A};
+        for(const auto& x:u.aux)density.push_back(&x);
+        for(auto& row:ar_cross)for(auto& x:row)std::fill(x.begin(),x.end(),0.);
+        for(const auto& l:ar_links){
+            const auto& r=rx.events[l.event];
+            if(r.prefactor==0)continue;
+            auto& c=ar_cross[l.to][l.from];
+            for(int i=0;i<n;++i){
+                double k=r.rate(u.Te[i],u.Tg[i]);
+                bool skipped=false;
+                for(int a:r.input){
+                    if(a==ids[l.from] && !skipped){skipped=true;continue;}
+                    k*=(*density[a])[i];
+                }
+                c[i]+=l.nu*k;
+            }
+        }
+    }
+    int ar_slot(int j)const{
+        if(!ar_coupled)return -1;
+        return j==0?0:j==3+idx_res4?1:j==3+idx_res2?2:-1;
+    }
+    const Vec& ar_density(int b)const{return b==0?u.ArM:u.aux[b==1?idx_res4:idx_res2];}
     double k25(int i)const{return r25_rate*(u.Tg[i]/300.);}
     double freq_26(int i)const{return vib.active?r26_rate*vib.gas[i].p46*N2[i]:0.;}
 
@@ -1321,8 +1398,13 @@ struct Plasma {
         if(!r.flux.empty())gas_mix.add(r.flux,r.ar,r.nitrogen);
         for(auto& [key,value]:r.stats)v[key]=value;
     }
-    Vec heavy(int j,TransportWork& work,NeutralResult& result,bool diagnostics=false) const{
+    // assemble_only (coupled Ar(4s) block members): drop the linked explicit
+    // production, leave the scalar operator and source assembled in work,
+    // record the elemental edge flux and return without solving.
+    Vec heavy(int j,TransportWork& work,NeutralResult& result,bool diagnostics=false,bool assemble_only=false) const{
         auto& [op,D,sink,source]=work;
+        int block=assemble_only?ar_slot(j):-1;
+        require(!assemble_only || block>=0,"Invalid coupled neutral block member");
         auto& v=result.stats;
         int id=j==2?Mechanism::Atom:j<2?Mechanism::ArMeta+j:Mechanism::Count+j-3;
         bool extra=j>=3;
@@ -1370,6 +1452,11 @@ struct Plasma {
                 f+=ne[i]*k.n2p*(N_fresh?*N_fresh:u.N)[i]+r27_rate*u.N2A[i]*u.ni[2][i];
                 s+=ne[i]*k.step_n2p;
             }else if(n_resolved && j==3+idx_n2ap)f+=ne[i]*k.n2ap*N2[i];
+            if(block>=0){
+                double linked=0.;
+                for(int b=0;b<3;++b)if(b!=block)linked+=ar_cross[block][b][i]*ar_density(b)[i];
+                f=std::max(0.,f-linked);
+            }
             source[i]=f*g.vol[i];
             double carrier=gas_mix.active ? gas_mix.Nin/gas_mix.W[i] : 1.;
             sink[i]=s*g.vol[i]+carrier*per_area*g.exit[i];
@@ -1405,6 +1492,10 @@ struct Plasma {
             result.flux=op.edge_flux(concentration);
             result.ar=ar;result.nitrogen=nitrogen;
         }
+        if(assemble_only){
+            if(!gas_mix.active)op.assemble(D,sink,nullptr,true,nullptr);
+            return {};
+        }
         if(j==2)v["N_balance_error"]=(gen-cons)/std::max({gen,cons,1.});
         // Part of N_wall_source_s: ground atoms returned by quenched N(2D,2P).
         if(j==2 && n_resolved && diagnostics)v["N_excited_return_s"]=excited_feed;
@@ -1421,8 +1512,14 @@ struct Plasma {
             return {};
         }
         auto y=gas_mix.active?op.solve(source,transport_tol):op.transport(D,source,sink,nullptr,true,nullptr,transport_tol);
+        if(gas_mix.active)for(int i=0;i<n;++i)y[i]*=gas_mix.W[i];
+        bound(j,y,v);
+        return y;
+    }
+    // Reservoir limit of a solved neutral density (per-particle composition).
+    void bound(int j,Vec& y,Values& v)const{
+        bool extra=j>=3;
         for(int i=0;i<n;++i){
-            if(gas_mix.active)y[i]*=gas_mix.W[i];
             double local_fraction=gas_mix.active?u.mix[i]:fraction;
             double limit=neutral[i]*(j==0?1-local_fraction:(j==2?2*local_fraction/(1+local_fraction):local_fraction));
             if(extra){
@@ -1434,7 +1531,113 @@ struct Plasma {
             if(y[i]>.99*limit && y[i]>1.)v["reservoir_limited"]=1;
             y[i]=std::clamp(y[i],0.,.99*limit);
         }
-        return y;
+    }
+    // Coupled (Ar_meta, Ar_res4, Ar_res2) solve. Each species keeps exactly
+    // the scalar SG operator, sinks and sources of heavy(); only the linked
+    // conversions -ar_cross*vol (times W for element transport) enter the
+    // off-diagonal entries of the 3x3 nodal block. Direct block LDU plus one
+    // FP64 iterative refinement step; the edge flux record is unchanged.
+    void ar_block(const std::array<NeutralResult*,3>& res){
+        const std::array<int,3> js{0,3+idx_res4,3+idx_res2};
+        for(int b=0;b<3;++b)heavy(js[b],*ar_work[b],*res[b],false,true);
+        auto& A=*ar_system;
+        auto assemble=[&](double inv_dt){
+            A.clear();
+            for(int i=0;i<n;++i){
+                double w=gas_mix.active?gas_mix.W[i]:1.;
+                for(int a=0;a<3;++a){
+                    A.diagonal[i](a,a)=ar_work[a]->op.a(i,i)+inv_dt*g.vol[i]*w;
+                    A.b[i][a]=ar_work[a]->source[i]+inv_dt*g.vol[i]*ar_density(a)[i];
+                    for(int b=0;b<3;++b)if(b!=a)A.diagonal[i](a,b)=-ar_cross[a][b][i]*g.vol[i]*w;
+                }
+            }
+            // Operator::flux: row i gets a_ij u_j + adv (u_i+u_j), row j the
+            // negative advective part. Links satisfy i<j, so above[k] is (i,j).
+            for(size_t e=0;e<g.links.size();++e){
+                auto [i,j,di,dj,k,c]=g.links[e];
+                for(int a=0;a<3;++a){
+                    const auto& op=ar_work[a]->op;
+                    double off=op.a.a[k],f=op.adv[e];
+                    A.diagonal[i](a,a)+=f;A.above[k](a,a)+=off+f;
+                    A.diagonal[j](a,a)-=f;A.below[k](a,a)+=off-f;
+                }
+            }
+        };
+        auto solve=[&](){
+            for(int i=0;i<n;++i)require(A.diagonal[i].allFinite() && A.b[i].allFinite(),
+                                        "Non-finite coupled Ar(4s) transport system");
+            A.factor();
+            auto y=A.solve(A.b);
+            auto r=A.apply(y);
+            for(int i=0;i<n;++i)r[i]=A.b[i]-r[i];
+            auto dy=A.solve(r);
+            for(int i=0;i<n;++i)y[i]+=dy[i];
+            return y;
+        };
+        assemble(0.);
+        // Global balance of the current (frozen) state in the same sense as
+        // the *_balance_error diagnostics: (gain - consumption)/max(...).
+        // It enters the outer residual so a damped update below cannot hide
+        // an unconverged slow Ar(4s) mode (the uncoupled Jacobi lag did).
+        {
+            Blocks<3>::Vector state(n);
+            for(int i=0;i<n;++i){
+                double w=gas_mix.active?gas_mix.W[i]:1.;
+                for(int a=0;a<3;++a)state[i][a]=ar_density(a)[i]/w;
+            }
+            auto used=A.apply(state);
+            double worst=0.;
+            for(int a=0;a<3;++a){
+                double gain=0.,cons=0.;
+                for(int i=0;i<n;++i){gain+=A.b[i][a];cons+=used[i][a];}
+                worst=std::max(worst,std::abs(gain-cons)/std::max({gain,cons,1.}));
+            }
+            res[0]->stats["ar_res_balance_residual"]=worst;
+        }
+        auto y=solve();
+        // Pseudo-transient continuation of the slow Ar(4s) inventory. With
+        // the mixing implicit, the frozen-plasma equilibrium y* responds to
+        // ne and Te at once; where electron mixing is much faster than the
+        // Ar* residence time (high ne, e.g. 200 mTorr) the stepwise-
+        // ionization feedback makes the outer Picard/Anderson map unstable.
+        // One backward-Euler step dt = s*max(tau, R0/nu_mix), with
+        // tau = sum(y* vol)/sum(source) (residence time of the frozen
+        // problem) and nu_mix the Ar_meta -> Ar_res conversion frequency,
+        // keeps the mixing equilibrated, moves the slow total mode partially
+        // only when nu_mix*tau > R0 (ar_res_stiffness_floor, default 5; 200
+        // mTorr pure Ar ~16-21, 20-50 mTorr and Yasaka <2), and vanishes at
+        // the fixed point. s = ar_res_dt_scale (default 0.5, 0 = exact).
+        double scale=get(p,"ar_res_dt_scale",.5);
+        if(scale>0.){
+            double inventory=0.,gain=0.,meta=0.,mixing=0.;
+            for(int i=0;i<n;++i){
+                double w=gas_mix.active?gas_mix.W[i]:1.;
+                for(int a=0;a<3;++a){
+                    inventory+=g.vol[i]*w*std::max(0.,y[i][a]);
+                    gain+=ar_work[a]->source[i];
+                }
+                double m0=g.vol[i]*w*std::max(0.,y[i][0]);
+                meta+=m0;mixing+=m0*(ar_cross[1][0][i]+ar_cross[2][0][i]);
+            }
+            double stiff=get(p,"ar_res_stiffness_floor",5.);
+            double tau=inventory/gain,floor=meta>0. && mixing>0.?stiff*meta/mixing:0.;
+            if(inventory>0. && gain>0. && std::isfinite(tau)){
+                // Piecewise-constant step (hysteresis factor 2) keeps the
+                // outer fixed-point map smooth for Anderson mixing.
+                double dt=scale*std::max(tau,floor);
+                if(!(ar_dt>0.) || dt>2.*ar_dt || dt<.5*ar_dt)ar_dt=dt;
+                res[0]->stats["ar_res_pseudo_dt"]=ar_dt;
+                res[0]->stats["ar_res_stiffness"]=floor>0.?stiff*tau/floor:0.;
+                assemble(1./ar_dt);
+                y=solve();
+            }
+        }
+        for(int b=0;b<3;++b){
+            Vec x(n);
+            for(int i=0;i<n;++i)x[i]=y[i][b]*(gas_mix.active?gas_mix.W[i]:1.);
+            bound(js[b],x,res[b]->stats);
+            res[b]->density=std::move(x);
+        }
     }
     // Conserve vibrational energy of the ground electronic manifold.
     // Unknown is eV per N2(X). Use the *actual* ground-state molecular
@@ -1634,12 +1837,16 @@ struct Plasma {
         // the N -> N(2D,2P) -> wall -> N loop (round-trip gain near one when
         // gamma_N is small). The sweeps do not change the fixed point.
         bool deferred=n_resolved && n_wall_return;
+        // The coupled Ar(4s) block runs as the Ar_meta job (private
+        // workspaces); the two resonant tracer jobs are folded into it.
         parallel_jobs(jobs,neutral_workers,[&](int job,int worker){
             if(deferred && job==0)return;
+            if(ar_coupled && (job==4+idx_res4 || job==4+idx_res2))return;
             auto& work=worker?*neutral_extra[worker-1]:primary;
             auto& r=results[job];
             Stopwatch clock;
-            r.density=job==3?heat(work,r.stats):heavy(job==0?2:job-1,work,r);
+            if(ar_coupled && job==1)ar_block({&results[1],&results[4+idx_res4],&results[4+idx_res2]});
+            else r.density=job==3?heat(work,r.stats):heavy(job==0?2:job-1,work,r);
             r.seconds=clock.lap();
         });
         if(deferred){
@@ -1719,6 +1926,7 @@ struct Plasma {
         v["ne_avg"]=amount/sum(g.vol);v["Te_max"]=maximum(u.Te);
         v["absorbed"]=dot(Q,g.vol);v["dc_bias"]=rf.dc;
         err=std::max({err,std::abs(v["particle_error"]),std::abs(v["energy_error"]),std::abs(v["N_balance_error"])});
+        if(ar_coupled)err=std::max(err,get(v,"ar_res_balance_residual"));
         err=std::max(err,get(v,"rf_profile_residual"));
         v["residual"]=err;
         require(std::isfinite(err),"Non-finite residual");

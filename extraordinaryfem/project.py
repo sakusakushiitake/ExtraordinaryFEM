@@ -8,7 +8,7 @@ import time
 from uuid import uuid4
 import numpy as np
 from . import chemistry, _core
-from .config import Model, changed
+from .config import Model, changed, ar_n2_physics
 from .geometry import topology,partition
 from .mesh import build
 from .result import Result,WARNINGS
@@ -81,6 +81,9 @@ class Project:
         self.model=changed(self.model,changes)
         self._mesh=None
         return self
+    def with_ar_n2_physics(self,level="validated",**overrides):
+        """Apply config.ar_n2_physics(level, **overrides) (Ar/N2 physical preset)."""
+        return self.set_parameters(**ar_n2_physics(level,**overrides))
     def validate(self):
         model=Model.model_validate(self.model.model_dump())
         topology(model)

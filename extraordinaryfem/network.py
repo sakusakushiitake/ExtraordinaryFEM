@@ -114,10 +114,16 @@ class Mechanism(Definition):
     n2_plus_n_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
     n_plus_n2_vib_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
     n_plus_n2a_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
-    # Phase 2B N(2D,2P) stepwise ionization prefactor k=A Te^0.5 exp(-E/Te),
-    # consumed natively as rx_N_step only with n_excited_model="state_resolved".
-    # Estimate, not a measured fit: the dominant N+ uncertainty (design §9).
-    n_excited_stepwise:Rate=Field(default=9.e-15,exclude_if=lambda x:x==9.e-15)
+    # N(2D,2P) stepwise ionization, consumed natively only with
+    # n_excited_model="state_resolved". Default (None, hidden): Kimura &
+    # Kasugai (2010) Table III k43=1.7e-14 Te^0.5 exp(-13.07/Te) and
+    # k44=9.4e-15 Te^0.67 exp(-11.25/Te), multiplied by
+    # n_excited_stepwise_scale (rx_N_step_scale; 0 disables). An explicit
+    # n_excited_stepwise=A (rx_N_step) restores the legacy shared estimate
+    # A Te^0.5 exp(-E/Te) and ignores the scale. Electron energy losses are
+    # the thresholds 12.15/10.96 eV in both cases (design §9 uncertainty).
+    n_excited_stepwise:Rate|None=Field(default=None,exclude_if=lambda x:x is None)
+    n_excited_stepwise_scale:float=Field(default=1.,ge=0.,le=1.e3,exclude_if=lambda x:x==1.)
     @property
     def states(self):return [*STATES,*self.tracers]
     @property
@@ -128,6 +134,9 @@ class Mechanism(Definition):
     @model_validator(mode="after")
     def check(self):
         z=self.elements
+        if self.n_excited_stepwise is not None and self.n_excited_stepwise_scale!=1.:
+            raise ValueError("n_excited_stepwise_scale scales the Kimura k43/k44 default; "
+                             "omit it with an explicit legacy n_excited_stepwise prefactor")
         if len(z)!=len(FIXED)+len(self.states):raise ValueError("Duplicate tracer")
         names=set()
         for r in self.processes:
@@ -172,7 +181,8 @@ class Mechanism(Definition):
            "rx_track":float(self.include_rate_fields),"rx_two_stream":float(self.surfaces.neutral_law=="two_stream"),
            "rx_R25":self.n2_plus_n_charge_transfer,"rx_R26":self.n_plus_n2_vib_charge_transfer,
            "rx_R27":self.n_plus_n2a_charge_transfer}
-        if self.n_excited_stepwise!=9.e-15:v["rx_N_step"]=self.n_excited_stepwise
+        if self.n_excited_stepwise is not None:v["rx_N_step"]=self.n_excited_stepwise
+        if self.n_excited_stepwise_scale!=1.:v["rx_N_step_scale"]=self.n_excited_stepwise_scale
         for i,key in enumerate(("wafer","wall","window")):
             b=getattr(self.surfaces,key)
             v.update({f"rx_{i}_T":b.temperature or p.wall_temperature,f"rx_{i}_a":b.accommodation,
