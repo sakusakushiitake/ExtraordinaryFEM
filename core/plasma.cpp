@@ -1291,7 +1291,10 @@ struct Plasma {
             double other=rx.destruction[Mechanism::Nitrogen2][i]+u.ni[2][i]*exchange+
                          ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C);
             double ct_loss=a.cx_energy*u.ni[0][i];
-            // rx.vib wired at Wave 2 merge
+            // Reaction-network vibrational injection (e.g. N2(A) pooling) is
+            // already in eV/m^3/s; convert to per-N2(X) molecule.
+            double rx_vib=rx.vib[i]/gasN;
+            double vib_gain=std::max(0.,rx_vib),vib_loss=std::max(0.,-rx_vib);
             // eV per ground-state molecule per second. Only R26 samples v=4..6.
             ct_loss+=r26_rate*a.e46*u.ni[2][i];
             double returned=0.;
@@ -1300,7 +1303,7 @@ struct Plasma {
                 returned=quantum*hot[i]*a.p0*k_hc;
                 ct_loss+=quantum*(1.-hot[i])*(1.-a.p0)*k_ch_eff;
             }
-            double chemical=local*other+ct_loss-returned;
+            double chemical=local*other+ct_loss+vib_loss-returned-vib_gain;
             double diffusion=get(p,"binary_diffusion",2.e-5)*std::pow(u.Tg[i]/300.,1.75)*101325./pressure;
             D[i]=gasN*diffusion;
             double outlet=per_area*g.exit[i]*gas_mix.Nin*(gas_mix.active?gasN/gas_mix.W[i]:fraction);
@@ -1316,9 +1319,9 @@ struct Plasma {
             // Recoverable power and reaction removal are linearized as
             // implicit sinks to keep energy positive during ignition.
             double inv=1./std::max(1.e-25,local);
-            double resistance=count*(other+(std::max(0.,a.vt)+down+ct_loss)*inv);
+            double resistance=count*(other+(std::max(0.,a.vt)+down+ct_loss+vib_loss)*inv);
             sink[i]=resistance+outlet+surface;
-            source[i]=count*(up+returned-std::min(0.,a.vt))+(inlet>0.?feed*g.inlet[i]/inlet:0.);
+            source[i]=count*(up+returned+vib_gain-std::min(0.,a.vt))+(inlet>0.?feed*g.inlet[i]/inlet:0.);
             excite+=count*up;recover+=count*down;
             react+=count*chemical;cool+=count*a.vt;
             wall+=surface*local;out+=outlet*local;

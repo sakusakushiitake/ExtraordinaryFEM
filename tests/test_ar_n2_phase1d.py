@@ -187,3 +187,26 @@ def test_icp(case, power, transport, monkeypatch):
         # experimental generator W and IEDF-integrated flux ratios.
         assert after > 9*before
         assert .11 < after < .27
+
+
+def test_combined_wave2_cold_start():
+    """Full Wave 2 stack via ar_n2_mechanism() (no monkeypatch) closes rx.vib + R25-R27."""
+    from extraordinaryfem.network import ar_n2_mechanism
+
+    mech = ar_n2_mechanism(fix_n_plus=True, pooling_heat="pintassilgo_2017")
+    p = bench.build_singh_2000_model(
+        power_W=400., size=.006, gas_heat=True, vibration_model="transport",
+        n2_predissociation="iaa_full", n2_plus_closure="two_group",
+        vib_ct_v4_rate=1.e-16, mechanism=mech)
+    r = p.solve()
+    assert r.convergence["converged"]
+    assert r.stats["reaction_vib_W"] > 0.
+    assert r.stats["reaction_heat_W"] > 0.
+    assert abs(r.stats["vibration_error"]) < 1e-3
+    assert abs(r.stats["cost_error"]) < 1e-10
+    assert abs(r.stats["gas_energy_error"]) < 1e-2
+    assert abs(r.stats["particle_error"]) < 1e-3
+    for event in ("R25", "R26", "R27"):
+        assert r.stats[f"event_{event}_s"] > 0.
+    ratio = probe(r, "singh_2000")
+    assert .10 < ratio < .35
