@@ -433,6 +433,8 @@ class Controls(Strict):
             raise ValueError("At least four phase samples per highest RF harmonic required")
         if self.ion_transport=="momentum" and (self.transport_model!="poisson" or self.mode not in ("swp","icp","ccp","rf_fluid")):
             raise ValueError("Ion momentum requires coupled Poisson transport")
+        if self.n2_predissociation!="legacy" and self.hybrid_iterations:
+            raise ValueError("Hybrid MCC feedback uses residual dissociation only. Disable feedback for non-legacy n2_predissociation.")
         if self.vibration_model=="transport":
             if self.mode not in ("swp","icp","ccp") or self.gas.get("N2",0.)<=0:
                 raise ValueError("N2 vibration transport requires N2 in a SWP, ICP or CCP discharge")

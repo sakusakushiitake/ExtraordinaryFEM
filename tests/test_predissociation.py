@@ -18,6 +18,9 @@ def test_controls(template):
     for mode in MODES[1:]:
         with pytest.raises(ValueError, match="n2_predissociation"):
             p.set_parameters(n2_predissociation=mode)
+    with pytest.raises(ValueError, match="Hybrid MCC"):
+        Project.from_template("kang_2011").set_parameters(
+            n2_predissociation="iaa_full", electron_samples=256, hybrid_iterations=1)
 
 
 @pytest.mark.parametrize("mode", MODES[1:])

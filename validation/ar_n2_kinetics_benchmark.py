@@ -65,6 +65,7 @@ LEDGER = ("incident", "absorbed", "electron_input", "electron_volume_loss", "ele
           "vibration_chemical_W", "vibration_wall_W", "vibration_exhaust_W", "vibration_inlet_W",
           "particle_error", "N_balance_error", "energy_local_residual", "combined_energy_error",
           "worst_power_error")
+EXTENDED_LEDGER = (*LEDGER, "vibration_error", "reaction_vib_W")
 VOLUME = ("ne_avg", "Te_volume_average", "Tg_max", "vibration_T_avg")
 PREDISSOCIATION = ("legacy", "core4", "iaa_full")
 
@@ -177,7 +178,7 @@ def snapshot(case, extra):
         post_finish_check_failed=bool(s.get("post_finish_check_failed", 0)),
         iterations=int(r.convergence["iterations"]), residual=sig(r.convergence["residual"], 3),
         warnings=sorted(set(r.warnings)), nodes=len(r.mesh.points))
-    ledger = {k: sig(s.get(k)) for k in LEDGER}
+    ledger = {k: sig(s.get(k)) for k in EXTENDED_LEDGER}
     ledger.update({k: sig(v) for k, v in sorted(s.items()) if k.startswith("cost_") and k.endswith("_W")})
     item["ledger"] = ledger
     item["volume"] = {k: sig(s[k]) for k in VOLUME if k in s}
