@@ -2000,6 +2000,7 @@ struct Plasma {
             v["vibration_T_high_max"]=maximum(th);v["p14_24_avg"]=dot(g.vol,pop)/sum(g.vol);
             if(v["vibration_cold_fraction"]>1.e-10)result.warnings.push_back("cold_eedf");
             if(maximum(tail)>.01)result.warnings.push_back("vibration_tail");
+            return {};
         }
 
         auto residual=[&](const Field& z,Field& rhs,Field& src,bool reuse=false){
@@ -2018,9 +2019,10 @@ struct Plasma {
         Pair inv(1./vib.E46[7],1./vib.E46[45]);
         Field trial(n),rhs,trial_rhs,trial_src(n);
         double norm=residual(x,rhs,source0,true),inv_dt=norm>1.e-4?2000.:1.;
+        constexpr double goal=1.e-9;
         double outer=get(v,"residual",1.);
-        double tol=report || strict_inner || outer<1.6*get(p,"tolerance",.001) ? 1.e-9 :
-                   std::clamp(1.e-2*outer,1.e-9,1.e-4);
+        double tol=strict_inner || outer<1.6*get(p,"tolerance",.001) ? goal :
+                   std::clamp(1.e-4*outer,goal,1.e-6);
         for(int iter=0;iter<16 && norm>tol;++iter){
             #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
             for(int i=0;i<n;++i){
@@ -2067,9 +2069,7 @@ struct Plasma {
             else inv_dt*=norm<.001?.1:.25;
         }
         v["vibration_newton_residual"]=norm;
-        vibration_inexact=norm>1.e-9;
-        // The final solve checks the frozen candidate without advancing its fields.
-        if(report)return {};
+        vibration_inexact=norm>goal;
         Vec next(n);next_hi.resize(n);
         #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
         for(int i=0;i<n;++i){

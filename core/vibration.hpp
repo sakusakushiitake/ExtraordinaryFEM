@@ -140,7 +140,7 @@ struct Vibrations {
     Sources v4_sources(const Row& p,const Bath& b)const{
         Sources s;
         bool thermal=p==b.eq;
-        Row up{},a,c;
+        Row a,c;
         s.diss_rate=b.vt_escape*p[45];
         for(int i=0;i<46;++i){
             s.Q_vt_lo+=(p[i]-b.eq[i])*b.vt_lo[i];
@@ -156,17 +156,17 @@ struct Vibrations {
         for(int d=1;d<=44;++d){
             if(thermal)continue;
             double fd=b.forward[d],rd=b.reverse[d],anh=d*(2.*14.324/8065.54429);
-            double q_vv_d=0.;
+            double s_hi_d=0.,q_vv_d=0.;
             for(int i=1;i<=45-d;++i){
                 double cur=fd*(a[i]*c[i+d]-b.aeq[i]*b.ceq[i+d])
                           -rd*(c[i]*a[i+d]-b.ceq[i]*b.aeq[i+d]);
-                up[i]-=cur;up[i+d]+=cur;
+                s_hi_d+=cur*(E46_step[i+d]-E46_step[i]);
                 q_vv_d+=cur;
             }
+            s.S_hi_vv+=s_hi_d;
             s.Q_vv+=q_vv_d*anh;
         }
         s.diss_energy+=s.diss_rate*E46[45];
-        for(int i=8;i<=45;++i)s.S_hi_vv+=up[i]*E46_step[i];
         s.S_lo_vv=-s.Q_vv-s.S_hi_vv;
         return s;
     }
