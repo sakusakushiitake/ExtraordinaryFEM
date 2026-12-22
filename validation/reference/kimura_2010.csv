@@ -1,0 +1,169 @@
+dataset,gas,pressure_mTorr,power_W,Ar_fraction,observable,value,unit,source_loc,notes
+kimura_2010,Ar/N2,30,200,0.5,Tr_rotational,580,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.6,Tr_rotational,620,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.7,Tr_rotational,650,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.75,Tr_rotational,690,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.8,Tr_rotational,710,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.85,Tr_rotational,730,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.9,Tr_rotational,770,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.95,Tr_rotational,810,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.5,Tr_rotational,690,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.6,Tr_rotational,740,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.7,Tr_rotational,770,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.75,Tr_rotational,780,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.8,Tr_rotational,820,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.85,Tr_rotational,870,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.9,Tr_rotational,910,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,60,200,0.95,Tr_rotational,950,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.5,Tr_rotational,770,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.6,Tr_rotational,810,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.7,Tr_rotational,850,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.75,Tr_rotational,890,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.8,Tr_rotational,910,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.85,Tr_rotational,960,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.9,Tr_rotational,980,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,110,200,0.95,Tr_rotational,1040,K,Fig. 4(a),VECTOR-EXTRACTED marker; OES TR (~Tg)
+kimura_2010,Ar/N2,30,200,0.5,Tv_vibrational,9600,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.6,Tv_vibrational,9900,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.7,Tv_vibrational,10500,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.75,Tv_vibrational,9800,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.8,Tv_vibrational,10600,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.85,Tv_vibrational,10600,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.9,Tv_vibrational,11200,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,0.95,Tv_vibrational,12000,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.5,Tv_vibrational,11700,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.6,Tv_vibrational,11200,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.7,Tv_vibrational,12200,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.75,Tv_vibrational,12600,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.8,Tv_vibrational,12500,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.85,Tv_vibrational,12400,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.9,Tv_vibrational,12900,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,60,200,0.95,Tv_vibrational,12600,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.5,Tv_vibrational,13300,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.6,Tv_vibrational,13000,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.7,Tv_vibrational,14100,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.75,Tv_vibrational,13300,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.8,Tv_vibrational,14500,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.85,Tv_vibrational,13700,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.9,Tv_vibrational,14000,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,110,200,0.95,Tv_vibrational,12700,K,Fig. 4(b),VECTOR-EXTRACTED marker; OES Tv (SPS dv=-2)
+kimura_2010,Ar/N2,30,200,,Tv_vibrational_text,10000,K,Sec. II,text: Tv approx 10000 K at any Ar fraction 50-95%
+kimura_2010,Ar/N2,60,200,,Tv_vibrational_text,11000,K,Sec. II,text: Tv approx 11000 K at any Ar fraction 50-95%
+kimura_2010,Ar/N2,110,200,,Tv_vibrational_text,13000,K,Sec. II,text: Tv approx 13000 K at any Ar fraction 50-95%
+kimura_2010,Ar/N2,30,200,0.5,Tr_rotational_text,550,K,Sec. II,text: TR low-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,30,200,0.95,Tr_rotational_text,700,K,Sec. II,text: TR high-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,60,200,0.5,Tr_rotational_text,700,K,Sec. II,text: TR low-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,60,200,0.95,Tr_rotational_text,900,K,Sec. II,text: TR high-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,110,200,0.5,Tr_rotational_text,800,K,Sec. II,text: TR low-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,110,200,0.95,Tr_rotational_text,1000,K,Sec. II,text: TR high-Ar endpoint of 50-95% sweep
+kimura_2010,Ar/N2,30,200,0.5,ne,1.3e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.6,ne,1.5e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.7,ne,1.9e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.75,ne,2.4e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.8,ne,2.9e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.85,ne,3.6e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.9,ne,5.2e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.95,ne,8.3e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.5,ne,1.2e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.6,ne,1.4e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.7,ne,1.9e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.75,ne,2.2e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.8,ne,2.7e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.85,ne,3.7e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,60,200,0.9,ne,5.7e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.5,ne,9.6e+16,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.6,ne,1.2e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.7,ne,1.5e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.75,ne,1.9e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.8,ne,2.2e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.85,ne,3e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,110,200,0.9,ne,4.5e+17,m^-3,Fig. 5(a),VECTOR-EXTRACTED marker; probe at centre
+kimura_2010,Ar/N2,30,200,0.5,Te_bulk_Tb,3.87,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.6,Te_bulk_Tb,3.83,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.7,Te_bulk_Tb,3.87,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.75,Te_bulk_Tb,3.87,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.8,Te_bulk_Tb,3.74,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.85,Te_bulk_Tb,3.58,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.9,Te_bulk_Tb,3.54,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.95,Te_bulk_Tb,3.48,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.5,Te_bulk_Tb,3.22,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.6,Te_bulk_Tb,3.25,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.7,Te_bulk_Tb,3.28,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.75,Te_bulk_Tb,3.31,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.8,Te_bulk_Tb,3.12,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.85,Te_bulk_Tb,3.12,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,60,200,0.9,Te_bulk_Tb,3.01,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.5,Te_bulk_Tb,2.66,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.6,Te_bulk_Tb,2.76,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.7,Te_bulk_Tb,2.76,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.75,Te_bulk_Tb,2.76,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.8,Te_bulk_Tb,2.84,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.85,Te_bulk_Tb,2.78,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,110,200,0.9,Te_bulk_Tb,2.6,eV,Fig. 5(b),VECTOR-EXTRACTED marker; bulk EEPF slope
+kimura_2010,Ar/N2,30,200,0.5,Te_tail_Th,2.4,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.6,Te_tail_Th,2.43,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.7,Te_tail_Th,2.36,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.75,Te_tail_Th,2.1,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.8,Te_tail_Th,2.1,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.85,Te_tail_Th,1.95,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.9,Te_tail_Th,1.87,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.95,Te_tail_Th,1.85,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.5,Te_tail_Th,2.17,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.6,Te_tail_Th,2.08,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.7,Te_tail_Th,2.02,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.75,Te_tail_Th,1.89,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.8,Te_tail_Th,1.82,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.85,Te_tail_Th,1.72,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,60,200,0.9,Te_tail_Th,1.72,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.5,Te_tail_Th,1.8,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.6,Te_tail_Th,1.78,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.7,Te_tail_Th,1.71,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.75,Te_tail_Th,1.69,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.8,Te_tail_Th,1.76,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.85,Te_tail_Th,1.68,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,110,200,0.9,Te_tail_Th,1.56,eV,Fig. 5(b),VECTOR-EXTRACTED marker; EEPF slope >11-13 eV
+kimura_2010,Ar/N2,30,200,0.5,N_density_actinometry,5e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.6,N_density_actinometry,5.9e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.7,N_density_actinometry,4.6e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.75,N_density_actinometry,5e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.8,N_density_actinometry,5e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.85,N_density_actinometry,3.9e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.9,N_density_actinometry,3.8e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.95,N_density_actinometry,2e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.5,N_density_actinometry,1.4e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.6,N_density_actinometry,1.6e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.7,N_density_actinometry,1.6e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.75,N_density_actinometry,1.6e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.8,N_density_actinometry,1.6e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.85,N_density_actinometry,1.5e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.9,N_density_actinometry,1.2e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,60,200,0.95,N_density_actinometry,7.4e+18,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.5,N_density_actinometry,2.7e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.6,N_density_actinometry,3.7e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.7,N_density_actinometry,4.8e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.75,N_density_actinometry,4.3e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.8,N_density_actinometry,4.1e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.85,N_density_actinometry,3.9e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.9,N_density_actinometry,3.4e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,110,200,0.95,N_density_actinometry,2.2e+19,m^-3,Fig. 6,VECTOR-EXTRACTED marker; 824/750.4 nm actinometry (rough per authors)
+kimura_2010,Ar/N2,30,200,0.5,N2plus_rel_I391_over_ne,18.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.6,N2plus_rel_I391_over_ne,15.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.7,N2plus_rel_I391_over_ne,11.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.75,N2plus_rel_I391_over_ne,7.4,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.8,N2plus_rel_I391_over_ne,7.1,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.85,N2plus_rel_I391_over_ne,4.5,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,30,200,0.9,N2plus_rel_I391_over_ne,3.1,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.5,N2plus_rel_I391_over_ne,19.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.6,N2plus_rel_I391_over_ne,15.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.7,N2plus_rel_I391_over_ne,13.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.75,N2plus_rel_I391_over_ne,12.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.8,N2plus_rel_I391_over_ne,11.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.85,N2plus_rel_I391_over_ne,8.4,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,110,200,0.9,N2plus_rel_I391_over_ne,8.0,arb,Fig. 9,VECTOR-EXTRACTED marker; I(391.4)/ne relative [N2+] (shape only)
+kimura_2010,Ar/N2,,,,model_Tv_assumed,12000,K,Sec. III,"global-model input (assumed), not a measurement"
+kimura_2010,Ar/N2,,,,model_Tg_assumed,600,K,Sec. III,"global-model input (assumed), not a measurement"
+kimura_2010,Ar/N2,,,,model_k57_Arm_N2_to_N2B,9.8e-18,m^3/s,Table IV,model input: Arm+N2->Ar+N2(B)
+kimura_2010,Ar/N2,,,,model_k58_Arm_N2_to_N2C,3e-17,m^3/s,Table IV,model input: Arm+N2->Ar+N2(C)
+kimura_2010,Ar/N2,,,,model_k59_Arm_N2_to_2N,1.6e-17,m^3/s,Table IV,model input: Arm+N2->Ar+2N(S); rejected as default by design spec 5.1
+kimura_2010,Ar/N2,,,,model_k64_Arplus_N2_CT,4.45e-16,m^3/s,Table IV,model input: Ar+ + N2 -> N2+ + Ar
+kimura_2010,Ar/N2,,,,model_k65_N2plus_Ar_CT,2.81e-16,m^3/s,Table IV,model input: N2+ + Ar -> N2 + Ar+
