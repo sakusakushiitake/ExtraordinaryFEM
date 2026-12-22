@@ -60,3 +60,32 @@ The PDFs are not shipped. Extraction uses PyMuPDF and the listed
 | yasaka_fig4.csv | `fc638303990231ee5bebf3a4d48c363bf0f3c7975ac54c5763ba54d503c12ceb` |
 | kang_2011.csv | `ddca5805fd4e3e2a5f73993d4db8147f418faf9662318caf876a2e14c2017e2a` |
 | shin_2022.csv | `d1d0cb3064943849e0e614672157d848ea2836145e733e22771afbd9c106003c` |
+
+## Ar/N₂ kinetics references (Phase 0)
+
+`singh_2000.csv`, `kimura_2010.csv` and `henriques_2002.csv` share one schema:
+`dataset,gas,pressure_mTorr,power_W,Ar_fraction,observable,value,unit,source_loc,notes`.
+Blank cells mean the paper does not state the condition. The PDFs (cataloged in
+`docs/references/README.md`) are local only and are not shipped. Values were
+read on 2026-12-22 with PyMuPDF from the local copies:
+
+* **Table / text values** (`source_loc` = `Table …` or `Sec. …`) are transcribed
+  from the PDF text layer without change. Singh & Graves (2000) Tables I–III,
+  including the O₂ Table III rows tagged `gas=O2`. Singh powers are *net generator*
+  power including transmission and matching losses, not absorbed power.
+  Kimura & Kasugai (2010) Tables I–IV are global-model reaction sets. Only a few
+  of their rate inputs are kept, under `model_*` observables.
+* **`VECTOR-EXTRACTED`** (Kimura 2010, Figs. 4, 5, 6, 9) are marker centres from
+  the PDF vector drawing coordinates, with axes calibrated on the drawn tick marks.
+  Ar fractions are the nominal 50–95 % values (positions agree within 0.6 %).
+  Kimura reports Pabs = 200 W absorbed. Ar(4s) is only a global-model output in
+  this paper and is not tabulated.
+* **`FIGURE-READ`** (Singh Figs. 9/10, Henriques Figs. 2, 3, 5, 8, 10) are raster
+  readings: filled-marker centroids or curve pixel rows, with axes calibrated on
+  tick pixels. Singh EEPF readings are about ±10 %. D₃ = 1 − f₀(3)/√(f₀(2)f₀(4)) is
+  computed from the unrounded readings; negative values indicate a flat shoulder
+  rather than a local dip. Singh Fig. 7 (450 W) is not tabulated because its 60 and
+  100 mTorr curves overlap at 2–4 eV. Henriques markers hidden by the theory curves
+  were omitted rather than guessed. Paired Henriques readings at one Ar fraction
+  (two lines) are averaged, or geometric-averaged for Ar(³P₂), and the notes give
+  both readings. Part II reports no N₂ Tv and gives no launcher power per figure.
