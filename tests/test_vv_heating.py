@@ -82,7 +82,7 @@ def test_native_affinity(monkeypatch, offset):
 
 @pytest.mark.parametrize("pressure,cache", [(50, "off"), (50, "adaptive"), (2000, "off")])
 @pytest.mark.parametrize("model", ["legacy_surrogate", "ssh_resonant", "ssh_suppressed"])
-def test_chamber(pressure, cache, monkeypatch, model):
+def test_chamber(pressure, cache, model):
     options = dict(tolerance=1.e-5) if pressure == 50 else dict(
         max_iterations=800, relaxation=.25, n2_predissociation="iaa_full",
         n2_plus_closure="two_group",
@@ -103,9 +103,7 @@ def test_chamber(pressure, cache, monkeypatch, model):
             "Tg_max", "vibration_vv_W", "gas_vv_W", "vibration_error", "gas_energy_error")))
 
     report("off", before.stats)
-    monkeypatch.setattr(vibration, "heavy_table",
-                        lambda *a, **kw: heavy_table(*a, **kw, vv_rate_model=model))
-    r = p.set_parameters(vv_heating=True).solve()
+    r = p.set_parameters(vv_heating=True, vv_rate_model=model).solve()
     assert r.convergence["converged"]
     s = r.stats
     report(model, s)

@@ -331,12 +331,16 @@ class Controls(Strict):
     rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     rate_dissociation_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     vibration_model: Literal["off","transport"]="off"
+    vibration_vdf: Literal["boltzmann","two_moment"] = Field(default="boltzmann",exclude_if=lambda x:x=="boltzmann")
+    vv_rate_model: Literal["ssh_suppressed","ssh_resonant","legacy_surrogate"] = Field(
+        default="ssh_suppressed",exclude_if=lambda x:x=="ssh_suppressed")
     vv_heating: bool = Field(default=False,exclude_if=lambda x:not x)
     vibration_grid: list[Annotated[float,Field(ge=40,le=100000)]]=Field(default_factory=list,max_length=24)
     vibration_wafer: Fraction=.01
     vibration_wall: Fraction=.01
     vibration_window: Fraction=.0011
     vibration_charge_transfer: Literal["constant","level"]="level"
+    # Multiplies the legacy attenuated (0.2x) V2 or full (1.0x) V4 atomic V-T law.
     vt_atoms: float=Field(default=1.,ge=0,le=1e6)
     vt_molecules: float=Field(default=1.,ge=0,le=1e6)
     gas_model: Literal["reservoir","mixture"]="reservoir"
@@ -373,6 +377,9 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if self.vibration_vdf=="two_moment":
+            if self.vibration_model!="transport" or {"O2","SiH4"} & self.gas.keys() or not self.gas.get("N2"):
+                raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
         if "SiH4" not in self.gas:
             if self.energy_cells<600:raise ValueError("At least 600 energy cells required outside R1")
             if self.outlet_backflow_policy!="reject" or self.r1_linear_tolerance!=1.e-5:
@@ -662,6 +669,7 @@ class Model(Strict):
         vals["swarm_transport"]=float(p.electron_transport=="eedf" and p.collision_frequency==0)
         vals["eedf_conductivity"]=float(p.conductivity_model=="eedf" and p.collision_frequency==0)
         vals["vibration"]=float(p.vibration_model=="transport")
+        if p.vibration_vdf=="two_moment":vals["two_moment_vdf"]=1.
         vals["vv_heating"]=float(p.vv_heating)
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
         vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
@@ -714,7 +722,7 @@ def ar_n2_physics(level="validated", **overrides):
                   n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
     # Explicit resets: downgrading full -> validated never leaves stale flags.
     params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
-                  vv_heating=False, **CLUSTER_DEFAULTS)
+                  vv_heating=False, vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
     if level == "full":
         mech.update(ar_resonance=True, n_excited=True)
         params.update(ar_resonance_model="two_state", ar_trapping_mode="continuous",
@@ -767,6 +775,10 @@ def quantity(key,value):
 
 def changed(model: Model, params):
     data=model.model_dump()
+    # The adaptive ignition seed disables vibration transport. Drop the
+    # inherited closure only when no explicit VDF was requested.
+    if params.get("vibration_model")=="off" and "vibration_vdf" not in params:
+        data["parameters"].pop("vibration_vdf",None)
     if params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical":
         for key,expected in (("neutral_transport","chapman_enskog"),("collision_profile","distinct")):
             if key=="neutral_transport" and params.get(key)=="maxwell_stefan":continue

@@ -643,6 +643,7 @@ class Result:
         if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
         cols.update({k:k for k in ("N4_plus","N3_plus") if k in self.nodes and "SiH4" not in self.model.parameters.gas
                      and "O2" not in self.model.parameters.gas})
+        if "vibration_energy_hi" in self.nodes:cols["vibration_energy_hi"]="vibration_energy_hi"
         if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
         cols.update({x.name:x.name for x in self.model.mechanism.states if x.name in self.nodes})
         if "space_charge" in self.nodes:

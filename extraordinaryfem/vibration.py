@@ -1,7 +1,8 @@
 """Approximate N2(X) vibrational thermodynamics for the two-term closure.
 
-A Boltzmann distribution is imposed on the vibrational ladder only. This
-does not assume equilibrium with either the translating gas or the electrons.
+The single-temperature model and EEDF tables use Boltzmann populations.
+The opt-in two-moment closure reconstructs the Morse ladder from two
+band energies. Neither model imposes equilibrium with the gas or electrons.
 Ground-state v=0->n cross sections are data. Excited-state rates are
 estimated, as described in docs/model.md.
 """
@@ -226,8 +227,41 @@ def charge_transfer(temperature,key=BUILTIN,v4_rate=1.2e-17):
     return w@rate,w@(rate*levels)
 
 
+def manifold(levels, penalty=0):
+    beta = np.r_[np.geomspace(150, .01, 360), 0, -np.geomspace(.01, 150, 128)]
+    z = -beta[:, None]*levels - penalty
+    p = np.exp(z-z.max(axis=1)[:, None])
+    p /= p.sum(axis=1)[:, None]
+    p = np.vstack((np.eye(len(levels))[0], p, np.eye(len(levels))[-1]))
+    means = p @ levels
+    # Drop saturated rows whose means differ only by roundoff.
+    keep = np.r_[True, (means[1:-1] > levels[0]+1e-11)
+                 & (means[1:-1] < levels[-1]-1e-11), True]
+    return means[keep], p[keep]
+
+
+@lru_cache(maxsize=1)
+def v4_tables():
+    """Compact normalized conditional rows with endpoint deltas and inverted branches."""
+    v = np.arange(46)
+    E = v * (2358.57 - 14.324 * (v + 1)) / 8065.54429
+    tables = {"rx_vib_E46": E}
+    for name, (axis, rows) in dict(
+        LOW=manifold(E[:8]),
+        TREANOR=manifold(E[:8], -.021*v[:8]*(v[:8]-1)),
+        HIGH=manifold(E[8:]),
+        TAIL=manifold(E[8:], .012*np.maximum(v[8:]-20, 0)**2),
+        FULL=manifold(E),
+    ).items():
+        if name == "FULL":
+            axis = rows[:, 8:] @ E[8:]
+        tables["rx_vib_"+name+"_axis"] = axis
+        tables["rx_vib_"+name] = rows.ravel()
+    return tables
+
+
 @lru_cache(maxsize=4)
-def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppressed"):
+def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppressed",v4=False):
     T=np.geomspace(100,6000,97)
     Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
     km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
@@ -242,5 +276,8 @@ def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppress
         rx_vib_v4=np.array([v4_rate]),rx_vib_tail=p[:,4:].sum(axis=1),
         rx_vib_tail_energy=(p[:,4:]*levels[4:]).sum(axis=1),
         rx_vib_ct=ct,rx_vib_ctv=ctv)
-    if vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key,vv_rate_model=vv_rate_model).ravel()
+    if v4:
+        table.update(v4_tables())
+        table["rx_vib_rate_model"]=np.array([float(("ssh_suppressed","ssh_resonant","legacy_surrogate").index(vv_rate_model))])
+    elif vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key,vv_rate_model=vv_rate_model).ravel()
     return table

@@ -205,7 +205,7 @@ struct Rates{
 struct State {
     int n;
     IonVecs ni;
-    Vec Te,Tg,N,ArM,N2A,electron,phi,mix,ev;
+    Vec Te,Tg,N,ArM,N2A,electron,phi,mix,ev,ev_hi;
     std::vector<Vec> aux;
     const Mechanism& rx;
     State(int n,const Values&p,const Fields&init,const Mechanism& network):n(n),Te(n,get(p,"te_initial")),Tg(n,get(p,"gas_temperature")),
@@ -238,6 +238,17 @@ struct State {
             require(maximum(mix)<=1.,"Invalid nitrogen feed fraction");
         }
         read("Te",Te);read("Tg",Tg);read("N",N);read("Ar_meta",ArM);read("N2_A",N2A);
+        if(get(p,"two_moment_vdf")){
+            ev_hi.resize(n);
+            for(int i=0;i<n;++i){
+                auto b=Vibrations::thermal_v4(Tg[i]);
+                if(!init.contains("vibration_energy"))ev[i]=b.lo;
+                ev_hi[i]=b.hi;
+            }
+            read("vibration_energy_hi",ev_hi);
+            for(int i=0;i<n;++i)require(ev[i]/Vibrations::morse(7)+ev_hi[i]/Vibrations::morse(45)<=1.,
+                                         "Unrealizable V4 checkpoint");
+        }
         require(minimum(Te)>.01 && minimum(Tg)>1,"Checkpoint temperatures must be positive");
     }
     std::vector<Vec*> parts(){
@@ -247,6 +258,7 @@ struct State {
         if(!electron.empty()){a.push_back(&electron);a.push_back(&phi);}
         if(!mix.empty())a.push_back(&mix);
         if(!ev.empty())a.push_back(&ev);
+        if(!ev_hi.empty())a.push_back(&ev_hi);
         for(auto& x:aux)a.push_back(&x);
         return a;
     }
@@ -261,6 +273,7 @@ struct State {
         for(size_t k=3;k<ni.size();++k)out[ions[k]]=ni[k];
         for(size_t i=0;i<aux.size();++i)out[rx.tracers[i].name]=aux[i];
         if(!ev.empty())out["vibration_energy"]=ev;
+        if(!ev_hi.empty())out["vibration_energy_hi"]=ev_hi;
         if(!mix.empty())out["N2_equivalent"]=mix;
         if(!electron.empty()){out["electron"]=electron;out["phi_bulk"]=phi;}
         return out;
@@ -416,9 +429,13 @@ struct Anderson {
                 double z=parts[i/n]==&u.phi?y[i]+std::clamp(step,-5.,5.):std::clamp(y[i]+step,.35*y[i],2.5*y[i]);
                 if(parts[i/n]==&u.Te)z=std::clamp(z,.06,24.);
                 if(parts[i/n]==&u.Tg)z=std::clamp(z,100.,5000.);
-                if(parts[i/n]==&u.ev)z=std::clamp(z,0.,1.85);
+                if(parts[i/n]==&u.ev && u.ev_hi.empty())z=std::clamp(z,0.,1.85);
                 if(parts[i/n]==&u.mix)z=std::clamp(z,0.,1.);
                 (*parts[i/n])[i%n]=z;
+            }
+            for(size_t j=0;j<u.ev_hi.size();++j){
+                double f=u.ev[j]/Vibrations::morse(7)+u.ev_hi[j]/Vibrations::morse(45);
+                if(f>1.){u.ev[j]*=.999999999999/f;u.ev_hi[j]*=.999999999999/f;}
             }
             offset=fields;
             for(auto profile:profiles){
@@ -825,7 +842,9 @@ struct Plasma {
             if(occupiedAr>(1-x)*count+1. || occupiedN2>x*count+1.)v["reservoir_limited"]=1;
             Ar[i]=std::max(0.,(1-x)*count-occupiedAr);
             N2[i]=std::max(0.,x*count-occupiedN2);
-            if(vib.active)vib.update(i,u.ev[i],Ar[i],N2[i],u.N[i],u.Tg[i],cex);
+            if(vib.v4_active)vib.update_v4(i,u.ev[i],u.ev_hi[i],
+                vib.bath(u.Tg[i],Ar[i],N2[i],u.N[i],1.,u.Te[i]),cex);
+            else if(vib.active)vib.update(i,u.ev[i],Ar[i],N2[i],u.N[i],u.Tg[i],cex);
             if(provider){
                 double nit=N2[i]+.5*u.N[i];
                 bool local=rates.local;
@@ -1851,6 +1870,199 @@ struct Plasma {
             res[b]->density=std::move(x);
         }
     }
+    Vec next_hi;
+    Vec vibration_v4(bool report,const Vec& wind){
+        using System=Blocks<2>;
+        using Pair=System::V;
+        using Field=System::Vector;
+        struct Cell {
+            Vibrations::Bath bath;
+            double count,surface,outlet,up,down,other,injection;
+            Pair feed;
+        };
+        struct Rates {
+            Vibrations::Sources s;
+            Pair chemical,net;
+        };
+        std::vector<Cell> cells(n);
+        Field x(n);
+        double inlet=sum(g.inlet);
+        auto eq=Vibrations::thermal_v4(Tin);
+        Pair feed=flow*gas_mix.Nin*fraction*Pair(eq.lo,eq.hi);
+        for(int i=0;i<n;++i){
+            x[i]<<u.ev[i],u.ev_hi[i];
+            auto& c=cells[i];
+            double gasN=std::max(N2[i],1.);
+            c.count=gasN*g.vol[i];
+            c.bath=vib.bath(u.Tg[i],Ar[i],N2[i],u.N[i],1.,u.Te[i]);
+            c.feed=feed*(inlet>0?g.inlet[i]/inlet:0.);
+            auto k=local_rates(i,u.Te[i]);
+            c.up=ne[i]*k.vibr;c.down=-ne[i]*k.super;
+            c.other=rx.destruction[Mechanism::Nitrogen2][i]+u.ni[2][i]*exchange+
+                ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C+(n_resolved?k.n2ap:0.));
+            if(cluster)c.other+=k3m[i]*u.ni[1][i];  // N2+ + N2 + M -> N4+ consumes one N2(X)
+            c.injection=rx.vib[i]/gasN;
+            double diffusion=get(p,"binary_diffusion",2.e-5)*std::pow(u.Tg[i]/300.,1.75)*101325./pressure;
+            D[i]=gasN*diffusion;
+            c.outlet=per_area*g.exit[i]*gas_mix.Nin*(gas_mix.active?gasN/gas_mix.W[i]:fraction);
+            auto areas=surfaces(i);
+            c.surface=0.;
+            for(int side=0;side<3;++side){
+                double gamma=vib.quench[side],speed=gamma*thermal(u.Tg[i],masses[1]);
+                if(rx.two_stream)speed*=2./(2.-gamma);
+                if(!side)speed/=1.+speed*get(p,"sheath_height")/diffusion;
+                c.surface+=areas[side]*gasN*speed;
+            }
+            sink[i]=c.surface+c.outlet;
+        }
+        auto rates_at=[&](int i,const Pair& z){
+            auto& c=cells[i];
+            auto p=vib.reconstruct_v4(z[0],z[1],c.bath);
+            auto a=vib.moments(p,cex);
+            Rates r;
+            r.s=vib.v4_sources(p,c.bath);
+            const auto& s=r.s;
+            r.chemical=c.other*z+u.ni[0][i]*Pair(a.cx_energy-a.cx_hi,a.cx_hi);
+            r.chemical[0]+=r26_rate*a.e46*u.ni[2][i]-c.injection;
+            if(two_group)r.chemical[0]+=u.ni[1][i]*vib.e1*((1-hot[i])*(1-a.p0)*k_ch_eff-hot[i]*a.p0*k_hc);
+            // EEDF rates are frozen with the electron equation. Include
+            // superelastic removal in the implicit low-band diagonal.
+            double down=c.down*z[0]/std::max(u.ev[i],1.e-30);
+            r.net=Pair(c.up-down+s.S_lo_vv-s.Q_vt_lo-s.diss_lo,
+                       s.S_hi_vv-s.Q_vt_hi-(s.diss_energy-s.diss_lo))-r.chemical;
+            return r;
+        };
+
+        // Lift the same SG edge stencil to both energy components.
+        op.assemble(D,sink,nullptr,false,&wind);
+        System A(g.pattern);
+        A.clear();
+        for(int i=0;i<n;++i)A.diagonal[i].diagonal().setConstant(op.a(i,i));
+        for(size_t e=0;e<g.links.size();++e){
+            auto [i,j,di,dj,k,w]=g.links[e];
+            double f=op.adv[e];
+            A.diagonal[i].diagonal().array()+=f;A.diagonal[j].diagonal().array()-=f;
+            A.above[k].diagonal().setConstant(op.a.a[k]+f);
+            A.below[k].diagonal().setConstant(op.a.a[k]-f);
+        }
+        const auto transport=A.diagonal;
+        Field source0(n);
+        Pair scale=Pair::Ones(),balance=Pair::Zero();
+        double input=0.,recover=0.,react=0.,cool=0.,vv=0.,wall=0.,out=0.,total=0.,diss=0.,cold=0.;
+        for(int i=0;i<n;++i){
+            const auto& c=cells[i];
+            auto r=rates_at(i,x[i]);
+            const auto& s=r.s;
+            source0[i]=r.net;
+            double count=c.count;
+            Pair loss=sink[i]*x[i];
+            balance+=count*r.net+c.feed-loss;
+            scale+=loss+c.feed+count*(r.chemical.cwiseAbs()+Pair(c.up+c.down+std::abs(s.S_lo_vv)+std::abs(s.Q_vt_lo),
+                                                               std::abs(s.S_hi_vv)+std::abs(s.Q_vt_hi)));
+            input+=count*c.up;recover+=count*c.down;react+=count*r.chemical.sum();
+            cool+=count*(s.Q_vt_lo+s.Q_vt_hi);vv+=q*N2[i]*s.Q_vv*g.vol[i];
+            diss+=count*s.diss_energy;
+            total+=count*x[i].sum();wall+=c.surface*x[i].sum();out+=c.outlet*x[i].sum();
+        }
+        v["vibration_lo_error"]=balance[0]/scale[0];
+        v["vibration_hi_error"]=balance[1]/scale[1];
+        v["vibration_error"]=balance.sum()/std::max(1.,input+feed.sum());
+        if(report){
+            Vec tv(n),th(n),tail(n),pop(n),ct(n),vt(n),vvfield(n),ev(n),extra(n),excited(n);
+            for(int i=0;i<n;++i){
+                const auto& a=vib.gas[i];
+                tv[i]=a.T;th[i]=a.T_high;tail[i]=a.last;pop[i]=a.p14_24;ct[i]=a.cx;
+                vt[i]=q*N2[i]*a.vt;vvfield[i]=q*N2[i]*a.q_vv;
+                ev[i]=q*N2[i]*(cells[i].up-cells[i].down);
+                excited[i]=N2[i]*(1-a.p0);
+                extra[i]=local_rates(i,u.Te[i]).cold;cold+=ne[i]*g.vol[i]*extra[i];
+            }
+            auto& y=result.nodes;
+            y["Tv"]=m.extend(tv);y["Tv_high"]=m.extend(th);
+            y["ev_lo"]=m.extend(u.ev);y["ev_hi"]=m.extend(u.ev_hi);
+            y["p14_24"]=m.extend(pop);y["N2_vibrational"]=m.extend(excited);
+            y["q_vt"]=m.extend(vt);y["q_vv"]=m.extend(vvfield);y["q_ev"]=m.extend(ev);
+            y["eedf_extrapolation"]=m.extend(extra);y["k_Ar_charge"]=m.extend(ct);
+            v["vibration_input_W"]=input*q;v["superelastic_W"]=recover*q;
+            v["vibration_vt_W"]=cool*q+vv;v["vibration_vv_W"]=vv;
+            v["vibration_diss_W"]=diss*q;v["vibration_chemical_W"]=react*q;
+            v["vibration_exhaust_W"]=out*q;v["vibration_inlet_W"]=feed.sum()*q;
+            v["vibration_wall_W"]=wall*q;v["vibration_J"]=total*q;
+            v["vibration_tail_max"]=maximum(tail);v["vibration_cold_fraction"]=cold/dot(ne,g.vol);
+            v["vibration_T_max"]=maximum(tv);v["vibration_T_avg"]=dot(g.vol,tv)/sum(g.vol);
+            v["vibration_T_high_max"]=maximum(th);v["p14_24_avg"]=dot(g.vol,pop)/sum(g.vol);
+            if(v["vibration_cold_fraction"]>1.e-10)result.warnings.push_back("cold_eedf");
+            if(maximum(tail)>.01)result.warnings.push_back("vibration_tail");
+            return {};
+        }
+
+        auto residual=[&](const Field& z,Field& rhs,Field& src){
+            rhs=A.apply(z);
+            Pair norm=Pair::Zero();
+            for(int i=0;i<n;++i){
+                src[i]=rates_at(i,z[i]).net;
+                rhs[i]=cells[i].count*src[i]+cells[i].feed-rhs[i];
+                norm+=rhs[i].cwiseAbs();
+            }
+            // Use a common energy scale during ignition. A nearly empty
+            // high band can grow by orders of magnitude in one Newton step.
+            return norm.sum()/scale.sum();
+        };
+        Pair inv(1./vib.E46[7],1./vib.E46[45]);
+        Field trial(n),rhs,trial_rhs,trial_src(n);
+        double norm=residual(x,rhs,source0),inv_dt=norm>1.e-4?2000.:1.;
+        for(int iter=0;iter<16 && norm>1.e-9;++iter){
+            for(int i=0;i<n;++i){
+                double slack=std::max(0.,1-inv.dot(x[i]));
+                A.diagonal[i].diagonal().array()+=cells[i].count*inv_dt;
+                for(int j=0;j<2;++j){
+                    double step=1.e-6*std::max(1.e-6,x[i][j]);
+                    Pair z=x[i],left=source0[i],right=left;
+                    double dl=std::min(step,x[i][j]),dr=std::min(step,slack/inv[j]);
+                    if(dl>0){z[j]=x[i][j]-dl;left=rates_at(i,z).net;}
+                    if(dr>0){z[j]=x[i][j]+dr;right=rates_at(i,z).net;}
+                    if(dl+dr>0)A.diagonal[i].col(j)-=cells[i].count*(right-left)/(dl+dr);
+                }
+            }
+            A.factor();
+            auto dx=A.solve(rhs);
+            A.diagonal=transport;
+            double alpha=1.;
+            auto limit=[&](double mass,double delta){
+                if(delta<0)alpha=std::min(alpha,.99*mass/(-delta));
+            };
+            for(int i=0;i<n;++i){
+                for(int j=0;j<2;++j)limit(x[i][j],dx[i][j]);
+                limit(1-inv.dot(x[i]),-inv.dot(dx[i]));
+            }
+            bool accepted=false;
+            for(;alpha>=.03125;alpha*=.5){
+                for(int i=0;i<n;++i)trial[i]=x[i]+alpha*dx[i];
+                double next=residual(trial,trial_rhs,trial_src);
+                // Test the fully nonlinear backward Euler residual. In a
+                // stiff exchange transient the steady residual can initially
+                // grow while moving between conditional branches.
+                double transient=0.;
+                for(int i=0;i<n;++i)
+                    transient+=(trial_rhs[i]-cells[i].count*inv_dt*(trial[i]-x[i])).lpNorm<1>();
+                if(next<norm || transient<norm*scale.sum()*(1.-.1*alpha)){
+                    x.swap(trial);rhs.swap(trial_rhs);source0.swap(trial_src);
+                    norm=next;accepted=true;break;
+                }
+            }
+            if(!accepted)inv_dt=std::max(100.,inv_dt*5.);
+            else if(alpha<.25)inv_dt=std::max(100.,inv_dt*2.);
+            else inv_dt*=norm<.001?.1:.25;
+        }
+        v["vibration_newton_residual"]=norm;
+        Vec next(n);next_hi.resize(n);
+        for(int i=0;i<n;++i){
+            next[i]=x[i][0];next_hi[i]=x[i][1];
+            vib.update_v4(i,next[i],next_hi[i],cells[i].bath,cex);
+        }
+        return next;
+    }
+
     // Conserve vibrational energy of the ground electronic manifold.
     // Unknown is eV per N2(X). Use the *actual* ground-state molecular
     // number flux from the elemental solve plus diffusive mixing of Ev.
@@ -1862,6 +2074,7 @@ struct Plasma {
             wind=g.wind;
             for(double& x:wind)x*=gas_mix.Nin*fraction;
         }
+        if(vib.v4_active)return vibration_v4(report,gas_mix.active?gas_mix.nitrogen_flux:wind);
         double feed=flow*gas_mix.Nin*fraction*vib.inlet;
         double inlet=sum(g.inlet);
         double excite=0.,recover=0.,react=0.,cool=0.,out=0.,cold=0.,total=0.,wall=0.;
@@ -1968,7 +2181,10 @@ struct Plasma {
     }
     Vec heat(TransportWork& work,Values& v,bool diagnostics=false){
         auto& [op,D,sink,source]=work;
-        if(!get(p,"gas_heat"))return Vec(n,Tin);
+        if(!get(p,"gas_heat")){
+            if(vib.v4_active)v["gas_energy_error"]=0.; // prescribed isothermal bath
+            return Vec(n,Tin);
+        }
         double cp=kb*(2.5+fraction)*pressure/(kb*Tin);
         double inlet_heat=flow>0?flow/sum(g.inlet)*Tin:0.;
         double deposited=0.,removed=0.,exhausted=0.;
@@ -1995,7 +2211,7 @@ struct Plasma {
             double watts=ne[i]*q*elastic(i,u.Te[i],local_rates(i,u.Te[i]))+q*rx.heat[i];
             if(vib.active)watts+=q*N2[i]*(vib.gas[i].vt+ne[i]*local_rates(i,u.Te[i]).rot);
             if(vib.vv_active){
-                double vv_w=q*N2[i]*(N2[i]*vib.gas[i].vv);
+                double vv_w=q*N2[i]*(vib.v4_active?vib.gas[i].q_vv:N2[i]*vib.gas[i].vv);
                 watts+=vv_w;
                 vv_gas_W+=vv_w*g.vol[i];
             }
@@ -2052,7 +2268,13 @@ struct Plasma {
         bool deferred=n_resolved && n_wall_return;
         // The coupled Ar(4s) block runs as the Ar_meta job (private
         // workspaces); the two resonant tracer jobs are folded into it.
+        Vec vib_energy,mixture;
+        if(vib.v4_active && !gas_mix.active){
+            vib_energy=vibration();
+            v["seconds_neutral_vibration"]+=neutral_timer.lap();
+        }
         parallel_jobs(jobs,neutral_workers,[&](int job,int worker){
+            if(job==3 && vib.v4_active && gas_mix.active)return;
             if(deferred && job==0)return;
             if(ar_coupled && (job==4+idx_res4 || job==4+idx_res2))return;
             auto& work=worker?*neutral_extra[worker-1]:primary;
@@ -2084,10 +2306,16 @@ struct Plasma {
             v[j==3?"seconds_neutral_heat_eq":"seconds_neutral_heavy"]+=results[j].seconds;
         }
         v["seconds_neutral_batch"]+=neutral_timer.lap();
-        auto mixture=gas_mix.solve(op,Ar,N2,u.Tg,flow,v);
-        v["seconds_neutral_mixture"]+=neutral_timer.lap();
-        Vec vib_energy=vibration();
-        v["seconds_neutral_vibration"]+=neutral_timer.lap();
+        if(vib.v4_active && gas_mix.active){
+            mixture=gas_mix.solve(op,Ar,N2,u.Tg,flow,v);
+            vib_energy=vibration();
+            results[3].density=heat(primary,v);
+        }else if(!vib.v4_active){
+            mixture=gas_mix.solve(op,Ar,N2,u.Tg,flow,v);
+            v["seconds_neutral_mixture"]+=neutral_timer.lap();
+            vib_energy=vibration();
+            v["seconds_neutral_vibration"]+=neutral_timer.lap();
+        }
         timer("seconds_neutral_heat");
         double err=0,amount=dot(ne,g.vol),net=0.;
         for(auto &x:ni)net+=dot(x,g.vol);
@@ -2128,6 +2356,11 @@ struct Plasma {
         }
         if(vib.active){
             blend(u.ev,vib_energy,relax,.001);
+            if(vib.v4_active){
+                blend(u.ev_hi,next_hi,relax,1.e-6);
+                err=std::max({err,std::abs(v["vibration_lo_error"]),std::abs(v["vibration_hi_error"]),
+                              std::abs(v["gas_energy_error"])});
+            }
             err=std::max(err,std::abs(v["vibration_error"]));
         }
         blend(u.Te,T,relax,1.);blend(u.Tg,results[3].density,relax,100.);
@@ -2375,7 +2608,7 @@ struct Plasma {
     }
     Output finish(int it,bool converged,bool extinct){
         const auto mask=ActiveEquations{mode<=2,bool(charge),get(p,"gas_heat")!=0,gas_mix.active,vib.active,
-                                        get(p,"periodic_ions")!=0,get(p,"tolerance",.001)};
+                                        get(p,"periodic_ions")!=0,get(p,"tolerance",.001),vib.v4_active};
         // Read-only balances at the frozen candidate.
         last_tick=Steady::now();
         heat(primary,v,true);
