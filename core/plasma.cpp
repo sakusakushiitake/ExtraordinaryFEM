@@ -28,7 +28,36 @@ struct Coeff {
     double ion[3]{},loss[3]{},mt[3]{},elastic[3]{};
     double vibr=0.,super=0.,rot=0.,cold=0.;
     double meta=0,diss=0,di=0,exc_A=0,exc_B=0,exc_C=0,step=0,ac=0,inertia=0,muN=0,DN=0,field=0,ei=0;
+    // Phase 2A/2B rate-only product moments (no energy: the parent cost is
+    // in loss[]) and native stepwise ionization of the resolved states.
+    double res4=0,res2=0,n2d=0,n2p=0,n2ap=0,step4=0,step2=0,step_n2d=0,step_n2p=0;
 };
+// Stepwise ionization of resolved excited states [m^3/s], Te in eV.
+// Ar(1s4,1s2): the rx_Ar_step prefactor and Te^0.67 law of Ar_meta with the
+// state ionization energies 15.76-11.62=4.14 and 15.76-11.83=3.93 eV.
+// N(2D,2P): Arrhenius estimate 9e-15 Te^0.5 exp(-E/Te) after Thorsteinsson &
+// Gudmundsson (2009) / Kimura & Kasugai (2010), E=14.53-2.38=12.15 and
+// 14.53-3.58=10.96 eV (hidden native knob rx_N_step, default 9e-15; at
+// E=14.53 eV the same law is within 1.6x of the IAA ground N ionization for
+// Te=2-5 eV). Energies below must match electron_loss/account.
+constexpr double step_ev_res4=4.14,step_ev_res2=3.93,step_ev_n2d=12.15,step_ev_n2p=10.96;
+void excited_steps(Coeff& c,double t,bool ar,bool nitrogen,double prefactor,double n_prefactor){
+    if(ar){
+        double a=prefactor*std::pow(t,.67);
+        c.step4=a*std::exp(-step_ev_res4/t);c.step2=a*std::exp(-step_ev_res2/t);
+    }
+    if(nitrogen){
+        double b=n_prefactor*std::sqrt(t);
+        c.step_n2d=b*std::exp(-step_ev_n2d/t);c.step_n2p=b*std::exp(-step_ev_n2p/t);
+    }
+}
+// Escape factor of a Doppler resonance line at line-centre optical depth tau.
+// mode 0 continuous interpolation, 1 optically thin, 2 Holstein asymptote.
+double escape_factor(double tau,int mode){
+    if(mode==1)return 1.;
+    if(mode==2)return std::min(1.,1.60/(std::max(tau,1.e-12)*std::sqrt(pi*std::log(std::max(tau,1.0001)))));
+    return 1./(1.+tau*std::sqrt(pi*std::log(1.+tau))/1.60);
+}
 struct Rates{
     const Vec &T;
     Vec X={0.},gasT,fractions,dissociation,Ev;
@@ -64,6 +93,7 @@ struct Rates{
                 ++s;
             }
         }
+        bool ar_two_state=get(p,"ar_res_two_state")!=0.,n_resolved=get(p,"n_exc_resolved")!=0.;
         for(size_t i=0;i<rows;++i){
             Coeff c;
             auto f=[&](const std::string&name){auto it=data.find(name);return it==data.end()?0.:it->second[i];};
@@ -78,6 +108,11 @@ struct Rates{
             c.exc_B=f("N2_B");c.exc_C=f("N2_C");
             double t=T[i%T.size()];
             c.step=get(p,"rx_Ar_step",6.80e-15)*std::pow(t,.67)*std::exp(-4.20/t);
+            if(ar_two_state || n_resolved){
+                c.res4=f("Ar_res4");c.res2=f("Ar_res2");
+                c.n2d=f("N_2D");c.n2p=f("N_2P");c.n2ap=f("N2_ap");
+                excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.80e-15),get(p,"rx_N_step",9.e-15));
+            }
             c.ac=f("ac_collision_N");c.inertia=f("ac_inertia");
             c.muN=f("mobility_N");c.DN=f("diffusion_N");
             c.field=f("field_td");c.ei=f("ei_momentum_N");
@@ -98,6 +133,10 @@ struct Rates{
         c.ac=mix(a.ac,b.ac);c.inertia=mix(a.inertia,b.inertia);
         c.muN=mix(a.muN,b.muN);c.DN=mix(a.DN,b.DN);
         c.field=mix(a.field,b.field);c.ei=mix(a.ei,b.ei);
+        c.res4=mix(a.res4,b.res4);c.res2=mix(a.res2,b.res2);
+        c.n2d=mix(a.n2d,b.n2d);c.n2p=mix(a.n2p,b.n2p);c.n2ap=mix(a.n2ap,b.n2ap);
+        c.step4=mix(a.step4,b.step4);c.step2=mix(a.step2,b.step2);
+        c.step_n2d=mix(a.step_n2d,b.step_n2d);c.step_n2p=mix(a.step_n2p,b.step_n2p);
         return c;
     }
     struct Stencil {
@@ -439,8 +478,15 @@ struct Plasma {
         Int fields;
         std::map<std::string,int> columns;
         std::array<std::vector<std::pair<std::string,int>>,3> costs;
+        // Optional Phase 2A/2B rate-only columns, -1 when absent.
+        std::array<int,5> excited{-1,-1,-1,-1,-1};
         void init(const moment::FrozenRateView& v){
             columns=v.columns;
+            int e=0;
+            for(auto k:{"Ar_res4","Ar_res2","N_2D","N_2P","N2_ap"}){
+                auto it=v.columns.find(k);
+                excited[e++]=it==v.columns.end()?-1:it->second;
+            }
             for(auto k:{"Ar_ion","N2_ion","N_ion","Ar_mt","N2_mt","N_mt","Ar_elastic","N2_elastic","N_elastic",
                       "N2_vibration_loss","N2_superelastic_loss","N2_rotation_loss","Ar_meta","N2_diss","N2_di",
                       "N2_A","N2_B","N2_C","ac_collision_N","ac_inertia","mobility_N","diffusion_N","field_td","ei_momentum_N"}){
@@ -490,6 +536,11 @@ struct Plasma {
         c.ac=col(18);c.inertia=col(19);
         c.muN=col(20);c.DN=col(21);c.field=col(22);c.ei=col(23);
         c.step=get(p,"rx_Ar_step",6.8e-15)*std::pow(t,.67)*std::exp(-4.20/t);
+        if(ar_two_state || n_resolved){
+            auto opt=[&](int e){int k=layout.excited[e];return k<0?0.:y.get(k,false,!view->linear[k]);};
+            c.res4=opt(0);c.res2=opt(1);c.n2d=opt(2);c.n2p=opt(3);c.n2ap=opt(4);
+            excited_steps(c,t,ar_two_state,n_resolved,get(p,"rx_Ar_step",6.8e-15),get(p,"rx_N_step",9.e-15));
+        }
         auto& count=lookups[omp_get_thread_num()];
         ++count.calls;count.seconds+=timer.lap();
         return c;
@@ -523,6 +574,19 @@ struct Plasma {
     double fraction,pressure,Tin,emit,flow,per_area,ac_freq,cex,exchange,recomb_rate;
     double r25_rate,r26_rate,r27_rate,k_rc,k_rh,k_hc,k_ch_eff,k_hc_ar,beta_f,beta_e_offset;
     bool two_group,coupled=false;
+    // Phase 2A/2B resolved excited states. Indices into rx.tracers (heavy
+    // index j=3+idx); N2_B and N2_C keep j=3 and j=4.
+    int idx_res4=-1,idx_res2=-1,idx_n2d=-1,idx_n2p=-1,idx_n2ap=-1,trapping=0;
+    bool ar_two_state=false,n_resolved=false,n_wall_return=true;
+    double L_eff=0.;
+    // Fresh N(2D), N(2P) densities for the serial Gauss-Seidel N solve in
+    // iterate(); null (frozen u.aux) everywhere else, including OpenMP jobs.
+    std::array<const Vec*,2> excited_fresh{nullptr,nullptr};
+    const Vec* N_fresh=nullptr;
+    struct FreshGuard {
+        Plasma& a;
+        ~FreshGuard(){a.excited_fresh={nullptr,nullptr};a.N_fresh=nullptr;}
+    };
     Vec freq_10,freq_12,freq_21,hot,reverse,Da_h;
     RFState rf;
     bool full_rf=true,rf_reused=false,energy_inexact=false,strict_inner=false;
@@ -604,6 +668,28 @@ struct Plasma {
         for(Vec* x:{&freq_10,&freq_12,&freq_21})x->resize(n);
         if(two_group)for(Vec* x:{&hot,&reverse,&Da_h})x->resize(n);
         recomb_rate=get(p,"rx_N2_recomb",1.e-13);
+        for(size_t t=0;t<rx.tracers.size();++t){
+            const auto& name=rx.tracers[t].name;
+            int* slot=name=="Ar_res4"?&idx_res4:name=="Ar_res2"?&idx_res2:name=="N_2D"?&idx_n2d:
+                      name=="N_2P"?&idx_n2p:name=="N2_ap"?&idx_n2ap:nullptr;
+            if(slot)*slot=(int)t;
+        }
+        ar_two_state=get(p,"ar_res_two_state")!=0.;
+        n_resolved=get(p,"n_exc_resolved")!=0.;
+        if(ar_two_state){
+            require(idx_res4>=0 && idx_res2>=0,"ar_resonance_model='two_state' requires the Ar_res4 and Ar_res2 "
+                    "tracers (network.ar_n2_mechanism(ar_resonance=True))");
+            trapping=(int)get(p,"ar_trapping");
+            require(trapping>=0 && trapping<=2,"Unknown Ar resonance trapping mode");
+            // Effective escape length of a finite cylinder (radius R, height H).
+            double R=std::max(get(p,"chamber_radius",get(p,"wafer_radius")),1.e-4),H=std::max(get(p,"gap"),1.e-4);
+            L_eff=1./(1./R+2./H);
+        }
+        if(n_resolved){
+            require(idx_n2d>=0 && idx_n2p>=0 && idx_n2ap>=0,"n_excited_model='state_resolved' requires the N_2D, "
+                    "N_2P and N2_ap tracers (network.ar_n2_mechanism(n_excited=True))");
+            n_wall_return=get(p,"n_exc_wall_return",1.)!=0.;
+        }
         require(pressure>0 && Tin>0 && fraction>=0 && fraction<=1,"Invalid neutral conditions");
         for(auto &a:surface)a.resize(n);
         double aout=sum(g.exit);
@@ -907,8 +993,10 @@ struct Plasma {
     double electron_loss(int i,double T) const {
         // eV/s per electron. Inelastic event energies and elastic recoil.
         auto k=local_rates(i,T);
-        return Ar[i]*k.loss[0]+N2[i]*k.loss[1]+u.N[i]*k.loss[2]+4.2*u.ArM[i]*k.step+
+        double e=Ar[i]*k.loss[0]+N2[i]*k.loss[1]+u.N[i]*k.loss[2]+4.2*u.ArM[i]*k.step+
               elastic(i,T,k)+1.5*T*alpha(T)*u.ni[1][i]+rx.energy[i]/ne[i];
+        if(ar_two_state || n_resolved)e+=stepwise_energy(i,k);
+        return e;
     }
     double edge_loss(int i,double T)const{
         double flux=bohm[i]*std::sqrt(T/u.Te[i]);
@@ -1064,6 +1152,8 @@ struct Plasma {
             c.source[0][i]=ne[i]*(k.ion[0]*Ar[i]+k.step*u.ArM[i]);
             c.source[1][i]=ne[i]*k.ion[1]*N2[i];
             c.source[2][i]=ne[i]*(k.ion[2]*u.N[i]+k.di*N2[i]);
+            if(ar_two_state)c.source[0][i]+=ne[i]*stepwise(i,k,0);
+            if(n_resolved)c.source[2][i]+=ne[i]*stepwise(i,k,2);
             for(int j=0;j<3;++j){
                 c.source[j][i]+=rx.production[Mechanism::ArIon+j][i];
                 c.chemical[j][i]=rx.destruction[Mechanism::ArIon+j][i];
@@ -1089,6 +1179,7 @@ struct Plasma {
             auto k=local_rates(i,u.Te[i]);
             birth+=(ne[i]*(k.ion[0]*Ar[i]+k.ion[1]*N2[i]+k.ion[2]*u.N[i]+k.step*u.ArM[i]+k.di*N2[i])
                     +rx.production[Mechanism::Electron][i])*g.vol[i];
+            if(ar_two_state || n_resolved)birth+=ne[i]*(stepwise(i,k,0)+stepwise(i,k,2))*g.vol[i];
             recomb+=rx.destruction[Mechanism::Electron][i]*ne[i]*g.vol[i];
             recomb+=alpha(u.Te[i])*ne[i]*u.ni[1][i]*g.vol[i];
         }
@@ -1118,6 +1209,7 @@ struct Plasma {
                         s=exchange*N2[i]+freq_21[i];
                     }
 
+                    if((j==0 && ar_two_state) || (j==2 && n_resolved))production+=ne[i]*stepwise(i,k,j);
                     production+=rx.production[Mechanism::ArIon+j][i];
                     s+=rx.destruction[Mechanism::ArIon+j][i];
                     if(j==1)production+=N2[i]*(vib.transfer(i,cex)*next[0][i]+exchange*next[2][i]);
@@ -1159,7 +1251,58 @@ struct Plasma {
     double wall_return(int side,int j,int i)const{
         if(j!=2)return 0.;
         const auto& w=rx.walls[side];
-        return w.atomic*surface[2][i]+2*w.diatomic*surface[1][i];
+        double r=w.atomic*surface[2][i]+2*w.diatomic*surface[1][i];
+        if(n_resolved)r+=excited_return(side,i);
+        return r;
+    }
+    // Phase 2B: N(2D) and N(2P) quenched at a surface return as ground N,
+    // except the fraction probability(2,side) that recombines to N2. The
+    // excited incident flux per area uses the frozen tracer densities (or the
+    // fresh ones during the serial Gauss-Seidel N solve in iterate()), the
+    // same arrival law and (wafer) sheath-layer transmission as heavy().
+    // The returned atoms then cross the wafer layer like any N wall source
+    // and are reported in N_wall_source_s (and N_excited_return_s).
+    double excited_return(int side,int i)const{
+        if(!n_wall_return)return 0.;
+        double r=0.;
+        for(int e=0;e<2;++e){
+            int t=e?idx_n2p:idx_n2d,j=3+t;
+            const Vec& density=excited_fresh[e]?*excited_fresh[e]:u.aux[t];
+            double take=thermal(u.Tg[i],rx.tracers[t].mass())*rx.probability(j,side)*rx.arrival(j,side);
+            double pass=side==0?1./(1.+get(p,"sheath_height")*take/diffusivity(j,u.Tg[i])):1.;
+            r+=take*pass*density[i];
+        }
+        return (1.-rx.probability(2,side))*r;
+    }
+    // Phase 2A: local Doppler line-centre optical depth over L_eff of the
+    // 1s4 (level 0, 106.666 nm, A=1.19e8/s) and 1s2 (level 1, 104.822 nm,
+    // A=5.10e8/s) lines: k0=lambda^3/(8 pi) (g_j/g_0) A_j n_Ar sqrt(m/(2 pi kB Tg)),
+    // g_j=3, g_0=1, so k0_2/k0_4=4.067. Voigt damping a=(A_j+G_res)/(4 pi dnu_D)
+    // with the 1/e Doppler width dnu_D=sqrt(2 kB Tg/m)/lambda and the
+    // Ali-Griem/Lewis type resonance self-broadening estimate
+    // G_res=(g_j/g_0)^(1/2) lambda^3 A_j n_Ar/(4 pi^2) (angular FWHM; constant
+    // uncertain to ~50%). Diagnostic only: eta assumes a Doppler core.
+    struct Trapping {double tau,eta,a,A;};
+    Trapping resonance(int i,int level)const{
+        constexpr double lambda[2]={106.666e-9,104.822e-9},A[2]={1.19e8,5.10e8},g_ratio=3.;
+        double l3=lambda[level]*lambda[level]*lambda[level],Tg=u.Tg[i];
+        double k0=l3/(8*pi)*g_ratio*A[level]*Ar[i]*std::sqrt(masses[0]/(2*pi*kb*Tg));
+        double tau=k0*L_eff;
+        double doppler=std::sqrt(2*kb*Tg/masses[0])/lambda[level];
+        double broad=std::sqrt(g_ratio)*l3*A[level]*Ar[i]/(4*pi*pi);
+        return {tau,escape_factor(tau,trapping),(A[level]+broad)/(4*pi*doppler),A[level]};
+    }
+    // Ions per second per electron from resolved states (species 0 Ar+, 2 N+).
+    double stepwise(int i,const Coeff& k,int species)const{
+        if(species==0 && ar_two_state)return k.step4*u.aux[idx_res4][i]+k.step2*u.aux[idx_res2][i];
+        if(species==2 && n_resolved)return k.step_n2d*u.aux[idx_n2d][i]+k.step_n2p*u.aux[idx_n2p][i];
+        return 0.;
+    }
+    double stepwise_energy(int i,const Coeff& k,int species=-1)const{
+        double e=0.;
+        if(ar_two_state && species!=2)e+=step_ev_res4*k.step4*u.aux[idx_res4][i]+step_ev_res2*k.step2*u.aux[idx_res2][i];
+        if(n_resolved && species!=0)e+=step_ev_n2d*k.step_n2d*u.aux[idx_n2d][i]+step_ev_n2p*k.step_n2p*u.aux[idx_n2p][i];
+        return e;
     }
     // Eliminate the non-reacting neutral layer between the plasma edge
     // and the wafer as a series diffusion resistance. Injection and
@@ -1185,7 +1328,7 @@ struct Plasma {
         bool extra=j>=3;
         double mass=extra?rx.tracers[j-3].mass():masses[j];
         const auto &density=extra?u.aux[j-3]:(j==0?u.ArM:(j==1?u.N2A:u.N));
-        double gen=0,cons=0,out=0,volume_loss=0,wall_feed=0;
+        double gen=0,cons=0,out=0,volume_loss=0,wall_feed=0,excited_feed=0;
         std::array<double,3> surface_loss{};
         for(int i=0;i<n;++i){
             double T=u.Te[i],Tg=u.Tg[i],s=rx.destruction[id][i],f=rx.production[id][i];
@@ -1197,11 +1340,35 @@ struct Plasma {
                 f+=ne[i]*k.exc_A*N2[i];
                 s+=r27_rate*u.ni[2][i];
             }else if(j==2){
-                f+=ne[i]*((2*k.diss+k.di)*N2[i]+2*alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
-                f+=freq_21[i]*u.ni[2][i];
-                s+=ne[i]*k.ion[2]+k25(i)*u.ni[1][i];
+                if(n_resolved){
+                    // One of the two atoms from dissociation and from N2+
+                    // dissociative recombination is N(2D) (Thorsteinsson 2009,
+                    // Kimura 2010); R27 yields N(2P). Excitation to 2D/2P
+                    // removes ground atoms.
+                    f+=ne[i]*((k.diss+k.di)*N2[i]+alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
+                    f+=(freq_21[i]-r27_rate*u.N2A[i])*u.ni[2][i];
+                    s+=ne[i]*(k.ion[2]+k.n2d+k.n2p)+k25(i)*u.ni[1][i];
+                }else{
+                    f+=ne[i]*((2*k.diss+k.di)*N2[i]+2*alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
+                    f+=freq_21[i]*u.ni[2][i];
+                    s+=ne[i]*k.ion[2]+k25(i)*u.ni[1][i];
+                }
             }else if(j==3)f+=ne[i]*k.exc_B*N2[i];
             else if(j==4)f+=ne[i]*k.exc_C*N2[i];
+            else if(ar_two_state && (j==3+idx_res4 || j==3+idx_res2)){
+                // Direct excitation from Ar(3p6), stepwise ionization and
+                // optically trapped radiative decay A_j*eta(tau_j).
+                bool four=j==3+idx_res4;
+                auto trap=resonance(i,four?0:1);
+                f+=ne[i]*(four?k.res4:k.res2)*Ar[i];
+                s+=ne[i]*(four?k.step4:k.step2)+trap.A*trap.eta;
+            }else if(n_resolved && j==3+idx_n2d){
+                f+=ne[i]*(k.n2d*(N_fresh?*N_fresh:u.N)[i]+k.diss*N2[i]+alpha(T)*u.ni[1][i]);
+                s+=ne[i]*k.step_n2d;
+            }else if(n_resolved && j==3+idx_n2p){
+                f+=ne[i]*k.n2p*(N_fresh?*N_fresh:u.N)[i]+r27_rate*u.N2A[i]*u.ni[2][i];
+                s+=ne[i]*k.step_n2p;
+            }else if(n_resolved && j==3+idx_n2ap)f+=ne[i]*k.n2ap*N2[i];
             source[i]=f*g.vol[i];
             double carrier=gas_mix.active ? gas_mix.Nin/gas_mix.W[i] : 1.;
             sink[i]=s*g.vol[i]+carrier*per_area*g.exit[i];
@@ -1216,6 +1383,7 @@ struct Plasma {
                 sink[i]+=loss;source[i]+=give*pass;
                 surface_loss[side]+=loss*density[i]+give*(1.-pass);
                 wall_feed+=give;
+                if(j==2 && n_resolved)excited_feed+=area[side]*excited_return(side,i);
                 gen+=give*(1.-pass);cons+=give*(1.-pass);
             }
             volume_loss+=s*g.vol[i]*density[i];
@@ -1237,6 +1405,8 @@ struct Plasma {
             result.ar=ar;result.nitrogen=nitrogen;
         }
         if(j==2)v["N_balance_error"]=(gen-cons)/std::max({gen,cons,1.});
+        // Part of N_wall_source_s: ground atoms returned by quenched N(2D,2P).
+        if(j==2 && n_resolved && diagnostics)v["N_excited_return_s"]=excited_feed;
         if(diagnostics){
             std::string name=extra?rx.tracers[j-3].name:(j==0?"Ar_meta":j==1?"N2_A":"N");
             v[name+"_balance_error"]=(gen-cons)/std::max({gen,cons,1.});
@@ -1435,13 +1605,36 @@ struct Plasma {
         // gas temperature, then tracers in reaction-network order.
         int jobs=4+(int)u.aux.size();
         std::vector<NeutralResult> results(jobs);
+        // Phase 2B: ground N is solved after the batch with the fresh N(2D),
+        // N(2P) wall return, followed by a few serial Gauss-Seidel sweeps of
+        // the N -> N(2D,2P) -> wall -> N loop (round-trip gain near one when
+        // gamma_N is small). The sweeps do not change the fixed point.
+        bool deferred=n_resolved && n_wall_return;
         parallel_jobs(jobs,neutral_workers,[&](int job,int worker){
+            if(deferred && job==0)return;
             auto& work=worker?*neutral_extra[worker-1]:primary;
             auto& r=results[job];
             Stopwatch clock;
             r.density=job==3?heat(work,r.stats):heavy(job==0?2:job-1,work,r);
             r.seconds=clock.lap();
         });
+        if(deferred){
+            FreshGuard guard{*this};
+            Stopwatch clock;
+            int sweeps=std::clamp((int)get(p,"n_exc_sweeps",4.),1,50);
+            for(int sweep=0;sweep<sweeps;++sweep){
+                if(sweep){
+                    N_fresh=&results[0].density;
+                    for(int t:{idx_n2d,idx_n2p})results[4+t].density=heavy(3+t,primary,results[4+t]);
+                    N_fresh=nullptr;
+                }
+                excited_fresh={&results[4+idx_n2d].density,&results[4+idx_n2p].density};
+                results[0].density=heavy(2,primary,results[0]);
+                excited_fresh={nullptr,nullptr};
+            }
+            results[0].seconds=clock.lap();
+            v["n_exc_gauss_seidel_sweeps"]=sweeps;
+        }
         for(int j=0;j<jobs;++j){
             collect(results[j]);
             v[j==3?"seconds_neutral_heat_eq":"seconds_neutral_heavy"]+=results[j].seconds;
@@ -1584,7 +1777,7 @@ struct Plasma {
         std::map<std::string,double> integrated;
         std::array<Vec,3> occupation;
         for(auto& z:occupation)z.resize(rates.table.size());
-        double step=0.,recomb=0.,elastic_W=0.,threshold=0.;
+        double step=0.,recomb=0.,elastic_W=0.,threshold=0.,nstep=0.;
         for(int i=0;i<n;++i){
             const auto& z=stencils.empty()?standard:stencils[i];
             double t=u.Te[i];
@@ -1611,6 +1804,8 @@ struct Plasma {
             }
             auto k=local_rates(i,t);
             step+=amount*4.2*u.ArM[i]*k.step;
+            if(ar_two_state)step+=amount*stepwise_energy(i,k,0);
+            if(n_resolved)nstep+=amount*stepwise_energy(i,k,2);
             recomb+=amount*1.5*t*alpha(t)*u.ni[1][i];
             elastic_W+=amount*elastic(i,t,k);
             if(!kine.empty()){
@@ -1618,8 +1813,9 @@ struct Plasma {
                 for(int s=0;s<3;++s)threshold+=amount*(k.loss[s]-base.loss[s]*multiplier)*targets[s];
             }
         }
-        double sum=step+recomb+elastic_W+threshold+q*dot(rx.energy,g.vol);
+        double sum=step+recomb+elastic_W+threshold+q*dot(rx.energy,g.vol)+nstep;
         v["cost_Ar_step_W"]=step;
+        if(n_resolved)v["cost_N_step_W"]=nstep;
         v["cost_recombination_W"]=recomb;
         v["cost_elastic_W"]=elastic_W;
         v["cost_network_W"]=q*dot(rx.energy,g.vol);
@@ -1634,6 +1830,44 @@ struct Plasma {
             sum+=value;
         }
         v["cost_error"]=(sum-v["electron_volume_loss"])/std::max(1.e-12,sum);
+    }
+    // Phase 2A/2B read-only diagnostics at the frozen final state.
+    void excited_diagnostics(){
+        double volume=sum(g.vol);
+        if(ar_two_state){
+            constexpr double level_ev[2]={11.62,11.83};
+            const char* names[2]={"ar_res4","ar_res2"};
+            double light=0.,a_max=0.;
+            for(int level=0;level<2;++level){
+                const auto& density=u.aux[level?idx_res2:idx_res4];
+                Vec tau(n),eta(n);
+                double escaped=0.,ionized=0.;
+                for(int i=0;i<n;++i){
+                    auto t=resonance(i,level);
+                    auto k=local_rates(i,u.Te[i]);
+                    tau[i]=t.tau;eta[i]=t.eta;a_max=std::max(a_max,t.a);
+                    escaped+=t.A*t.eta*density[i]*g.vol[i];
+                    ionized+=ne[i]*(level?k.step2:k.step4)*density[i]*g.vol[i];
+                }
+                light+=level_ev[level]*escaped;
+                std::string s=names[level];
+                v["tau_"+s+"_avg"]=dot(tau,g.vol)/volume;
+                v["eta_"+s+"_avg"]=dot(eta,g.vol)/volume;
+                v["tau_"+s+"_max"]=maximum(tau);
+                v["event_"+s+"_radiation_s"]=escaped;
+                v["event_"+s+"_step_s"]=ionized;
+                result.nodes["tau_"+s]=m.extend(tau);
+                result.nodes["eta_"+s]=m.extend(eta);
+            }
+            v["ar_resonance_radiation_W"]=q*light;
+            v["ar_res_voigt_a_max"]=a_max;
+            v["ar_res_L_eff"]=L_eff;
+        }
+        if(n_resolved){
+            double ionized=0.;
+            for(int i=0;i<n;++i)ionized+=ne[i]*stepwise(i,local_rates(i,u.Te[i]),2)*g.vol[i];
+            v["event_N_excited_step_s"]=ionized;
+        }
     }
     // Q, RF losses and projected fluxes have been prepared for this
     // candidate. No factorization, artificial Newton sink or state update.
@@ -1726,6 +1960,7 @@ struct Plasma {
             }
         }
         if(!extinct)vibration(true);
+        if(ar_two_state || n_resolved)excited_diagnostics();
         if(two_group || r25_rate || r26_rate || r27_rate){
             double low=0.,total=0.,r25=0.,r26=0.,r27=0.,back=0.;
             for(int i=0;i<n;++i){

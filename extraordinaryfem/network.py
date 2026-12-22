@@ -114,6 +114,10 @@ class Mechanism(Definition):
     n2_plus_n_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
     n_plus_n2_vib_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
     n_plus_n2a_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
+    # Phase 2B N(2D,2P) stepwise ionization prefactor k=A Te^0.5 exp(-E/Te),
+    # consumed natively as rx_N_step only with n_excited_model="state_resolved".
+    # Estimate, not a measured fit: the dominant N+ uncertainty (design §9).
+    n_excited_stepwise:Rate=Field(default=9.e-15,exclude_if=lambda x:x==9.e-15)
     @property
     def states(self):return [*STATES,*self.tracers]
     @property
@@ -168,6 +172,7 @@ class Mechanism(Definition):
            "rx_track":float(self.include_rate_fields),"rx_two_stream":float(self.surfaces.neutral_law=="two_stream"),
            "rx_R25":self.n2_plus_n_charge_transfer,"rx_R26":self.n_plus_n2_vib_charge_transfer,
            "rx_R27":self.n_plus_n2a_charge_transfer}
+        if self.n_excited_stepwise!=9.e-15:v["rx_N_step"]=self.n_excited_stepwise
         for i,key in enumerate(("wafer","wall","window")):
             b=getattr(self.surfaces,key)
             v.update({f"rx_{i}_T":b.temperature or p.wall_temperature,f"rx_{i}_a":b.accommodation,
@@ -191,8 +196,64 @@ def _heat(x,label):
         raise ValueError(f"{label} must be a finite energy in [0, 200] eV")
     return float(x)
 
+# ---------------------------------------------------------------------------
+# Phase 2A: two-state Ar(4s) resonance levels (design 2026-12-22 §6).
+# Ar_meta lumps 1s5+1s3 (g=5+1=6, effective 11.55 eV). Kimura's lumped
+# metastable->resonant electron mixing (2.0e-13 m^3/s) is partitioned by
+# g_j/(g_4+g_2)=1/2, never duplicated; reverse rates follow detailed balance
+# (g_m/g_j=2). The ~0.07/0.28 eV gaps are charged to electrons both ways, so
+# the mixing pair is energy neutral at Te=Tg. Optically trapped radiation
+# A_j*eta(tau_j) is applied natively (core/plasma.cpp), never as an event.
+AR_RES_TRACERS=(("Ar_res4",11.62),("Ar_res2",11.83))
+KIMURA="Kimura & Kasugai 2010 lumped Ar_m<->Ar_r mixing 2.0e-13 m^3/s, partitioned by g_j/(g_4+g_2); "
+KLAGES="Klages et al. 2020 Table 1 state-specific Ar(4s)+N2 quenching, 50:50 B/C; "
+
+
+def _ar_resonance():
+    tracers=[Tracer(name=name,ar=1,diffusion_m2_s=1.8e-5) for name,_ in AR_RES_TRACERS]
+    out=[]
+    for name,e in AR_RES_TRACERS:
+        gap=round(e-11.55,10)
+        out+=[_r(f"{name}_mix_up",1.0e-13,{"Ar_meta":1,"e":1},{name:1,"e":1},KIMURA+"forward",
+                 temperature="electron",activation_ev=gap,electron_loss_ev=gap),
+              _r(f"{name}_mix_down",2.0e-13,{name:1,"e":1},{"Ar_meta":1,"e":1},KIMURA+"detailed balance g_m/g_j=6/3",
+                 temperature="electron",electron_loss_ev=-gap)]
+    for name,k in (("Ar_res4",.4e-17),("Ar_res2",2.7e-17)):
+        out+=[_r(f"{name}_to_B",k,{name:1,"N2":1},{"Ar":1,"N2_B":1},KLAGES+"N2(B)"),
+              _r(f"{name}_to_C",k,{name:1,"N2":1},{"Ar":1,"N2_C":1},KLAGES+"N2(C)")]
+    return tracers,out
+
+
+# Phase 2B: state-resolved N(2D), N(2P) and N2(a'). Gas heat stays zero for
+# N(2D,2P)+N2 (Pintassilgo 2017 baseline, design §5.2). Superelastic electron
+# quenching returns the level gap to electrons (electron_loss_ev < 0).
+THORSTEINSSON="Thorsteinsson & Gudmundsson 2009; "
+GUERRA_2004="Guerra et al. 2004; Kimura & Kasugai 2010; "
+N_EXCITED_TRACERS=(("N_2D",2.38),("N_2P",3.58),("N2_ap",8.398))
+
+
+def _n_excited():
+    tracers=[Tracer(name="N_2D",nitrogen=1,diffusion_m2_s=2.5e-5),
+             Tracer(name="N_2P",nitrogen=1,diffusion_m2_s=2.5e-5),
+             Tracer(name="N2_ap",nitrogen=2,diffusion_m2_s=1.8e-5)]
+    out=[_r("N2D_quench_N2",1.0e-19,{"N_2D":1,"N2":1},{"N":1,"N2":1},THORSTEINSSON+"1e-19 exp(-510/Tg)",
+            activation_ev=510*8.617333262145e-5),
+         _r("N2P_quench_N2",6.0e-20,{"N_2P":1,"N2":1},{"N":1,"N2":1},THORSTEINSSON+"N(2P)+N2"),
+         _r("N2P_quench_N_2D",6.0e-19,{"N_2P":1,"N":1},{"N_2D":1,"N":1},THORSTEINSSON+"N(2P)+N->N(2D)+N"),
+         _r("N2P_quench_N_4S",1.8e-18,{"N_2P":1,"N":1},{"N":2},THORSTEINSSON+"N(2P)+N->2N(4S)"),
+         _r("N2D_e_quench",5.5e-16,{"N_2D":1,"e":1},{"N":1,"e":1},THORSTEINSSON+"superelastic",
+            temperature="electron",electron_loss_ev=-2.38),
+         _r("N2P_e_to_2D",1.5e-16,{"N_2P":1,"e":1},{"N_2D":1,"e":1},THORSTEINSSON+"superelastic",
+            temperature="electron",electron_loss_ev=-1.20),
+         _r("N2ap_quench_N2",1.9e-19,{"N2_ap":1,"N2":1},{"N2_B":1,"N2":1},GUERRA_2004+"a'+N2->B+N2"),
+         _r("N2ap_quench_Ar",1.7e-20,{"N2_ap":1,"Ar":1},{"N2_B":1,"Ar":1},GUERRA_2004+"a'+Ar->B+Ar"),
+         _r("N2ap_quench_N",1.0e-16,{"N2_ap":1,"N":1},{"N2":1,"N":1},GUERRA_2004+"a'+N->X+N"),
+         _r("N2ap_rad",1.0e2,{"N2_ap":1},{"N2":1},GUERRA_2004+"effective a'->X radiation",radiation_ev=8.398)]
+    return tracers,out
+
+
 def ar_n2_mechanism(*,ar_to_b_heat_ev=.52,pooling_heat="pintassilgo_2017",b_to_a_heat_ev=0.,
-                    fix_n_plus=True,ar_bc_split=True,base=None):
+                    fix_n_plus=True,ar_bc_split=True,base=None,ar_resonance=False,n_excited=False):
     """Return a validated opt-in Ar/N2 mechanism.
 
     ar_to_b_heat_ev: direct gas heat of Ar_m + N2 -> Ar + N2(B). The staged
@@ -212,6 +273,12 @@ def ar_n2_mechanism(*,ar_to_b_heat_ev=.52,pooling_heat="pintassilgo_2017",b_to_a
     ar_bc_split: halve Ar_to_C and add Ar_to_B at 1.60e-17 m^3/s, keeping
         the total Ar_m + N2 quenching at 3.20e-17 m^3/s (Ar_to_2N = 0).
     base: optional Mechanism to extend; defaults to Mechanism().
+    ar_resonance: add Ar_res4/Ar_res2 tracers, partitioned reversible mixing
+        with Ar_meta and Klages state-specific N2 quenching (Phase 2A; pair
+        with Controls.ar_resonance_model="two_state").
+    n_excited: add N_2D/N_2P/N2_ap tracers and their quenching (Phase 2B;
+        pair with Controls.n_excited_model="state_resolved"). N2(a')
+        associative ionization to N4+ is deliberately left to Phase 3B.
     """
     ar_to_b_heat_ev=_heat(ar_to_b_heat_ev,"ar_to_b_heat_ev")
     b_to_a_heat_ev=_heat(b_to_a_heat_ev,"b_to_a_heat_ev")
@@ -237,6 +304,11 @@ def ar_n2_mechanism(*,ar_to_b_heat_ev=.52,pooling_heat="pintassilgo_2017",b_to_a
         mult["B_to_A"]=0.
         extra.append(_r("B_to_A_phys",2.85e-17,{"N2_B":1,"N2":1},{"N2_A":1,"N2":1},
             PAPER+"17, M=N2; heat partition sensitivity (design §5.2)",gas_heat_ev=b_to_a_heat_ev))
+    for flag,build in ((ar_resonance,_ar_resonance),(n_excited,_n_excited)):
+        if not flag:continue
+        tracers,reactions=build()
+        data["tracers"]+=[t.model_dump() for t in tracers]
+        extra+=reactions
     data["reactions"]+=[r.model_dump() for r in extra]
     if fix_n_plus:
         data.update(n_charge_transfer=0.,n2_plus_n_charge_transfer=7.2e-19,
@@ -247,7 +319,9 @@ def ar_n2_mechanism(*,ar_to_b_heat_ev=.52,pooling_heat="pintassilgo_2017",b_to_a
 ELEMENTARY_CHARGE=1.602176634e-19
 N2_BOND_EV=9.7537
 LEVEL_EV={"e":0.,"Ar":0.,"N2":0.,"Ar_meta":11.55,"N2_A":6.169,"N2_B":7.353,"N2_C":11.032,
-          "N":N2_BOND_EV/2,"Ar_plus":15.7596,"N2_plus":15.581,"N_plus":N2_BOND_EV/2+14.5341}
+          "N":N2_BOND_EV/2,"Ar_plus":15.7596,"N2_plus":15.581,"N_plus":N2_BOND_EV/2+14.5341,
+          # Phase 2A/2B tracers (only reactions naming them use these levels).
+          "Ar_res4":11.62,"Ar_res2":11.83,"N_2D":N2_BOND_EV/2+2.38,"N_2P":N2_BOND_EV/2+3.58,"N2_ap":8.398}
 
 def unresolved_energy_ledger(result,*,mechanism=None,levels=None):
     """Per-reaction enthalpy ledger of the mass-action events of a solution.

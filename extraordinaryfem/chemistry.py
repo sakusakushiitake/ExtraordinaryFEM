@@ -265,9 +265,15 @@ def angular_response(a,omega):
 
 class CrossSections:
     def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=(),
-                 n2_predissociation="legacy"):
+                 n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
         if n2_predissociation!="legacy" and key.partition("~")[0]!=BUILTIN:
             raise ValueError("N2 predissociation requires iaa-2023")
+        if ar_resonance_model not in ("off","two_state") or n_excited_model not in ("off","state_resolved"):
+            raise ValueError("Unknown excited-state model")
+        if (ar_resonance_model!="off" or n_excited_model!="off") and key.partition("~")[0]!=BUILTIN:
+            raise ValueError("Excited-state product moments require iaa-2023")
+        if ar_resonance_model!="off" and "excitation" in ar_replacements:
+            raise ValueError("Resolved Ar(4s) moments are incompatible with replaced Ar excitation")
         self.du=max_ev/n
         self.u=(np.arange(n)+.5)*self.du
         self.key=key;self.tg=tg
@@ -316,6 +322,29 @@ class CrossSections:
 
         if n2_predissociation!="legacy":
             self._predissociation(n2_predissociation)
+        if ar_resonance_model!="off" or n_excited_model!="off":
+            self._excited(ar_resonance_model,n_excited_model)
+
+    def _excited(self,*modes):
+        """Append rate-only product moments. Processes, momentum transfer,
+        elastic data and every *_loss column stay untouched: the parent
+        excitations already belong to <gas>_loss and the EEDF operator."""
+        from .collision_data import excited_state_moments
+        base,omit=selection(self.key)
+        raw=load(base)
+        groups={i:g for g in duplicate_groups(raw) for i in g}
+        local={}
+        for i,c in enumerate(raw):
+            local.setdefault(c.gas,[]).append(i)
+        for (gas,index),(name,threshold) in excited_state_moments(*modes).items():
+            if gas not in self.gases:continue
+            i=local[gas][index]
+            parent=raw[i]
+            if parent.kind!="EXCITATION" or abs(parent.threshold-threshold)>1e-9:
+                raise ValueError(f"Unexpected block for {name}: {parent.label}")
+            # A canonical ~omit selection keeps one member of a duplicate group.
+            kept=[j for j in groups.get(i,[i]) if j not in omit]
+            self.channels[name]=sum((raw[j].interpolate(self.u) for j in kept),np.zeros_like(self.u))
 
     def _predissociation(self,mode):
         """Reconstruct product moments only. Parent collisions retain all energy costs."""
@@ -423,10 +452,11 @@ class CrossSections:
 
 @lru_cache(maxsize=12)
 def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulomb="off",extended=False,
-               n2_predissociation="legacy"):
+               n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
     xs=CrossSections(key,tg,n=energy_cells*(2 if extended else 1),max_ev=240. if extended else 120.,
-                     n2_predissociation=n2_predissociation)
+                     n2_predissociation=n2_predissociation,ar_resonance_model=ar_resonance_model,
+                     n_excited_model=n_excited_model)
     for gas in mixture:
         if gas+"_ion" not in xs.channels:raise ValueError(f"Missing {gas} ionization")
     omega_n=2*np.pi*frequency*KB*tg/pressure
@@ -475,11 +505,12 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
     return rates,xs.u,f
 
 @lru_cache(maxsize=6)
-def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy"):
+def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
     """Local-field transport. Keep a long tail for the cathode fall."""
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
     reduced=np.geomspace(.08,5000.,142)
-    xs=CrossSections(key,tg,n=4000,max_ev=800.,n2_predissociation=n2_predissociation)
+    xs=CrossSections(key,tg,n=4000,max_ev=800.,n2_predissociation=n2_predissociation,
+                     ar_resonance_model=ar_resonance_model,n_excited_model=n_excited_model)
     swarm=xs.solve(mixture,reduced)
     ng=pressure/(KB*tg)
     field=reduced*1e-21*ng
@@ -489,11 +520,19 @@ def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy"):
              electron_D=swarm["diffusion_N"]/ng,townsend=kion*ng/(mu*field))
     return rates,xs.u,swarm["F"]
 
+def excited_options(p):
+    """Phase 2A/2B keyword arguments, empty at legacy defaults (stable cache keys)."""
+    out={}
+    if getattr(p,"ar_resonance_model","off")!="off":out["ar_resonance_model"]=p.ar_resonance_model
+    if getattr(p,"n_excited_model","off")!="off":out["n_excited_model"]=p.n_excited_model
+    return out
+
 def for_model(model):
     p=model.parameters
+    extra=excited_options(p)
     if p.mode=="dc_glow" and p.dc_model=="local_field":
         return dc_swarm(model.chemistry,p.gas.get("N2",0),p.gas_temperature,p.pressure,
-                        n2_predissociation=p.n2_predissociation)
+                        n2_predissociation=p.n2_predissociation,**extra)
     freq=p.microwave_frequency if p.mode in ("icp","swp","microwave") else (
                           p.bias_frequency if p.mode in ("ccp","rf_fluid") else 0.)
     if p.rate_model=="local" or p.vibration_model=="transport":
@@ -503,10 +542,11 @@ def for_model(model):
             from .vibration import heavy_table
             grid=tuple(p.vibration_grid or [100.,1400.,2400.,3400.,4500.,5500.,7000.,8500.,10500.,13500.,18000.,27000.])
         table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
-                              p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation)
+                              p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation,**extra)
         if grid:table=table|heavy_table(model.chemistry,p.vib_ct_v4_rate)
     else:
         table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
-                              freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation)
+                              freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation,
+                              **extra)
     if model.discharge:table=table|model.mechanism.compile()
     return table,u,f

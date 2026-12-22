@@ -145,6 +145,9 @@ R1_CONTROLS=frozenset("""
     abstraction_rate silyl_sticking silyl_loss h2_plus_model h2_plus_rate_scale
     collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
 """.split())
+# Phase 2A/2B excited-state controls. Deliberately absent from R1_CONTROLS.
+PHASE2_DEFAULTS={"ar_resonance_model":"off","ar_trapping_mode":"continuous","n_excited_model":"off"}
+PHASE2_TRACERS={"ar_resonance_model":("Ar_res4","Ar_res2"),"n_excited_model":("N_2D","N_2P","N2_ap")}
 
 
 class Controls(Strict):
@@ -297,6 +300,10 @@ class Controls(Strict):
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
     n2_predissociation: Literal["legacy", "core4", "iaa_full"] = Field(default="legacy", exclude_if=lambda x: x == "legacy")
     n2_plus_closure: Literal["off", "two_group"] = Field(default="off", exclude_if=lambda x: x == "off")
+    # Phase 2A/2B (design 2026-12-22 §6, §8). Hidden at defaults; legacy digests unchanged.
+    ar_resonance_model: Literal["off", "two_state"] = Field(default="off", exclude_if=lambda x: x == "off")
+    ar_trapping_mode: Literal["continuous", "thin", "asymptotic"] = Field(default="continuous", exclude_if=lambda x: x == "continuous")
+    n_excited_model: Literal["off", "state_resolved"] = Field(default="off", exclude_if=lambda x: x == "off")
     vib_ct_v4_rate: float = Field(default=1.2e-17, ge=0., le=1.e-14, exclude_if=lambda x: x == 1.2e-17)
     n2_plus_k_rc: float = Field(default=9.2e-18, ge=0., le=1.e-14, exclude_if=lambda x: x == 9.2e-18)
     n2_plus_k_rh: float = Field(default=3.83e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 3.83e-16)
@@ -421,6 +428,8 @@ class Controls(Strict):
                     raise ValueError(f"O2 does not support changing {key}")
             if self.n2_predissociation!="legacy":
                 raise ValueError("O2 does not support changing n2_predissociation")
+            for key,default in PHASE2_DEFAULTS.items():
+                if getattr(self,key)!=default:raise ValueError(f"O2 does not support changing {key}")
             self.electron_transport="eedf"
             if (self.mode!="icp" or "N2" in self.gas or self.bias_mode!="off" or self.sheath_domain!="fixed"
                     or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
@@ -449,6 +458,14 @@ class Controls(Strict):
             raise ValueError("Ion momentum requires coupled Poisson transport")
         if self.n2_predissociation!="legacy" and self.hybrid_iterations:
             raise ValueError("Hybrid MCC feedback uses residual dissociation only. Disable feedback for non-legacy n2_predissociation.")
+        active=[k for k,d in PHASE2_DEFAULTS.items() if getattr(self,k)!=d]
+        if active:
+            if self.hybrid_iterations:
+                raise ValueError(f"Hybrid MCC feedback does not resolve excited states. Disable feedback for {active[0]}.")
+            if self.mode not in ("swp","icp","ccp"):
+                raise ValueError(f"{active[0]} requires a swp, icp or ccp discharge")
+            if self.ar_trapping_mode!="continuous" and self.ar_resonance_model!="two_state":
+                raise ValueError("ar_trapping_mode requires ar_resonance_model='two_state'")
         if self.vibration_model=="transport":
             if self.mode not in ("swp","icp","ccp") or self.gas.get("N2",0.)<=0:
                 raise ValueError("N2 vibration transport requires N2 in a SWP, ICP or CCP discharge")
@@ -551,6 +568,14 @@ class Model(Strict):
                 raise ValueError("ICP losses require one series winding with a uniform impressed current")
             if p.coil_resistance and self.materials[3].conductivity:
                 raise ValueError("Do not double count winding resistance and distributed coil conductivity")
+        for key,names in PHASE2_TRACERS.items():
+            if getattr(p,key)==PHASE2_DEFAULTS[key]:continue
+            if self.chemistry.partition("~")[0]!="iaa-2023":
+                raise ValueError(f"{key} requires iaa-2023 collision data")
+            missing=set(names)-{t.name for t in self.mechanism.tracers}
+            if missing:
+                raise ValueError(f"{key}={getattr(p,key)!r} requires tracers {sorted(missing)}; "
+                                 "use network.ar_n2_mechanism(ar_resonance=True, n_excited=True)")
         if p.edge_exclusion>=g.wafer_radius:
             raise ValueError("Edge exclusion removes the entire wafer")
         if any(x.material>=len(self.materials) for x in g.regions):
@@ -615,6 +640,12 @@ class Model(Strict):
         vals["vibration"]=float(p.vibration_model=="transport")
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
         vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
+        # Phase 2A/2B native switches only when active (legacy inputs unchanged).
+        if p.ar_resonance_model=="two_state":
+            vals.update(ar_res_two_state=1.,chamber_radius=self.geometry.radius,
+                        ar_trapping={"continuous":0,"thin":1,"asymptotic":2}[p.ar_trapping_mode])
+        if p.n_excited_model=="state_resolved":
+            vals["n_exc_resolved"]=1.
         for key in ("n2_plus_k_rc","n2_plus_k_rh","n2_plus_k_hc","n2_plus_k_ch_eff",
                     "n2_plus_k_hc_ar","n2_plus_beta_f","n2_plus_beta_e_offset"):
             vals[key]=getattr(p,key)
