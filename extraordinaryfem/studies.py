@@ -114,7 +114,7 @@ VARIABLE_GROUPS = {
         silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
         electron_heat_fraction slip_length_mfp temperature_jump_mfp
         chemistry_profile abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall outlet_backflow_policy
-        collision_profile neutral_transport conductivity_model coulomb eedf gas_heat sr_dissociation
+        collision_profile neutral_transport conductivity_model coulomb eedf gas_heat n2_predissociation sr_dissociation
     """,
     "calibration": """
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission

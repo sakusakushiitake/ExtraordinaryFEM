@@ -232,11 +232,10 @@ def overrides_from(args):
     if args.gamma_n is not None:
         extra["wall_n_recombination"] = args.gamma_n
     if args.predissociation and args.predissociation != "legacy":
-        # Phase 1A adds this control. Refuse silently ignoring the request.
-        if "predissociation" not in Controls.model_fields:
+        if "n2_predissociation" not in Controls.model_fields:
             raise SystemExit(f"--predissociation {args.predissociation} is not supported by this build "
-                             "(no 'predissociation' control); only 'legacy' (current behaviour) runs today")
-        extra["predissociation"] = args.predissociation
+                             "(no 'n2_predissociation' control); only 'legacy' runs today")
+        extra["n2_predissociation"] = args.predissociation
     return extra
 
 

@@ -139,9 +139,11 @@ def test_cli_controls():
     args = type("A", (), dict(parameters={}, gamma_n=.01, predissociation="legacy"))()
     assert bench.overrides_from(args) == {"wall_n_recombination": .01}
     args.predissociation = "iaa_full"
-    if "predissociation" not in bench.Controls.model_fields:
+    if "n2_predissociation" not in bench.Controls.model_fields:
         with pytest.raises(SystemExit):
             bench.overrides_from(args)
+    else:
+        assert bench.overrides_from(args) == {"wall_n_recombination": .01, "n2_predissociation": "iaa_full"}
     assert {c["group"] for c in bench.cases(["shin_2022"])} == {"shin_2022"}
     with pytest.raises(SystemExit):
         bench.cases(["nope"])
