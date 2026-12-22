@@ -48,6 +48,9 @@ class Reaction(Definition):
     electron_loss_ev:float=Field(default=0,ge=-200,le=200)
     gas_heat_ev:float=Field(default=0,ge=-200,le=200)
     radiation_ev:float=Field(default=0,ge=0,le=200)
+    # Energy per event deposited in the N2(X,v) vibrational reservoir. Hidden
+    # at its default so legacy model JSON and result digests are unchanged.
+    vib_energy_ev:float=Field(default=0.,ge=-200.,le=200.,exclude_if=lambda x:x==0)
     source:str=Field(min_length=1,max_length=350)
     @property
     def order(self):return sum(self.reactants.values())
@@ -106,6 +109,11 @@ class Mechanism(Definition):
     n_charge_transfer:Rate=1.e-16
     n2_dissociative_recombination:Rate=1.e-13
     ar_stepwise:Rate=6.8e-15
+    # Implicit thermal N+/N2+ exchange (design §4.4), consumed natively from
+    # rx_R25..rx_R27. Zero (hidden) by default; see ar_n2_mechanism().
+    n2_plus_n_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
+    n_plus_n2_vib_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
+    n_plus_n2a_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
     @property
     def states(self):return [*STATES,*self.tracers]
     @property
@@ -128,7 +136,7 @@ class Mechanism(Definition):
                 def count(side):return sum(z[s][i]*v for s,v in side.items())
                 if count(r.reactants)!=count(r.products):
                     raise ValueError(f"Reaction {r.name} violates {label} conservation")
-            if r.reactants==r.products and not any((r.electron_loss_ev,r.radiation_ev,r.gas_heat_ev)):
+            if r.reactants==r.products and not any((r.electron_loss_ev,r.radiation_ev,r.gas_heat_ev,r.vib_energy_ev)):
                 raise ValueError(f"Reaction {r.name} has no effect")
         if not self.multipliers.keys()<=names:raise ValueError("Unknown reaction multiplier")
         neutral={"N","Ar_meta","N2_A"}|{s.name for s in self.states}
@@ -149,7 +157,7 @@ class Mechanism(Definition):
             for r in self.processes:
                 scale=self.multipliers.get(r.name,1.)
                 a=[r.prefactor*scale,r.exponent,r.t0,r.activation_ev,float(r.temperature=="electron"),
-                   r.electron_loss_ev,r.gas_heat_ev,r.radiation_ev]
+                   r.electron_loss_ev,r.gas_heat_ev,r.radiation_ev,r.vib_energy_ev]
                 for s in self.elements:a.extend((r.reactants.get(s,0),r.products.get(s,0)))
                 data["rx_event_"+r.name]=a
         return data
@@ -157,7 +165,9 @@ class Mechanism(Definition):
     def controls(self,p):
         v={"rx_Ar_charge":self.ar_charge_transfer,"rx_N_charge":self.n_charge_transfer,
            "rx_N2_recomb":self.n2_dissociative_recombination,"rx_Ar_step":self.ar_stepwise,
-           "rx_track":float(self.include_rate_fields),"rx_two_stream":float(self.surfaces.neutral_law=="two_stream")}
+           "rx_track":float(self.include_rate_fields),"rx_two_stream":float(self.surfaces.neutral_law=="two_stream"),
+           "rx_R25":self.n2_plus_n_charge_transfer,"rx_R26":self.n_plus_n2_vib_charge_transfer,
+           "rx_R27":self.n_plus_n2a_charge_transfer}
         for i,key in enumerate(("wafer","wall","window")):
             b=getattr(self.surfaces,key)
             v.update({f"rx_{i}_T":b.temperature or p.wall_temperature,f"rx_{i}_a":b.accommodation,
@@ -165,3 +175,112 @@ class Mechanism(Definition):
             for j,species in enumerate(("Ar_meta","N2_A","N")):
                 v[f"rx_{i}_s{j}"]=b.loss_probability.get(species,p.wall_n_recombination if j==2 else 1.)
         return v
+
+# ---------------------------------------------------------------------------
+# Ar/N2 Phase 1B/1C opt-in mechanism (design 2026-12-22 §4.4, §5.1, §5.2).
+# Nothing below alters BUILTINS or the Mechanism() defaults.
+AR_TO_B_HEAT_EV=(.52,2.10,4.197)  # control, ~50% partition, full thermalization of 11.55-7.353 eV
+POOLING_HEAT={  # (gas_heat_ev, vib_energy_ev) for A_pool_B and A_pool_C
+    "pintassilgo_2017":((4.0,.573),(.4,.573)),  # Pintassilgo 2017 R1/R2, N2(X,v=2)
+    "guerra_2004":((2.0,2.211),(.4,.573))}      # Guerra 2004 C2 sensitivity, N2(X,v=8) for B
+PINTASSILGO="Pintassilgo & Guerra 2017 (R1/R2 heat); "
+GUERRA="Guerra et al. 2004 C2 sensitivity; "
+
+def _heat(x,label):
+    if isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or not 0<=x<=200:
+        raise ValueError(f"{label} must be a finite energy in [0, 200] eV")
+    return float(x)
+
+def ar_n2_mechanism(*,ar_to_b_heat_ev=.52,pooling_heat="pintassilgo_2017",b_to_a_heat_ev=0.,
+                    fix_n_plus=True,ar_bc_split=True,base=None):
+    """Return a validated opt-in Ar/N2 mechanism.
+
+    ar_to_b_heat_ev: direct gas heat of Ar_m + N2 -> Ar + N2(B). The staged
+        ablation uses AR_TO_B_HEAT_EV = (0.52, 2.10, 4.197) eV; any other
+        finite value in [0, 200] eV is accepted for sweeps. Energy above the
+        tallied heat stays in unresolved_energy_ledger().
+    pooling_heat: "legacy" keeps the BUILTINS pooling events (no heat);
+        "pintassilgo_2017" or "guerra_2004" replace A_pool_B/A_pool_C by
+        *_phys events with gas heat plus paired N2(X,v) injection
+        (vib_energy_ev, reported as reaction_vib_W).
+    b_to_a_heat_ev: if positive, B_to_A is replaced by B_to_A_phys with
+        this gas heat (0.18 eV = 15%, 0.86 eV = historical 70%).
+    fix_n_plus: zero the endothermic N+ + N2 exchange and enable the native
+        R25/R26/R27 controls (rx_R25..rx_R27). No generic reactions are added;
+        the native plasma/space-charge closure must consume these controls
+        (without it N+ loses its volume sink and cold starts may not converge).
+    ar_bc_split: halve Ar_to_C and add Ar_to_B at 1.60e-17 m^3/s, keeping
+        the total Ar_m + N2 quenching at 3.20e-17 m^3/s (Ar_to_2N = 0).
+    base: optional Mechanism to extend; defaults to Mechanism().
+    """
+    ar_to_b_heat_ev=_heat(ar_to_b_heat_ev,"ar_to_b_heat_ev")
+    b_to_a_heat_ev=_heat(b_to_a_heat_ev,"b_to_a_heat_ev")
+    if pooling_heat!="legacy" and pooling_heat not in POOLING_HEAT:
+        raise ValueError(f"pooling_heat must be one of {('legacy',*POOLING_HEAT)}")
+    base=Mechanism() if base is None else base
+    data=base.model_dump()
+    mult,extra=data["multipliers"],[]
+    if ar_bc_split:
+        mult["Ar_to_C"]=.5*base.multipliers.get("Ar_to_C",1.)
+        extra.append(_r("Ar_to_B",1.60e-17,{"Ar_meta":1,"N2":1},{"Ar":1,"N2_B":1},
+            "Kolts et al. 1977; Klages et al. 2020 (50:50 direct B/C split, Ar_to_2N=0)",
+            gas_heat_ev=ar_to_b_heat_ev))
+    if pooling_heat in POOLING_HEAT:
+        (hb,vb),(hc,vc)=POOLING_HEAT[pooling_heat]
+        ref=PINTASSILGO if pooling_heat=="pintassilgo_2017" else GUERRA
+        mult["A_pool_B"]=mult["A_pool_C"]=0.
+        extra+=[_r("A_pool_B_phys",7.7e-17,{"N2_A":2},{"N2_B":1,"N2":1},ref+PAPER+"12",
+                   gas_heat_ev=hb,vib_energy_ev=vb),
+                _r("A_pool_C_phys",1.5e-16,{"N2_A":2},{"N2_C":1,"N2":1},ref+PAPER+"13",
+                   gas_heat_ev=hc,vib_energy_ev=vc)]
+    if b_to_a_heat_ev>0:
+        mult["B_to_A"]=0.
+        extra.append(_r("B_to_A_phys",2.85e-17,{"N2_B":1,"N2":1},{"N2_A":1,"N2":1},
+            PAPER+"17, M=N2; heat partition sensitivity (design §5.2)",gas_heat_ev=b_to_a_heat_ev))
+    data["reactions"]+=[r.model_dump() for r in extra]
+    if fix_n_plus:
+        data.update(n_charge_transfer=0.,n2_plus_n_charge_transfer=7.2e-19,
+                    n_plus_n2_vib_charge_transfer=2.0e-17,n_plus_n2a_charge_transfer=2.0e-17)
+    return Mechanism.model_validate(data)
+
+# Internal energy per particle [eV] above Ar, N2(X,v=0) and a resting electron.
+ELEMENTARY_CHARGE=1.602176634e-19
+N2_BOND_EV=9.7537
+LEVEL_EV={"e":0.,"Ar":0.,"N2":0.,"Ar_meta":11.55,"N2_A":6.169,"N2_B":7.353,"N2_C":11.032,
+          "N":N2_BOND_EV/2,"Ar_plus":15.7596,"N2_plus":15.581,"N_plus":N2_BOND_EV/2+14.5341}
+
+def unresolved_energy_ledger(result,*,mechanism=None,levels=None):
+    """Per-reaction enthalpy ledger of the mass-action events of a solution.
+
+    delta_E_ev is the internal-energy drop (reactants minus products, using
+    LEVEL_EV updated with ``levels``). tallied_ev = gas_heat_ev + radiation_ev
+    + vib_energy_ev - electron_loss_ev, where -electron_loss_ev is the energy
+    given to electrons (electron_loss_ev > 0 is an electron sink, as in C++).
+    unresolved_ev = delta_E_ev - tallied_ev. Each W entry closes exactly:
+    available_W = gas_heat_W + radiation_W + vib_W + electron_W + unresolved_W.
+    Reactions with species of unknown energy are listed in ``skipped``.
+    """
+    stats=getattr(result,"stats",result)
+    m=mechanism if mechanism is not None else result.model.mechanism
+    E=LEVEL_EV|dict(levels or {})
+    keys=("available_W","gas_heat_W","radiation_W","vib_W","electron_W","unresolved_W")
+    rows,skipped,totals=[],[],dict.fromkeys(keys,0.)
+    for r in m.processes:
+        key=f"event_{r.name}_s"
+        if key not in stats:continue
+        if (r.reactants.keys()|r.products.keys())-E.keys():
+            skipped.append(r.name);continue
+        rate=float(stats[key])
+        dE=sum(E[s]*n for s,n in r.reactants.items())-sum(E[s]*n for s,n in r.products.items())
+        tallied=r.gas_heat_ev+r.radiation_ev+r.vib_energy_ev-r.electron_loss_ev
+        w=ELEMENTARY_CHARGE*rate
+        row=dict(name=r.name,rate_s=rate,delta_E_ev=dE,tallied_ev=tallied,unresolved_ev=dE-tallied,
+                 available_W=w*dE,gas_heat_W=w*r.gas_heat_ev,radiation_W=w*r.radiation_ev,
+                 vib_W=w*r.vib_energy_ev,electron_W=-w*r.electron_loss_ev)
+        row["unresolved_W"]=row["available_W"]-row["gas_heat_W"]-row["radiation_W"]-row["vib_W"]-row["electron_W"]
+        for k in keys:totals[k]+=row[k]
+        rows.append(row)
+    # Native totals for cross-checks (reaction_electron_loss_W == -electron_W).
+    for s in ("reaction_heat_W","reaction_radiation_W","reaction_vib_W","reaction_electron_loss_W"):
+        if s in stats:totals["stats_"+s]=float(stats[s])
+    return dict(reactions=rows,totals=totals,skipped=skipped)
