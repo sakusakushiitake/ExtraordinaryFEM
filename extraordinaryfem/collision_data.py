@@ -29,6 +29,32 @@ MAP = {
 }
 ATTACHMENT = {("O2",52):("O_minus","O"), ("NO",75):("N","O_minus")}
 
+# Schmalzried (2023), Table 11.6 and Eq. 11.65. Unfiltered N2 indices
+# in DIGEST -> (event yield, incident-energy gate in eV or native).
+N2_PREDISSOCIATION_MODES = ("legacy", "core4", "iaa_full")
+
+
+def n2_predissociation_table(mode):
+    if mode not in N2_PREDISSOCIATION_MODES:
+        raise ValueError(f"Unknown N2 predissociation mode: {mode}")
+    table = {17: (1., None)}  # residual N2*(N + N)
+    if mode != "legacy":
+        table.update({
+            18: (.96, None),  # b 1Pi_u
+            22: (.88, None),  # b' 1Sigma_u+
+            24: (1., None),   # c3 1Pi_u
+            26: (1., None),   # o3 1Pi_u
+        })
+    if mode == "iaa_full":
+        table.update({
+            20: (.12, 9.7537),    # a 1Pi_g
+            19: (.0039, 12.14),   # C 3Pi_u
+            21: (.15, None),      # c'4 1Sigma_u+
+            33: (1., None),       # G 3Pi_u
+            34: (1., None),       # F 3Pi_u
+        })
+    return table
+
 
 @dataclass(frozen=True)
 class Block:

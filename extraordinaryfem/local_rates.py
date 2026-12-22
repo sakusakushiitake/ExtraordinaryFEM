@@ -46,7 +46,8 @@ def axes(p):
         (p.rate_tg_grid,temperatures),(p.rate_fraction_grid,fractions),(p.rate_dissociation_grid,diss)])
 
 @lru_cache(maxsize=2)
-def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_grid=(),local=True,fast=True):
+def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_grid=(),local=True,fast=True,
+                n2_predissociation="legacy"):
     from .vibration import mean_energy
     tg_grid,f_grid,d_grid=gas_axes
     x=np.array([0.,1.e-5,1.e-4,5.e-4,.003] if coulomb!="off" else [0.])
@@ -116,7 +117,8 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
         nonlocal xs
         for i,(tg,fraction,diss,tv) in enumerate(product(tg_grid,f_grid,d_grid,tv_grid)):
             if not i%(len(f_grid)*len(d_grid)*len(tv_grid)):cache={}
-            if tv not in cache:cache[tv]=CrossSections(key,tg,n=cells,vibrational_temperature=tv)
+            if tv not in cache:
+                cache[tv]=CrossSections(key,tg,n=cells,vibrational_temperature=tv,n2_predissociation=n2_predissociation)
             xs=cache[tv]
             yield i,xs,fraction,diss
 
@@ -383,7 +385,8 @@ class _ArNOracle:
         self.ei=cache.coulomb=="ee_ei"
         self.mix=gas_mixture(y,d)
         tv=float(temperature(ev,cache.key)) if ev else None
-        self.xs=xs=CrossSections(cache.key,tg,n=cache.n,vibrational_temperature=tv)
+        self.xs=xs=CrossSections(cache.key,tg,n=cache.n,vibrational_temperature=tv,
+                                 n2_predissociation=cache.n2_predissociation)
         args=xs._swarm_inputs(self.mix,self.omega)
         self.sw=_core.Swarm(*args)
         self.mt=args[3]
@@ -433,7 +436,8 @@ class PlasmaCache(_Store):
         self.coulomb=p.coulomb
         self.omega=2*math.pi*(p.bias_frequency if p.mode=="ccp" else p.microwave_frequency)
         self.vib=p.vibration_model=="transport"
-        seed=CrossSections(self.key,p.gas_temperature,n=self.n)
+        self.n2_predissociation=p.n2_predissociation
+        seed=CrossSections(self.key,p.gas_temperature,n=self.n,n2_predissociation=self.n2_predissociation)
         self.u=seed.u
         keys=sorted(set(seed.channels)|{"mean_energy","branch_id","closure_valid","row_error","N2_superelastic","N2_superelastic_loss","ionization_N",
             "attachment_N","attachment_energy_N","mobility_N","diffusion_N","mobility_ac_real_N",
@@ -445,7 +449,7 @@ class PlasmaCache(_Store):
         if p.rate_model=="inlet":
             self.axes[:3]=[[p.gas_temperature],[p.gas.get("N2",0.)],[0.]]
         model_key=_identity(self.key,keys,[model.mechanism.catalog(),model.mechanism.model_dump(mode="json")],[self.n,120.],
-                    [self.pressure,self.omega,self.coulomb,self.vib,p.rate_model,self.axes])
+                    [self.pressure,self.omega,self.coulomb,self.vib,p.rate_model,self.axes,self.n2_predissociation])
         super().__init__(model_key,keys,_scratch(self.n,280 if self.vib else 160,self.vib))
         self.active=None
 
