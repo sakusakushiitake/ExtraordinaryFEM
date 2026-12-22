@@ -179,7 +179,7 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     return 0;
 }
 
-template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::vector<Vec>& next,bool fixed){
+template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::vector<Vec>& next,bool fixed,bool solve_update){
     Stopwatch timer;
     freeze(fixed);
     report["seconds_prepare"]+=timer.lap();
@@ -197,7 +197,7 @@ template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::
     report["seconds_assembly"]+=timer.lap();
     if constexpr(silane){
         double stokes=report["seconds_stokes"];
-        next=gas->advance(cells,charged_flux,heating,report);
+        next=gas->advance(cells,charged_flux,heating,report,solve_update,true);
         report["seconds_neutrals"]-=report["seconds_stokes"]-stokes;
     }else next=neutrals();
     report["seconds_neutrals"]+=timer.lap();
@@ -211,8 +211,10 @@ template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::
 // Compare the plain and accelerated nonlinear residuals using exactly the
 // same rate view, lagged volume flux and Stokes initial state. Missing
 // vertices reject a proposal, never extend the view within a line search.
+// Residual-only evaluation skips redundant neutral/energy linear solves
+// during trial screening and runs them once for the winning state.
 template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::vector<Vec>& next){
-    if(pending.empty())return evaluate(inv,ramp,next,false);
+    if(pending.empty())return evaluate(inv,ramp,next,false,true);
     auto plain=pack_all();
     auto ur=gas->ur,uz=gas->uz,pressure0=gas->pressure,vol=gas->volume_flow;
     auto restore=[&](){
@@ -220,14 +222,19 @@ template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::v
         for(auto& x:failures)x=nullptr;
         for(auto& x:gas->batch.failure)x=nullptr;
     };
-    double reference=evaluate(inv,ramp,next,false);
+    double reference=evaluate(inv,ramp,next,false,false);
     auto proposal=std::move(pending);pending.clear();
     if(reference<get(p,"driver_tol",5.e-7))return reference;
     restore();
     unpack_all(proposal);
     try{
-        double trial=evaluate(inv,ramp,next,true);
+        double trial=evaluate(inv,ramp,next,true,false);
         if(std::isfinite(trial) && trial<=reference){
+            if constexpr(silane){
+                Stopwatch timer;
+                next=gas->advance(cells,charged_flux,heating,report,true,false);
+                report["seconds_neutrals"]+=timer.lap();
+            }
             ++report["anderson_accepted"];
             report["anderson_worst_ratio"]=std::max(report["anderson_worst_ratio"],trial/reference);
             consecutive_rejects=0;
@@ -242,5 +249,5 @@ template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::v
     if(++consecutive_rejects>=2)cooldown=std::min(4,consecutive_rejects);
     restore();
     unpack_all(plain);
-    return evaluate(inv,ramp,next,true);
+    return evaluate(inv,ramp,next,true,true);
 }

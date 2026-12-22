@@ -160,14 +160,64 @@ struct SignedOperator {
         double norm=h*dot(f,root);
         for(double& a:f)a/=norm;
         int iteration=0;
+        double omega=.75,prev_err=INFINITY;
+        Vec prev_y,prev_r,trial(n);
         for(;;){
             landau(f);
             auto y=eigen(lambda,block,f);
             double err=0.;
-            for(int i=0;i<n;++i)err+=root[i]*h*std::abs(y[i]-f[i]);
+            Vec r(n);
+            for(int i=0;i<n;++i){
+                r[i]=y[i]-f[i];
+                err+=root[i]*h*std::abs(r[i]);
+            }
             if(!ne || err<2.e-11){f.swap(y);break;}
-            if(++iteration>=320)throw std::runtime_error("closure_invalid: forward Landau iteration stalled");
-            for(int i=0;i<n;++i)f[i]+=.75*(y[i]-f[i]);
+            if(++iteration>=640)throw std::runtime_error("closure_invalid: forward Landau iteration stalled");
+            bool mixed=false;
+            if(!prev_r.empty()){
+                double num=0.,den=0.;
+                for(int i=0;i<n;++i){
+                    double w=root[i]*h,dr=r[i]-prev_r[i];
+                    num+=w*r[i]*dr;
+                    den+=w*dr*dr;
+                }
+                if(den>0.){
+                    double beta=std::clamp(num/den,-500.,1.5);
+                    if(std::isfinite(beta) && std::abs(beta)>1.e-6){
+                        // Positivity-preserving clamp on beta (handles both oscillatory beta>0
+                        // and slow near-unit-eigenvalue temperature contraction beta<<0).
+                        for(int i=0;i<n;++i){
+                            double dy=y[i]-prev_y[i];
+                            if(beta*dy>.9*y[i] && std::abs(dy)>0.){
+                                double lim=.9*y[i]/dy;
+                                if(beta>0.)beta=std::min(beta,lim);
+                                else beta=std::max(beta,lim);
+                            }
+                        }
+                        double sum_t=0.;
+                        bool pos=true;
+                        for(int i=0;i<n;++i){
+                            double v=y[i]-beta*(y[i]-prev_y[i]);
+                            if(!(std::isfinite(v) && v>=0.)){pos=false;break;}
+                            trial[i]=v;
+                            sum_t+=root[i]*h*v;
+                        }
+                        if(pos && sum_t>0.){
+                            for(double& a:trial)a/=sum_t;
+                            prev_y=std::move(y);prev_r=std::move(r);
+                            f=trial;
+                            mixed=true;
+                        }
+                    }
+                }
+            }
+            if(!mixed){
+                if(err>=.98*prev_err)omega=std::max(.20,.70*omega);
+                else if(err<.80*prev_err)omega=std::min(.75,1.05*omega);
+                prev_y=y;prev_r=std::move(r);
+                for(int i=0;i<n;++i)f[i]+=omega*(y[i]-f[i]);
+            }
+            prev_err=err;
         }
         // Rebuild every row including the discarded anchor equation.
         landau(f);

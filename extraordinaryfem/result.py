@@ -239,6 +239,57 @@ def recommendation_eligible(a):
                 and a.get("experimentally_validated") is True)
 
 
+def trust_summary(assess, metadata, mode=None):
+    """Universal non-blocking two-layer trust summary across all gas systems.
+
+    Layer 1 (numerical_health): converged, conservation_ok, mesh_checked, branch_status
+    Layer 2 (provenance): data_source, validation_tier (L0-L3), advisories
+    """
+    branch = ("multiple" if assess.get("multiple_solutions") is True
+              else "unique" if assess.get("branch_checked") is True
+              else "unchecked")
+    fidelity = metadata.get("data_fidelity")
+    chem_meta = metadata.get("chemistry") if isinstance(metadata.get("chemistry"), dict) else {}
+    chem_src = str(chem_meta.get("source") or "")
+    if fidelity in ("synthetic", "hybrid_unvalidated"):
+        data_source = "synthetic_demo"
+    elif metadata.get("collision_dataset_id") or (chem_src and "zenodo.8192503" not in chem_src and "doi.org/10.1088/0963-0252/8/3/201" not in chem_src):
+        data_source = "user_supplied"
+    else:
+        data_source = "verified_literature"
+
+    if assess.get("experimentally_validated") is True:
+        tier = "L3"
+    elif metadata.get("validation_tier") in ("L0", "L1", "L2", "L3"):
+        tier = metadata["validation_tier"]
+    elif data_source == "synthetic_demo":
+        tier = "L0"
+    elif mode in ("magnetic", "microwave", "cavity_tm", "cavity_te", "edge"):
+        tier = "L1"
+    else:
+        tier = "L0"
+
+    advisories = sorted(set(
+        list(assess.get("applicability_warnings") or [])
+        + list(assess.get("advisory_warnings") or [])
+        + list(assess.get("model_limitations") or [])
+        + (["research_sensitivity_settings"] if assess.get("research_only") is True else [])
+    ))
+    return {
+        "numerical_health": {
+            "converged": bool(assess.get("numerical_converged")),
+            "conservation_ok": assess.get("conservation_passed"),
+            "mesh_checked": bool(assess.get("mesh_verified")),
+            "branch_status": branch,
+        },
+        "provenance": {
+            "data_source": data_source,
+            "validation_tier": tier,
+            "advisories": advisories,
+        },
+    }
+
+
 def update_metadata(path, updates, study=None):
     """Merge finalized metadata into a stored result file without touching
     its arrays. The stored summary (and with it the assessment) is rebuilt,
@@ -534,8 +585,14 @@ class Result:
     def assessment(self):
         return assessment(self.convergence, self.warnings, self.stats, self.metadata)
 
+    @property
+    def trust(self):
+        return trust_summary(self.assessment, self.metadata, self.model.parameters.mode)
+
     def summary(self):
-        return dict(assessment=self.assessment,name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
+        assess = self.assessment
+        return dict(assessment=assess, trust_summary=trust_summary(assess, self.metadata, self.model.parameters.mode),
+                    name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
                     convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
                     ring=self.ring.summary(),warnings=[dict(code=w,category=warning_category(w),message=WARNINGS.get(w,w)) for w in self.warnings],
                     mesh=self.mesh.quality,metadata=self.metadata,

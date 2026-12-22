@@ -58,6 +58,13 @@ class Project:
         if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
         return self.set_parameters(**pin.parameters())
 
+    def with_lxcat(self,file,*,source="local_lxcat",license_name="user_supplied",version="local",retrieved=None):
+        """Register a local BOLSIG+/LXCat Ar/N2/N text file and bind it to this project."""
+        key=chemistry.register(file,source=source,license_name=license_name,version=version,retrieved=retrieved)
+        self.model=changed(self.model,{"chemistry":key})
+        self._mesh=None
+        return self
+
     @classmethod
     def from_template(cls,name="swp_300mm"):
         return cls(Model.template(name))
@@ -96,11 +103,13 @@ class Project:
             self._mesh=slab(self.model,grid(self.model) if self.model.parameters.mode=="rf_fluid" else None)
         else:self._mesh=build(self.model)
         return self._mesh
-    def solve(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None):
+    def solve(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,auto_continue=False):
         if resume and initial is not None:raise ValueError("Choose either a checkpoint or an initial state")
         mode=self.model.parameters.mode
         if isinstance(initial,Result) and mode not in ("swp","icp","ccp","rf_fluid"):
             raise ValueError("Solution continuation requires a coupled discharge or a planar RF fluid run")
+        if auto_continue and initial is None and not resume and mode in ("swp","icp","ccp"):
+            return self._solve_auto_continue(progress=progress,checkpoint=checkpoint,fields=fields)
         kw=dict(progress=progress,checkpoint=checkpoint,resume=resume,initial=initial,fields=fields)
         if self.model.parameters.sheath_domain!="fixed":
             from .sheath_domain import solve
@@ -120,6 +129,53 @@ class Project:
                 result.metadata["continuation_steps"]=initial.metadata.get("continuation_steps",0)+1
             else:
                 result.metadata["initialization"]="checkpoint" if resume else "arrays" if initial else "cold"
+        return result
+
+    def _solve_auto_continue(self,*,progress=None,checkpoint=None,fields=None):
+        """Automatic pressure and coarse-to-fine mesh continuation ladder."""
+        p=self.model.parameters
+        target_p=float(p.pressure)
+        target_size=float(self.model.mesh.size)
+        is_silane="SiH4" in p.gas
+        # For moderate conditions try direct solve first; fall back to ladder on failure.
+        if not (is_silane and target_p>80.):
+            try:
+                direct=self.solve(progress=progress,checkpoint=checkpoint,fields=fields,auto_continue=False)
+                if direct.convergence["converged"] and not direct.convergence.get("extinct"):
+                    direct.metadata["auto_continuation"]={"used":False,"stages":[]}
+                    return direct
+            except (ValueError,RuntimeError,FloatingPointError):
+                pass
+        # Build deterministic pressure ladder (<= 2x per step) on a staging mesh.
+        coarse_size=max(target_size,0.005) if target_size<0.0045 else target_size
+        pressures=[]
+        if target_p>80.:
+            cur=50.0
+            while cur<target_p*0.95:
+                pressures.append(round(cur,4))
+                cur=min(target_p,cur*1.8)
+        pressures.append(target_p)
+        stages=[]
+        parent=None
+        for idx,pr in enumerate(pressures):
+            stage_proj=Project(self.model).set_parameters(pressure=pr,size=coarse_size)
+            if self._local_collisions is not None:
+                stage_proj._local_collisions=self._local_collisions
+            parent=stage_proj.solve(progress=progress,initial=parent,auto_continue=False)
+            stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":coarse_size,
+                           "converged":bool(parent.convergence["converged"]),
+                           "iterations":int(parent.convergence["iterations"])})
+            if not parent.convergence["converged"]:
+                parent.metadata["auto_continuation"]={"used":True,"completed":False,"stages":stages}
+                return parent
+        if coarse_size>target_size:
+            result=self.solve(progress=progress,checkpoint=checkpoint,initial=parent,fields=fields,auto_continue=False)
+            stages.append({"stage":len(stages)+1,"pressure_Pa":target_p,"mesh_size_m":target_size,
+                           "converged":bool(result.convergence["converged"]),
+                           "iterations":int(result.convergence["iterations"])})
+        else:
+            result=parent
+        result.metadata["auto_continuation"]={"used":True,"completed":bool(result.convergence["converged"]),"stages":stages}
         return result
 
     def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None,shared=None):

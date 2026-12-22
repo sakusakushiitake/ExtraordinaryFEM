@@ -301,18 +301,20 @@ void ReactingGas::stokes(Values& report){
 }
 
 std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& charge,
-                                     const Vec& joule,Values& s){
-    stokes(s);
+                                     const Vec& joule,Values& s,bool solve_update,bool run_stokes){
+    if(run_stokes)stokes(s);
     auto& op=*operators.front();
     Vec D(n),source(n),sink(n),enthalpy(n),drift(wind.size()),heatflow(wind.size());
     double input=0.,residual=0.,closure=0.,back=0.,delta=0.,transport=0.;
     std::vector<Vec> next(net.gas,Vec(n));
     for(size_t e=0;e<wind.size();++e){
         drift[e]=wind[e]-charge[e];
-        auto& l=g.links[e];
-        double next_flow=2.*wind[e]/(total_rho[l.i]+total_rho[l.j]);
-        delta+=std::abs(next_flow-volume_flow[e]);transport+=std::abs(next_flow);
-        volume_flow[e]=next_flow;
+        if(run_stokes){
+            auto& l=g.links[e];
+            double next_flow=2.*wind[e]/(total_rho[l.i]+total_rho[l.j]);
+            delta+=std::abs(next_flow-volume_flow[e]);transport+=std::abs(next_flow);
+            volume_flow[e]=next_flow;
+        }
     }
     for(int i=0;i<n;++i){
         D[i]=rho[i]*p.at("binary_diffusion")*101325./p.at("pressure")*std::pow(Tg[i]/300.,1.75);
@@ -437,7 +439,7 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
         }
         for(double v:balance)defect+=std::abs(v);
         err[k]=defect/std::max(1.e-12*flow,prod+loss);
-        if(prod>0. || fixed_feed){
+        if(solve_update && (prod>0. || fixed_feed)){
             if(properties || fixed_feed){
                 // Matrix-free defect correction: the RHS is minus the
                 // complete projected face residual. The scalar SG operator
@@ -500,15 +502,19 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
                 exhaust_heat[i]+=out*Y[k][i]*cp/mass;
                 enthalpy[i]+=flux[k][i]*cp;
             }
-            if(!(next[k][i]>=0.))throw std::domain_error("Negative neutral candidate");
-            sumY[i]+=next[k][i];
+            if(solve_update){
+                if(!(next[k][i]>=0.))throw std::domain_error("Negative neutral candidate");
+                sumY[i]+=next[k][i];
+            }
         }
     }
-    for(int i=0;i<n;++i){
-        require(sumY[i]>0.,"Empty gas");
-        for(int k:layout.neutral)next[k][i]/=sumY[i];
+    if(solve_update){
+        for(int i=0;i<n;++i){
+            require(sumY[i]>0.,"Empty gas");
+            for(int k:layout.neutral)next[k][i]/=sumY[i];
+        }
     }
-    s["flow_update"]=delta/std::max(1.e-60,transport);
+    if(run_stokes)s["flow_update"]=delta/std::max(1.e-60,transport);
     s["mass_flux_closure"]=closure/flow;
     s["inlet_kg_s"]=sum(inlet);s["exhaust_kg_s"]=sum(exhaust);s["wall_kg_s"]=sum(wall_mass);
     s["backflow_kg_s"]=back;
@@ -620,7 +626,7 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
         }
         s["gas_energy_error"]=e/std::max(1.,std::abs(input));
         s["gas_walls_W"]=walls;s["gas_exhaust_W"]=ports;
-        next.push_back(op.solve(source,1.e-24));
+        next.push_back(solve_update?op.solve(source,1.e-24):Tg);
     }else next.push_back(Tg);
     return next;
 }

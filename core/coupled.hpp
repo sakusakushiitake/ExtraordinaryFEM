@@ -77,7 +77,8 @@ struct ReactingGas {
     void reset_wall();
     void scatter_surface();
     void stokes(Values&);
-    std::vector<Vec> advance(const std::vector<Cell>&,const Vec&,const Vec&,Values&);
+    std::vector<Vec> advance(const std::vector<Cell>&,const Vec&,const Vec&,Values&,
+                             bool solve_update=true,bool run_stokes=true);
     void audit(const std::vector<Cell>&,std::span<const Vec>,Values&,Output* output=nullptr)const;
     void finish(Output&,const Vec&)const;
 };

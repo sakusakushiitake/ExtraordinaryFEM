@@ -538,7 +538,7 @@ template<int Cn> struct CoupledDriver {
     void anchor_time();
     void unpack_all(const Vec&);
     int track_front(std::vector<bool>&,Vec&,double&);
-    double evaluate(double,double,std::vector<Vec>&,bool);
+    double evaluate(double,double,std::vector<Vec>&,bool,bool=true);
     double guarded(double,double,std::vector<Vec>&);
 
     void mix(const Vec& before);
