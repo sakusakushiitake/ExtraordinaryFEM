@@ -211,7 +211,7 @@ def summary():
 
 def test_json_schema_and_size(summary):
     size, d = summary
-    assert size < 30000
+    assert size < 40000
     assert d["schema"] == sci.SCHEMA
     for key in ("rates", "k3_laws", "breakup_laws", "law_tables", "knobs", "sweep_2_3Torr", "triggers",
                 "recommendation", "headline", "cases", "provenance"):
@@ -222,7 +222,8 @@ def test_json_schema_and_size(summary):
     labels = {c["label"] for c in d["cases"]}
     for need in ("singh_30mT_N2_100Wabs", "singh_30mT_N2_200Wabs", "singh_30mT_N2_400Wabs", "kang_50mT_5N2",
                  "kang_50mT_20N2", "kang_50mT_50N2", "kimura_60mT_Ar50_200W", "kimura_60mT_Ar70_200W",
-                 "kimura_60mT_Ar90_200W", "500mT_Ar10", "500mT_Ar50", "500mT_Ar90", "2000mT_N2_50", "3000mT_N2_50"):
+                 "kimura_60mT_Ar90_200W", "scan_10Pa_50N2", "scan_30Pa_50N2", "scan_60Pa_50N2",
+                 "scan_60Pa_90N2", "500mT_Ar10", "500mT_Ar50", "500mT_Ar90", "2000mT_N2_50", "3000mT_N2_50"):
         assert need in labels
     sw = d["sweep_2_3Torr"]
     npts = math.prod(len(v) for v in sw["axes"].values())
@@ -247,8 +248,10 @@ def test_json_schema_and_size(summary):
 def test_trigger_consistency(summary):
     _, d = summary
     trig = d["triggers"]
-    assert d["trigger_N3_10_60Pa"] is trig["N3_4_60Pa"]["trigger"]
-    assert d["trigger_N4_10_60Pa"] is trig["N4_4_60Pa"]["trigger"]
+    assert d["trigger_N3_4_8Pa"] is trig["N3_4_8Pa"]["trigger"]
+    assert d["trigger_N4_4_8Pa"] is trig["N4_4_8Pa"]["trigger"]
+    assert d["trigger_N3_10_60Pa"] is trig["N3_10_60Pa"]["trigger"]
+    assert d["trigger_N4_10_60Pa"] is trig["N4_10_60Pa"]["trigger"]
     assert d["trigger_N3_2_3Torr"] is trig["N3_2_3Torr"]["trigger"]
     assert d["trigger_N4_2_3Torr"] is trig["N4_2_3Torr"]["trigger"]
     for key, t in trig.items():
@@ -256,13 +259,14 @@ def test_trigger_consistency(summary):
             continue
         flag, status, flags = sci.decide(t["nominal"], t["worst"])
         assert (flag, status, flags) == (t["trigger"], t["status"], t["flags"]), key
-    # Regime nominal/worst recomputed from the per-case records (4-60 Pa has no sweep contribution).
-    for ion in ("N3", "N4"):
-        recs = [c for c in d["cases"] if c["regime"] == "4_60Pa" and c["converged"]]
-        nom = max(max(c["nominal"]["volume"]["score"][ion], c["nominal"]["wafer"]["score"][ion]) for c in recs)
-        wst = max(c["worst"][ion][0] for c in recs)
-        assert trig[f"{ion}_4_60Pa"]["nominal"] == pytest.approx(nom, rel=1e-2)
-        assert trig[f"{ion}_4_60Pa"]["worst"] == pytest.approx(wst, rel=1e-2)
+    # Regime nominal/worst recomputed from the per-case records (4-8 Pa and 10-60 Pa have no sweep contribution).
+    for regime in ("4_8Pa", "10_60Pa"):
+        for ion in ("N3", "N4"):
+            recs = [c for c in d["cases"] if c["regime"] == regime and c["converged"]]
+            nom = max(max(c["nominal"]["volume"]["score"][ion], c["nominal"]["wafer"]["score"][ion]) for c in recs)
+            wst = max(c["worst"][ion][0] for c in recs)
+            assert trig[f"{ion}_{regime}"]["nominal"] == pytest.approx(nom, rel=1e-2)
+            assert trig[f"{ion}_{regime}"]["worst"] == pytest.approx(wst, rel=1e-2)
     hp = [c for c in d["cases"] if c["regime"] == "2_3Torr" and c["converged"]]
     assert trig["N4_2_3Torr"]["worst"] >= max(d["sweep_2_3Torr"]["n4_ne_worst"])*(1-2e-2)
     assert trig["N4_2_3Torr"]["nominal"] >= max(c["nominal"]["volume"]["score"]["N4"] for c in hp)*(1-1e-2)

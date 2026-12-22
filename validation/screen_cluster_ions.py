@@ -57,7 +57,7 @@ HERE = ROOT/"validation"
 OUT = HERE/"cluster_ion_screening_summary.json"
 SCRATCH = ROOT/"runs"/"cluster_screen"
 SCHEMA = "arn2-cluster-screen-v1"
-MAX_BYTES = 30000
+MAX_BYTES = 38000
 
 KB = 1.380649e-23
 QE = 1.602176634e-19
@@ -396,16 +396,24 @@ def full_stack():
 
 HP = dict(max_iterations=800, relaxation=.25)
 CASES = (
-    [dict(regime="4_60Pa", group="singh_2000", label=f"singh_30mT_N2_{w}Wabs", builder="singh",
+    [dict(regime="4_8Pa", group="singh_2000", label=f"singh_30mT_N2_{w}Wabs", builder="singh",
           params=dict(pressure_mTorr=30., gas={"N2": 1.}, power_W=float(w), wall_n_recombination=.20))
      for w in (100, 200, 400)]
-    + [dict(regime="4_60Pa", group="kang_2011", label=f"kang_50mT_{n}N2", template="kang_2011",
+    + [dict(regime="4_8Pa", group="kang_2011", label=f"kang_50mT_{n}N2", template="kang_2011",
             params={"pressure": "50 mTorr", "gas": {"Ar": 1-n/100, "N2": n/100}, "wall_n_recombination": .10})
        for n in (5, 20, 50)]
-    + [dict(regime="4_60Pa", group="kimura_prx", label=f"kimura_60mT_Ar{a}_200W", template="kang_2011",
+    + [dict(regime="4_8Pa", group="kimura_prx", label=f"kimura_60mT_Ar{a}_200W", template="kang_2011",
             params={"pressure": "60 mTorr", "gas": {"Ar": a/100, "N2": 1-a/100}, "microwave_power": 200.,
                     "wall_n_recombination": .05})
        for a in (50, 70, 90)]
+    + [dict(regime="10_60Pa", group="scan_10_60Pa", label="scan_10Pa_50N2", template="kang_2011",
+            params={"pressure": "75 mTorr", "gas": {"Ar": .5, "N2": .5}}),
+       dict(regime="10_60Pa", group="scan_10_60Pa", label="scan_30Pa_50N2", template="kang_2011",
+            params={"pressure": "225 mTorr", "gas": {"Ar": .5, "N2": .5}}|HP),
+       dict(regime="10_60Pa", group="scan_10_60Pa", label="scan_60Pa_50N2", template="kang_2011",
+            params={"pressure": "450 mTorr", "gas": {"Ar": .5, "N2": .5}}|HP),
+       dict(regime="10_60Pa", group="scan_10_60Pa", label="scan_60Pa_90N2", template="kang_2011",
+            params={"pressure": "450 mTorr", "gas": {"Ar": .1, "N2": .9}}|HP)]
     + [dict(regime="bridge_67Pa", group="hp_500mT", label=f"500mT_Ar{a}", template="kang_2011",
             params={"pressure": "500 mTorr", "gas": {"Ar": a/100, "N2": 1-a/100}}|HP) for a in (10, 50, 90)]
     + [dict(regime="2_3Torr", group="hp_2T", label="2000mT_N2_50", template="kang_2011",
@@ -769,7 +777,7 @@ def provenance():
 # --------------------------------------------------------------------------- triggers
 def regime_triggers(records, sweep=None):
     out = {}
-    for regime in ("4_60Pa", "bridge_67Pa", "2_3Torr"):
+    for regime in ("4_8Pa", "10_60Pa", "bridge_67Pa", "2_3Torr"):
         recs = [r for r in records if r["regime"] == regime and r.get("converged")]
         for ion in ("N3", "N4"):
             nom = [max(r["nominal"]["volume"]["score"][ion], r["nominal"]["wafer"]["score"][ion]) for r in recs]
@@ -796,7 +804,7 @@ def regime_triggers(records, sweep=None):
 def headline(records, sweep_sum):
     """Key numbers for the report."""
     singh = [r for r in records if r["group"] == "singh_2000" and r.get("converged")]
-    hp = {r["label"]: r for r in records if r["regime"] in ("2_3Torr", "bridge_67Pa")}
+    hp = {r["label"]: r for r in records if r["regime"] in ("10_60Pa", "2_3Torr", "bridge_67Pa")}
     out = dict(
         singh_n3_n2_flux_probe_anchored=[r["singh_table2"]["flux_proxy"]["probe_0d"] for r in singh],
         singh_n3_n2_flux_volume_analytic_wall=[r["singh_table2"]["flux_proxy_analytic_wall"] for r in singh],
@@ -811,19 +819,22 @@ def headline(records, sweep_sum):
 
 
 def recommendation(trig, records, sweep_sum):
-    lo = trig["N3_4_60Pa"]
+    lo8 = trig["N3_4_8Pa"]
+    lo = trig["N3_10_60Pa"]
     hi4 = trig["N4_2_3Torr"]
     singh = [r for r in records if r["group"] == "singh_2000" and r.get("converged")]
     flux = [r["singh_table2"]["flux_proxy"]["probe_0d"] for r in singh]
     parts = []
-    parts.append(f"4-60 Pa: N3+ {lo['status']} (nominal score {lo['nominal']}, worst {lo['worst']}); "
-                 f"N4+ {trig['N4_4_60Pa']['status']} (worst {trig['N4_4_60Pa']['worst']}).")
+    parts.append(f"4-8 Pa: N3+ {lo8['status']} (nominal {lo8['nominal']}, worst {lo8['worst']}); "
+                 f"N4+ {trig['N4_4_8Pa']['status']} (nominal {trig['N4_4_8Pa']['nominal']}, worst {trig['N4_4_8Pa']['worst']}).")
+    parts.append(f"10-60 Pa: N3+ {lo['status']} (nominal {lo['nominal']}, worst {lo['worst']}); "
+                 f"N4+ {trig['N4_10_60Pa']['status']} (nominal {trig['N4_10_60Pa']['nominal']}, worst {trig['N4_10_60Pa']['worst']}).")
     if flux:
         parts.append(f"Singh N3+/N2+ Bohm flux proxy at probe {min(flux):.3g}-{max(flux):.3g} vs Table II 0.05-0.08.")
     parts.append(f"2-3 Torr: N4+ {hi4['status']} (nominal {hi4['nominal']}, worst {hi4['worst']}; "
                  f"sweep N4+/ne {sweep_sum['range']['n4_ne_nominal']} nominal, "
                  f"{sweep_sum['range']['n4_ne_worst']} worst); N3+ {trig['N3_2_3Torr']['status']}.")
-    go = hi4["trigger"] or lo["trigger"] or trig["N4_4_60Pa"]["trigger"] or trig["N3_2_3Torr"]["trigger"]
+    go = any(t["trigger"] for k, t in trig.items() if "bridge" not in k and t["trigger"] is not None)
     parts.append("Phase 4 verdict: GO - expand native C++ ion transport to general positive-ion lists "
                  "(N4+ mandatory for 2-3 Torr)." if go else
                  "Phase 4 verdict: NO-GO - 3-ion closure within tolerance.")
@@ -887,7 +898,8 @@ def main(argv=None):
                "into N2+/N3+/N4+ at fixed ne. Scores: max(n_i/ne, |recomb shift_i|, |mass-weighted Bohm wafer flux "
                "shift_i|). Nominal knobs: Boehringer T^-1.64, xi_Ar=0.3, b4=0.5, C51, R22 off, 2D-anchored wall. "
                "Worst: full factorial k3 law x xi_Ar x b4 x breakup with R22 on, both wall models, volume and wafer "
-               "plane. 500 mTorr (66.7 Pa) is reported as a bridge regime."),
+               "plane. Regimes: 4-8 Pa (30/50/60 mTorr), 10-60 Pa (75/225/450 mTorr), bridge 66.7 Pa (500 mTorr), "
+               "and 2-3 Torr (2000/3000 mTorr + 0D sweep)."),
         provenance=provenance(),
         rates={k: dict(k=v[0], units=v[1], reaction=v[2], source=v[3]) for k, v in RATES.items()},
         k3_laws=K3_LAWS, breakup_laws=BREAKUP_LAWS, legend=LEGEND, law_tables=law_tables(),
@@ -900,7 +912,8 @@ def main(argv=None):
                       "2-3 Torr nominal = max(2D cases, median of 0D sweep); worst = max(2D, sweep)."),
         sweep_2_3Torr=sweep_sum,
         triggers=trig,
-        trigger_N3_10_60Pa=trig["N3_4_60Pa"]["trigger"], trigger_N4_10_60Pa=trig["N4_4_60Pa"]["trigger"],
+        trigger_N3_4_8Pa=trig["N3_4_8Pa"]["trigger"], trigger_N4_4_8Pa=trig["N4_4_8Pa"]["trigger"],
+        trigger_N3_10_60Pa=trig["N3_10_60Pa"]["trigger"], trigger_N4_10_60Pa=trig["N4_10_60Pa"]["trigger"],
         trigger_N3_2_3Torr=trig["N3_2_3Torr"]["trigger"], trigger_N4_2_3Torr=trig["N4_2_3Torr"]["trigger"],
         recommendation=rec_text, headline=headline(records, sweep_sum),
         cases=records)
