@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "comsol_version": "v2027 build 310",
+  "efem_peak_rss_mb": 104.77,
+  "B2_maxwellian_rates": {
+    "Te_eV": 3.0,
+    "Ar_ion": {
+      "efem": 2.056335057071782e-16,
+      "comsol": 2.057261470042922e-16,
+      "rel_diff_pct": -0.045031367409063425
+    },
+    "Ar_meta": {
+      "efem": 5.222640219481e-17,
+      "comsol": 5.224863248715396e-17,
+      "rel_diff_pct": -0.04254712761989693
+    },
+    "Ar_step": {
+      "efem": 3.5008046623133156e-15,
+      "comsol": 3.5008046606363283e-15,
+      "rel_diff_pct": 4.790291079208014e-08
+    },
+    "Ar_pool": {
+      "efem": 6.2e-16,
+      "comsol": 6.2e-16,
+      "rel_diff_pct": 0.0
+    }
+  },
+  "B3a_1d_sheath_slab": {
+    "comsol_ref": {
+      "cold_wall_s": 4.0517784,
+      "dofs": 12009,
+      "ne_center_m3": 3828094968143800.0,
+      "phi_center_V": 16.837659487441,
+      "sheath_m": 0.0029280834042454,
+      "Gamma_wall_m2_s": 3.9999999991654e+18,
+      "implied_wall_vi_m_s": 36036.03602851712,
+      "implied_wall_vi_over_uB": 13.38730807089143,
+      "max_bulk_ambipolar_curvature_err_pct": 0.11084488296574334
+    },
+    "sg_fvm_same_pde_resolved": {
+      "converged": true,
+      "iterations": 7,
+      "inf_residual": 4.799910247044181e-09,
+      "wall_s": 0.2512,
+      "dofs": 1203,
+      "ne_center_m3": 3823251912323538.0,
+      "ni_center_m3": 3823473675165768.0,
+      "phi_center_V": 16.833780341741665,
+      "Gamma_e_m2_s": 4.0000000000000005e+18,
+      "Gamma_i_m2_s": 3.9999999999999933e+18,
+      "sheath_m": 0.002928689366797439,
+      "diff_pct": {
+        "ne_center": -0.12651347107541439,
+        "ni_center": -0.12649878606290454,
+        "phi_center": -0.023038509017419953,
+        "Gamma_e": -2.2925574386418026e-06,
+        "Gamma_i": 2.0864832004353446e-08,
+        "sheath_m": 0.02069485285701471
+      },
+      "profile_l2_pct": {
+        "ne_all": 0.1557369046466261,
+        "ni_all": 0.16144626315367816,
+        "phi_all": 0.04852464553534722
+      }
+    },
+    "efem_matched_bohm_const_mui": {
+      "ne_center_m3": 5577576873971951.0,
+      "ne_wall_edge_m3": 1488598246370837.8,
+      "phi_center_V": 17.995414488076335,
+      "phi_bulk_V": 3.9585957736674273,
+      "phi_sheath_V": 14.03681871440891,
+      "Gamma_wall_m2_s": 4.000000000000005e+18,
+      "bulk_drop_40_to_8mm_m3": 2620016728997503.0,
+      "diff_vs_comsol_pct": {
+        "ne_center": 45.701110353499274,
+        "phi_center": 6.875985355915342,
+        "Gamma_wall": 2.086512640435351e-08,
+        "bulk_drop_40_to_8mm": 0.0006385113550763359,
+        "ne_interior_l2": 60.34799524886143,
+        "phi_interior_l2": 11.328672220101303
+      }
+    },
+    "efem_matched_bohm_cx_sat": {
+      "ne_center_m3": 7019825705857928.0,
+      "ne_wall_edge_m3": 2137765505350205.2,
+      "phi_center_V": 17.600785336996623,
+      "phi_bulk_V": 3.5639666225877153,
+      "phi_sheath_V": 14.03681871440891,
+      "Gamma_wall_m2_s": 4.000000000000005e+18,
+      "bulk_drop_40_to_8mm_m3": 2800173778405085.5,
+      "diff_vs_comsol_pct": {
+        "ne_center": 83.3764774456931,
+        "phi_center": 4.532256102012438,
+        "Gamma_wall": 2.086512640435351e-08,
+        "bulk_drop_40_to_8mm": 6.876861771186469,
+        "ne_interior_l2": 108.36186672368791,
+        "phi_interior_l2": 10.216573046729795
+      }
+    }
+  },
+  "argon_gec_icp": {
+    "comsol_ref": {
+      "cold_wall_s": 53.9382619,
+      "server_peak_rss_mb": 1590.29,
+      "dofs": 51987,
+      "scalars": {
+        "ne_max_m3": 1.4735845939106e+18,
+        "absorbed_W": 1206.2385238196,
+        "t_end_s": 0.001,
+        "coil_input_W": 1500.0,
+        "pressure_Pa": 2.66644,
+        "gas_temperature_K": 300.0,
+        "ne_center_m3": 1.465538764023e+18,
+        "Te_center_eV": 3.5920041938363,
+        "phi_center_V": 19.896306889366,
+        "center_ne_last_output_rel_change": 0.0010502803891388,
+        "center_Te_last_output_rel_change": 3.2592121466113e-05
+      }
+    },
+    "A1_cyl_default_efem": {
+      "cold_wall_s": 0.3131,
+      "nodes": 1734,
+      "iterations": 29,
+      "residual": 0.0006691506733270638,
+      "converged": true,
+      "conservation_ok": true,
+      "electron_power_rel_err": -9.290251471024564e-09,
+      "total_power_rel_err": -8.90512181606537e-09,
+      "scalars": {
+        "ne_max_m3": 3.78782202633687e+18,
+        "ne_center_m3": 3.779946656710075e+18,
+        "Te_center_eV": 2.5769372418467364,
+        "phi_center_V": 20.51440584553669,
+        "Ar_meta_center_m3": 4.0558473920337746e+18,
+        "axial_hL_edge_to_center": 0.3242865414743096
+      },
+      "diff_vs_comsol_pct": {
+        "ne_max": 157.0481560400102,
+        "ne_center": 157.92198401725474,
+        "Te_center": -28.259069233030626,
+        "phi_center": 3.106601439189938
+      },
+      "profile_l2_pct": {
+        "radial_ne_2pir": 310.10325320758386,
+        "radial_Te_2pir": 18.59723185130823,
+        "radial_phi_int_2pir": 66.35892737891179,
+        "axial_ne_all": 204.4924344786752,
+        "axial_Te_all": 28.315563812326307,
+        "axial_phi_int": 11.259650594030594
+      }
+    },
+    "A2_cyl_matched_mueN": {
+      "cold_wall_s": 0.2323,
+      "nodes": 1734,
+      "iterations": 28,
+      "residual": 0.0004868246987802103,
+      "converged": true,
+      "conservation_ok": true,
+      "electron_power_rel_err": 1.1940627463134545e-08,
+      "total_power_rel_err": 1.1449813508882909e-08,
+      "scalars": {
+        "ne_max_m3": 3.9273446158805084e+18,
+        "ne_center_m3": 3.9190357487441285e+18,
+        "Te_center_eV": 2.5726032220652497,
+        "phi_center_V": 20.44985264803137,
+        "Ar_meta_center_m3": 4.08289399524584e+18,
+        "axial_hL_edge_to_center": 0.32057921666944555
+      },
+      "diff_vs_comsol_pct": {
+        "ne_max": 166.51640035528047,
+        "ne_center": 167.4126297407595,
+        "Te_center": -28.3797266584569,
+        "phi_center": 2.7821532998228244
+      },
+      "profile_l2_pct": {
+        "radial_ne_2pir": 319.6139985231593,
+        "radial_Te_2pir": 18.808250029246313,
+        "radial_phi_int_2pir": 65.52523769643675,
+        "axial_ne_all": 214.91442168468518,
+        "axial_Te_all": 28.431058422092935,
+        "axial_phi_int": 11.009232509890305
+      }
+    },
+    "A3_cyl_quench_lowfield_mui": {
+      "cold_wall_s": 0.2086,
+      "nodes": 1734,
+      "iterations": 34,
+      "residual": 0.0008448585985195417,
+      "converged": true,
+      "conservation_ok": true,
+      "electron_power_rel_err": -2.6021397995972206e-08,
+      "total_power_rel_err": -2.517045117502726e-08,
+      "scalars": {
+        "ne_max_m3": 2.9295971379692524e+18,
+        "ne_center_m3": 2.9221319913579745e+18,
+        "Te_center_eV": 2.735692191927563,
+        "phi_center_V": 21.327716166743937,
+        "Ar_meta_center_m3": 1.120504370640125e+17,
+        "axial_hL_edge_to_center": 0.391896457975231
+      },
+      "diff_vs_comsol_pct": {
+        "ne_max": 98.8075302955418,
+        "ne_center": 99.38960763729855,
+        "Te_center": -23.83939315488901,
+        "phi_center": 7.194346595764387
+      },
+      "profile_l2_pct": {
+        "radial_ne_2pir": 212.9460221512989,
+        "radial_Te_2pir": 15.072998285614863,
+        "radial_phi_int_2pir": 69.14292079882132,
+        "axial_ne_all": 138.64975518788333,
+        "axial_Te_all": 23.883887792333685,
+        "axial_phi_int": 14.87645327979724
+      }
+    },
+    "B1_stepped_gec_quench": {
+      "cold_wall_s": 0.3733,
+      "nodes": 1847,
+      "iterations": 36,
+      "residual": 0.0007569868452128318,
+      "converged": true,
+      "conservation_ok": true,
+      "electron_power_rel_err": 9.943835338354624e-10,
+      "total_power_rel_err": 9.535280295472932e-10,
+      "scalars": {
+        "ne_max_m3": 1.3355075818359017e+18,
+        "ne_center_m3": 8.716217272517404e+17,
+        "Te_center_eV": 2.5676848859667416,
+        "phi_center_V": 15.414548506798582,
+        "Ar_meta_center_m3": 8.420309986486317e+16,
+        "axial_hL_edge_to_center": 0.325555301845193
+      },
+      "diff_vs_comsol_pct": {
+        "ne_max": -9.37014492722602,
+        "ne_center": -40.52550852636053,
+        "Te_center": -28.516651222936744,
+        "phi_center": -22.525579282066598
+      },
+      "profile_l2_pct": {
+        "radial_ne_2pir": 246.65050915767702,
+        "radial_Te_2pir": 22.741001728663292,
+        "radial_phi_int_2pir": 66.81550637590017,
+        "axial_ne_all": 37.37870840183277,
+        "axial_Te_all": 28.418035023104764,
+        "axial_phi_int": 19.334155310098957
+      }
+    }
+  }
+}

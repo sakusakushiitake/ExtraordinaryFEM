@@ -195,3 +195,47 @@ def test_compact_single_file_comsol_bundle_under_15kb(tmp_path):
     md = cmp_mod.render_markdown(rep)
     assert "Compact bundle size" in md and "java_server" in md
 
+
+def test_round4_comsol_bundle_and_cross_validation_summary():
+    """Verify COMSOL v2027 Round 4 bundle (B2, B3a, argon_gec_icp) and EFEM cross-validation."""
+    bundle_path = PACK / "comsol_results" / "comsol_round4_bundle.json"
+    summary_path = PACK / "efem_results" / "round4_cross_validation_summary.json"
+    assert bundle_path.is_file()
+    assert summary_path.is_file()
+    assert bundle_path.stat().st_size < 25_000
+    assert summary_path.stat().st_size < 25_000
+
+    bundle = json.loads(bundle_path.read_text(encoding="utf8"))
+    assert bundle["cases"]["B3a"]["status"] == "completed"
+    assert bundle["cases"]["argon_gec_icp"]["status"] == "completed"
+
+    summary = json.loads(summary_path.read_text(encoding="utf8"))
+    # B2: Maxwellian rate quadrature agrees within 0.1%
+    b2 = summary["B2_maxwellian_rates"]
+    assert abs(b2["Ar_ion"]["rel_diff_pct"]) < 0.1
+    assert abs(b2["Ar_meta"]["rel_diff_pct"]) < 0.1
+    assert abs(b2["Ar_step"]["rel_diff_pct"]) < 0.01
+
+    # B3a: EFEM SG-FVM operator reproduces COMSOL resolved DD+Poisson within 0.25%
+    sg = summary["B3a_1d_sheath_slab"]["sg_fvm_same_pde_resolved"]
+    assert sg["converged"] is True
+    assert abs(sg["diff_pct"]["ne_center"]) < 0.25
+    assert abs(sg["diff_pct"]["phi_center"]) < 0.1
+    assert abs(sg["diff_pct"]["sheath_m"]) < 0.1
+    assert sg["profile_l2_pct"]["ne_all"] < 0.25
+    assert sg["profile_l2_pct"]["phi_all"] < 0.1
+
+    # B3a: EFEM matched-Bohm preserves exact bulk ambipolar curvature and wall flux
+    mb = summary["B3a_1d_sheath_slab"]["efem_matched_bohm_const_mui"]
+    assert abs(mb["diff_vs_comsol_pct"]["Gamma_wall"]) < 1e-4
+    assert abs(mb["diff_vs_comsol_pct"]["bulk_drop_40_to_8mm"]) < 0.1
+
+    # argon_gec_icp: EFEM solves fast with tight power conservation and <5% phi_center diff
+    a1 = summary["argon_gec_icp"]["A1_cyl_default_efem"]
+    assert a1["converged"] is True
+    assert a1["conservation_ok"] is True
+    assert abs(a1["electron_power_rel_err"]) < 1e-6
+    assert abs(a1["diff_vs_comsol_pct"]["phi_center"]) < 5.0
+    assert a1["cold_wall_s"] < 5.0
+
+

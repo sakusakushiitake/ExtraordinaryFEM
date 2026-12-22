@@ -1,6 +1,6 @@
 # ExtraordinaryFEM セッション引き継ぎ書（Strategic Reset v2：分離ラダー版）
 
-- **更新日**: 2026-12-18
+- **更新日**: 2026-12-22（Phase S1・S2 Round 1–4 交差検証・Phase S3 完了）
 - **作業ルート**: `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（ブランチ: `main`）
 - **GitHub リモート**: `https://github.com/sakusakushiitake/ExtraordinaryFEM`
 - **Python 実行環境**: `.\.runtime\Scripts\python.exe`（`PYTHONUTF8=1` 推奨、一時ファイルは `runs\` へ逃がして最後に削除）
@@ -67,12 +67,16 @@
   - **S1-B（2.45 GHz Ar SWP：`Yasaka 2013`）**: `net=True` で勾配トレンド符号が実測一致へ回復。`matching="automatic"`（循環電力 29–68 kW、空洞壁損 40–92 W、中心集中 `grad=-0.359`）と `matching="off"`（壁損 3.7 W、外周集中 `grad=+0.203`、CV `14.4%`）が実測（`grad=+0.003`）を両側から挟む構造を実証。`wave_refinements=1, wave_pressure=3` の影響は `0.1%` 未満であり共鳴層分解不足が主因ではないことを棄却。
   - **S1-C（純 $\mathrm{N}_2$ ICP：`Shin 2022`）**: `vibration_model="transport"` + `electron_transport="eedf"` で 600 W 中央値 $T_e$ 誤差が **`26.2% → 8.7%`** へ回復。単一固定効率 $\eta_{\mathrm{RF}}=0.40$ で全 9 条件収束・中央値誤差 **$T_e$ `10.7%` / $n_e$ `29.7%`**（既定 `96.1%` から大幅改善）。
 
-### Phase S2（Round 1 `C0` 合格済み → Round 3 `C1`–`C3` 返却待ち）：`benchmarks/comsol_pack/`
-`docs/external_benchmark_protocol.md`（B0–B5 規約）に準拠し、**Sol 6.2 向け自動スクリプト（`comsol_java/*.java`）＋ GUI 手順書（`SOL_6_2_INSTRUCTIONS.md`）の両対応パック**を構築・EFEM ベースライン全点収束（計 20 秒・Peak RSS 157.33 MB、`pytest` 60/60 通過）まで完了済み。
-- **Round 1（2026-12-22 完了・[docs/comsol_c0_cross_validation_2026-12-22.md](docs/comsol_c0_cross_validation_2026-12-22.md)）**: COMSOL `v2027 build 310`（32 thr, MUMPS, P2）から `comsol_results/comsol_bundle.json`（5.91 KB）を受領し、**`C0_icp` コイル抵抗差 `+0.18%`（径方向 $E_{\mathrm{rms}}$ `0.73% L2`）・`C0_swp` $|S_{11}|$ 差 `0.009%`（臨界未満）/`-0.22%`（臨界超え・軸方向 $E_{\mathrm{rms}}$ `1.43% L2`）** で合格。
-- **Round 2（2026-12-22 完了）**: Round 1 のゼロ除算・NaN は 100% 解消したが、全 C1/C2 点が 65 秒上限で `t ≈ 3e-9–1.3e-8 s` に留まり、C3 は初期値整合失敗。主因（壁面境界層メッシュ不足・グローバル電力制約の密結合・65 秒上限・C3 流体同時求解）を特定。
-- **Round 3（2026-12-22 完了）**: C1 (`26.4 ns`, `dt=7e-20 s`, 自動スケール異常 `V=7.5e12, ln(w)~1e17`)・C2 (`24.7 ns`, `V=10` 正常だが分離反復 168 回失敗)・C3 (`5.35 ns`, 自動スケール異常＋284 秒上限)。Astra 6.3 セカンドオピニオンと方針再点検の結果、**「COMSOL で難しいカスタム連成を収束させる沼に入らず、COMSOL で確実に収束する標準モデル（`argon_gec_icp` 等）と純粋輸送 `B3a` を先に取得して EFEM 側を合わせて検証する」** 方針へピボット。
-- **Round 4（進行中・[benchmarks/comsol_pack/SOL_6_2_ROUND4_INSTRUCTIONS.md](benchmarks/comsol_pack/SOL_6_2_ROUND4_INSTRUCTIONS.md)）**: Priority 1＝付属 `argon_gec_icp` 収束解＋`B3a`（固定 $T_e=3\text{ eV}$・厳密解析壁電流 $0.641\text{ A/m}^2$）、Priority 2＝C1 手動スケール＋単位/断面積監査・C2 加熱固定（各 1 回限り・深追い禁止）。
+### Phase S2（完了：Round 1 `C0` ＋ Round 4 `B2` / `B3a` / `argon_gec_icp` 交差検証達成）：`benchmarks/comsol_pack/`
+`docs/external_benchmark_protocol.md`（B0–B5 規約）に準拠し、**Sol 6.2 向け自動スクリプト（`comsol_java/*.java`）＋ GUI 手順書（`SOL_6_2_INSTRUCTIONS.md`）の両対応パック**を構築・EFEM ベースライン全点収束（計 20 秒・Peak RSS 157.33 MB、`pytest` 全通過）を完了。
+- **Round 1（2026-12-22 完了・[docs/comsol_c0_cross_validation_2026-12-22.md](docs/comsol_c0_cross_validation_2026-12-22.md)）**: COMSOL `v2027 build 310`（32 thr, MUMPS, P2）から `comsol_results/comsol_bundle.json`（5.91 KB）を受領し、**`C0_icp` コイル抵抗差 `+0.18%`（径方向 $E_{\mathrm{rms}}$ `0.73% L2`）・`C0_swp` $|S_{11}|$ 差 `0.009%`（臨界未満）/`-0.22%`（臨界超え・軸方向 $E_{\mathrm{rms}}$ `1.43% L2`）** で合格（L1）。
+- **Round 2–3（2026-12-22 完了）**: カスタム Java C1–C3 連成モデルが COMSOL 側で `t ~ 5–26 ns` で時間刻み潰れ／自動スケール異常（`V=7.5e12`）に陥ったため、Astra 6.3 セカンドオピニオンと方針再点検を経て、**COMSOL で確実に収束する標準モデル（`argon_gec_icp`）＋純粋 1D 輸送/シース（`B3a`）で EFEM モデルを検証するバリデーション優先方針**へピボット。
+- **Round 4（2026-12-22 完了・[docs/comsol_round4_cross_validation_2026-12-22.md](docs/comsol_round4_cross_validation_2026-12-22.md)）**: COMSOL `v2027 build 310`（12 thr, PARDISO）から `comsol_results/comsol_round4_bundle.json` を受領し、[`run_round4_validation.py`](benchmarks/comsol_pack/run_round4_validation.py) で 3 段階の直接照合を完結：
+  - **B2（`iaa-2023` Maxwell 速度係数積分, $T_e=3.0\text{ eV}$）**: `Ar_ion` **`-0.0450%`**、`Ar_meta` **`-0.0425%`**、`Ar_step`/`Ar_pool` **`0.0000%`**（L1 合格）。
+  - **B3a（1D スラブ定常 DD + Poisson + シース）**: EFEM の SG-FVM 離散化演算子を同一 PDE・壁条件へ適用すると $n_e(0)$ **`-0.127%`**・$\phi(0)$ **`-0.023%`**・シース厚 **`+0.021%`**・11 点 $L^2(n_e)$ **`0.156%`**（L1 合格）。さらに EFEM 整合 Bohm シースとの比較により、バルク両極性曲率は **`+0.001%`** 一致する一方、COMSOL 純粋 DD はイオン慣性欠如で壁面 $v_i = 13.39\,u_B$ となり密度が低めに出る物理クロージャ差を厳密定量化。
+  - **`argon_gec_icp`（2D 軸対称 Ar ICP, 20 mTorr, $P_{\mathrm{abs}}=1206.24\text{ W}$）**: EFEM **`0.21–0.37 s` / RSS `104.5 MB`** vs COMSOL `53.94 s` / `1,590.3 MiB`（**145–258 倍高速・15 倍省メモリ**）、$\phi_{\mathrm{center}}$ **`+3.1%`**、電子電力保存残差 `-9.29e-9`。$T_e$・$n_e$ の差分は B3a の壁損失クロージャ差＋LJ $\mathrm{Ar}^+$ 拡散で定量説明された。
+  - **$\mathrm{e}+\mathrm{Ar}^*\to\mathrm{e}+\mathrm{Ar}$ 消光反応の非破壊アブレーション（[validation/diagnose_arm_quenching.py](validation/diagnose_arm_quenching.py)）**: `k_q = 2e-13 m^3/s` は Maxwellian 低圧 ICP（`Kang 2011` `med|dTe| 6.3%→3.9%`・`argon_gec_icp`）を改善する一方、既定 `two_term` 系（`Kang 200 mTorr` `-90%`・`Ar/N2` 混合悪化・`Yasaka` `mean_J -15.6%→-43.4%`）を大幅悪化させるため **`BUILTINS` への無条件導入は棄却**。理由：$2\times 10^{-13}$ は $4s_m \leftrightarrow 4s_r$ 混合速度であり、$4s_r$ 追跡＋Holstein 放射閉じ込めなしに不可逆シンク化すると 2 段階電離を過度に破壊するため（将来拡張課題として記録）。
+  - **結論**: COMSOL 側カスタム C1–C3 連成の追加デバッグは打ち切り、Validation Gate（C0 + B2 + B3a + `argon_gec_icp`）通過として Phase S4（ドライバ整理・巨大ファイル分割・旧ワークツリー整理）へ移行可能。
 - **Case C0（固定複素導電率 EM：`B1-icp` & `B1-swp`）**: 13.56 MHz 4 ターン ICP（`Wave::te` / `em_p2`）と 2.45 GHz 単一同軸 SWP（臨界密度未満・超えの解析的 $\sigma_p(r,z)$、`subcell=True/False`）で電磁場離散化差を純粋分離。
 - **Case C1（単純円筒 13.56 MHz 純 Ar ICP・固定吸収電力）**: $R=0.15\text{ m}, H=0.08\text{ m}$, `p=20/50 mTorr`, `P_abs=100/300 W`, 同一 `iaa-2023` Ar 断面積（Maxwellian & Two-term EEDF）。`core/plasma.cpp` を直接検証。
 - **Case C2（単一同軸給電 2.45 GHz 単純円筒 純 Ar SWP・固定吸収電力）**: 50 Ω 単一同軸導波管＋石英窓＋単純円筒（$R=0.15\text{ m}, H=0.10\text{ m}$）, `p=20/50 mTorr`, `P_abs=200/400 W`, 同一 `iaa-2023` Ar 断面積。8 スロット共振アーティファクトを排除して `core/plasma.cpp` + `Wave::tm` を検証。

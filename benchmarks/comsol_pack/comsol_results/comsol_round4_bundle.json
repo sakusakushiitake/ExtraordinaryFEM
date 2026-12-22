@@ -1,0 +1,511 @@
+{
+  "schema_version": 1,
+  "meta": {
+    "round": 4,
+    "comsol_version": "v2027 build 310",
+    "execution_mode": "java_server",
+    "threads": 12,
+    "time_basis": "Cold Java model load/build and solve; server startup excluded.",
+    "rss_basis": "Peak dedicated server process-tree RSS in MiB.",
+    "profile_precision_significant_digits": 4,
+    "clean_room": "Only derived conditions and observables. No application model, protected cross sections or field exports.",
+    "optional_cases": "No public-cross-section GEC substitution or additional tutorial runs."
+  },
+  "cases": {
+    "argon_gec_icp": {
+      "status": "completed",
+      "cold_wall_s": 53.9382619,
+      "server_peak_rss_mb": 1590.29,
+      "dofs": 51987,
+      "conditions": {
+        "model": "Installed argon_gec_icp; recomputed without modifying physics, mesh, initialization, or solver.",
+        "geometry": {
+          "axisymmetric": true,
+          "chamber_max_radius_m": 0.14,
+          "axis_electrode_gap_m": 0.04,
+          "wafer_radius_m": 0.05,
+          "chamber_outer_z_limits_m": [
+            -0.025,
+            0.08
+          ],
+          "central_quartz_z_limits_m": [
+            0.04,
+            0.05
+          ],
+          "coil_r_center_m": [
+            0.0065,
+            0.0185,
+            0.0305,
+            0.0425,
+            0.0545
+          ],
+          "coil_z_center_m": 0.0515,
+          "coil_cross_section_m": [
+            0.003,
+            0.003
+          ]
+        },
+        "operation": {
+          "gas": "Ar",
+          "pressure_mTorr": 20,
+          "frequency_Hz": 13560000,
+          "input_kind": "coil power",
+          "EEDF": "Maxwellian",
+          "initial_ne_m3": 1000000000000000.0,
+          "initial_mean_electron_energy_eV": 5,
+          "reduced_electron_mobility_per_V_m_s": 4e24
+        },
+        "wall": {
+          "sheath": "Resolved Poisson/drift-diffusion, tutorial wall and boundary-layer mesh",
+          "electron_reflection": 0.2,
+          "boundary_layer_count": 5,
+          "electric_conditions": "Ground and default zero-charge/insulation boundaries",
+          "heavy_species": "Metastable wall quenching and Ar+ neutralization"
+        },
+        "solver": {
+          "study": "Frequency-Transient",
+          "time_method": "BDF",
+          "coupling": "Fully Coupled",
+          "linear": "PARDISO",
+          "time_outputs": "0 plus 10^(range(-8,0.25,-3)) s",
+          "terminal_power_definition": "Volume integral of mf.Qrh over Ar only"
+        }
+      },
+      "scalars": {
+        "ne_max_m3": 1.4735845939106e18,
+        "absorbed_W": 1206.2385238196,
+        "t_end_s": 0.001,
+        "coil_input_W": 1500.0,
+        "pressure_Pa": 2.66644,
+        "gas_temperature_K": 300.0,
+        "ne_center_m3": 1.465538764023e18,
+        "Te_center_eV": 3.5920041938363,
+        "phi_center_V": 19.896306889366,
+        "center_ne_last_output_rel_change": 0.0010502803891388,
+        "center_Te_last_output_rel_change": 3.2592121466113e-05
+      },
+      "profiles": {
+        "radial": {
+          "ne_m3": [
+            1.466e18,
+            1.377e18,
+            1.109e18,
+            7.242e17,
+            3.557e17,
+            1.41e17,
+            6.106e16,
+            3.535e16,
+            2.175e16,
+            1.079e16,
+            1296000000000000.0
+          ],
+          "Te_eV": [
+            3.592,
+            3.601,
+            3.608,
+            3.578,
+            3.475,
+            3.29,
+            3.047,
+            2.825,
+            2.668,
+            2.545,
+            2.432
+          ],
+          "potential_V": [
+            19.9,
+            19.68,
+            18.91,
+            17.39,
+            14.9,
+            11.83,
+            9.31,
+            7.856,
+            6.655,
+            4.964,
+            -6.752e-15
+          ],
+          "r_m": [
+            0.0,
+            0.014,
+            0.028,
+            0.042,
+            0.056,
+            0.07,
+            0.084,
+            0.098,
+            0.112,
+            0.126,
+            0.14
+          ],
+          "z_m": 0.02
+        },
+        "axial": {
+          "ne_m3": [
+            5317000000000000.0,
+            4.244e17,
+            8.161e17,
+            1.158e18,
+            1.391e18,
+            1.466e18,
+            1.407e18,
+            1.184e18,
+            8.464e17,
+            4.429e17,
+            6331000000000000.0
+          ],
+          "Te_eV": [
+            3.535,
+            3.549,
+            3.558,
+            3.567,
+            3.578,
+            3.592,
+            3.608,
+            3.626,
+            3.644,
+            3.658,
+            3.653
+          ],
+          "potential_V": [
+            1.139e-28,
+            15.49,
+            17.81,
+            19.06,
+            19.71,
+            19.9,
+            19.75,
+            19.12,
+            17.9,
+            15.53,
+            0.0
+          ],
+          "z_m": [
+            0.0,
+            0.004,
+            0.008,
+            0.012,
+            0.016,
+            0.02,
+            0.024,
+            0.028,
+            0.032,
+            0.036,
+            0.04
+          ],
+          "r_m": 0
+        }
+      }
+    },
+    "B3a": {
+      "status": "completed",
+      "cold_wall_s": 4.0517784,
+      "server_peak_rss_mb": 703.19,
+      "dofs": 12009,
+      "conditions": {
+        "geometry": {
+          "type": "full 1D slab",
+          "length_m": 0.08,
+          "both_wall_potential_V": 0
+        },
+        "operation": {
+          "gas": "Ar",
+          "pressure_mTorr": 20,
+          "Tg_K": 300,
+          "Te_eV": 3,
+          "Ti_K": 300,
+          "secondary_emission": 0,
+          "production_pairs_m3_s": 1e20,
+          "volume_recombination": false
+        },
+        "transport": {
+          "equations": "Stationary electron/ion drift-diffusion and Poisson; no EM or energy equation",
+          "mu_e_N_per_V_m_s": 4e24,
+          "mu_i_N_per_V_m_s": 4.16e21,
+          "neutral_density_m3": 6.438e20,
+          "mu_e_m2_V_s": 6213.0,
+          "mu_i_m2_V_s": 6.462,
+          "D_e_m2_s": 18640.0,
+          "D_i_m2_s": 0.1671,
+          "diffusivity": "Einstein relation"
+        },
+        "wall": {
+          "electron_flux": "Half-Maxwellian thermal collection",
+          "ion_flux": "Outward drift and half-Maxwellian thermal collection",
+          "sheath_thickness": "Wall to first |ni-ne|/ni < 0.1; interpolated"
+        },
+        "analytic": {
+          "Gamma_each_species_each_wall_m2_s": 4e18,
+          "J_i_A_m2": 0.6408706536
+        },
+        "solver": {
+          "form": "COMSOL General Form PDE with log density unknowns",
+          "max_mesh_size_m": 4e-05,
+          "linear": "PARDISO",
+          "stationary_rtol": 1e-05
+        }
+      },
+      "scalars": {
+        "ne_center_m3": 3828094968143800.0,
+        "ni_center_m3": 3828316449000400.0,
+        "phi_center_V": 16.837659487441,
+        "Gamma_e_left_m2_s": 4.0000000917023e18,
+        "Gamma_i_left_m2_s": 3.9999999991654e18,
+        "Gamma_e_right_m2_s": 4.0000000917023e18,
+        "Gamma_i_right_m2_s": 3.9999999991655e18,
+        "J_i_A_m2": 0.64087065346629,
+        "sheath_left_m": 0.0029280834042454,
+        "sheath_right_m": 0.0029280834042454,
+        "max_wall_flux_rel_error": 2.2925574993948317e-08
+      },
+      "profiles": {
+        "axial": {
+          "ne_m3": [
+            13800000000000.0,
+            1208000000000000.0,
+            2354000000000000.0,
+            3173000000000000.0,
+            3664000000000000.0,
+            3828000000000000.0,
+            3664000000000000.0,
+            3173000000000000.0,
+            2354000000000000.0,
+            1208000000000000.0,
+            13800000000000.0
+          ],
+          "ni_m3": [
+            111000000000000.0,
+            1212000000000000.0,
+            2355000000000000.0,
+            3173000000000000.0,
+            3665000000000000.0,
+            3828000000000000.0,
+            3665000000000000.0,
+            3173000000000000.0,
+            2355000000000000.0,
+            1212000000000000.0,
+            111000000000000.0
+          ],
+          "potential_V": [
+            0.0,
+            13.38,
+            15.38,
+            16.28,
+            16.71,
+            16.84,
+            16.71,
+            16.28,
+            15.38,
+            13.38,
+            0.0
+          ],
+          "x_m": [
+            0.0,
+            0.008,
+            0.016,
+            0.024,
+            0.032,
+            0.04,
+            0.048,
+            0.056,
+            0.064,
+            0.072,
+            0.08
+          ]
+        }
+      }
+    }
+  },
+  "diagnostics": {
+    "C1_diag": {
+      "status": "time_integration_error_test",
+      "last_log_rows": [
+        {
+          "step": 212,
+          "time_s": 2.644e-08,
+          "dt_s": 1.1696e-20,
+          "Tfail": 6,
+          "NLfail": 85
+        },
+        {
+          "step": 213,
+          "time_s": 2.644e-08,
+          "dt_s": 2.3392e-20,
+          "Tfail": 6,
+          "NLfail": 85
+        },
+        {
+          "step": 213,
+          "time_s": 2.644e-08,
+          "dt_s": 2.3392e-20,
+          "Tfail": 6,
+          "NLfail": 90
+        }
+      ],
+      "execution": {
+        "exit": 1,
+        "timed_out": false,
+        "wall_s": 69.78,
+        "server_peak_rss_mb": 1416.87
+      },
+      "timeline": [
+        {
+          "t_s": 0.0,
+          "absorbed_W": 1.9121308392330596
+        },
+        {
+          "t_s": 1e-09,
+          "absorbed_W": 1.9122207759643253
+        },
+        {
+          "t_s": 5e-09,
+          "absorbed_W": 1.912777004548672
+        },
+        {
+          "t_s": 1e-08,
+          "absorbed_W": 1.9131490863486342
+        },
+        {
+          "t_s": 2e-08,
+          "absorbed_W": 1.9127198621425705
+        },
+        {
+          "t_s": 2.5e-08,
+          "absorbed_W": 1.9116593955529049
+        },
+        {
+          "t_s": 2.6440307371849594e-08,
+          "absorbed_W": 1.9112671707425855
+        }
+      ],
+      "stop_time_s": 2.6440307371849594e-08,
+      "first_abnormal_scale_event": {
+        "stage": "Initial remaining-group assembly in the BDF solver, under the dependent-variable scaling heading. Before Step 0, the first reported group solves, and any positive time step; not residual scaling. The log does not resolve the internal consistency-solve ordering.",
+        "V": 7500000000000.0,
+        "ln_w_Ar_plus": 6.7e17,
+        "ln_w_Ar_star": 8.8e17
+      },
+      "audit": {
+        "configured_manual_scaling": {
+          "comp1_plas_sigs": 1e-06,
+          "comp1_En": 40.0,
+          "comp1_V": 20.0,
+          "comp1_Ne": 40.0,
+          "comp1_plas_Ars_W": 15.0,
+          "comp1_plas_Ar_1p_W": 15.0
+        },
+        "collision_import": "Manifest-verified public IAA-2023 Ar BOLSIG+ table; typed import into Plasma and transfer to the coupled interface. Ar/8 and Ar/9 populate Ar*. Other excitation channels only remove electron energy.",
+        "source": "One external current-density feature with 15 A peak divided by the 10 mm × 10 mm cross-section of each turn.",
+        "rate_units": "COMSOL coefficients are molar. Division by Avogadro's constant yields per-particle coefficients. The independently integrated Maxwellian rates agree; the specified stepwise and pooling coefficients include Avogadro conversion.",
+        "rate_values": {
+          "initial_t_s": 0.0,
+          "initial_ne_m3": 1000000000026500.0,
+          "initial_Te_eV": 2.9999999993058,
+          "k_step_m3_mol_s": 2108233843.9616,
+          "k_pool_m3_mol_s": 373372727.12,
+          "J_phi_A_m2": 150000.0,
+          "k_ion_m3_mol_s": 123891181.52723,
+          "k_ion_m3_s": 2.057261470042922e-16,
+          "k_Ar8_m3_mol_s": 26907960.865088,
+          "k_Ar8_m3_s": 4.46817202344636e-17,
+          "k_Ar9_m3_mol_s": 4556901.0704274,
+          "k_Ar9_m3_s": 7.566912252691019e-18,
+          "k_meta_m3_mol_s": 31464861.935515,
+          "k_meta_m3_s": 5.224863248715396e-17,
+          "k_step_m3_s": 3.5008046606363283e-15,
+          "k_pool_m3_s": 6.2e-16
+        },
+        "initial_absorbed_W": 1.9121308392330596
+      }
+    },
+    "C2_diag": {
+      "status": "division_by_zero",
+      "last_log_rows": [
+        {
+          "step": 237,
+          "time_s": 2.9936e-08,
+          "dt_s": 1.6589e-10,
+          "Tfail": 0,
+          "NLfail": 86
+        },
+        {
+          "step": 238,
+          "time_s": 3.0101e-08,
+          "dt_s": 1.6589e-10,
+          "Tfail": 0,
+          "NLfail": 86
+        },
+        {
+          "step": 238,
+          "time_s": 3.0101e-08,
+          "dt_s": 1.6589e-10,
+          "Tfail": 0,
+          "NLfail": 96
+        }
+      ],
+      "execution": {
+        "exit": 1,
+        "timed_out": false,
+        "wall_s": 67.92,
+        "server_peak_rss_mb": 1343.8
+      },
+      "timeline": [
+        {
+          "t_s": 0.0,
+          "ne_max_over_nc": 0.013430476872535475
+        },
+        {
+          "t_s": 1e-09,
+          "ne_max_over_nc": 0.019294960468673558
+        },
+        {
+          "t_s": 1e-08,
+          "ne_max_over_nc": 0.03950163633420225
+        },
+        {
+          "t_s": 2.5e-08,
+          "ne_max_over_nc": 0.027037081514971115
+        }
+      ],
+      "invalid_sample_times_s": [
+        3.0101497074999985e-08
+      ],
+      "stop_time_s": 3.0101497074999985e-08,
+      "audit": {
+        "frozen_reference": "Verified C0 overdense Drude profile at 2e17 m^-3 on the C2 geometry, with 500 W coax incidence. This is a fixed-conductivity electromagnetic reference, not a steady coupled plasma.",
+        "reference_metrics": {
+          "reference_absorbed_W": 41.868643000198,
+          "reference_incident_W": 500.0,
+          "reference_reflected_W": 457.35237401094,
+          "reference_ne_max_over_nc": 2.6860936569478
+        },
+        "round3_last_log_rows": [
+          {
+            "step": 452,
+            "time_s": 2.4686e-08,
+            "dt_s": 6.5007e-15,
+            "Tfail": 6,
+            "NLfail": 158
+          },
+          {
+            "step": 453,
+            "time_s": 2.4686e-08,
+            "dt_s": 1.3001e-14,
+            "Tfail": 6,
+            "NLfail": 158
+          },
+          {
+            "step": 453,
+            "time_s": 2.4686e-08,
+            "dt_s": 1.3001e-14,
+            "Tfail": 6,
+            "NLfail": 168
+          }
+        ],
+        "round3_terminal_observables": null,
+        "round3_note": "Round 3 terminated during nonlinear iteration. No pre-stop plasma or power fields were exported, and the temporary solution is no longer available.",
+        "field_fixed_fallback": "Not run: the logged division by zero occurred in Te = 2*en/(3*ne), and the available data do not establish that Q/ne triggered the failure."
+      }
+    }
+  }
+}
