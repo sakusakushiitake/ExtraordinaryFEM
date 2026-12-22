@@ -314,6 +314,17 @@ struct ChargeSolve::Impl {
                     if(s!=1)d(ion+1,ion+s)-=loss;
                 }
             }
+            double a=c.transfer_10[i],b=c.transfer_12[i],v1=y[i][ion+1];
+            if(a!=0. || b!=0.){
+                r[ion]-=volume*a*v1;
+                r[ion+1]+=volume*(a+b)*v1;
+                r[ion+2]-=volume*b*v1;
+                if(jac){
+                    d(ion,ion+1)-=volume*a;
+                    d(ion+1,ion+1)+=volume*(a+b);
+                    d(ion+2,ion+1)-=volume*b;
+                }
+            }
             // Incident edges are in the original order. The endpoint
             // owning this row writes its own off-diagonal block only.
             for(int pos=begin[i];pos<begin[i+1];++pos){

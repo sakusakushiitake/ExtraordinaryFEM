@@ -166,29 +166,36 @@ def vt_coefficients(temperature,vibrational_temperature,key=BUILTIN):
     return molec,atoms
 
 
-def charge_transfer(temperature,key=BUILTIN):
+def charge_transfer(temperature,key=BUILTIN,v4_rate=1.2e-17):
     """Thermal Ar+ + N2 rate and energy-weighted loss, m³/s and eV m³/s.
 
     Viggiano & Morris (1993), v=0..3. No measured fit is extrapolated
-    to v>=4. There we assume the ground-state rate for sensitivity studies.
+    to v>=4. The legacy ground-state default can be varied for sensitivity.
     """
     levels=transitions(key)[0]
     rate=np.full_like(levels,1.2e-17)
     rate[1]=3.e-16
     rate[2:4]=7.6e-16
+    rate[4:]=v4_rate
     w=populations(temperature,key)
     return w@rate,w@(rate*levels)
 
 
 @lru_cache(maxsize=4)
-def heavy_table(key):
+def heavy_table(key,v4_rate=1.2e-17):
     T=np.geomspace(100,6000,97)
     Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
     km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
-    ct,ctv=charge_transfer(Tv,key)
+    ct,ctv=charge_transfer(Tv,key,v4_rate)
+    levels=transitions(key)[0]
     p=populations(Tv,key)
     return dict(rx_vib_T=T,rx_vib_Tv=Tv,rx_vib_E=mean_energy(Tv,key),rx_vib_p0=p[:,0],
         rx_vib_pmax=p[:,-1],rx_vib_km=km.ravel(),rx_vib_ka=ka.ravel(),
+        rx_vib_p1=p[:,1],rx_vib_p46=p[:,4:7].sum(axis=1),
+        rx_vib_e46=(p[:,4:7]*levels[4:7]).sum(axis=1),rx_vib_E1=np.array([levels[1]],dtype=float),
+        # Adaptive providers share a default table across CT calibrations.
+        rx_vib_v4=np.array([v4_rate]),rx_vib_tail=p[:,4:].sum(axis=1),
+        rx_vib_tail_energy=(p[:,4:]*levels[4:]).sum(axis=1),
         rx_vib_ct=ct,rx_vib_ctv=ctv)
 
 

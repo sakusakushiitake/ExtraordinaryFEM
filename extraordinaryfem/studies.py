@@ -106,6 +106,7 @@ VARIABLE_GROUPS = {
         gas_temperature wall_temperature
     """,
     "uncertainty": """
+        n2_plus_closure
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
@@ -117,6 +118,8 @@ VARIABLE_GROUPS = {
         collision_profile neutral_transport conductivity_model coulomb eedf gas_heat n2_predissociation sr_dissociation
     """,
     "calibration": """
+        vib_ct_v4_rate n2_plus_k_rc n2_plus_k_rh n2_plus_k_hc n2_plus_k_ch_eff
+        n2_plus_k_hc_ar n2_plus_beta_f n2_plus_beta_e_offset
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
         rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
         stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer

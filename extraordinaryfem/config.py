@@ -296,6 +296,15 @@ class Controls(Strict):
     neutral_transport: Literal["common","chapman_enskog","maxwell_stefan"]=Field(default="common",exclude_if=lambda x:x=="common")
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
     n2_predissociation: Literal["legacy", "core4", "iaa_full"] = Field(default="legacy", exclude_if=lambda x: x == "legacy")
+    n2_plus_closure: Literal["off", "two_group"] = Field(default="off", exclude_if=lambda x: x == "off")
+    vib_ct_v4_rate: float = Field(default=1.2e-17, ge=0., le=1.e-14, exclude_if=lambda x: x == 1.2e-17)
+    n2_plus_k_rc: float = Field(default=9.2e-18, ge=0., le=1.e-14, exclude_if=lambda x: x == 9.2e-18)
+    n2_plus_k_rh: float = Field(default=3.83e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 3.83e-16)
+    n2_plus_k_hc: float = Field(default=5.2e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 5.2e-16)
+    n2_plus_k_ch_eff: float = Field(default=4.15e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 4.15e-16)
+    n2_plus_k_hc_ar: float = Field(default=0., ge=0., le=1.e-14, exclude_if=lambda x: x == 0.)
+    n2_plus_beta_f: float = Field(default=0.95, ge=0., le=1., exclude_if=lambda x: x == 0.95)
+    n2_plus_beta_e_offset: float = Field(default=0., ge=-0.5, le=0.5, exclude_if=lambda x: x == 0.)
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
@@ -404,7 +413,12 @@ class Controls(Strict):
             self.rate_cache="adaptive"
             self.gas_model="mixture"
             self.rate_model="local"
+        if self.n2_plus_closure=="two_group" and self.mode not in ("swp","icp","ccp"):
+            raise ValueError("Two-group N2+ closure requires swp, icp or ccp")
         if "O2" in self.gas:
+            for key,field in type(self).model_fields.items():
+                if (key.startswith("n2_plus_") or key=="vib_ct_v4_rate") and getattr(self,key)!=field.default:
+                    raise ValueError(f"O2 does not support changing {key}")
             if self.n2_predissociation!="legacy":
                 raise ValueError("O2 does not support changing n2_predissociation")
             self.electron_transport="eedf"
@@ -600,6 +614,10 @@ class Model(Strict):
         vals["eedf_conductivity"]=float(p.conductivity_model=="eedf" and p.collision_frequency==0)
         vals["vibration"]=float(p.vibration_model=="transport")
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
+        vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
+        for key in ("n2_plus_k_rc","n2_plus_k_rh","n2_plus_k_hc","n2_plus_k_ch_eff",
+                    "n2_plus_k_hc_ar","n2_plus_beta_f","n2_plus_beta_e_offset"):
+            vals[key]=getattr(p,key)
         vals["reactive_mixture"]=float(p.gas_model=="mixture")
         vals["modal_port"]=float(p.port_model=="modal")
         vals.update(matching={"off":0,"automatic":1,"fixed":2}[p.matching],
