@@ -277,7 +277,7 @@ class Project:
                     and not resume and p.max_iterations>=120):
                 # Strong superelastic heating can make an ignition trial
                 # inaccessible. Continue from v=0 on the very same mesh.
-                seed=Project(model).set_parameters(vibration_model="off",
+                seed=Project(model).set_parameters(vibration_model="off",vv_heating=False,
                        tolerance=max(.005,p.tolerance),max_iterations=p.max_iterations//3)
                 start_state=seed._single(mesh_override=mesh,progress=progress)
                 seed_stats=start_state.stats

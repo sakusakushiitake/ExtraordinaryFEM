@@ -166,6 +166,52 @@ def vt_coefficients(temperature,vibrational_temperature,key=BUILTIN):
     return molec,atoms
 
 
+def _vv_rate(T,v,w):
+    """Exothermic N2(v)+N2(w-1) -> N2(v-1)+N2(w), m³/s.
+
+    SSH single-quantum oscillator scaling with an approximate resonant
+    normalization for screening over the 100–6000 K table. We neglect
+    mismatch suppression. This is a surrogate for the Billing & Fisher
+    (1979) matrix, not a fit to individual state-to-state rates.
+    """
+    return v*w*2.5e-20*(T/300.)**1.5
+
+
+def vv_kernel(T,Tv,key=BUILTIN,levels=None):
+    """V–V heat coefficient divided by 1/T - 1/Tv, eV K m³/s.
+
+    Detailed-balance pair sum (Guerra et al. 2004, Eq. 31) reduced to
+    a single Boltzmann Tv. This cannot capture a Treanor plateau.
+    """
+    T,Tv=np.asarray(T,float),np.asarray(Tv,float)
+    if not (np.all(T>0) and np.all(Tv>0)):raise ValueError("Expected positive temperatures")
+    energy=transitions(key)[0] if levels is None else np.asarray(levels,float)
+    spacing=np.diff(energy)
+    p=np.exp(-energy/(Tv[...,None]*(KB/EV)))
+    p/=p.sum(axis=-1,keepdims=True)
+    theta=1./T-1./Tv
+    phi=np.zeros_like(theta)
+    # Subtracting spacings of a floating-point harmonic ladder leaves ulps.
+    tol=4*np.spacing(energy[-1])
+    for v in range(1,len(energy)):
+        for w in range(v+1,len(energy)):
+            delta=spacing[v-1]-spacing[w-1]
+            if abs(delta)<=tol:continue
+            scale=delta*EV/KB
+            x=-scale*theta
+            ratio=np.divide(-np.expm1(x),theta,where=abs(x)>=1.e-8,
+                            out=np.asarray(scale*(1.+.5*x+x*x/6.)))
+            symmetry=1./(1+(w==v+1))
+            phi+=symmetry*_vv_rate(T,v,w)*delta*p[...,v]*p[...,w-1]*ratio
+    return phi
+
+
+def vv_coefficient(T,Tv,key=BUILTIN,levels=None):
+    """Net vibrational loss to translation per N2 collider, eV m³/s."""
+    phi=vv_kernel(T,Tv,key,levels)
+    return (1./np.asarray(T,float)-1./np.asarray(Tv,float))*phi
+
+
 def charge_transfer(temperature,key=BUILTIN,v4_rate=1.2e-17):
     """Thermal Ar+ + N2 rate and energy-weighted loss, m³/s and eV m³/s.
 
@@ -182,14 +228,14 @@ def charge_transfer(temperature,key=BUILTIN,v4_rate=1.2e-17):
 
 
 @lru_cache(maxsize=4)
-def heavy_table(key,v4_rate=1.2e-17):
+def heavy_table(key,v4_rate=1.2e-17,vv_heating=False):
     T=np.geomspace(100,6000,97)
     Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
     km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
     ct,ctv=charge_transfer(Tv,key,v4_rate)
     levels=transitions(key)[0]
     p=populations(Tv,key)
-    return dict(rx_vib_T=T,rx_vib_Tv=Tv,rx_vib_E=mean_energy(Tv,key),rx_vib_p0=p[:,0],
+    table=dict(rx_vib_T=T,rx_vib_Tv=Tv,rx_vib_E=mean_energy(Tv,key),rx_vib_p0=p[:,0],
         rx_vib_pmax=p[:,-1],rx_vib_km=km.ravel(),rx_vib_ka=ka.ravel(),
         rx_vib_p1=p[:,1],rx_vib_p46=p[:,4:7].sum(axis=1),
         rx_vib_e46=(p[:,4:7]*levels[4:7]).sum(axis=1),rx_vib_E1=np.array([levels[1]],dtype=float),
@@ -197,5 +243,7 @@ def heavy_table(key,v4_rate=1.2e-17):
         rx_vib_v4=np.array([v4_rate]),rx_vib_tail=p[:,4:].sum(axis=1),
         rx_vib_tail_energy=(p[:,4:]*levels[4:]).sum(axis=1),
         rx_vib_ct=ct,rx_vib_ctv=ctv)
+    if vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key).ravel()
+    return table
 
 

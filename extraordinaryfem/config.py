@@ -314,6 +314,7 @@ class Controls(Strict):
     rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     rate_dissociation_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     vibration_model: Literal["off","transport"]="off"
+    vv_heating: bool = Field(default=False,exclude_if=lambda x:not x)
     vibration_grid: list[Annotated[float,Field(ge=40,le=100000)]]=Field(default_factory=list,max_length=24)
     vibration_wafer: Fraction=.01
     vibration_wall: Fraction=.01
@@ -416,6 +417,7 @@ class Controls(Strict):
         if self.n2_plus_closure=="two_group" and self.mode not in ("swp","icp","ccp"):
             raise ValueError("Two-group N2+ closure requires swp, icp or ccp")
         if "O2" in self.gas:
+            if self.vv_heating:raise ValueError("O2 does not support changing vv_heating")
             for key,field in type(self).model_fields.items():
                 if (key.startswith("n2_plus_") or key=="vib_ct_v4_rate") and getattr(self,key)!=field.default:
                     raise ValueError(f"O2 does not support changing {key}")
@@ -449,6 +451,8 @@ class Controls(Strict):
             raise ValueError("Ion momentum requires coupled Poisson transport")
         if self.n2_predissociation!="legacy" and self.hybrid_iterations:
             raise ValueError("Hybrid MCC feedback uses residual dissociation only. Disable feedback for non-legacy n2_predissociation.")
+        if self.vv_heating and self.vibration_model!="transport":
+            raise ValueError("vv_heating requires vibration_model='transport'")
         if self.vibration_model=="transport":
             if self.mode not in ("swp","icp","ccp") or self.gas.get("N2",0.)<=0:
                 raise ValueError("N2 vibration transport requires N2 in a SWP, ICP or CCP discharge")
@@ -613,6 +617,7 @@ class Model(Strict):
         vals["swarm_transport"]=float(p.electron_transport=="eedf" and p.collision_frequency==0)
         vals["eedf_conductivity"]=float(p.conductivity_model=="eedf" and p.collision_frequency==0)
         vals["vibration"]=float(p.vibration_model=="transport")
+        vals["vv_heating"]=float(p.vv_heating)
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
         vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
         for key in ("n2_plus_k_rc","n2_plus_k_rh","n2_plus_k_hc","n2_plus_k_ch_eff",

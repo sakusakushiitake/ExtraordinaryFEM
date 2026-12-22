@@ -504,7 +504,7 @@ def for_model(model):
             grid=tuple(p.vibration_grid or [100.,1400.,2400.,3400.,4500.,5500.,7000.,8500.,10500.,13500.,18000.,27000.])
         table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
                               p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation)
-        if grid:table=table|heavy_table(model.chemistry,p.vib_ct_v4_rate)
+        if grid:table=table|heavy_table(model.chemistry,p.vib_ct_v4_rate,vv_heating=p.vv_heating)
     else:
         table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
                               freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation)
