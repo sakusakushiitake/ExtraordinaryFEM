@@ -107,6 +107,7 @@ VARIABLE_GROUPS = {
     """,
     "uncertainty": """
         n2_plus_closure ar_resonance_model ar_trapping_mode n_excited_model
+        cluster_ions n4_breakup_law
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
@@ -120,6 +121,7 @@ VARIABLE_GROUPS = {
     "calibration": """
         vib_ct_v4_rate n2_plus_k_rc n2_plus_k_rh n2_plus_k_hc n2_plus_k_ch_eff
         n2_plus_k_hc_ar n2_plus_beta_f n2_plus_beta_e_offset
+        n4_ar_efficiency n4_b4
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
         rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
         stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer
