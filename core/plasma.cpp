@@ -842,9 +842,7 @@ struct Plasma {
             if(occupiedAr>(1-x)*count+1. || occupiedN2>x*count+1.)v["reservoir_limited"]=1;
             Ar[i]=std::max(0.,(1-x)*count-occupiedAr);
             N2[i]=std::max(0.,x*count-occupiedN2);
-            if(vib.v4_active)vib.update_v4(i,u.ev[i],u.ev_hi[i],
-                vib.bath(u.Tg[i],Ar[i],N2[i],u.N[i],1.,u.Te[i]),cex);
-            else if(vib.active)vib.update(i,u.ev[i],Ar[i],N2[i],u.N[i],u.Tg[i],cex);
+            if(vib.active && !vib.v4_active)vib.update(i,u.ev[i],Ar[i],N2[i],u.N[i],u.Tg[i],cex);
             if(provider){
                 double nit=N2[i]+.5*u.N[i];
                 bool local=rates.local;
@@ -855,6 +853,18 @@ struct Plasma {
                 double ev=vib.active?u.ev[i]:0.;
                 requests[i]={temp,y,d,x,ev,.6*T*.998,1.45*T*1.002};
             }else if(!stencils.empty())stencils[i]=rates.stencil(Ar[i],N2[i],u.N[i],u.Tg[i],ne[i]/neutral[i],vib.active?u.ev[i]:0.);
+        }
+        if(vib.v4_active){
+            int nt_v4=std::min(omp_get_max_threads(),std::max(1,n/32));
+            std::vector<std::exception_ptr> errors(n);
+            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
+            for(int i=0;i<n;++i){
+                try{
+                    vib.update_v4(i,u.ev[i],u.ev_hi[i],
+                        vib.bath(u.Tg[i],Ar[i],N2[i],u.N[i],1.,u.Te[i]),cex);
+                }catch(...){errors[i]=std::current_exception();}
+            }
+            for(auto& error:errors)if(error)std::rethrow_exception(error);
         }
         if(provider)publish();
         for(int i=0;i<n;++i){
@@ -1887,11 +1897,19 @@ struct Plasma {
         std::vector<Cell> cells(n);
         Field x(n);
         int nt_v4=std::min(omp_get_max_threads(),std::max(1,n/32));
+        std::vector<std::exception_ptr> errors(n);
+        auto each_node=[&](auto&& compute){
+            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
+            for(int i=0;i<n;++i){
+                try{compute(i);}
+                catch(...){errors[i]=std::current_exception();}
+            }
+            for(auto& error:errors)if(error)std::rethrow_exception(error);
+        };
         double inlet=sum(g.inlet);
         auto eq=Vibrations::thermal_v4(Tin);
         Pair feed=flow*gas_mix.Nin*fraction*Pair(eq.lo,eq.hi);
-        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
-        for(int i=0;i<n;++i){
+        each_node([&](int i){
             x[i]<<u.ev[i],u.ev_hi[i];
             auto& c=cells[i];
             double gasN=std::max(N2[i],1.);
@@ -1916,10 +1934,11 @@ struct Plasma {
                 c.surface+=areas[side]*gasN*speed;
             }
             sink[i]=c.surface+c.outlet;
-        }
-        auto rates_at=[&](int i,const Pair& z){
+        });
+        auto rates_at=[&](int i,const Pair& z,Vibrations::Row* population=nullptr){
             auto& c=cells[i];
             auto p=vib.reconstruct_v4(z[0],z[1],c.bath);
+            if(population)*population=p;
             auto a=vib.moments_fast(p,cex);
             Rates r;
             r.s=vib.v4_sources(p,c.bath);
@@ -1952,11 +1971,11 @@ struct Plasma {
         Pair scale=Pair::Ones(),balance=Pair::Zero();
         double input=0.,recover=0.,react=0.,cool=0.,vv=0.,wall=0.,out=0.,total=0.,diss=0.,cold=0.;
         std::vector<Rates> initial(n);
-        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
-        for(int i=0;i<n;++i){
-            initial[i]=rates_at(i,x[i]);
+        std::vector<Vibrations::Row> pop0(n);
+        each_node([&](int i){
+            initial[i]=rates_at(i,x[i],&pop0[i]);
             source0[i]=initial[i].net;
-        }
+        });
         for(int i=0;i<n;++i){
             const auto& c=cells[i];
             const auto& r=initial[i];
@@ -2003,14 +2022,18 @@ struct Plasma {
             return {};
         }
 
+        std::vector<Vibrations::Row> trial_pop(n);
+        std::vector<Rates> trial_rates(n);
         auto residual=[&](const Field& z,Field& rhs,Field& src,bool reuse=false){
             rhs=A.apply(z);
             Pair norm=Pair::Zero();
-            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
-            for(int i=0;i<n;++i){
-                if(!reuse)src[i]=rates_at(i,z[i]).net;
+            each_node([&](int i){
+                if(!reuse){
+                    trial_rates[i]=rates_at(i,z[i],&trial_pop[i]);
+                    src[i]=trial_rates[i].net;
+                }
                 rhs[i]=cells[i].count*src[i]+cells[i].feed-rhs[i];
-            }
+            });
             for(int i=0;i<n;++i)norm+=rhs[i].cwiseAbs();
             // Use a common energy scale during ignition. A nearly empty
             // high band can grow by orders of magnitude in one Newton step.
@@ -2024,8 +2047,7 @@ struct Plasma {
         double tol=strict_inner || outer<1.6*get(p,"tolerance",.001) ? goal :
                    std::clamp(1.e-4*outer,goal,1.e-6);
         for(int iter=0;iter<16 && norm>tol;++iter){
-            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
-            for(int i=0;i<n;++i){
+            each_node([&](int i){
                 double slack=std::max(0.,1-inv.dot(x[i]));
                 A.diagonal[i].diagonal().array()+=cells[i].count*inv_dt;
                 for(int j=0;j<2;++j){
@@ -2037,7 +2059,7 @@ struct Plasma {
                     z[j]+=delta;
                     A.diagonal[i].col(j)-=cells[i].count*(rates_at(i,z).net-source0[i])/delta;
                 }
-            }
+            });
             A.factor();
             auto dx=A.solve(rhs);
             A.diagonal=transport;
@@ -2061,6 +2083,7 @@ struct Plasma {
                     transient+=(trial_rhs[i]-cells[i].count*inv_dt*(trial[i]-x[i])).lpNorm<1>();
                 if(next<norm || transient<norm*scale.sum()*(1.-.1*alpha)){
                     x.swap(trial);rhs.swap(trial_rhs);source0.swap(trial_src);
+                    pop0.swap(trial_pop);initial.swap(trial_rates);
                     norm=next;accepted=true;break;
                 }
             }
@@ -2069,13 +2092,13 @@ struct Plasma {
             else inv_dt*=norm<.001?.1:.25;
         }
         v["vibration_newton_residual"]=norm;
-        vibration_inexact=(tol>goal && norm>goal);
+        vibration_inexact=!(std::isfinite(norm) && norm<=goal);
+        v["vibration_newton_exhausted"]+=double(!(std::isfinite(norm) && norm<=tol));
         Vec next(n);next_hi.resize(n);
-        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
-        for(int i=0;i<n;++i){
+        each_node([&](int i){
             next[i]=x[i][0];next_hi[i]=x[i][1];
-            vib.update_v4(i,next[i],next_hi[i],cells[i].bath,cex);
-        }
+            vib.update_v4_cached(i,pop0[i],initial[i].s,cex);
+        });
         return next;
     }
 
@@ -2810,7 +2833,8 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     // A loose predictor may fail the saved-state ion balance after
     // restoring the exact electron energy and current equations.
     double target=get(p,"tolerance",1.e-3);
-    int improved=0;
+    int improved=0,anderson_restarts=0,recover_steps=0;
+    double recover_base=1.e90;
     Output o;
     for(;it<limit && !extinct;){
         ++it;
@@ -2831,20 +2855,29 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         }
         double e=a.iterate(relax);
         a.v["outer_iterations"]+=1.;
-        // If several full windows fail to produce a meaningful decrease,
-        // discard the stale subspace and use damped Picard with exact
-        // inner solves. Never reset the iteration budget.
-        if(qr && a.full_rf){
+        // Allow one shorter QR history after up to eight strict Picard steps.
+        if(recover_steps>0){
+            if(--recover_steps==0 || e<.5*recover_base){
+                depth=std::min(depth,4);
+                best=e;improved=it;recover_steps=0;
+                a.strict_inner=false;
+            }
+        }else if(qr && a.full_rf){
             if(e<.8*best){best=e;improved=it;}
             else if(best<.03 && it-improved>=std::max(24,4*depth)){
-                qr=false;
-                depth=0;
                 a.strict_inner=true;
                 accel.reset();
-                a.v["anderson_fallback_iteration"]=it;
+                if(!anderson_restarts){
+                    ++anderson_restarts;
+                    recover_steps=8;recover_base=e;
+                    a.v["anderson_restarts"]=anderson_restarts;
+                }else{
+                    qr=false;depth=0;
+                    a.v["anderson_fallback_iteration"]=it;
+                }
             }
         }
-        if(e>=target && it<limit && it>=(warm?1:6) && depth>0){
+        if(!recover_steps && e>=target && it<limit && it>=(warm?1:6) && depth>0){
             double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
             accel.mix(a.u,before,e,depth,qr,profiles,beta);
         }
@@ -2886,7 +2919,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
                 a.u.phi=std::move(trial_phi);
                 a.rf=std::move(trial_rf);
                 target=std::max(target*.2,std::min(target,1.e-6));
-                if(depth>0 && !before.empty()){
+                if(!recover_steps && depth>0 && !before.empty()){
                     double beta=qr && a.full_rf && get(p,"periodic_ions") ? std::clamp(.3/relax,1.,2.) : 1.;
                     accel.mix(a.u,before,e,depth,qr,profiles,beta);
                 }

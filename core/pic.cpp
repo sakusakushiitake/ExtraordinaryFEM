@@ -1,6 +1,7 @@
 #include "electron.hpp"
 #include "transport.hpp"
 #include <chrono>
+#include <omp.h>
 
 namespace ef::kinetic {
 std::array<double,2> pic_ion_cross_sections(double lab,bool phelps_ion){
@@ -24,30 +25,35 @@ struct Counters {
     double wall=0,loss=0,ion_ev[2]{},electron_ev[2]{},power=0;
     double work_e=0.,work_i=0.,injection=0.;
 };
-struct PIC {
+struct Worker {
+    Random rng{0};
+    Markers electrons,ions,births;
+    Vec ne,ni,ion_pdf,temperature,age,source,eedf;
+    Counters c;
+    double accumulated=0.,max_rate=0.,max_courant=0.,max_ion_step=0.;
+    int loss_of_tail=0;
+};
+struct PIC : Worker {
     using Clock=std::chrono::steady_clock;
     Clock::time_point start=Clock::now();
     const Values& p;
     const ETable& xs;
     Progress cb;
-    Random rng;
     Output o;
-    Markers electrons,ions;
     int cells,n,nt,nion,cycles,average,phase_bins;
     double gap,dz,dt,period,ng,Tg,charge,per_area,per_volume,vamp,dc,Cs;
-    double temp_i,ion_heat=0.,sigma=0.,electrode=0.,accumulated=0.,current=0.;
+    double temp_i,ion_heat=0.,sigma=0.,electrode=0.,current=0.;
     double nu,secondary,se_temp,reference_energy=0.,reference_charge=0.;
     double initial_ions=0.,initial_electrons=0.;
-    double max_wdt=0.,max_rate=0.,max_courant=0.,peak_density=0.,max_ion_step=0.;
-    int max_particles,loss_of_tail=0;
+    double max_wdt=0.,peak_density=0.;
+    int max_particles;
     long long histories=0;
     bool phelps_ion,fitted,centered,measurement=false;
-    Vec ne,ni,E,bulk,signal,ion_density,el_density,old_ions,new_ions;
-    Vec ion_pdf,temperature,age;
-    Counters c;
+    Vec E,bulk,signal,ion_density,el_density,old_ions,new_ions;
     int cycle=0;
     PIC(const Values& config,const ETable& table,const Fields& init,Progress notify):
-      p(config),xs(table),cb(notify),rng((uint64_t)get(config,"random_seed",17)){
+      p(config),xs(table),cb(notify){
+        rng=Random((uint64_t)get(config,"random_seed",17));
         nt=(int)get(p,"pic_steps",1024);
         nion=(int)get(p,"pic_ion_stride",16);
         cells=(int)get(p,"pic_cells",128);n=cells+1;
@@ -152,7 +158,7 @@ struct PIC {
         for(int j=1;j<cells;++j)E[j]=(sigma+charge*E[j])/eps0;
         E[cells]=(sigma+charge*Q)/eps0;
     }
-    void record(int k){
+    void record_fields(int k){
         auto& s=o.series;
         auto& field=s["pic_field"];auto& voltage=s["pic_potential"];
         auto& fh=s["pic_xt_field"];auto& eh=s["pic_xt_ne"];auto& ih=s["pic_xt_ni"];
@@ -170,42 +176,39 @@ struct PIC {
             peak_density=std::max(peak_density,e*per_volume);
         }
         s["pic_voltage"][k]+=electrode;s["pic_drive"][k]+=signal[k];
+    }
+    void record_particles(Worker& w,Vec& f){
         // Sampling the electron energy histogram four times per RF period
         // would alias its harmonics. Use 64 phases, or all steps if coarser.
-        if(k%(nt/phase_bins)==0){
-            auto& f=s["pic_eedf"];
-            for(auto& a:electrons){
-                double ev=.5*me*a.v.norm2()/q;
-                if(ev<xs.n*xs.de)++f[xs.bin(ev)];
-                else ++loss_of_tail;
-                scatter(temperature,a.x,ev);
-                scatter(age,a.x,1.);
-                max_courant=std::max(max_courant,std::abs(a.v.z)*dt/dz);
-            }
+        for(auto& a:w.electrons){
+            double ev=.5*me*a.v.norm2()/q;
+            if(ev<xs.n*xs.de)++f[xs.bin(ev)];
+            else ++w.loss_of_tail;
+            scatter(w.temperature,a.x,ev);
+            scatter(w.age,a.x,1.);
+            w.max_courant=std::max(w.max_courant,std::abs(a.v.z)*dt/dz);
         }
     }
-    void absorb_electron(const Marker& a){
+    void absorb_electron(Worker& w,const Marker& a){
         int side=a.x<0?0:1;
-        ++c.hit_e[side];
+        ++w.c.hit_e[side];
         double ev=.5*me*a.v.norm2()/q;
-        c.electron_ev[side]+=ev;c.wall+=ev;
-        if(!side)accumulated-=charge;
+        w.c.electron_ev[side]+=ev;w.c.wall+=ev;
+        if(!side)w.accumulated-=charge;
     }
-    Markers births;
-    void advance_electrons(){
+    void advance_electrons(Worker& w,Vec& source){
         // Symmetric drift / collision / drift. A collision at x(t+dt)
         // instead of x(t+dt/2) introduces an O(nu dt) phase lag between
         // the current and the field. Apply null collisions at mid-flight.
         // The union of the marker Poisson processes is sampled by walking
         // through particle index space. Multiple collisions are allowed.
-        std::fill(ne.begin(),ne.end(),0.);
-        births.clear();
+        std::fill(w.ne.begin(),w.ne.end(),0.);
+        w.births.clear();
         const double acc=-q*dt/me,shift=dt/dz,mean=1./std::max(nu*dt,1.e-60);
-        double next=rng.exponential()*mean,work=0.;
-        auto& source=o.series["pic_ionization"];
+        double next=w.rng.exponential()*mean,work=0.;
         size_t end=0;
-        for(size_t j=0;j<electrons.size();){
-            auto& a=electrons[j];
+        for(size_t j=0;j<w.electrons.size();){
+            auto& a=w.electrons[j];
             double kick=acc*gather(E,a.x);
             work+=kick*(a.v.z+.5*kick);
             a.v.z+=kick;
@@ -217,57 +220,57 @@ struct PIC {
                         double before=.5*me*a.v.norm2()/q;
                         ElectronEvent ev;
                         V3 child{};
-                        if(xs.collide({ng,0,0},Tg,nu,a.v,child,rng,ev)){
-                            c.loss+=before-.5*me*(a.v.norm2()+child.norm2())/q;
+                        if(xs.collide({ng,0,0},Tg,nu,a.v,child,w.rng,ev)){
+                            w.c.loss+=before-.5*me*(a.v.norm2()+child.norm2())/q;
                             if(ev.creates_ion()){
-                                ++c.source;
+                                ++w.c.source;
                                 if(measurement)scatter(source,a.x,1.);
-                                V3 ion=thermal_velocity(rng,temp_i);
-                                c.injection+=.5*argon*ion.norm2()/q;
-                                ions.push_back({a.x,ion});scatter(ni,a.x,1.);
-                                births.push_back({a.x+.5*shift*child.z,child});
+                                V3 ion=thermal_velocity(w.rng,temp_i);
+                                w.c.injection+=.5*argon*ion.norm2()/q;
+                                w.ions.push_back({a.x,ion});scatter(w.ni,a.x,1.);
+                                w.births.push_back({a.x+.5*shift*child.z,child});
                             }
                         }
                     }
-                    next+=rng.exponential()*mean;
+                    next+=w.rng.exponential()*mean;
                 }while(end>next);
                 if(inside)a.x+=.5*shift*a.v.z;
             }else a.x+=shift*a.v.z;
             if(a.x>=0 && a.x<cells){
-                scatter(ne,a.x,1.);++j;
+                scatter(w.ne,a.x,1.);++j;
             }else{
-                absorb_electron(a);
-                a=electrons.back();electrons.pop_back();
+                absorb_electron(w,a);
+                a=w.electrons.back();w.electrons.pop_back();
             }
         }
-        for(auto& a:births){
+        for(auto& a:w.births){
             if(a.x>=0 && a.x<cells){
-                scatter(ne,a.x,1.);
-                electrons.push_back(a);
-            }else absorb_electron(a);
+                scatter(w.ne,a.x,1.);
+                w.electrons.push_back(a);
+            }else absorb_electron(w,a);
         }
-        c.work_e+=work*me/q;
+        w.c.work_e+=work*me/q;
     }
-    void push_electrons(){
-        std::fill(ne.begin(),ne.end(),0.);
+    void push_electrons(Worker& w){
+        std::fill(w.ne.begin(),w.ne.end(),0.);
         double acc=-q*dt/me,shift=dt/dz,work=0;
         // In-place unordered removal preserves the statistical weights.
-        for(size_t j=0;j<electrons.size();){
-            Marker& a=electrons[j];
+        for(size_t j=0;j<w.electrons.size();){
+            Marker& a=w.electrons[j];
             double kick=acc*gather(E,a.x);
             work+=kick*(a.v.z+.5*kick);
             a.v.z+=kick;
             a.x+=shift*a.v.z;
             if(a.x>=0 && a.x<cells){
-                scatter(ne,a.x,1.);++j;continue;
+                scatter(w.ne,a.x,1.);++j;continue;
             }
-            absorb_electron(a);
-            a=electrons.back();electrons.pop_back();
+            absorb_electron(w,a);
+            a=w.electrons.back();w.electrons.pop_back();
         }
-        c.work_e+=work*me/q;
+        w.c.work_e+=work*me/q;
     }
-    void ion_candidate(V3& v,double major){
-        V3 gas=thermal_velocity(rng,temp_i);
+    void ion_candidate(Worker& w,V3& v,double major){
+        V3 gas=thermal_velocity(w.rng,temp_i);
         double rel=(v-gas).norm(),a,b;
         if(fitted){
             auto cross=pic_ion_cross_sections(.5*argon*rel*rel/q,phelps_ion);
@@ -277,88 +280,183 @@ struct PIC {
             a=2.16e-19/std::sqrt(e);
             b=5.2e-19/(std::pow(e,.08)*(1+.08/e)*std::pow(1.+e/1000.,.3));
         }
-        double r=rng.uniform()*major;
+        double r=w.rng.uniform()*major;
         if(r>=(a+b)*rel)return;
         double initial=v.norm2();
-        if(r<a*rel)v=elastic(v,gas,argon,argon,rng);
+        if(r<a*rel)v=elastic(v,gas,argon,argon,w.rng);
         else v=gas;
-        c.loss+=.5*argon*(initial-v.norm2())/q;
+        w.c.loss+=.5*argon*(initial-v.norm2())/q;
     }
-    void ion_neutral(V3& v){
+    void ion_neutral(Worker& w,V3& v){
         if(!ng)return;
         double left=nion*dt;
         for(;;){
             double bound=(v.norm()+7.*temp_i)*(fitted?1.25e-18:1.8e-18);
             double rate=ng*bound;
             double opacity=rate*left;
-            max_rate=std::max(max_rate,opacity);
-            double u=rng.uniform();
+            w.max_rate=std::max(w.max_rate,opacity);
+            double u=w.rng.uniform();
             if(u>opacity || (u<1 && u>=-std::expm1(-opacity)))return;
             left+=std::log1p(-u)/rate;
-            ion_candidate(v,bound);
+            ion_candidate(w,v,bound);
         }
     }
-    void push_ions(){
+    void push_ions(Worker& w){
         double acc=q*dt/argon,shift=dt*nion/dz;
-        std::fill(ni.begin(),ni.end(),0.);
-        for(size_t j=0;j<ions.size();){
-            Marker& a=ions[j];
+        std::fill(w.ni.begin(),w.ni.end(),0.);
+        for(size_t j=0;j<w.ions.size();){
+            Marker& a=w.ions[j];
             double kick=acc*gather(bulk,a.x);
-            c.work_i+=kick*(a.v.z+.5*kick)*argon/q;
+            w.c.work_i+=kick*(a.v.z+.5*kick)*argon/q;
             a.v.z+=kick;
-            max_ion_step=std::max(max_ion_step,std::abs(shift*a.v.z));
+            w.max_ion_step=std::max(w.max_ion_step,std::abs(shift*a.v.z));
             if(centered){
                 a.x+=.5*shift*a.v.z;
                 if(a.x>=0 && a.x<cells){
-                    ion_neutral(a.v);
+                    ion_neutral(w,a.v);
                     a.x+=.5*shift*a.v.z;
                 }
             }else a.x+=shift*a.v.z;
             if(a.x>=0 && a.x<cells){
-                scatter(ni,a.x,1.);if(!centered)ion_neutral(a.v);++j;continue;
+                scatter(w.ni,a.x,1.);if(!centered)ion_neutral(w,a.v);++j;continue;
             }
             int side=a.x<0?0:1;
-            ++c.hit_i[side];
+            ++w.c.hit_i[side];
             double ev=.5*argon*a.v.norm2()/q;
-            c.ion_ev[side]+=ev;c.wall+=ev;
-            if(measurement && !side)++ion_pdf[std::min((int)ion_pdf.size()-1,(int)(ev/ion_heat))];
-            if(!side)accumulated+=charge;
-            if(secondary && rng.uniform()<secondary){
-                ++c.secondary;c.injection+=se_temp;
-                if(!side){accumulated+=charge;++c.secondary_left;}
+            w.c.ion_ev[side]+=ev;w.c.wall+=ev;
+            if(measurement && !side)++w.ion_pdf[std::min((int)w.ion_pdf.size()-1,(int)(ev/ion_heat))];
+            if(!side)w.accumulated+=charge;
+            if(secondary && w.rng.uniform()<secondary){
+                ++w.c.secondary;w.c.injection+=se_temp;
+                if(!side){w.accumulated+=charge;++w.c.secondary_left;}
                 double x=side?cells-1.e-8:1.e-8;
-                electrons.push_back({x,{0.,0.,(side?-1.:1.)*std::sqrt(2*q*se_temp/me)}});
-                scatter(ne,x,1.);
+                w.electrons.push_back({x,{0.,0.,(side?-1.:1.)*std::sqrt(2*q*se_temp/me)}});
+                scatter(w.ne,x,1.);
             }
-            a=ions.back();ions.pop_back();
+            a=w.ions.back();w.ions.pop_back();
         }
-        std::fill(bulk.begin(),bulk.end(),0.);
     }
-    void collide(){
+    void collide(Worker& w,Vec& source){
         // Poisson thinning over particle-time. Sampling with replacement
         // permits multiple electron collisions within one time step.
-        if(!nu || electrons.empty())return;
-        size_t total=electrons.size();
+        if(!nu || w.electrons.empty())return;
+        size_t total=w.electrons.size();
         double opacity=nu*dt*total;
-        auto& source=o.series["pic_ionization"];
-        for(double at=rng.exponential();at<opacity;at+=rng.exponential()){
-            Marker& a=electrons[(size_t)(rng.uniform()*total)];
+        for(double at=w.rng.exponential();at<opacity;at+=w.rng.exponential()){
+            Marker& a=w.electrons[(size_t)(w.rng.uniform()*total)];
             ElectronEvent ev;
             double before=.5*me*a.v.norm2()/q;
             V3 child;
-            if(xs.collide({ng,0,0},Tg,nu,a.v,child,rng,ev)){
-                c.loss+=before-.5*me*(a.v.norm2()+child.norm2())/q;
+            if(xs.collide({ng,0,0},Tg,nu,a.v,child,w.rng,ev)){
+                w.c.loss+=before-.5*me*(a.v.norm2()+child.norm2())/q;
                 if(!ev.creates_ion())continue;
-                ++c.source;
+                ++w.c.source;
                 double x=a.x;
                 if(measurement)scatter(source,x,1.);
-                scatter(ne,x,1.);scatter(ni,x,1.);
-                V3 ion=thermal_velocity(rng,temp_i);
-                c.injection+=.5*argon*ion.norm2()/q;
-                ions.push_back({x,ion});
-                electrons.push_back({x,child});
+                scatter(w.ne,x,1.);scatter(w.ni,x,1.);
+                V3 ion=thermal_velocity(w.rng,temp_i);
+                w.c.injection+=.5*argon*ion.norm2()/q;
+                w.ions.push_back({x,ion});
+                w.electrons.push_back({x,child});
             }
         }
+    }
+    void merge_worker(const Worker& w){
+        const auto& b=w.c;
+        c.source+=b.source;c.secondary+=b.secondary;c.secondary_left+=b.secondary_left;
+        c.wall+=b.wall;c.loss+=b.loss;c.injection+=b.injection;
+        c.work_e+=b.work_e;c.work_i+=b.work_i;
+        for(int side=0;side<2;++side){
+            c.hit_e[side]+=b.hit_e[side];c.hit_i[side]+=b.hit_i[side];
+            c.ion_ev[side]+=b.ion_ev[side];c.electron_ev[side]+=b.electron_ev[side];
+        }
+        max_rate=std::max(max_rate,w.max_rate);
+        max_ion_step=std::max(max_ion_step,w.max_ion_step);
+        max_courant=std::max(max_courant,w.max_courant);
+        loss_of_tail+=w.loss_of_tail;
+        auto add=[](Vec& dst,const Vec& src){
+            for(size_t j=0;j<src.size();++j)dst[j]+=src[j];
+        };
+        add(o.series["pic_ionization"],w.source);add(o.series["pic_eedf"],w.eedf);
+        add(temperature,w.temperature);add(age,w.age);add(ion_pdf,w.ion_pdf);
+        electrons.insert(electrons.end(),w.electrons.begin(),w.electrons.end());
+        ions.insert(ions.end(),w.ions.begin(),w.ions.end());
+    }
+    void sharded_cycle(std::vector<Worker>& workers,int W){
+        workers.resize(W);
+        uint64_t cycle_seed=rng.bits();
+        for(int index=0;index<W;++index){
+            auto& w=workers[index];
+            auto split=[&](const Markers& src,Markers& dst){
+                dst.assign(src.begin()+src.size()*index/W,src.begin()+src.size()*(index+1)/W);
+            };
+            split(electrons,w.electrons);split(ions,w.ions);
+            w.rng=Random(cycle_seed^(UINT64_C(0x9e3779b97f4a7c15)*(uint64_t(index)+1)));
+            w.c=Counters{};
+            w.max_rate=w.max_ion_step=w.max_courant=0.;w.loss_of_tail=0;
+            w.ne.resize(n);w.ni.resize(n);
+            // Each shard retains its ion deposition, including births, until the next ion push.
+            deposit(w.ions,w.ni);
+            w.source.assign(n,0.);w.temperature.assign(n,0.);w.age.assign(n,0.);
+            w.eedf.assign(xs.n,0.);w.ion_pdf.assign(ion_pdf.size(),0.);
+        }
+        // Prepare the next step while the field is still owned by the
+        // reduction thread, saving a second single barrier per step.
+        auto begin_step=[&](int step){
+            if(measurement)record_fields(step);
+            for(int j=0;j<n;++j)bulk[j]+=E[j];
+        };
+        begin_step(0);
+        bool budget_exceeded=false;
+        #pragma omp parallel num_threads(W)
+        {
+            // Logical shards stay fixed even if the runtime supplies fewer threads.
+            int tid=omp_get_thread_num(),stride=omp_get_num_threads();
+            for(int step=0;step<nt;++step){
+                bool ion_step=(step+1)%nion==0;
+                for(int index=tid;index<W;index+=stride){
+                    auto& w=workers[index];
+                    w.accumulated=0.;
+                    if(measurement && step%(nt/phase_bins)==0)record_particles(w,w.eedf);
+                    if(centered)advance_electrons(w,w.source);else push_electrons(w);
+                    if(ion_step)push_ions(w);
+                    if(!centered)collide(w,w.source);
+                }
+                #pragma omp barrier
+                #pragma omp single
+                {
+                    double last=electrode,past=sigma,Qwall=accumulated;
+                    if(ion_step)std::fill(bulk.begin(),bulk.end(),0.);
+                    std::fill(ne.begin(),ne.end(),0.);
+                    std::fill(ni.begin(),ni.end(),0.);
+                    size_t nel=0,nion_total=0;
+                    for(const auto& w:workers){
+                        nel+=w.electrons.size();nion_total+=w.ions.size();
+                        accumulated+=w.accumulated;
+                        for(int j=0;j<n;++j){
+                            ne[j]+=w.ne[j];ni[j]+=w.ni[j];
+                        }
+                    }
+                    budget_exceeded=std::max(nel,nion_total)>(size_t)max_particles;
+                    if(!budget_exceeded){
+                        poisson(signal[(step+1)%nt]);
+                        double j=(sigma-past-(accumulated-Qwall))/dt;
+                        c.power+=.5*(last+electrode)*j*dt;
+                        if(measurement)o.series["pic_current"][step]+=j;
+                        histories+=nel;
+                        if(step+1<nt)begin_step(step+1);
+                    }
+                }
+                if(budget_exceeded)break;
+            }
+        }
+        if(budget_exceeded)
+            throw std::runtime_error("PIC particle budget exceeded. Check the discharge or increase pic_limit.");
+        electrons.clear();ions.clear();
+        for(const auto& w:workers)merge_worker(w);
+        // Match the summation order used when loading the flat checkpoint.
+        deposit(electrons,ne);deposit(ions,ni);
+        poisson(signal[0]);
     }
     Fields dump(){
         Fields out;
@@ -374,6 +472,7 @@ struct PIC {
     Output run(){
         ion_heat=std::max(1.,vamp*1.6+std::abs(dc))/ion_pdf.size();
         bool extinct=false;
+        std::vector<Worker> workers;
         int sample_count=0,old_count=0,new_count=0;
         for(;cycle<cycles;){
             measurement=cycle>=cycles-average;
@@ -386,13 +485,22 @@ struct PIC {
                 if(cycle<cycles-average/2)++old_count;else ++new_count;
             }
             double before=ions.size();
-            for(int step=0;step<nt;++step){
-                if(measurement)record(step);
+            size_t count=std::max(electrons.size(),ions.size());
+            int W=count>=4096?std::min({omp_get_max_threads(),16,std::max(1,int(count/2048))}):1;
+            if(W>1)sharded_cycle(workers,W);
+            else for(int step=0;step<nt;++step){
+                if(measurement){
+                    record_fields(step);
+                    if(step%(nt/phase_bins)==0)record_particles(*this,o.series["pic_eedf"]);
+                }
                 for(int j=0;j<n;++j)bulk[j]+=E[j];
                 double last=electrode,past=sigma,Qwall=accumulated;
-                if(centered)advance_electrons();else push_electrons();
-                if((step+1)%nion==0)push_ions();
-                if(!centered)collide();
+                if(centered)advance_electrons(*this,o.series["pic_ionization"]);else push_electrons(*this);
+                if((step+1)%nion==0){
+                    push_ions(*this);
+                    std::fill(bulk.begin(),bulk.end(),0.);
+                }
+                if(!centered)collide(*this,o.series["pic_ionization"]);
                 if(std::max(electrons.size(),ions.size())>(size_t)max_particles)
                     throw std::runtime_error("PIC particle budget exceeded. Check the discharge or increase pic_limit.");
                 poisson(signal[(step+1)%nt]);

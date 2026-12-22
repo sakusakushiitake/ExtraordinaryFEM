@@ -205,7 +205,9 @@ struct Vibrations {
     }
     void update_v4(int i,double lo,double hi,const Bath& b,double constant){
         auto p=reconstruct_v4(lo,hi,b);
-        auto s=v4_sources(p,b);
+        update_v4_cached(i,p,v4_sources(p,b),constant);
+    }
+    void update_v4_cached(int i,const Row& p,const Sources& s,double constant){
         auto& a=gas[i];
         a=moments(p,constant);
         a.vt=s.Q_vt_lo+s.Q_vt_hi;

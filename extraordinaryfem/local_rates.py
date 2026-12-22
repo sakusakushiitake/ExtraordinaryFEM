@@ -934,8 +934,11 @@ class AdaptiveMomentCache(_Store):
         def check(item):
             identifier,probe=item
             counts={"direct_solves":0}
-            ref=self._direct(probe,False,counts)
-            return identifier,probe,ref,counts["direct_solves"]
+            try:
+                ref=self._direct(probe,False,counts)
+            except Exception as exc:
+                return False,exc
+            return True,(identifier,probe,ref,counts["direct_solves"])
         workers=min(self.workers,len(pending))
         start=perf_counter()
         if workers>1:
@@ -943,7 +946,10 @@ class AdaptiveMomentCache(_Store):
                 checked=list(pool.map(check,pending))
         else:checked=list(map(check,pending))
         self.stats["seconds_direct"]+=perf_counter()-start
-        for identifier,probe,ref,calls in checked:
+        # An earlier refinement invalidates all later speculative probes.
+        for ok,result in checked:
+            if not ok:raise result
+            identifier,probe,ref,calls=result
             approx=view.evaluate(probe)
             self.stats["direct_solves"]+=calls
             self.stats["witness_checks"]=self.stats.get("witness_checks",0)+1
