@@ -434,6 +434,14 @@ PYBIND11_MODULE(_core, m){
              py::arg("electrons")=0.,py::arg("ion_z2_density")=0.,py::arg("retain")=false,
              py::arg("cross")=std::vector<Vec>{},py::arg("thresholds")=Vec{},py::arg("multiplicity")=Int{},
              py::arg("coupled")=false,py::call_guard<py::gil_scoped_release>())
+        .def("moments_batch",[](const Swarm& s,const MomentChannels& c,const Vec& tds,double density,double ne,
+                          double nz2,bool retain,bool coupled){
+            return s.direct_batch(tds,density,ne,nz2,retain,c.xs,c.thresholds,c.mult,coupled);
+        },py::call_guard<py::gil_scoped_release>())
+        .def("direct_batch",&Swarm::direct_batch,py::arg("tds"),py::arg("density")=1.,
+             py::arg("electrons")=0.,py::arg("ion_z2_density")=0.,py::arg("retain")=false,
+             py::arg("cross")=std::vector<Vec>{},py::arg("thresholds")=Vec{},py::arg("multiplicity")=Int{},
+             py::arg("coupled")=false,py::call_guard<py::gil_scoped_release>())
         .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&>())
         .def("inverse",&inverse_table<false>,py::call_guard<py::gil_scoped_release>())
         .def("inverse_grid",&inverse_table<true>,py::call_guard<py::gil_scoped_release>())

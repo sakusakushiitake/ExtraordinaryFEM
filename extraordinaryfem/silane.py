@@ -279,8 +279,8 @@ class SilaneCache(AdaptiveMomentCache):
         N=self.p.pressure/(KB*t)
         return RateState(tuple(x[k] for k in self.targets),t,N,2.*math.pi*self.p.microwave_frequency/N,te)
 
-    def record(self,gas,td,retain=False):
-        row,raw=self._record(gas,td,self._options_off,retain)
+    def record(self,gas,td,retain=False,*,sample=None):
+        row,raw=self._record(gas,td,self._options_off,retain,sample=sample)
         if self.general:
             for key,ids in self.aggregates.items():
                 row[key]=math.fsum(raw["costs"][i] for i in ids)
@@ -289,7 +289,16 @@ class SilaneCache(AdaptiveMomentCache):
 
     _options_off={"coulomb":"off","electron_density":0.,"ion_z2_density":None}
 
-    def build(self,key,lo,hi,current):
+    def _jobs(self,jobs,fn,offset):
+        # Share the scratch budget between simultaneous curves and Td solves.
+        if jobs and fn==self.build and len(jobs)<self.workers:
+            slots=self.workers//len(jobs)
+            jobs=[(*job,slots) for job in jobs]
+            self.stats["transport_scratch_peak_bytes"]=max(self.stats["transport_scratch_peak_bytes"],
+                                                           len(jobs)*slots*self.worker_bytes)
+        return super()._jobs(jobs,fn,offset)
+
+    def build(self,key,lo,hi,current,slots=1):
         point=key[1]
         gas=self._gas(self.state(point,lo))
         rows={};by_log={};calls=0
@@ -297,12 +306,12 @@ class SilaneCache(AdaptiveMomentCache):
                                                            (len(self.fields)-1)*2**self.depth+1)
         # Retain original Td knots exactly (including the 4A2 oracle).
         # BranchMap also evaluates intermediate log-field extrema.
-        def forward(td):
+        def forward(td,record=None):
             nonlocal calls
             z=math.log(td)
             if z in by_log:return by_log[z]
             calls+=1
-            try:r,a=self.record(gas,td)
+            try:r,a=self.record(gas,td,sample=record)
             except ValueError as exc:
                 if "closure_invalid" not in str(exc) and "cutoff" not in str(exc):raise
                 return dict(status=str(exc))
@@ -310,11 +319,19 @@ class SilaneCache(AdaptiveMomentCache):
             rows[z]=(t,r)
             return dict(status="ok",temperature=t)
         scanned=[]
-        for td in grid:
-            z=math.log(td)
-            sample=forward(td);by_log[math.log(math.exp(z))]=sample
-            scanned.append(td)
-            if sample.get("temperature",0.)>7.5 or "cutoff" in sample["status"]:break
+        chunk=min(slots,len(grid))
+        for start in range(0,len(grid),chunk):
+            fields=grid[start:start+chunk]
+            records=(gas.kernel.moments_batch(gas.quadrature,fields,gas.density,0.,0.,self.recoil,False)
+                     if len(fields)>1 else [None])
+            # Speculative results past the first stop never enter the curve or call ledger.
+            for td,record in zip(fields,records,strict=True):
+                z=math.log(td)
+                sample=forward(td,record);by_log[math.log(math.exp(z))]=sample
+                scanned.append(td)
+                if sample.get("temperature",0.)>7.5 or "cutoff" in sample["status"]:break
+            else:continue
+            break
         branch=BranchMap(forward,scanned)
         if not branch.arcs:raise ValueError("closure_invalid: no connected arc")
         arc=branch.arcs[-1]

@@ -38,17 +38,19 @@ struct Reversible {
     // by the largest energy gain in the uneliminated suffix.
     bool factor(){
         for(int j=K;j>0;--j){
-            double* pivot=col(j);
+            const double* __restrict__ pivot=col(j);
+            int top=1;
+            while(top<j && pivot[top]==0.)++top;
             double scale=0.;
-            for(int i=1;i<=j;++i)scale=std::max(scale,std::abs(pivot[i]));
+            for(int i=top;i<=j;++i)scale=std::max(scale,std::abs(pivot[i]));
             if(!(std::abs(pivot[j])>1.e-12*scale))return false;
             inv[j]=-1./pivot[j];
             require(std::isfinite(inv[j]),"Singular reversible energy operator");
             for(int k=first[j];k<j;++k){
-                double* c=col(k);
+                double* __restrict__ c=col(k);
                 double a=c[j]*inv[j];
                 if(a==0.)continue;
-                for(int i=1;i<j;++i)c[i]+=a*pivot[i];
+                for(int i=top;i<j;++i)c[i]+=a*pivot[i];
             }
         }
         return true;

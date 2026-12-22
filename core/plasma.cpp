@@ -661,7 +661,7 @@ struct Plasma {
         return cluster?alpha4(T)*u.ni[3][i]+alpha3(T)*n3(i):0.;
     }
     RFState rf;
-    bool full_rf=true,rf_reused=false,energy_inexact=false,strict_inner=false;
+    bool full_rf=true,rf_reused=false,energy_inexact=false,vibration_inexact=false,strict_inner=false;
     double transport_tol=transport_goal;
     Vec wafer_history,ground_history;
     Output result;
@@ -1886,9 +1886,11 @@ struct Plasma {
         };
         std::vector<Cell> cells(n);
         Field x(n);
+        int nt_v4=std::min(omp_get_max_threads(),std::max(1,n/32));
         double inlet=sum(g.inlet);
         auto eq=Vibrations::thermal_v4(Tin);
         Pair feed=flow*gas_mix.Nin*fraction*Pair(eq.lo,eq.hi);
+        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
         for(int i=0;i<n;++i){
             x[i]<<u.ev[i],u.ev_hi[i];
             auto& c=cells[i];
@@ -1918,7 +1920,7 @@ struct Plasma {
         auto rates_at=[&](int i,const Pair& z){
             auto& c=cells[i];
             auto p=vib.reconstruct_v4(z[0],z[1],c.bath);
-            auto a=vib.moments(p,cex);
+            auto a=vib.moments_fast(p,cex);
             Rates r;
             r.s=vib.v4_sources(p,c.bath);
             const auto& s=r.s;
@@ -1949,11 +1951,16 @@ struct Plasma {
         Field source0(n);
         Pair scale=Pair::Ones(),balance=Pair::Zero();
         double input=0.,recover=0.,react=0.,cool=0.,vv=0.,wall=0.,out=0.,total=0.,diss=0.,cold=0.;
+        std::vector<Rates> initial(n);
+        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
+        for(int i=0;i<n;++i){
+            initial[i]=rates_at(i,x[i]);
+            source0[i]=initial[i].net;
+        }
         for(int i=0;i<n;++i){
             const auto& c=cells[i];
-            auto r=rates_at(i,x[i]);
+            const auto& r=initial[i];
             const auto& s=r.s;
-            source0[i]=r.net;
             double count=c.count;
             Pair loss=sink[i]*x[i];
             balance+=count*r.net+c.feed-loss;
@@ -1993,35 +2000,40 @@ struct Plasma {
             v["vibration_T_high_max"]=maximum(th);v["p14_24_avg"]=dot(g.vol,pop)/sum(g.vol);
             if(v["vibration_cold_fraction"]>1.e-10)result.warnings.push_back("cold_eedf");
             if(maximum(tail)>.01)result.warnings.push_back("vibration_tail");
-            return {};
         }
 
-        auto residual=[&](const Field& z,Field& rhs,Field& src){
+        auto residual=[&](const Field& z,Field& rhs,Field& src,bool reuse=false){
             rhs=A.apply(z);
             Pair norm=Pair::Zero();
+            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
             for(int i=0;i<n;++i){
-                src[i]=rates_at(i,z[i]).net;
+                if(!reuse)src[i]=rates_at(i,z[i]).net;
                 rhs[i]=cells[i].count*src[i]+cells[i].feed-rhs[i];
-                norm+=rhs[i].cwiseAbs();
             }
+            for(int i=0;i<n;++i)norm+=rhs[i].cwiseAbs();
             // Use a common energy scale during ignition. A nearly empty
             // high band can grow by orders of magnitude in one Newton step.
             return norm.sum()/scale.sum();
         };
         Pair inv(1./vib.E46[7],1./vib.E46[45]);
         Field trial(n),rhs,trial_rhs,trial_src(n);
-        double norm=residual(x,rhs,source0),inv_dt=norm>1.e-4?2000.:1.;
-        for(int iter=0;iter<16 && norm>1.e-9;++iter){
+        double norm=residual(x,rhs,source0,true),inv_dt=norm>1.e-4?2000.:1.;
+        double outer=get(v,"residual",1.);
+        double tol=report || strict_inner || outer<1.6*get(p,"tolerance",.001) ? 1.e-9 :
+                   std::clamp(1.e-2*outer,1.e-9,1.e-4);
+        for(int iter=0;iter<16 && norm>tol;++iter){
+            #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
             for(int i=0;i<n;++i){
                 double slack=std::max(0.,1-inv.dot(x[i]));
                 A.diagonal[i].diagonal().array()+=cells[i].count*inv_dt;
                 for(int j=0;j<2;++j){
                     double step=1.e-6*std::max(1.e-6,x[i][j]);
-                    Pair z=x[i],left=source0[i],right=left;
+                    Pair z=x[i];
                     double dl=std::min(step,x[i][j]),dr=std::min(step,slack/inv[j]);
-                    if(dl>0){z[j]=x[i][j]-dl;left=rates_at(i,z).net;}
-                    if(dr>0){z[j]=x[i][j]+dr;right=rates_at(i,z).net;}
-                    if(dl+dr>0)A.diagonal[i].col(j)-=cells[i].count*(right-left)/(dl+dr);
+                    double delta=dr>0 && dr>=dl?dr:-dl;
+                    if(delta==0.)continue;
+                    z[j]+=delta;
+                    A.diagonal[i].col(j)-=cells[i].count*(rates_at(i,z).net-source0[i])/delta;
                 }
             }
             A.factor();
@@ -2055,7 +2067,11 @@ struct Plasma {
             else inv_dt*=norm<.001?.1:.25;
         }
         v["vibration_newton_residual"]=norm;
+        vibration_inexact=norm>1.e-9;
+        // The final solve checks the frozen candidate without advancing its fields.
+        if(report)return {};
         Vec next(n);next_hi.resize(n);
+        #pragma omp parallel for schedule(static) num_threads(nt_v4) if(!omp_in_parallel() && nt_v4>1)
         for(int i=0;i<n;++i){
             next[i]=x[i][0];next_hi[i]=x[i][1];
             vib.update_v4(i,next[i],next_hi[i],cells[i].bath,cex);
@@ -2640,7 +2656,10 @@ struct Plasma {
                 result.nodes["ground_N2_fraction"]=m.extend(f);
             }
         }
-        if(!extinct)vibration(true);
+        if(!extinct){
+            vibration(true);
+            if(vibration_inexact)converged=false;
+        }
         if(ar_two_state || n_resolved)excited_diagnostics();
         if(two_group || r25_rate || r26_rate || r27_rate){
             double low=0.,total=0.,r25=0.,r26=0.,r27=0.,back=0.;
@@ -2837,7 +2856,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         a.v["elapsed"]=std::chrono::duration<double>(Clock::now()-t).count();
         ok=e<target;
         extinct=a.v["ne_avg"]<1.e10 || get(a.v,"extinct")>0.;
-        ok=ok && a.transport_tol==transport_goal && !a.energy_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
+        ok=ok && a.transport_tol==transport_goal && !a.energy_inexact && !a.vibration_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
         // A transferred gas field can still be cooling when the plasma
         // residual crosses tolerance. Keep iterating with exact inner solves.
         if(ok && get(p,"fmg_fine") && std::abs(get(a.v,"gas_energy_error"))>=get(p,"tolerance",1e-3))
