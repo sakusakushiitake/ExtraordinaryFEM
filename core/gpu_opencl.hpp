@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -327,6 +328,9 @@ public:
     size_t pot_cap = 0;
     cl_mem bout = nullptr;
     size_t out_cap = 0;
+    // Host staging for the coalesced [8][count] readback; caller outputs are
+    // only written after the whole transaction has succeeded.
+    std::vector<double> host_stage;
 
     Runtime() { init(); }
 
@@ -581,8 +585,8 @@ struct IonTraceParams {
     double iso_rate_ar = 0;  // IonGas::iso_rate of the Ar target
 };
 
-// Returns false (and leaves the outputs unspecified) on any OpenCL failure;
-// the caller then runs the CPU path. All queue work is drained before return.
+// Returns false (leaving the outputs untouched) on any OpenCL failure; the
+// caller then runs the CPU path. All queue work is drained before return.
 inline bool trace_ions_fp64(const IonTraceParams& p,
                             double* energy, double* angle, double* flight, double* phase,
                             double* cx_count, double* iso_count, double* used, double* status) {
@@ -616,31 +620,37 @@ inline bool trace_ions_fp64(const IonTraceParams& p,
     set(fac_n2); set(p.seed);
     set(rt.bout);
     if (!ok) return false;
-    // In-order queue: write -> kernel -> reads, one host synchronization.
-    // p.potential and the outputs outlive the final clFinish below.
-    bool queued = false;
-    if (rt.pEnqueueWriteBuffer(rt.queue, rt.bpot, 0, 0, pot_bytes, p.potential, 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
-    else queued = true;
-    if (ok) {
-        const size_t local = 128;
-        const size_t global = (count + local - 1) / local * local;
-        if (rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, &local, 0, nullptr, nullptr) != detail::CL_SUCCESS &&
-            rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, nullptr, 0, nullptr, nullptr) != detail::CL_SUCCESS)
-            ok = false;
+    // Transaction: write -> kernel -> finish -> one blocking [8][count] read
+    // into rt.host_stage. Caller outputs are written only after every step
+    // succeeded; on any failure the queue is drained first (no in-flight work
+    // may touch host or device memory later) and the outputs stay untouched.
+    const size_t total = 8 * count;
+    try {
+        if (rt.host_stage.size() < total) rt.host_stage.resize(total);
+    } catch (const std::bad_alloc&) {
+        return false;
     }
-    double* dsts[8] = {energy, angle, flight, phase, cx_count, iso_count, used, status};
-    for (int k = 0; k < 8 && ok; ++k) {
-        if (rt.pEnqueueReadBuffer(rt.queue, rt.bout, 0, size_t(k) * count * sizeof(double), count * sizeof(double),
-                                  dsts[k], 0, nullptr, nullptr) != detail::CL_SUCCESS) ok = false;
-    }
-    // Always drain: a failed enqueue must not leave reads pending into host
-    // memory that the CPU fallback is about to overwrite.
-    if (queued && rt.pFinish(rt.queue) != detail::CL_SUCCESS) ok = false;
-    if (!ok) {
+    auto fail = [&] {
+        rt.pFinish(rt.queue);
         rt.release_buffer(rt.bout, rt.out_cap);
         rt.release_buffer(rt.bpot, rt.pot_cap);
-    }
-    return ok;
+        return false;
+    };
+    // Non-blocking write is safe: p.potential outlives the drain below.
+    if (rt.pEnqueueWriteBuffer(rt.queue, rt.bpot, 0, 0, pot_bytes, p.potential, 0, nullptr, nullptr) != detail::CL_SUCCESS)
+        return fail();
+    const size_t local = 128;
+    const size_t global = (count + local - 1) / local * local;
+    if (rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, &local, 0, nullptr, nullptr) != detail::CL_SUCCESS &&
+        rt.pEnqueueNDRangeKernel(rt.queue, kern, 1, nullptr, &global, nullptr, 0, nullptr, nullptr) != detail::CL_SUCCESS)
+        return fail();
+    if (rt.pFinish(rt.queue) != detail::CL_SUCCESS) return fail();
+    if (rt.pEnqueueReadBuffer(rt.queue, rt.bout, 1, 0, out_bytes, rt.host_stage.data(), 0, nullptr, nullptr) != detail::CL_SUCCESS)
+        return fail();
+    double* dsts[8] = {energy, angle, flight, phase, cx_count, iso_count, used, status};
+    const double* src = rt.host_stage.data();
+    for (int k = 0; k < 8; ++k) std::memcpy(dsts[k], src + size_t(k) * count, count * sizeof(double));
+    return true;
 }
 
 } // namespace ef::gpu

@@ -56,12 +56,13 @@ template<int N> struct Blocks {
     std::unique_ptr<std::atomic<int>[]> dag_deps;
     int dag_deps_n=0;
     // Team size of the elimination-tree DAG. Each worker owns two dense
-    // n-block scratch arrays; keep their sum L3 sized, and require enough
-    // block flops per worker to amortize the atomics and cache migration.
-    // Column arithmetic and its order are identical for any team size.
+    // n-block scratch arrays, but touches only the rows of its current
+    // column's reach, so the cap bounds memory (128 MiB) rather than cache;
+    // require enough block flops per worker to amortize the atomics and
+    // cache migration. Column arithmetic and order are team-size invariant.
     int dag_threads()const{
         const size_t scratch_bytes=std::max<size_t>(1,2*size_t(s.n)*sizeof(M));
-        const int mem_cap=std::max(1,int((size_t(24)<<20)/scratch_bytes));
+        const int mem_cap=std::max(1,int((size_t(128)<<20)/scratch_bytes));
         const int work_cap=std::max(1,int(s.updates*double(N)*N*N/1.5e7));
         return std::min({omp_get_max_threads(),(int)dag_leaves.size(),mem_cap,work_cap});
     }

@@ -203,8 +203,13 @@ template<class T> void factor_front(Sym<T>& sys){
     int workers=sys.s.front_workers(sizeof(T));
     size_t serial=(plan.arena+7)&~size_t(7);
     size_t total=serial+(workers>1?plan.storage+workers*plan.stride:0);
-    auto storage=std::make_unique_for_overwrite<T[]>(total+alignment/sizeof(T));
-    void* base=storage.get();
+    const size_t need=total+alignment/sizeof(T);
+    if(need>sys.front_cap){
+        sys.front_storage.reset();sys.front_cap=0;
+        sys.front_storage=std::make_unique_for_overwrite<T[]>(need);
+        sys.front_cap=need;
+    }
+    void* base=sys.front_storage.get();
     size_t bytes=total*sizeof(T)+alignment;
     auto* scratch=static_cast<T*>(std::align(alignment,total*sizeof(T),base,bytes));
     constexpr int block=32;

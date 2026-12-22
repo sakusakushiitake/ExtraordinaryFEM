@@ -63,6 +63,10 @@ public:
     // once the scratch has been sized for a team.
     std::unique_ptr<std::atomic<int>[]> dag_deps;
     int dag_deps_n=0;
+    // Persistent frontal_factor() arena (grown on demand, aligned on use):
+    // repeated factorizations do no allocation or first-touch page faults.
+    std::unique_ptr<T[]> front_storage;
+    size_t front_cap=0;
     // Elimination-tree DAG team size. Small 2D matrices (a few thousand
     // nodes, ~1e5-1e6 rank-1 updates) are memory bound: beyond a few
     // threads, atomics and cache-line migration cost more than they save.
