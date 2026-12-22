@@ -98,3 +98,7 @@
   - `extraordinaryfem/mcp_server.py`（1,743 → 1,253 行）→ `mcp_diagnostics.py`（406 行）・`mcp_schemas.py`（143 行）へ分離。
   - `extraordinaryfem/config.py`（821 → 687 行）→ `templates.py`（148 行）へ全 26 プリセットを分離。
   - `gui/src/Controls.tsx`（797 → 476 行）→ `controlWidgets.tsx`（104 行）・`StudyAndChemistryForms.tsx`（252 行）へ分離し `gui/dist` を再ビルド（`tsc --noEmit && vite build` 0 エラー）。
+- **S4-4（S1 既定値反映・マルチコア CPU 並列化・OpenCL/WebGL2 GPU 活用）**:
+  - **S1 テンプレート既定値反映**（`extraordinaryfem/templates.py`）：`shin_2022`（`vibration_model="transport"`, `electron_transport="eedf"`）、`kang_2011`（`electron_transport="eedf"`, `relaxation=0.18`）、`yasaka_2013`（`microwave_reference="net"`）。
+  - **マルチコア CPU 最適化**：3/4/6 スレッド上限撤廃（物理コア自動検出・最大 32T：`__init__.py`, `jobs.py`, `cli.py`, `local_rates.py`, `front.cpp`, `plasma.cpp`, `coupled_driver.cpp`, `coupled_flow.cpp`）、`parallel_front=True`・`ordering="auto"` 既定化、`core/block.hpp` 消去木葉部分木並列因子分解（ビット完全一致・再利用スクラッチ）、`core/general_plasma.cpp` `local(i)` OpenMP 並列化（lookup 約 5 倍高速化、`icp_300mm` 14.8k 節点 `1.78×`、`icp_ar_o2` 9.2k 節点 `1.42×` 高速化）。
+  - **GPU 描画＆解析**：GUI の `WebGLRenderer.ts` / `Solid.tsx` へ `powerPreference: "high-performance"` と `Viewport.tsx` GPU 描画ステータス表示を追加。解析側は `core/gpu_opencl.hpp`（`OpenCL.dll` 動的ロード・SDK 不要・NVIDIA/AMD/Intel 自動検出＆CPU 自動フォールバック）と `compute_device="auto"|"cpu"|"gpu"` を実装し、RF シースイオン軌道モンテカルロ（`core/ions.cpp`）の OpenCL FP64 GPU 実行（50,000 イオンで Intel UHD 630 iGPU でも 6 コア CPU 比 `1.59×` 高速・誤差 `0.7%`）および `_core.gpu_info()` / `_core.gpu_benchmark()` を追加。

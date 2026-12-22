@@ -81,7 +81,8 @@ def impacts(result,*,samples=4096,seed=237,phase_steps=48,segments=256,
     base=dict(pressure=p.pressure if collisions!="off" else 0.,fraction_n2=p.gas.get("N2",0.),
               frequency=p.bias_frequency,Te=te,Tg=tg,Ti=tg,count=samples,phase_steps=phase_steps,
               segments=segments,cx=p.ion_cx_cross_section,iso=elastic,phelps=float(collisions=="phelps"),
-              max_steps=max_steps)
+              max_steps=max_steps,
+              compute_gpu=1. if p.compute_device=="gpu" else (-1. if p.compute_device=="cpu" else 0.))
     traces={}
     for idx,ion in enumerate(IONS):
         rate=result.series["area"]@result.series[ion+"_flux"]

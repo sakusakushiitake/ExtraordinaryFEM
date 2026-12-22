@@ -2,6 +2,8 @@
 #include "numerics.hpp"
 #include <Eigen/Core>
 #include <Eigen/LU>
+#include <exception>
+#include <omp.h>
 
 namespace ef {
 // Nonsymmetric block LDU on the undirected gas-node graph. Entries in a
@@ -35,6 +37,7 @@ template<int N> struct Blocks {
     Int upper_begin;
     std::vector<Upper> upper;
     std::vector<M> diagonal,inverse;
+    std::vector<std::vector<M>> scratch_x,scratch_y;
     EdgeBlocks below,above;
     Factors<double> full;
     Factors<float> reduced;
@@ -47,13 +50,14 @@ template<int N> struct Blocks {
     std::vector<Int> leaves;
     bool split=false;
     void plan_solve(){
-        if(split || s.n<4096)return;
+        if(split || s.n<1024)return;
         split=true;
         Int size(s.n,1),group(s.n,-1);
         for(int i=0;i<s.n;++i)if(s.parent[i]>=0)size[s.parent[i]]+=size[i];
+        int cap=std::max(1,s.n/std::max(6,std::min(24,2*omp_get_max_threads())));
         for(int i=s.n-1;i>=0;--i){
             int parent=s.parent[i];
-            if(size[i]>s.n/32){separator.push_back(i);continue;}
+            if(size[i]>cap){separator.push_back(i);continue;}
             if(parent<0 || group[parent]<0){
                 group[i]=(int)leaves.size();
                 leaves.emplace_back();
@@ -64,7 +68,7 @@ template<int N> struct Blocks {
         // so scheduling costs do not dominate the two triangular sweeps.
         std::vector<Int> jobs;
         for(auto& leaf:leaves){
-            if(jobs.empty() || jobs.back().size()+leaf.size()>size_t(s.n/32))jobs.emplace_back();
+            if(jobs.empty() || jobs.back().size()+leaf.size()>size_t(cap))jobs.emplace_back();
             jobs.back().insert(jobs.back().end(),leaf.begin(),leaf.end());
         }
         leaves.swap(jobs);
@@ -107,6 +111,7 @@ template<int N> struct Blocks {
     void factor(bool mixed=false){
         precision_fallback=false;
         if(!tree)tree=s.dependencies();
+        if constexpr(N>=5 && N<=9)if(!split && s.n>=1024 && !omp_in_parallel() && omp_get_max_threads()>1)plan_solve();
         inverse.resize(s.n);
         if constexpr(N>=5 && N<=9){
             if(mixed){
@@ -126,8 +131,7 @@ template<int N> struct Blocks {
     template<class T> void factor_impl(Factors<T>& store){
         auto& [L,U]=store;
         L.resize(s.start.back());U.resize(s.start.back());
-        std::vector<M>x(s.n,M::Zero()),y(s.n,M::Zero());
-        for(int k=0;k<s.n;++k){
+        auto factor_col=[&](int k,std::vector<M>& x,std::vector<M>& y){
             for(int e=s.p[k];e<s.p[k+1];++e){
                 int i=s.row[e];
                 if(i==k)continue;
@@ -156,6 +160,68 @@ template<int N> struct Blocks {
             }
             inverse[k]=d.partialPivLu().inverse();
             if(!inverse[k].allFinite())throw std::runtime_error("Singular block in the transport Jacobian");
+        };
+        if constexpr(N>=5 && N<=9){
+            if(split && leaves.size()>1 && !omp_in_parallel() && omp_get_max_threads()>1){
+                // Independent leaf subtrees of the elimination forest factor in
+                // parallel with exact bit-for-bit column order, then separator.
+                // Persistent per-thread scratch avoids repeated heap allocation/zeroing.
+                int nt=std::min((int)leaves.size(),omp_get_max_threads());
+                if((int)scratch_x.size()<nt){
+                    scratch_x.resize(nt);scratch_y.resize(nt);
+                }
+                for(int t=0;t<nt;++t){
+                    if((int)scratch_x[t].size()!=s.n){
+                        scratch_x[t].assign(s.n,M::Zero());
+                        scratch_y[t].assign(s.n,M::Zero());
+                    }
+                }
+                std::vector<std::exception_ptr> errs(leaves.size());
+                #pragma omp parallel num_threads(nt)
+                {
+                    int tid=omp_get_thread_num();
+                    auto& x=scratch_x[tid];
+                    auto& y=scratch_y[tid];
+                    #pragma omp for schedule(dynamic)
+                    for(int j=0;j<(int)leaves.size();++j){
+                        try{
+                            const auto& group=leaves[j];
+                            for(auto it=group.rbegin();it!=group.rend();++it)
+                                factor_col(*it,x,y);
+                        }catch(...){
+                            std::fill(x.begin(),x.end(),M::Zero());
+                            std::fill(y.begin(),y.end(),M::Zero());
+                            errs[j]=std::current_exception();
+                        }
+                    }
+                }
+                for(auto& e:errs)if(e)std::rethrow_exception(e);
+                auto& xs=scratch_x[0];
+                auto& ys=scratch_y[0];
+                try{
+                    for(auto it=separator.rbegin();it!=separator.rend();++it)
+                        factor_col(*it,xs,ys);
+                }catch(...){
+                    std::fill(xs.begin(),xs.end(),M::Zero());
+                    std::fill(ys.begin(),ys.end(),M::Zero());
+                    throw;
+                }
+                return;
+            }
+        }
+        if(scratch_x.empty()){scratch_x.resize(1);scratch_y.resize(1);}
+        if((int)scratch_x[0].size()!=s.n){
+            scratch_x[0].assign(s.n,M::Zero());
+            scratch_y[0].assign(s.n,M::Zero());
+        }
+        auto& x=scratch_x[0];
+        auto& y=scratch_y[0];
+        try{
+            for(int k=0;k<s.n;++k)factor_col(k,x,y);
+        }catch(...){
+            std::fill(x.begin(),x.end(),M::Zero());
+            std::fill(y.begin(),y.end(),M::Zero());
+            throw;
         }
     }
     // The original operator and all correction vectors remain FP64.
@@ -243,7 +309,7 @@ template<int N> struct Blocks {
     Vector apply(const Vector&x)const {
         Vector f(s.n);
         if constexpr(N>=5 && N<=9){
-            #pragma omp parallel for schedule(static) if(s.n>=4096)
+            #pragma omp parallel for schedule(static) if(s.n>=1024)
             for(int i=0;i<s.n;++i){
                 V v=diagonal[i]*x[i];
                 for(int e=s.addr[i];e<s.addr[i+1];++e)

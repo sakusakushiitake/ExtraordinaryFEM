@@ -32,13 +32,15 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
             g.update(radius=.100,wafer_radius=.080,guard=.004,outlet_width=.012,inlet_height=.006,
                      gap=.050,window=.010,rings=[.025,.050,.075],shield_height=.055)
             p.update(microwave_power=160.,bias_mode="off",pressure=50*.133322368421,
+                     electron_transport="eedf",relaxation=.18,
                      gas_temperature=400.,wall_temperature=400.,gas_heat=False,flow_sccm=50.,
                      ne_initial=1.e17,te_initial=2.4,wall_n_recombination=.02,secondary_emission=0.)
             obj["mesh"].update(size=.003,interface_spacing=.0004,wafer_spacing=.0004)
         if name == "shin_2022":
             g.update(radius=.225,gap=.100,window=.015,rings=[.080,.160])
             p.update(microwave_power=600.,bias_mode="off",pressure=20*.133322368421,
-                     gas={"N2":1.},flow_sccm=100.,ne_initial=5.e16,te_initial=2.5)
+                     gas={"N2":1.},vibration_model="transport",electron_transport="eedf",
+                     flow_sccm=100.,ne_initial=5.e16,te_initial=2.5)
             obj["materials"][1].update(name="Ceramic (assumed)",epsilon_r=9.5,loss_tangent=.0004)
             obj["mesh"].update(size=.005,interface_spacing=.00065,wafer_spacing=.00065)
     elif name == "ccp_300mm":
@@ -114,8 +116,8 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
             g.update(radius=.250,guard=.018,window=.032,plate=.004,slot_width=.008,
                      divider=.155,rings=[.105,.125,.145,.165,.185,.205,.225,.245])
             p.update(microwave_frequency=2.45e9,pressure=31*.133322368421,gas={"Ar":1.},
-                     microwave_power=470,inner_power_fraction=290/470,bias_mode="off",
-                     flow_sccm=66,ne_initial=2e17,te_initial=2.,relaxation=.12)
+                     microwave_reference="net",microwave_power=470,inner_power_fraction=290/470,
+                     bias_mode="off",flow_sccm=66,ne_initial=2e17,te_initial=2.,relaxation=.12)
             obj["mesh"].update(size=.004,interface_spacing=.0006)
     elif name == "cavity":
         p.update(mode="cavity_tm",microwave_frequency=1.2e9,wall_conductivity=0,microwave_power=0,bias_mode="off",ne_initial=0)

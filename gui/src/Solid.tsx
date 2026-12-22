@@ -8,7 +8,7 @@ export default function Solid({mesh:m,field:f,gasOnly}:{mesh:Mesh,field:ReturnTy
   if(!host.current)return
   const container=host.current
   let renderer:T.WebGLRenderer
-  try{renderer=new T.WebGLRenderer({alpha:true,antialias:true})}catch{setError(true);return}
+  try{renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:"high-performance"})}catch{setError(true);return}
   container.appendChild(renderer.domElement)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(28,1,.001,200)
   const {xmax,zmax,zmin}=bounds(m)

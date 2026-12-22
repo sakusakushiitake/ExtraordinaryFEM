@@ -137,7 +137,7 @@ R1_CONTROLS=frozenset("""
     wall_conductivity gas pressure gas_temperature wall_temperature flow_sccm gas_heat edge_exclusion
     silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
     electron_heat_fraction slip_length_mfp temperature_jump_mfp r1_min_field_td r1_signed_potential
-    film_density chemistry_profile neutral_transport collision_profile charge_solver ordering parallel_front
+    film_density chemistry_profile neutral_transport collision_profile charge_solver ordering parallel_front compute_device
     gas_model ion_transport negative_ion_temperature transport_model rate_cache rate_model eedf
     electron_transport conductivity_model energy_cells tolerance relaxation r1_linear_tolerance
     max_iterations ne_initial te_initial inlet_bc deposition_wall outlet_backflow_policy
@@ -170,8 +170,9 @@ class Controls(Strict):
     sheath_inexact: bool=True
     fmg: bool=True
     charge_stage_reuse: bool=True
-    ordering: Literal["amd","nd","auto"]="amd"
-    parallel_front: bool=False
+    ordering: Literal["amd","nd","auto"]="auto"
+    parallel_front: bool=True
+    compute_device: Literal["auto","cpu","gpu"]=Field(default="auto",exclude_if=lambda x:x=="auto")
     fast_rates: bool=True
     rate_cache: Literal["off","adaptive"]="off"
     anderson_qr: bool=True
@@ -584,6 +585,7 @@ class Model(Strict):
         vals["surface_eigen"]=float(p.mode=="surface_mode")
         vals["ordering_nd"]=float(p.ordering=="nd")
         vals["ordering_auto"]=float(p.ordering=="auto")
+        vals["compute_gpu"]=1. if p.compute_device=="gpu" else (-1. if p.compute_device=="cpu" else 0.)
         vals["charge_reuse"]=float(p.charge_solver!="direct")
         vals["charge_mixed"]=float(p.charge_solver in ("mixed","schur_amg"))
         vals["schur_amg"]=float(p.charge_solver=="schur_amg")

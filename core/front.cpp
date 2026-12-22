@@ -146,7 +146,7 @@ struct FrontPlan {
 
 // Shared symbolic plan: budget conservatively for complex FP64 even
 // when a particular transport operator is real.
-constexpr size_t front_budget=384u<<20;
+constexpr size_t front_budget=1024u<<20;
 void Pattern::plan_front(bool grouped){
     for(int j=0;j<n;++j){
         int m=start[j+1]-start[j];
@@ -172,7 +172,7 @@ int Pattern::front_workers(size_t bytes)const{
     if(base>=front_budget)return 1;
     size_t budget=std::min(extra_budget,front_budget-base)/bytes;
     if(front->storage>=budget)return 1;
-    return std::max(1,std::min({6,omp_get_max_threads(),int(front->jobs.size()),
+    return std::max(1,std::min({32,omp_get_max_threads(),int(front->jobs.size()),
                                  int((budget-front->storage)/front->stride)}));
 }
 Values Pattern::info(size_t bytes)const{

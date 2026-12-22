@@ -15,6 +15,7 @@ export type View={width:number,height:number,dpr:number,k:number,x0:number,y0:nu
 export type Paint={values?:ArrayLike<number>,cell:boolean,gasOnly:boolean,plain:boolean,min:number,max:number,log:boolean,constant?:boolean}
 export interface FieldRenderer{
  readonly kind:"webgl2"|"canvas2d"
+ readonly adapter?:string
  setMesh(mesh:Mesh):void
  setField(values:ArrayLike<number>|undefined):void
  render(view:View,paint:Paint):void
@@ -83,6 +84,7 @@ function compile(gl:WebGL2RenderingContext,type:number,source:string){
 
 class GLRenderer implements FieldRenderer{
  readonly kind="webgl2"
+ readonly adapter:string|undefined
  private program:WebGLProgram
  private vao:WebGLVertexArrayObject
  private indices:WebGLBuffer
@@ -94,6 +96,10 @@ class GLRenderer implements FieldRenderer{
  private count=0
  private loc:Record<string,WebGLUniformLocation|null>={}
  constructor(private canvas:HTMLCanvasElement,private gl:WebGL2RenderingContext,palette:number[][]){
+  try{
+   const ext=gl.getExtension("WEBGL_debug_renderer_info")
+   this.adapter=ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||""):String(gl.getParameter(gl.RENDERER)||"")
+  }catch{this.adapter=undefined}
   const program=this.program=gl.createProgram()!
   gl.attachShader(program,compile(gl,gl.VERTEX_SHADER,vertex))
   gl.attachShader(program,compile(gl,gl.FRAGMENT_SHADER,fragment))
@@ -231,7 +237,7 @@ export function createRenderer(canvas:HTMLCanvasElement,palette:number[][],allow
  try{forced=localStorage.getItem("efem-renderer")||""}catch{/* storage disabled */}
  if(allowGPU&&forced!=="cpu"){
   let gl:WebGL2RenderingContext|null=null
-  try{gl=canvas.getContext("webgl2",{antialias:true,alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:false})}catch{gl=null}
+  try{gl=canvas.getContext("webgl2",{antialias:true,alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:"high-performance"})}catch{gl=null}
   if(gl){
    try{return new GLRenderer(canvas,gl,palette)}
    catch(e){console.warn("WebGL2 initialization failed, using the CPU renderer",e);return null}

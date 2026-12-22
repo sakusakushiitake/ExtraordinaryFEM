@@ -1,4 +1,5 @@
 #include "kinetic.hpp"
+#include "gpu_opencl.hpp"
 
 namespace ef::kinetic {
 namespace {
@@ -106,6 +107,28 @@ Fields ion_trace(const Values& p,const Fields& rf){
     auto &cx_count=out["cx"],&iso_count=out["scattering"],&status=out["status"],&used=out["steps"];
     const double max_dx=L*std::min(.025,4./segments);
     const double max_dt=profile.fixed?1.e9:period/steps;
+    double gpu_mode=get(p,"compute_gpu",0.);
+    if(!fit && gpu_mode>=0. && ef::gpu::available() && (gpu_mode>0.?count>=256:count>=4096)){
+        ef::gpu::IonTraceParams gp;
+        gp.potential=profile.potential.data();
+        gp.n_phase=profile.n;
+        gp.segments=segments;
+        gp.count=count;
+        gp.max_steps=max_steps;
+        gp.L=L;gp.scale_m=profile.scale;gp.qm=qm;gp.vs=vs;
+        gp.thermal=thermal;gp.A_max=A;gp.period=period;gp.freq=frequency;
+        gp.max_dx=max_dx;gp.max_dt=max_dt;
+        gp.N_ar=N*(1-fraction);gp.m_ar=39.948*amu;gp.th_ar=std::sqrt(kb*tg/(39.948*amu));
+        gp.iso_ar=iso;gp.cx_ar=(species==0?cx:0.);
+        gp.N_n2=N*fraction;gp.m_n2=28.0134*amu;gp.th_n2=std::sqrt(kb*tg/(28.0134*amu));
+        gp.iso_n2=iso;gp.cx_n2=(species==1?cx:0.);
+        gp.mass_ion=mass;gp.seed=seed;
+        if(ef::gpu::trace_ions_fp64(gp,energy.data(),angle.data(),flight.data(),phase.data(),
+                                    cx_count.data(),iso_count.data(),used.data(),status.data())){
+            out["gpu_used"]={1.};
+            return out;
+        }
+    }
     #pragma omp parallel for schedule(dynamic,64) if(count>=512)
     for(int i=0;i<count;++i){
         Random rng(seed+UINT64_C(0xd1b54a32d192ed03)*(i+1));

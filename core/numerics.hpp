@@ -16,7 +16,7 @@ void frontal_factor(Sym<double>&);
 struct Pattern {
     std::shared_ptr<const FrontPlan> front;
     bool nd=false,parallel=false,arena_fallback=false;
-    size_t arena_required=0,extra_budget=64u<<20,reserved_bytes=0;
+    size_t arena_required=0,extra_budget=256u<<20,reserved_bytes=0;
     int front_workers(size_t bytes)const;
     double updates=0.;
     int max_front=0;

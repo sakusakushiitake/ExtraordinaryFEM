@@ -5,6 +5,7 @@
 #include "block.hpp"
 #include "mixture.hpp"
 #include "timing.hpp"
+#include <omp.h>
 
 namespace ef {
 namespace {
@@ -140,7 +141,7 @@ struct GeneralPlasma {
         for(auto& key:channels)columns.push_back(view->columns.at(key));
         for(auto& c:cells)c.pos=view->locate(c.point);
     }
-    void local(int i){
+    void local(int i,double* t_interp=nullptr,double* t_chem=nullptr){
         auto& c=cells[i];auto& x=state[i];auto& a=c.n;
         for(int j=0;j<5;++j)a[j]=scale*x[j+1];
         Stopwatch timer;
@@ -152,10 +153,10 @@ struct GeneralPlasma {
         c.cost=c.elastic+c.att;c.dcost=d[2]*c.N+d[8]*a[6]*eta;
         for(int j=5;j<8;++j){c.cost+=w[j]*a[j];c.dcost+=d[j]*a[j];}
         w[attachment_slot]*=eta;d[attachment_slot]*=eta;
-        seconds_interp+=timer.lap();
+        if(t_interp)*t_interp+=timer.lap();
         chem::MomentSlots packed{rate_slots,w,d};
         c.rates=net.evaluate(a,Tg[i],x[temp],false,nullptr,&packed);
-        seconds_chem+=timer.lap();
+        if(t_chem)*t_chem+=timer.lap();
     }
     Row wall(const Row& x,int i,BoundaryKind kind,double& drop)const{
         auto& c=cells[i];
@@ -561,7 +562,12 @@ struct GeneralPlasma {
             freeze();
             report["seconds_prepare"]+=timer.lap();
             CVec sigma(n);
-            for(int i=0;i<n;++i){local(i);sigma[i]=cells[i].sigma;}
+            double ti_sum=0.,tc_sum=0.;
+            #pragma omp parallel for schedule(static) reduction(+:ti_sum,tc_sum) if(n>=512 && !omp_in_parallel())
+            for(int i=0;i<n;++i){local(i,&ti_sum,&tc_sum);sigma[i]=cells[i].sigma;}
+            int used_t=(n>=512 && !omp_in_parallel())?std::max(1,omp_get_max_threads()):1;
+            seconds_interp+=ti_sum/used_t;
+            seconds_chem+=tc_sum/used_t;
             report["seconds_lookup"]+=timer.lap();
             field=wave.te(p,media,sigma,true);
             Q=m.localize(field.nodes.at("q_mw"));

@@ -127,7 +127,7 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
                 tables[k][sl]=data
 
     xs=None
-    workers=min(6,_core.rate_threads(),rows//block)
+    workers=min(32,_core.rate_threads(),rows//block)
     if batch and workers>1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             collect(pool.map(compute,jobs()))

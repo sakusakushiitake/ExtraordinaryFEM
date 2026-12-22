@@ -66,7 +66,7 @@ def main(argv=None):
     for name in ["gui","serve"]:
         p=cmd.add_parser(name);p.add_argument("--port",type=int,default=0 if name=="gui" else 8094)
         p.add_argument("--home",default=os.getenv("EFEM_HOME","runs"));p.add_argument("--browser",action="store_true")
-        p.add_argument("--workers",type=int,choices=range(1,9),default=1)
+        p.add_argument("--workers",type=int,choices=range(1,max(9,(os.cpu_count() or 8)+1)),default=1)
         p.add_argument("--memory-mb",type=int,default=8192);p.add_argument("--timeout",type=int,default=3600)
     p=cmd.add_parser("import-cross-sections");p.add_argument("file")
     for name in ("source","license-name","version"):p.add_argument("--"+name,required=True)

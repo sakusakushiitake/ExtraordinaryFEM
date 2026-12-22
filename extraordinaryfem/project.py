@@ -16,8 +16,12 @@ TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasak
 VERSION="0.1.0"
 
 def capabilities():
+    gpu = _core.gpu_info()
+    backend = f"C++20 OpenMP ({_core.rate_threads()}T) + OpenCL GPU ({gpu['selected_device']})" if gpu.get("available") else f"C++20 CPU OpenMP ({_core.rate_threads()}T) FP64"
     return dict(version=VERSION,templates=list(TEMPLATES),schema=Model.model_json_schema(),
-                reference_nd=_core.mfem, backend="C++20 CPU FP64",warnings=WARNINGS,
+                reference_nd=_core.mfem, backend=backend,
+                cpu_cores=os.cpu_count() or 1, omp_threads=_core.rate_threads(), gpu=gpu,
+                warnings=WARNINGS,
                 units="SI except eV, sccm, phase_deg", validated_hardware=False,
                 closures=["axisymmetric_m0","quasineutral_ambipolar","poisson_sg_bulk","periodic_current_sheath","shift_invert_cavity",
                           "steady_stokes","trace_species","two_term_or_maxwellian"],

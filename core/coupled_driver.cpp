@@ -133,7 +133,7 @@ template<int Cn> struct CoupledDriver {
             collision_targets=ids("collision_targets");
             require(collision_targets.size()==channels.size(),"Collision slot count mismatch");
         }else require(attachment_slot>=0,"Missing attachment channel");
-        workers=get(p,"serial_volume")?1:std::min(6,omp_get_max_threads());
+        workers=get(p,"serial_volume")?1:std::min(32,omp_get_max_threads());
         serial_surface=get(p,"serial_surface")!=0;
         // The 4A2 oracle includes the secant Jacobian in its finite-tolerance
         // trajectory. New physical closures select the analytic IFT path.

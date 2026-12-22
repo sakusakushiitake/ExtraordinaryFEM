@@ -65,7 +65,7 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
                    "ion_flux","ion_energy_eV","Tw","alpha_s","Si_atoms_m2_s","deposition_rate","electrode",
                    "mass_flux","stefan_velocity","SiH3_flux","SiH2_flux","H_flux","SiH3_minus_flux"})
         surface[name].reserve(batch.order.size());
-    int workers=get(p,"serial_neutral")?1:std::min(3,omp_get_max_threads());
+    int workers=get(p,"serial_neutral")?1:std::min(16,omp_get_max_threads());
     for(int j=0;j<workers;++j)operators.push_back(std::make_unique<Operator>(g));
     fixed_feed=get(p,"fixed_feed")!=0.;
     wafer_only=get(p,"wafer_only")!=0.;

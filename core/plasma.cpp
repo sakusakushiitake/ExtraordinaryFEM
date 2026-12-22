@@ -555,21 +555,21 @@ struct Plasma {
         size_t entries=g.pattern.start.back()+g.pattern.addr.size()+get(info,"arena");
         size_t rf_bytes=sizeof(C)*(entries+8*n+m.tri.size());
         size_t neutral_bytes=sizeof(double)*(entries+22*n+2*g.links.size());
-        size_t budget=64u<<20;
-        int threads=omp_in_parallel()?1:std::min(omp_get_max_threads(),6);
+        size_t budget=256u<<20;
+        int threads=omp_in_parallel()?1:std::min(omp_get_max_threads(),32);
         int orders=bias?int(get(p,"rf_harmonics",1)):1;
-        // Reserve a second transport slot if both pools fit. Three slots
-        // schedule the six standard neutral jobs in two equal waves.
+        // Reserve a second transport slot if both pools fit. Scale rf and neutral
+        // worker pools with available CPU cores up to the job count.
         size_t reserve=threads>1 && budget>=neutral_bytes+rf_bytes?neutral_bytes:0;
-        while(rf_workers<std::min({3,threads,orders}) && budget>=rf_bytes+reserve){
+        while(rf_workers<std::min({8,threads,orders}) && budget>=rf_bytes+reserve){
             ++rf_workers;budget-=rf_bytes;
         }
-        while(neutral_workers<std::min(threads,3) && budget>=neutral_bytes){
+        while(neutral_workers<std::min(threads,8) && budget>=neutral_bytes){
             ++neutral_workers;budget-=neutral_bytes;
             neutral_extra.emplace_back(std::make_unique<TransportWork>(g));
         }
         g.pattern.extra_budget=budget;
-        v["parallel_workspace_estimate"]=(64u<<20)-budget;
+        v["parallel_workspace_estimate"]=(256u<<20)-budget;
         v["neutral_workers"]=neutral_workers;
         if(!u.electron.empty())charge=std::make_unique<ChargeSolve>(g,p);
         if(cache){

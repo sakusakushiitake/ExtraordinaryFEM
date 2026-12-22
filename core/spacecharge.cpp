@@ -115,7 +115,7 @@ struct ChargeSolve::Impl {
         auto product=[&](const Vector& a,const Vector& b) {
             // Evaluate independent terms in parallel, then sum in node
             // order to retain the FP64 reference rounding at every team size.
-            #pragma omp parallel for schedule(static) if(g.n>=(A.split?32768:4096))
+            #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
             for(int i=0;i<g.n;++i)
                 products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
             return std::accumulate(products.begin(),products.end(),0.);
@@ -201,7 +201,7 @@ struct ChargeSolve::Impl {
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
                 double a=product(v,images[j]);
-                #pragma omp parallel for schedule(static) if(g.n>=(A.split?16384:4096))
+                #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
                 for(int i=0;i<g.n;++i){
                     z[i]-=a*basis[j][i];
                     v[i]-=a*images[j][i];
@@ -211,7 +211,7 @@ struct ChargeSolve::Impl {
             if(!(den>0. && std::isfinite(den)))break;
             const double scale=1./den;
             const double alpha=product(r,v)*scale;
-            #pragma omp parallel for schedule(static) if(g.n>=4096)
+            #pragma omp parallel for schedule(static) if(g.n>=1024)
             for(int i=0;i<g.n;++i){
                 z[i]*=scale;v[i]*=scale;
                 x[i]+=alpha*z[i];
@@ -221,7 +221,7 @@ struct ChargeSolve::Impl {
             if(now<=cutoff){
                 if(mixed){
                     auto exact=A.apply(x);
-                    #pragma omp parallel for schedule(static) if(g.n>=(A.split?32768:4096))
+                    #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
                     for(int i=0;i<g.n;++i)exact[i]=A.b[i]-exact[i];
                     now=residual(exact);
                     if(!(now<=cutoff))break;
@@ -253,7 +253,7 @@ struct ChargeSolve::Impl {
         // No sheath nodes: a matched sheath takes the Bohm flux and returns
         // the same cycle-averaged net electron flux on each wall face.
         double displacement=eps0/(q*scale);
-        #pragma omp parallel for schedule(static) if(g.n>=4096)
+        #pragma omp parallel for schedule(static) if(g.n>=1024)
         for(size_t edge=0;edge<g.links.size();++edge){
             auto [i,j,di,dj,k,w]=g.links[edge];
             double dv=y[i][phi]-y[j][phi];
@@ -293,7 +293,7 @@ struct ChargeSolve::Impl {
                 }
             }
         }
-        #pragma omp parallel for schedule(static) if(g.n>=4096)
+        #pragma omp parallel for schedule(static) if(g.n>=1024)
         for(int i=0;i<g.n;++i){
             auto& r=A.b[i];auto& d=A.diagonal[i];
             r.setZero();

@@ -109,7 +109,8 @@ class Jobs:
             info["state"]="running";save()
             opts={"creationflags":subprocess.CREATE_NO_WINDOW} if os.name=="nt" else {}
             env=os.environ.copy()
-            env.update(PYTHONUTF8="1",OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS=str(min(6,max(1,(os.cpu_count() or 2)//self.workers))))
+            cores=psutil.cpu_count(logical=False) or os.cpu_count() or 2
+            env.update(PYTHONUTF8="1",OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS=str(min(32,max(1,cores//self.workers))))
             with (path/"process.log").open("wb") as log:
                 process=subprocess.Popen([sys.executable,"-m","extraordinaryfem.worker",str(path)],env=env,
                                          stdout=log,stderr=log,**opts)

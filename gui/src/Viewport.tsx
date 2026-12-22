@@ -119,6 +119,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  const [mirror,M]=useState(true),[solid,S]=useState(false)
  const [vectorId,V]=useState(""),[stream,T]=useState(false)
  const [generation,regenerate]=useState(0)
+ const [renderTag,setRenderTag]=useState<{kind:"webgl2"|"canvas2d",adapter?:string}|null>(null)
  const choices=useMemo(()=>vectorChoices(res),[res])
  const selected=choices.find(v=>v.id===vectorId)??choices[0]
  const drag=useRef<Point|null>(null)
@@ -148,6 +149,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
   if(!canvas||solid)return
   const r=createRenderer(canvas,palette,!gpuBroken)
   if(!r){gpuBroken=true;regenerate(g=>g+1);return}
+  setRenderTag({kind:r.kind,adapter:r.adapter})
   renderer.current=r;uploaded.current={};canvas.dataset.renderer=r.kind
   const lost=(e:Event)=>{e.preventDefault();gpuBroken=true;regenerate(g=>g+1)}
   canvas.addEventListener("webglcontextlost",lost)
@@ -247,7 +249,9 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
   </div>
   <div className="coord"><span>{solid?"回転展開 · ドラッグで回転":showSketch?"断面編集 · 1 mm スナップ":mirror?"軸対称 · 左右展開":"軸対称 · r ≥ 0"}</span>
    <span ref={readPos}/>
-   <span ref={readValue}/><div className="spacer"/><span>{solid?"3D":Math.round(zoom*100)+" %"}</span>
+   <span ref={readValue}/><div className="spacer"/>
+   {renderTag&&<span title={renderTag.adapter?`描画エンジン: ${renderTag.kind.toUpperCase()} (${renderTag.adapter})`:`描画エンジン: ${renderTag.kind.toUpperCase()}`}>{solid?"GPU · 3D":renderTag.kind==="webgl2"?"GPU · WebGL2":"CPU · 2D"}</span>}
+   <span>{solid?"3D":Math.round(zoom*100)+" %"}</span>
   </div>
  </div>
 }

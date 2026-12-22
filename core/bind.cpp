@@ -17,6 +17,7 @@
 #include "kinetic.hpp"
 #include "electron.hpp"
 #include "momentum.hpp"
+#include "gpu_opencl.hpp"
 #include <omp.h>
 #include <span>
 
@@ -296,6 +297,44 @@ PYBIND11_MODULE(_core, m){
       py::arg("ei"),py::arg("omega"),py::arg("gamma"),py::arg("du"),
       py::arg("attachment")=std::vector<std::pair<double,int>>{});
     m.def("rate_threads",[](){return omp_get_max_threads();});
+    m.def("gpu_info",[](){
+        py::list list;
+        for(const auto& d:ef::gpu::devices()){
+            py::dict row;
+            row["name"]=d.name;
+            row["vendor"]=d.vendor;
+            row["platform"]=d.platform;
+            row["compute_units"]=d.compute_units;
+            row["vram_mb"]=d.vram_mb;
+            row["fp64"]=d.fp64;
+            row["discrete"]=d.discrete;
+            list.append(row);
+        }
+        int sel=ef::gpu::selected_index();
+        py::dict out;
+        out["available"]=ef::gpu::available();
+        out["backend"]="OpenCL";
+        out["device_count"]=(int)ef::gpu::devices().size();
+        out["selected_index"]=sel;
+        out["selected_device"]=sel>=0?py::object(py::str(ef::gpu::devices()[sel].name)):py::none();
+        out["devices"]=list;
+        return out;
+    });
+    m.def("gpu_benchmark",[](int n){
+        ef::gpu::BenchmarkResult r;
+        {
+            py::gil_scoped_release unlock;
+            r=ef::gpu::benchmark_fp64(n);
+        }
+        py::dict out;
+        out["available"]=r.available;
+        out["device"]=r.device;
+        out["n"]=r.n;
+        out["gpu_ms"]=r.gpu_ms;
+        out["max_abs_error"]=r.max_abs_error;
+        out["message"]=r.message;
+        return out;
+    },py::arg("n")=65536);
     // One gas composition per caller. The contiguous input and output buffers
     // stay owned by Python for the lifetime of this GIL-free calculation.
     m.def("local_inverse",[](double du,double tg,double omega,const Vec& mt,const Vec& recoil,
