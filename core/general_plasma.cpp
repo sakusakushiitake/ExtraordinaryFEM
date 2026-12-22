@@ -414,8 +414,13 @@ struct GeneralPlasma {
     // Right block-triangular preconditioner. Use a six-variable charge
     // factor plus the symmetric part of the electron heat operator. GCR
     // always applies the full coupled Jacobian, including energy columns.
+    // Adaptive factor reuse (as in coupled::Charge<K>): the factored
+    // diagonal blocks, and the GCR length/contraction of the last accept.
     std::unique_ptr<Blocks<6>> A;
     int age=0;
+    std::vector<Blocks<6>::M> reference;
+    int iterations=0;
+    double contraction=0.;
     State linear(){
         // Scale the Poisson row to the order of a particle row (s^-1).
         double k=eps0/(q*scale)*1.e5;
@@ -428,6 +433,22 @@ struct GeneralPlasma {
             report["coupled_split"]=J.split;
         }
         auto& a=*A;
+        // Estimate rebuild cost in triangular-solve equivalents. Never use
+        // noisy wall-clock measurements to select a nonlinear trajectory.
+        double amortize=std::clamp(6.*g.pattern.updates/(4.*g.pattern.start.back()),4.,24.);
+        double chi=0.;
+        if(age)for(int i=0;i<n;++i){
+            auto block=J.diagonal[i].topLeftCorner<6,6>();
+            chi=std::max(chi,(block-reference[i]).norm()/std::max(1.e-80,reference[i].norm()));
+        }
+        report["charge_chi_max"]=std::max(chi,report["charge_chi_max"]);
+        report["factor_cost_steps"]=amortize;
+        // Refactor only when the operator drifted AND the last accepted
+        // solve contracted slowly enough that the excess iterations, spread
+        // over four upcoming corrections, exceed the rebuild cost.
+        if(age && chi>.35 && contraction>.45 && 4*(iterations-8)>amortize){
+            ++report["charge_chi_resets"];age=0;
+        }
         auto& H=op.a;
         H.clear();
         for(int i=0;i<n;++i){
@@ -456,9 +477,15 @@ struct GeneralPlasma {
         // bit-identical for every thread count (and to the former kernel).
         BlockKrylov<State> krylov(n);
         auto inner=[&](const State& x,const State& y){return krylov.inner(x,y);};
+        bool fresh=false;
         for(int attempt=0;attempt<2;++attempt){
-            if(!age || age>=8 || attempt){
+            if(attempt)++report["charge_retries"];
+            // A retry after a fresh factor would rebuild the identical
+            // (deterministic) factor: keep it and only extend the Krylov cap.
+            if(!age || (attempt && !fresh)){
                 phase.lap();a.factor(mixed);tf+=phase.lap();age=1;
+                fresh=true;
+                reference=a.diagonal;
                 report["charge_factorizations"]++;
                 report["charge_double_fallbacks"]+=a.precision_fallback;
                 report["charge_factor_bytes"]=double(a.bytes());
@@ -467,7 +494,9 @@ struct GeneralPlasma {
             std::vector<State> U,V;
             double norm=inner(r,r);
             if(norm==0)return dx;
-            for(int step=0;step<(attempt?22:12);++step){
+            double previous=norm;
+            const int limit=attempt?26:18;
+            for(int step=0;step<limit;++step){
                 report["charge_krylov_steps"]++;
                 for(int i=0;i<n;++i)a.b[i]=r[i].head<6>();
                 phase.lap();auto x=a.solve(a.b);ts+=phase.lap();
@@ -491,17 +520,36 @@ struct GeneralPlasma {
                     double defect=std::sqrt(inner(check,check)/norm);
                     if(defect<1.e-5){
                         report["linear_defect"]=defect;
-                        age=step>8?0:age+1;
+                        if(age>1)report["factor_reuses"]++;
+                        report["max_factor_age"]=std::max(report["max_factor_age"],double(age));
+                        iterations=step+1;
+                        contraction=std::pow(defect,1./iterations);
+                        ++age;
                         account();return dx;
                     }
                     break;
+                }
+                // At four-step checkpoints give a contracting Krylov space
+                // its remaining iterations; abort only a stale reused factor:
+                // on stagnation, or when the average contraction so far,
+                // extrapolated to the cap, misses the target by 3x (in the
+                // residual norm; rr is squared). The retry restarts from
+                // dx=0 with a fresh factor of the same Jacobian.
+                if(age>1 && (step+1)%4==0){
+                    if(step>=7 && rr>.70*previous && rr>=norm*1.e-10){
+                        ++report["charge_stagnation"];break;
+                    }
+                    if(step>=7 && std::log(rr/norm)*limit/(step+1)>std::log(1.e-9)){
+                        ++report["charge_projected_aborts"];break;
+                    }
+                    previous=rr;
                 }
                 U.push_back(std::move(u));V.push_back(std::move(v));
             }
         }
         // Near ignition the frozen-Te charge submatrix can be singular.
         // Keep Te fully coupled with pivoting inside each nodal block.
-        age=0;A.reset();
+        age=0;A.reset();reference.clear();iterations=0;contraction=0.;
         report["coupled_fallbacks"]++;
         double defect=0.;
         account();phase.lap();

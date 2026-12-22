@@ -132,6 +132,10 @@ Fields ion_trace(const Values& p,const Fields& rf){
             out["gpu_used"]={1.};
             return out;
         }
+        // Belt and braces: the CPU loop accumulates cx/scattering counts and
+        // only writes impact fields on absorption, so start from zero.
+        for(auto* f:{&energy,&angle,&flight,&phase,&cx_count,&iso_count,&used,&status})
+            std::fill(f->begin(),f->end(),0.);
     }
     #pragma omp parallel for schedule(dynamic,64) if(count>=512)
     for(int i=0;i<count;++i){
