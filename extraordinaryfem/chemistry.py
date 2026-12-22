@@ -264,7 +264,10 @@ def angular_response(a,omega):
 
 
 class CrossSections:
-    def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=()):
+    def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=(),
+                 n2_predissociation="legacy"):
+        if n2_predissociation!="legacy" and key.partition("~")[0]!=BUILTIN:
+            raise ValueError("N2 predissociation requires iaa-2023")
         self.du=max_ev/n
         self.u=(np.arange(n)+.5)*self.du
         self.key=key;self.tg=tg
@@ -310,6 +313,30 @@ class CrossSections:
             self.channels[gas+"_mt"]=self.mt[gas]
             self.channels[gas+"_elastic"]=self.elastic[gas]
             if not np.all(self.mt[gas]>0):raise ValueError(f"Missing momentum transfer for {gas}")
+
+        if n2_predissociation!="legacy":
+            self._predissociation(n2_predissociation)
+
+    def _predissociation(self,mode):
+        """Reconstruct product moments only. Parent collisions retain all energy costs."""
+        from .collision_data import n2_predissociation_table
+        base,omit=selection(self.key)
+        # Number before filtering, ionization splitting or vibration replacement.
+        blocks=[(i,c) for i,c in enumerate(load(base)) if c.gas=="N2"]
+        events=np.zeros_like(self.u)
+        gap=np.zeros_like(self.u)
+        for index,(eta,gate) in n2_predissociation_table(mode).items():
+            i,parent=blocks[index]
+            if i in omit:continue
+            branch=eta*parent.interpolate(self.u)
+            if gate is not None:
+                branch[self.u<gate]=0.
+                gap+=branch*(gate-parent.threshold)
+            events+=branch
+            if index==19:
+                self.channels["N2_C"]=np.maximum(self.channels["N2_C"]-branch,0.)
+        self.channels["N2_diss"]=events
+        self.channels["N2_prediss_gap_ev"]=gap
 
     def coefficients(self,f):
         # integral v sigma(u) sqrt(u) F(u) du ; energy loss in eV m³/s
@@ -395,9 +422,11 @@ class CrossSections:
                     diffusion_imag_N=diffusion.imag,rates=rates,u=self.u)
 
 @lru_cache(maxsize=12)
-def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulomb="off",extended=False):
+def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulomb="off",extended=False,
+               n2_predissociation="legacy"):
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
-    xs=CrossSections(key,tg,n=energy_cells*(2 if extended else 1),max_ev=240. if extended else 120.)
+    xs=CrossSections(key,tg,n=energy_cells*(2 if extended else 1),max_ev=240. if extended else 120.,
+                     n2_predissociation=n2_predissociation)
     for gas in mixture:
         if gas+"_ion" not in xs.channels:raise ValueError(f"Missing {gas} ionization")
     omega_n=2*np.pi*frequency*KB*tg/pressure
@@ -446,11 +475,11 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
     return rates,xs.u,f
 
 @lru_cache(maxsize=6)
-def dc_swarm(key,fraction,tg,pressure):
+def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy"):
     """Local-field transport. Keep a long tail for the cathode fall."""
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
     reduced=np.geomspace(.08,5000.,142)
-    xs=CrossSections(key,tg,n=4000,max_ev=800.)
+    xs=CrossSections(key,tg,n=4000,max_ev=800.,n2_predissociation=n2_predissociation)
     swarm=xs.solve(mixture,reduced)
     ng=pressure/(KB*tg)
     field=reduced*1e-21*ng
@@ -463,7 +492,8 @@ def dc_swarm(key,fraction,tg,pressure):
 def for_model(model):
     p=model.parameters
     if p.mode=="dc_glow" and p.dc_model=="local_field":
-        return dc_swarm(model.chemistry,p.gas.get("N2",0),p.gas_temperature,p.pressure)
+        return dc_swarm(model.chemistry,p.gas.get("N2",0),p.gas_temperature,p.pressure,
+                        n2_predissociation=p.n2_predissociation)
     freq=p.microwave_frequency if p.mode in ("icp","swp","microwave") else (
                           p.bias_frequency if p.mode in ("ccp","rf_fluid") else 0.)
     if p.rate_model=="local" or p.vibration_model=="transport":
@@ -472,10 +502,11 @@ def for_model(model):
         if p.vibration_model=="transport":
             from .vibration import heavy_table
             grid=tuple(p.vibration_grid or [100.,1400.,2400.,3400.,4500.,5500.,7000.,8500.,10500.,13500.,18000.,27000.])
-        table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,p.rate_model=="local",p.fast_rates)
+        table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
+                              p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation)
         if grid:table=table|heavy_table(model.chemistry)
     else:
         table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
-                              freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid")
+                              freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation)
     if model.discharge:table=table|model.mechanism.compile()
     return table,u,f

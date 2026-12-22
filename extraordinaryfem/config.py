@@ -295,6 +295,7 @@ class Controls(Strict):
     collision_profile: Literal["reference","distinct"]=Field(default="reference",exclude_if=lambda x:x=="reference")
     neutral_transport: Literal["common","chapman_enskog","maxwell_stefan"]=Field(default="common",exclude_if=lambda x:x=="common")
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
+    n2_predissociation: Literal["legacy", "core4", "iaa_full"] = Field(default="legacy", exclude_if=lambda x: x == "legacy")
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
@@ -404,6 +405,8 @@ class Controls(Strict):
             self.gas_model="mixture"
             self.rate_model="local"
         if "O2" in self.gas:
+            if self.n2_predissociation!="legacy":
+                raise ValueError("O2 does not support changing n2_predissociation")
             self.electron_transport="eedf"
             if (self.mode!="icp" or "N2" in self.gas or self.bias_mode!="off" or self.sheath_domain!="fixed"
                     or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
