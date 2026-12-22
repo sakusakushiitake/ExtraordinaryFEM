@@ -14,6 +14,7 @@ inline bool energy_converged(double update,double residual,bool limit){
 struct ActiveEquations {
     bool em,charge,gas,mixture,vibration,profile;
     double tolerance;
+    bool two_moment_vdf=false;
 };
 inline double imbalance(const Vec& lhs,const Vec& rhs,double scale){
     double total=0.;
@@ -49,6 +50,10 @@ inline void certify_final(Output& out,const ActiveEquations* mask=nullptr){
         if(mask->charge)for(auto k:{"poisson_error","current_divergence","ion_local_error"})mandatory(k,.01);
         if(mask->mixture)for(auto k:{"element_error","element_local_error"})mandatory(k,.01);
         if(mask->vibration)mandatory("vibration_error",.01);
+        if(mask->two_moment_vdf){
+            for(auto key:{"vibration_error","vibration_lo_error","vibration_hi_error","gas_energy_error"})
+                mandatory(key,std::nextafter(.001,0.));
+        }
         if(mask->profile)mandatory("rf_profile_residual",mask->tolerance);
     }
     check("em_error",.005);

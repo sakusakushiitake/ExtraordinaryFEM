@@ -641,6 +641,7 @@ class Result:
             cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
                                  "O","Ar_meta","O2_a","O_D","O2_equivalent")}
         if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
+        if "vibration_energy_hi" in self.nodes:cols["vibration_energy_hi"]="vibration_energy_hi"
         if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
         cols.update({x.name:x.name for x in self.model.mechanism.states if x.name in self.nodes})
         if "space_charge" in self.nodes:

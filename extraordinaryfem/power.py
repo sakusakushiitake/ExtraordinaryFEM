@@ -33,7 +33,7 @@ def ledger(s):
     barrier=group("sheath_wafer_work_W","sheath_ground_work_W")
     direct=group("absorbed","bias_to_electrons","electron_pressure_work")
     losses=costs|group("electron_wall_loss")
-    vibr=group("vibration_vt_W","vibration_chemical_W","vibration_wall_W","vibration_exhaust_W")
+    vibr=group("vibration_vt_W","vibration_chemical_W","vibration_wall_W","vibration_exhaust_W","vibration_diss_W")
     thermal=group("gas_walls_W","gas_exhaust_W")
     rows={}
     if em:rows["microwave_or_coil"]=row(em,outside|group("absorbed"))

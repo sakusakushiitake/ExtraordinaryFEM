@@ -110,7 +110,7 @@ VARIABLE_GROUPS = {
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
-        dielectric_charging rate_model vibration_model vv_heating gas_model transport_model electron_transport
+        dielectric_charging rate_model vibration_model vibration_vdf vv_rate_model vv_heating gas_model transport_model electron_transport
         h2_plus_model h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
         silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
         electron_heat_fraction slip_length_mfp temperature_jump_mfp
