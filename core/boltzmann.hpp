@@ -38,6 +38,9 @@ struct Swarm {
     MomentRecord direct(double td,double density,double ne,double nz2,bool retain,
                         const std::vector<Vec>& cross={},const Vec& thresholds={},const Int& mult={},
                         bool coupled=false)const;
+    std::vector<MomentRecord> direct_batch(const Vec& tds,double density,double ne,double nz2,bool retain,
+                        const std::vector<Vec>& cross={},const Vec& thresholds={},const Int& mult={},
+                        bool coupled=false)const;
     Vec signed_solution(double td)const;
     std::vector<std::vector<std::pair<int,double>>> gain;
     template<class Rows>

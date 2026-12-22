@@ -3,6 +3,8 @@
 #include "coulomb.hpp"
 #include "rate_moments.hpp"
 #include <Eigen/LU>
+#include <omp.h>
+#include <exception>
 
 // Temporal growth in units nu_g/(gamma*N). This path is intentionally
 // independent of the old non-attaching inverse table and its cold extension.
@@ -331,6 +333,21 @@ MomentRecord Swarm::direct(double td,double N,double ne,double nz2,bool retain,
     if(!retain)Vec().swap(o.F);
     return o;
 }
+
+std::vector<MomentRecord> Swarm::direct_batch(const Vec& tds,double density,double ne,double nz2,bool retain,
+        const std::vector<Vec>& cross,const Vec& thresholds,const Int& mult,bool coupled)const{
+    std::vector<MomentRecord> rows(tds.size());
+    std::vector<std::exception_ptr> errors(tds.size());
+    int workers=std::max(1,std::min(int(tds.size()),omp_get_max_threads()));
+    #pragma omp parallel for schedule(dynamic) num_threads(workers) if(tds.size()>1 && !omp_in_parallel())
+    for(size_t i=0;i<tds.size();++i){
+        try{rows[i]=direct(tds[i],density,ne,nz2,retain,cross,thresholds,mult,coupled);}
+        catch(...){errors[i]=std::current_exception();}
+    }
+    for(auto& error:errors)if(error)std::rethrow_exception(error);
+    return rows;
+}
+
 Vec Swarm::signed_solution(double td)const{
     auto row=direct(td,1.,0.,0.,true);
     if(row.status!="ok")throw std::runtime_error(row.status);

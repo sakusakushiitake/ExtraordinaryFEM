@@ -733,8 +733,14 @@ class AdaptiveMomentCache(_Store):
         return dict(coulomb=mode,electron_density=state.N*state.ne_N,
                     ion_z2_density=state.N*state.nz2_N if mode=="ee_ei" else None)
 
-    def _record(self,gas,td,opts,retain=False):
-        a=gas.direct(td,**opts,retain=retain or self.recoil or opts["coulomb"]=="ee_ei")
+    def _record(self,gas,td,opts,retain=False,*,sample=None):
+        if sample is not None:
+            a=dict(status=sample.status,field_td=float(td),**sample.stats)
+            if sample.rates:
+                a["rates"]=dict(zip(gas.channels,sample.rates))
+                a["costs"]=dict(zip(gas.channels,sample.costs))
+            if self.recoil or retain:a["F"]=np.asarray(sample.F)
+        else:a=gas.direct(td,**opts,retain=retain or self.recoil or opts["coulomb"]=="ee_ei")
         if a["status"]!="ok" or not a["closure_valid"]:raise ValueError(a["status"])
         if a["ei"]:
             f=a["F"]
@@ -757,16 +763,19 @@ class AdaptiveMomentCache(_Store):
 
     def direct(self,state,*,retain=False,monitor=False):
         """Independent reference at the unquantized state, no cache read/write."""
+        return self._direct(state,retain,self.stats if monitor else None)
+
+    def _direct(self,state,retain,counters):
         self.state_key(state)
         gas=self._gas(state)
         opts=self._options(state)
         from .collision_data import BranchMap
         def sample(td):
-            if monitor:self.stats["direct_solves"]+=1
+            if counters is not None:counters["direct_solves"]+=1
             return gas.direct(td,channels=False,**opts)
         r=BranchMap(sample,self.fields).roots(state.Te,state.branch)
         if len(r["candidates"])!=1:raise ValueError(r["status"])
-        if monitor:self.stats["direct_solves"]+=1
+        if counters is not None:counters["direct_solves"]+=1
         row,raw=self._record(gas,r["candidates"][0]["field_td"],opts,retain)
         row.update(mean_energy=1.5*raw["temperature"],net_N=row["ionization_N"]-row["attachment_N"],
                    closure_valid=True,branch_id=state.branch,status="ok")
@@ -920,13 +929,23 @@ class AdaptiveMomentCache(_Store):
                 ident=identifier+(tag,)
                 if ident not in regions or rank<regions[ident][0]:regions[ident]=(rank,s)
         self.stats["witness_regions"]=len(regions)
-        for identifier,(_,s) in regions.items():
-            if identifier in self.witness:continue
-            probe=replace(s,Te=s.Te*(1+.375*halo))
+        pending=[(key,replace(s,Te=s.Te*(1+.375*halo))) for key,(_,s) in regions.items()
+                 if key not in self.witness]
+        def check(item):
+            identifier,probe=item
+            counts={"direct_solves":0}
+            ref=self._direct(probe,False,counts)
+            return identifier,probe,ref,counts["direct_solves"]
+        workers=min(self.workers,len(pending))
+        start=perf_counter()
+        if workers>1:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                checked=list(pool.map(check,pending))
+        else:checked=list(map(check,pending))
+        self.stats["seconds_direct"]+=perf_counter()-start
+        for identifier,probe,ref,calls in checked:
             approx=view.evaluate(probe)
-            start=perf_counter()
-            ref=self.direct(probe,monitor=True)
-            self.stats["seconds_direct"]+=perf_counter()-start
+            self.stats["direct_solves"]+=calls
             self.stats["witness_checks"]=self.stats.get("witness_checks",0)+1
             worst=max(growth_error(approx,ref),
                       *(abs(approx[k]-v)/max(abs(v),1.e-21) for k,v in ref.items()

@@ -32,7 +32,7 @@ struct Vibrations {
             require(axis.size()>1 && std::is_sorted(axis.begin(),axis.end()) &&
                     rows.size()==width*axis.size(),"Invalid V4 manifold");
         }
-        Row lookup(double mean,const Row* eq=nullptr,double anchor=0.)const{
+        void lookup(Row& out,double mean,const Row* eq=nullptr,double anchor=0.)const{
             int j=std::lower_bound(axis.begin(),axis.end(),mean)-axis.begin();
             int l=std::max(0,j-1),r=std::min(j,int(axis.size())-1);
             double a=axis[l],b=axis[r];
@@ -42,20 +42,18 @@ struct Vibrations {
                 else {a=anchor;left=eq->data()+start;}
             }
             double w=b>a?(mean-a)/(b-a):0.;
-            Row out{};
             for(int i=0;i<width;++i)out[start+i]=(1-w)*left[i]+w*right[i];
-            return out;
         }
     };
     Table low,treanor,high,tail,full;
     bool v4_active=false;
     int law=0;
     double ct_tail=0.;
-    Row E46{};
+    Row E46{},E46_step{};
     static constexpr double K=kb/q,Ediss=9.75;
     static double morse(int i){return i*(2358.57-14.324*(i+1))/8065.54429;}
     struct Bath {
-        Row eq{},anchor{},forward{},reverse{},vt_lo{},vt_hi{},escape{};
+        Row eq{},aeq{},ceq{},anchor{},forward{},reverse{},vt_lo{},vt_hi{},escape{};
         double lo=0.,hi=0.,mu_lo=0.,mu_hi=0.,Te,atoms,vt_escape=0.;
     };
     static Bath thermal_v4(double Tg,double Te=2.2,double atoms=.01){
@@ -65,6 +63,8 @@ struct Vibrations {
         for(int i=0;i<46;++i)z+=b.eq[i]=std::exp(-morse(i)/(K*Tg));
         for(int i=0;i<46;++i){
             double w=b.eq[i]/=z;
+            b.aeq[i]=i*w;
+            if(i)b.ceq[i]=i*b.eq[i-1];
             (i<8?a:h)+=w;
             (i<8?b.lo:b.hi)+=w*morse(i);
         }
@@ -78,7 +78,8 @@ struct Vibrations {
     Row reconstruct_v4(double lo,double hi,const Bath& b)const{
         require(lo>=0 && hi>=0 && lo/E46[7]+hi/E46[45]<=1.+1.e-14,"Unrealizable vibrational energies");
         if(std::abs(lo-b.lo)<=2.e-14*b.lo && std::abs(hi-b.hi)<=2.e-14*b.hi)return b.eq;
-        Row ref=full.lookup(hi,&b.eq,b.hi);
+        Row ref;
+        full.lookup(ref,hi,&b.eq,b.hi);
         double a=0.,h=0.,energy=0.;
         for(int i=0;i<8;++i){a+=ref[i];energy+=ref[i]*E46[i];}
         for(int i=8;i<46;++i)h+=ref[i];
@@ -91,11 +92,12 @@ struct Vibrations {
         double ground=drive*(.47*excess/(1+2*excess)+hot*.10*std::exp(-.9*(b.Te-2.2))/(1+sq(excess/.15)));
         double excited=std::max(lo/E46[7],(1-f)*(1-ground));
         double mean=lo/std::max(excited,1.e-30),mix=drive/(1+sq(b.atoms/.002));
-        Row out=low.lookup(mean,&b.anchor,b.mu_lo),t=treanor.lookup(mean);
-        Row upper=high.lookup(mu,&b.anchor,b.mu_hi),roll=tail.lookup(mu);
+        Row out,t;
+        low.lookup(out,mean,&b.anchor,b.mu_lo);treanor.lookup(t,mean);
+        high.lookup(out,mu,&b.anchor,b.mu_hi);tail.lookup(t,mu);
         for(int i=0;i<8;++i)out[i]=excited*((1-mix)*out[i]+mix*t[i]);
         out[0]+=std::max(1-f-excited,0.);
-        for(int i=8;i<46;++i)out[i]=f*((1-taper)*upper[i]+taper*roll[i]);
+        for(int i=8;i<46;++i)out[i]=f*((1-taper)*out[i]+taper*t[i]);
         return out;
     }
 
@@ -138,33 +140,51 @@ struct Vibrations {
     Sources v4_sources(const Row& p,const Bath& b)const{
         Sources s;
         bool thermal=p==b.eq;
-        Row up{};
+        Row a,c;
         s.diss_rate=b.vt_escape*p[45];
         for(int i=0;i<46;++i){
             s.Q_vt_lo+=(p[i]-b.eq[i])*b.vt_lo[i];
             s.Q_vt_hi+=(p[i]-b.eq[i])*b.vt_hi[i];
+            a[i]=i*p[i];
             if(!i)continue;
+            c[i]=i*p[i-1];
             double escape=b.escape[i]*p[i]*p[45];
             s.diss_rate+=escape;
             s.diss_energy+=escape*(E46[i]-E46[i-1]);
             if(i<=8)s.diss_lo+=escape*((i<8?E46[i]:0.)-E46[i-1]);
+        }
+        for(int d=1;d<=44;++d){
             if(thermal)continue;
-            for(int j=i+1;j<=45;++j){
-                int d=j-i;
-                double current=i*j*(b.forward[d]*(p[i]*p[j-1]-b.eq[i]*b.eq[j-1])
-                                  -b.reverse[d]*(p[i-1]*p[j]-b.eq[i-1]*b.eq[j]));
-                up[i]-=current;up[j]+=current;
-                s.Q_vv+=current*(d*(2*14.324/8065.54429));
+            double fd=b.forward[d],rd=b.reverse[d],anh=d*(2.*14.324/8065.54429);
+            double s_hi_d=0.,q_vv_d=0.;
+            for(int i=1;i<=45-d;++i){
+                double cur=fd*(a[i]*c[i+d]-b.aeq[i]*b.ceq[i+d])
+                          -rd*(c[i]*a[i+d]-b.ceq[i]*b.aeq[i+d]);
+                s_hi_d+=cur*(E46_step[i+d]-E46_step[i]);
+                q_vv_d+=cur;
             }
+            s.S_hi_vv+=s_hi_d;
+            s.Q_vv+=q_vv_d*anh;
         }
         s.diss_energy+=s.diss_rate*E46[45];
-        for(int i=8;i<=45;++i)s.S_hi_vv+=up[i]*(E46[i]-(i==8?0.:E46[i-1]));
         s.S_lo_vv=-s.Q_vv-s.S_hi_vv;
         return s;
     }
     Sources v4_sources(double lo,double hi,double Tg,double ar,double n2,double N,double scale,double Te=2.2)const{
         auto b=bath(Tg,ar,n2,N,scale,Te);
         return v4_sources(reconstruct_v4(lo,hi,b),b);
+    }
+    Local moments_fast(const Row& p,double constant)const{
+        Local a;
+        a.p0=p[0];
+        for(int i=0;i<46;++i){
+            double k=level?(i==0?1.2e-17:i==1?3.e-16:i<4?7.6e-16:ct_tail):constant;
+            double energy=k*p[i]*E46[i];
+            a.cx_energy+=energy;
+            if(i>=8)a.cx_hi+=energy;
+            if(i>=4 && i<=6)a.e46+=p[i]*E46[i];
+        }
+        return a;
     }
     Local moments(const Row& p,double constant)const{
         Local a;
@@ -238,6 +258,7 @@ struct Vibrations {
             std::copy(levels.begin(),levels.end(),E46.begin());
             for(int i=0;i<46;++i)require(std::abs(E46[i]-morse(i))<1.e-13,"Invalid Morse energy");
             e1=E46[1];
+            for(int i=8;i<46;++i)E46_step[i]=E46[i]-(i==8?0.:E46[i-1]);
             law=int(data.at("rx_vib_rate_model").at(0));
             ct_tail=get(p,"vib_ct_v4_rate",1.2e-17);
             low.load(data,"LOW",0,8);treanor.load(data,"TREANOR",0,8);
