@@ -2,6 +2,7 @@
 #include "numerics.hpp"
 #include <Eigen/Core>
 #include <Eigen/LU>
+#include <atomic>
 #include <exception>
 #include <omp.h>
 
@@ -49,6 +50,31 @@ template<int N> struct Blocks {
     Int separator,cut,updates;
     std::vector<Int> leaves;
     bool split=false;
+    Int dag_child_count,dag_leaves;
+    bool dag_planned=false;
+    void plan_dag(){
+        if(dag_planned)return;
+        dag_planned=true;
+        dag_child_count.assign(s.n,0);
+        for(int i=0;i<s.n;++i)if(s.parent[i]>=0)++dag_child_count[s.parent[i]];
+        Vec work(s.n,1.);
+        if(tree){
+            for(int k=0;k<s.n;++k){
+                double w=1.;
+                for(int f=tree->begin[k];f<tree->begin[k+1];++f){
+                    const auto [i,end]=tree->reach[f];
+                    w+=2.*(end-s.start[i])+3.;
+                }
+                work[k]=w;
+            }
+        }
+        Vec chain=work;
+        for(int k=s.n-1;k>=0;--k)if(s.parent[k]>=0)chain[k]+=chain[s.parent[k]];
+        dag_leaves.clear();
+        for(int k=0;k<s.n;++k)if(dag_child_count[k]==0)dag_leaves.push_back(k);
+        std::sort(dag_leaves.begin(),dag_leaves.end(),
+                  [&](int a,int b){return chain[a]!=chain[b]?chain[a]>chain[b]:a<b;});
+    }
     void plan_solve(){
         if(split || s.n<1024)return;
         split=true;
@@ -162,51 +188,61 @@ template<int N> struct Blocks {
             if(!inverse[k].allFinite())throw std::runtime_error("Singular block in the transport Jacobian");
         };
         if constexpr(N>=5 && N<=9){
-            if(split && leaves.size()>1 && !omp_in_parallel() && omp_get_max_threads()>1){
-                // Independent leaf subtrees of the elimination forest factor in
-                // parallel with exact bit-for-bit column order, then separator.
-                // Persistent per-thread scratch avoids repeated heap allocation/zeroing.
-                int nt=std::min((int)leaves.size(),omp_get_max_threads());
-                if((int)scratch_x.size()<nt){
-                    scratch_x.resize(nt);scratch_y.resize(nt);
-                }
-                for(int t=0;t<nt;++t){
-                    if((int)scratch_x[t].size()!=s.n){
-                        scratch_x[t].assign(s.n,M::Zero());
-                        scratch_y[t].assign(s.n,M::Zero());
-                    }
-                }
-                std::vector<std::exception_ptr> errs(leaves.size());
-                #pragma omp parallel num_threads(nt)
-                {
-                    int tid=omp_get_thread_num();
-                    auto& x=scratch_x[tid];
-                    auto& y=scratch_y[tid];
-                    #pragma omp for schedule(dynamic)
-                    for(int j=0;j<(int)leaves.size();++j){
-                        try{
-                            const auto& group=leaves[j];
-                            for(auto it=group.rbegin();it!=group.rend();++it)
-                                factor_col(*it,x,y);
-                        }catch(...){
-                            std::fill(x.begin(),x.end(),M::Zero());
-                            std::fill(y.begin(),y.end(),M::Zero());
-                            errs[j]=std::current_exception();
+            if(s.n>=512 && !omp_in_parallel() && omp_get_max_threads()>1){
+                plan_dag();
+                if(dag_leaves.size()>1){
+                    // Deterministic elimination-tree DAG factorization: every
+                    // column runs as soon as all its tree children finish, so
+                    // intermediate separators execute in parallel with exact
+                    // bit-for-bit column dependency order.
+                    const size_t scratch_bytes=2*size_t(s.n)*sizeof(M);
+                    const int mem_cap=std::max(1,int((512ull<<20)/std::max<size_t>(1,scratch_bytes)));
+                    const int nt=std::min({omp_get_max_threads(),(int)dag_leaves.size(),mem_cap});
+                    if(nt>1){
+                        if((int)scratch_x.size()<nt){
+                            scratch_x.resize(nt);scratch_y.resize(nt);
                         }
+                        for(int t=0;t<nt;++t){
+                            if((int)scratch_x[t].size()!=s.n){
+                                scratch_x[t].assign(s.n,M::Zero());
+                                scratch_y[t].assign(s.n,M::Zero());
+                            }
+                        }
+                        auto deps=std::make_unique<std::atomic<int>[]>(s.n);
+                        for(int i=0;i<s.n;++i)deps[i].store(dag_child_count[i],std::memory_order_relaxed);
+                        std::atomic<int> next_leaf{0};
+                        std::atomic<bool> failed{false};
+                        std::vector<std::exception_ptr> errs(nt);
+                        const int nleaves=(int)dag_leaves.size();
+                        #pragma omp parallel num_threads(nt)
+                        {
+                            const int tid=omp_get_thread_num();
+                            auto& x=scratch_x[tid];
+                            auto& y=scratch_y[tid];
+                            try{
+                                while(!failed.load(std::memory_order_relaxed)){
+                                    int idx=next_leaf.fetch_add(1,std::memory_order_relaxed);
+                                    if(idx>=nleaves)break;
+                                    int k=dag_leaves[idx];
+                                    while(true){
+                                        factor_col(k,x,y);
+                                        if(failed.load(std::memory_order_relaxed))break;
+                                        int p=s.parent[k];
+                                        if(p<0 || deps[p].fetch_sub(1,std::memory_order_acq_rel)!=1)break;
+                                        k=p;
+                                    }
+                                }
+                            }catch(...){
+                                failed.store(true,std::memory_order_relaxed);
+                                std::fill(x.begin(),x.end(),M::Zero());
+                                std::fill(y.begin(),y.end(),M::Zero());
+                                errs[tid]=std::current_exception();
+                            }
+                        }
+                        for(auto& e:errs)if(e)std::rethrow_exception(e);
+                        return;
                     }
                 }
-                for(auto& e:errs)if(e)std::rethrow_exception(e);
-                auto& xs=scratch_x[0];
-                auto& ys=scratch_y[0];
-                try{
-                    for(auto it=separator.rbegin();it!=separator.rend();++it)
-                        factor_col(*it,xs,ys);
-                }catch(...){
-                    std::fill(xs.begin(),xs.end(),M::Zero());
-                    std::fill(ys.begin(),ys.end(),M::Zero());
-                    throw;
-                }
-                return;
             }
         }
         if(scratch_x.empty()){scratch_x.resize(1);scratch_y.resize(1);}

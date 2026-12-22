@@ -1,6 +1,6 @@
 import {useState,useRef,useEffect,useMemo,lazy,Suspense} from 'react'
 import {Box,Camera,Focus,Grid2x2,Maximize,Minus,Plus,Waypoints,ArrowUpRight,ScanLine} from "lucide-react"
-import {Mesh,Result,Point,fmt,range,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isVolumeField,isSigned,fieldMeta} from './types'
+import {Mesh,Result,Point,fmt,range,normalize,gasOnly,colors,rgb,label,save,Region,Edge,fieldLocation,volumeKeys,preferLog,isVolumeField,isSigned,fieldMeta} from './types'
 import {VectorLayer,vectorChoices,vectorData} from "./VectorLayer"
 import {createRenderer,type FieldRenderer,type View} from "./WebGLRenderer"
 import {spatialIndex} from "./SpatialIndex"
@@ -24,7 +24,7 @@ function layout(width:number,height:number,m:Mesh,legend:boolean,mirror:boolean,
  const map:Mapper={x:(x:number)=>x0+x*k,y:(z:number)=>y0-z*k,r:(x:number)=>(x-x0)/k,z:(y:number)=>(y0-y)/k}
  return {gap,k,x0,y0,map}
 }
-type Overlay={m:Mesh,width:number,height:number,dpr:number,gap:number,k:number,map:Mapper,wire:boolean,mirror:boolean,layer:VectorLayer|null,stream:boolean,
+type Overlay={m:Mesh,width:number,height:number,dpr:number,gap:number,k:number,map:Mapper,mirror:boolean,layer:VectorLayer|null,stream:boolean,
  draft:Point[],regions:Region[],edges:Edge[],showSketch:boolean,probe?:Point[],ringEdge?:number}
 // Axes, grid, wireframe, boundaries, vectors, probe and sketch: everything crisp
 // and sparse goes on a transparent 2D canvas above the field raster.
@@ -63,14 +63,6 @@ function overlay(canvas:HTMLCanvasElement,o:Overlay){
  c.fillStyle="#b6c9df";c.textAlign="left";c.fillText("z  mm",13,16);c.fillText("r  mm",width-gap+1,height-17)
  for(const sign of signs){
   const px=(i:number)=>map.x(sign*xy[2*i]),py=(i:number)=>map.y(xy[2*i+1])
-  if(o.wire){
-   c.strokeStyle="#bfdef582";c.lineWidth=.55;c.beginPath()
-   for(let e=0;e<m.elements;e++){
-    const a=tri[3*e],b=tri[3*e+1],d=tri[3*e+2]
-    c.moveTo(px(a),py(a));c.lineTo(px(b),py(b));c.lineTo(px(d),py(d));c.closePath()
-   }
-   c.stroke()
-  }
   for(let j=0;bcols>=3&&j+bcols<=boundary.length;j+=bcols){
    const a=boundary[j],b=boundary[j+1],tag=boundary[j+2]
    if(tag===1)continue
@@ -113,6 +105,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  const renderer=useRef<FieldRenderer|null>(null),uploaded=useRef<{mesh?:Mesh,values?:ArrayLike<number>}>({})
  const readPos=useRef<HTMLSpanElement>(null),readValue=useRef<HTMLSpanElement>(null),pointer=useRef<Point|null>(null),hoverFrame=useRef(0)
  const [wire,setWire]=useState(false),[log,setLog]=useState(false),[vec,setVec]=useState(false)
+ const [scaleOpen,setScaleOpen]=useState(false),[manualMin,setManualMin]=useState(""),[manualMax,setManualMax]=useState("")
  // Signed C4b-2.1 residuals (element_residual_*, mass_residual) are always linear.
  const signed=isSigned(res,field)
  const [zoom,Z]=useState(1),[offset,P]=useState<Point>([0,0])
@@ -131,7 +124,19 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  if(res&&where)wanted.push([where,field])
  if(res&&vec&&selected)wanted.push([selected.location,selected.r],[selected.location,selected.z])
  const {version,error:loadError}=useFields(res,wanted)
- const f=useMemo(()=>range(res,drawable?field:"",log&&!signed),[res,field,log,version,drawable,signed])
+ const autoRange=useMemo(()=>range(res,drawable?field:"",log&&!signed),[res,field,log,version,drawable,signed])
+ const parsedMin=manualMin.trim()===""?undefined:Number(manualMin)
+ const parsedMax=manualMax.trim()===""?undefined:Number(manualMax)
+ const hasCustom=manualMin.trim()!==""||manualMax.trim()!==""
+ const scaleInvalid=(parsedMin!==undefined&&!Number.isFinite(parsedMin))||(parsedMax!==undefined&&!Number.isFinite(parsedMax))
+  ||(hasCustom&&!((parsedMax??autoRange.max)>(parsedMin??autoRange.min)))
+  ||(log&&!signed&&parsedMin!==undefined&&parsedMin<=0)
+ const f=useMemo(()=>{
+  if(!hasCustom||scaleInvalid)return autoRange
+  const min=parsedMin??autoRange.min,max=parsedMax??autoRange.max
+  const useLog=log&&!signed&&min>0&&max>min
+  return {...autoRange,min,max,log:useLog,constant:false,scale:(v:number)=>normalize(v,min,max,useLog,false)}
+ },[autoRange,hasCustom,scaleInvalid,parsedMin,parsedMax,log,signed])
  const vectors=useMemo(()=>res&&vec&&selected?vectorData(res,selected):undefined,[res,vec,selected,version])
  const showSketch=tool!==""
  const fit=()=>{Z(1);P([0,0])}
@@ -140,8 +145,8 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
  useEffect(()=>{fit();S(false)},[fitKey])
  // Build the hit-test index off the critical path once a mesh is shown.
  useEffect(()=>{if(!mesh?.elements)return;const t=setTimeout(()=>spatialIndex(mesh),250);return()=>clearTimeout(t)},[mesh])
- // Start in the scale the API recommends (log for densities), linear otherwise.
- useEffect(()=>{setLog(preferLog(res,field))},[field,res?.mode])
+ // Start in the scale the API recommends (log for densities), linear otherwise, and reset manual bounds on field switch.
+ useEffect(()=>{setLog(preferLog(res,field));setManualMin("");setManualMax("")},[field,res?.mode])
  // One renderer per canvas element; a lost/broken GPU context remounts the
  // canvas (new key) so the CPU raster can take over without exceptions.
  useEffect(()=>{
@@ -179,10 +184,10 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
    const values=f.values&&f.values.length===(f.cell?mesh.elements:mesh.nodes)?f.values:undefined
    if(uploaded.current.values!==values){r.setField(values);uploaded.current.values=values}
    const view:View={width,height,dpr,k,x0,y0,mirror:mirror&&!showSketch}
-   r.render(view,{values,cell:f.cell,gasOnly:gasOnly(field,res),plain:showSketch,min:f.min,max:f.max,log:f.log,constant:f.constant})
+   r.render(view,{values,cell:f.cell,gasOnly:gasOnly(field,res),plain:showSketch,min:f.min,max:f.max,log:f.log,constant:f.constant,wire})
   }
   const layer=vectors&&!showSketch?new VectorLayer(vectors,width,height,dpr):null
-  overlay(canvas,{m:mesh,width,height,dpr,gap,k,map,wire,mirror:mirror&&!showSketch,layer,stream,draft,regions,edges,showSketch,probe,ringEdge})
+  overlay(canvas,{m:mesh,width,height,dpr,gap,k,map,mirror:mirror&&!showSketch,layer,stream,draft,regions,edges,showSketch,probe,ringEdge})
   scheduleHover()
  }
  useEffect(()=>{
@@ -209,6 +214,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
   <div className="bar viewBar">
    <div className="fieldName"><span className="rampIcon"/>{res&&keys.length?<select aria-label="表示する物理量" value={field} onChange={e=>setField(e.target.value)}>{keys.map(k=><option key={k} value={k}>{label(k,res)}</option>)}</select>:<b>断面形状</b>}</div>
    {res&&<button className={"logButton "+(f.log?"active":"")} onClick={()=>setLog(!log)} disabled={signed} title={signed?"符号付きの量（"+(fieldMeta(res,field)?.label??field)+"）は線形表示のみ":"対数表示"}>Log</button>}
+   {res&&!showSketch&&<button className={"logButton "+(scaleOpen||hasCustom?"active":"")} onClick={()=>setScaleOpen(v=>!v)} title="カラープロットの最小・最大スケールを手動設定">範囲{hasCustom?" *":""}</button>}
    <div className="spacer"/>
    <div className="segmented">
     <button className={!solid&&!wire?"active":""} title="断面表示" onClick={()=>{S(false);setWire(false)}}><ScanLine/>断面</button>
@@ -241,6 +247,11 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
     <select aria-label="ベクトル場" value={selected.id} onChange={e=>V(e.target.value)}>{choices.map(v=><option key={v.id} value={v.id}>{v.title}</option>)}</select>
     <button className={!stream?"active":""} onClick={()=>T(false)}>矢印</button>
     <button className={stream?"active":""} onClick={()=>T(true)}>流線</button>
+   </div>}
+   {res&&!showSketch&&scaleOpen&&<div className={"scaleTools"+(stale?" belowStale":"")}>
+    <label>最小<input aria-label="スケール最小値" type="text" inputMode="decimal" className={scaleInvalid?"invalid":""} value={manualMin} placeholder={fmt(autoRange.min,3)} onChange={e=>setManualMin(e.target.value)}/></label>
+    <label>最大<input aria-label="スケール最大値" type="text" inputMode="decimal" className={scaleInvalid?"invalid":""} value={manualMax} placeholder={fmt(autoRange.max,3)} onChange={e=>setManualMax(e.target.value)}/></label>
+    <button type="button" disabled={!hasCustom} onClick={()=>{setManualMin("");setManualMax("")}} title="自動スケールに戻す">自動</button>
    </div>}
    {res&&!showSketch&&<div className="legend"><b>{f.unit||field}</b><div style={{background:"linear-gradient(to top,"+colors.map(c=>"rgb("+c.join(",")+")").join(",")+")"}}>
     {[0,.25,.5,.75,1].map(t=><span key={t} style={{bottom:t*100+"%"}}>{fmt(f.log?f.min*(f.max/f.min)**t:f.min+t*(f.max-f.min),3)}</span>)}</div></div>}

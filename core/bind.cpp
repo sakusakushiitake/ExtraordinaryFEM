@@ -297,6 +297,7 @@ PYBIND11_MODULE(_core, m){
       py::arg("ei"),py::arg("omega"),py::arg("gamma"),py::arg("du"),
       py::arg("attachment")=std::vector<std::pair<double,int>>{});
     m.def("rate_threads",[](){return omp_get_max_threads();});
+    m.def("set_omp_threads",[](int n){if(n>=1 && n<=64)omp_set_num_threads(n);});
     m.def("gpu_info",[](){
         py::list list;
         for(const auto& d:ef::gpu::devices()){

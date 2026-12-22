@@ -117,7 +117,7 @@ struct FrontPlan {
                     count[parent[k]]+=count[k];
                 }
             }
-            double target=std::max(1.e5,work/5.);
+            double target=std::max(1.e5,work/16.);
             for(int end=0;end<blocks;++end){
                 int k=order[end];
                 if(cost[k]<1.e4 || cost[k]>target || (parent[k]>=0 && cost[parent[k]]<=target))continue;
@@ -156,8 +156,8 @@ void Pattern::plan_front(bool grouped){
     const char* opt=std::getenv("EFEM_FACTOR");
     const std::string mode=opt?opt:"auto";
     if(mode!="front"){
-        if(mode!="auto" || n<(grouped?2200:(nd?4096:20000)))return;
-        if(updates<(nd?8.e6:2.e7))return;
+        if(mode!="auto" || n<(grouped?2200:(nd?3072:12000)))return;
+        if(updates<(nd?4.e6:1.2e7))return;
     }
     try{
         auto trial=std::make_shared<FrontPlan>(*this);
@@ -208,7 +208,7 @@ template<class T> void factor_front(Sym<T>& sys){
     size_t bytes=total*sizeof(T)+alignment;
     auto* scratch=static_cast<T*>(std::align(alignment,total*sizeof(T),base,bytes));
     constexpr int block=32;
-    auto factor_panel=[&](int b,T* stack,size_t origin){
+    auto factor_panel=[&](int b,T* stack,size_t origin,bool tile_omp){
         const auto& node=nodes[b];
         int n=node.height,w=node.count;
         auto* data=stack+(node.read-origin);
@@ -255,8 +255,13 @@ template<class T> void factor_front(Sym<T>& sys){
             if(!packed)continue;
             // C = A22 - L21 D11 L21^T. Only lower block columns are read.
             // Extra products above each block diagonal stay in scratch.
+            // On upper-tree separator panels (tile_omp=true), independent
+            // destination column tiles update in parallel with exact arithmetic.
             Eigen::Map<const Vector> D(sys.d.data()+node.start+begin,width);
-            for(int j=end;j<n;j+=block){
+            const int ntiles=(n-end+block-1)/block;
+            #pragma omp parallel for schedule(dynamic,1) if(tile_omp && ntiles>=3 && width>=12 && !omp_in_parallel() && omp_get_max_threads()>1)
+            for(int tile=0;tile<ntiles;++tile){
+                int j=end+tile*block;
                 int cols=std::min(n-j,block);
                 Matrix scaled=D.asDiagonal()*A.block(j,begin,cols,width).transpose();
                 A.block(j,j,n-j,cols).noalias()-=A.block(j,begin,n-j,width)*scaled;
@@ -269,7 +274,7 @@ template<class T> void factor_front(Sym<T>& sys){
         }
     };
     if(workers==1){
-        for(int b:plan.order)factor_panel(b,scratch,0);
+        for(int b:plan.order)factor_panel(b,scratch,0,sys.s.parallel);
         return;
     }
     T* saved=scratch+serial;
@@ -279,7 +284,7 @@ template<class T> void factor_front(Sym<T>& sys){
         try{
             const auto& job=plan.jobs[j];
             T* stack=saved+plan.storage+omp_get_thread_num()*plan.stride;
-            for(int k=job.first;k<=job.last;++k)factor_panel(plan.order[k],stack,job.origin);
+            for(int k=job.first;k<=job.last;++k)factor_panel(plan.order[k],stack,job.origin,false);
             size_t from=nodes[plan.order[job.last]].write-job.origin;
             std::copy_n(stack+from,job.length,saved+job.offset);
         }catch(...){errors[j]=std::current_exception();}
@@ -287,12 +292,12 @@ template<class T> void factor_front(Sym<T>& sys){
     for(auto& e:errors)if(e)std::rethrow_exception(e);
     int k=0;
     for(auto& job:plan.jobs){
-        while(k<job.first)factor_panel(plan.order[k++],scratch,0);
+        while(k<job.first)factor_panel(plan.order[k++],scratch,0,true);
         auto& root=nodes[plan.order[job.last]];
         std::copy_n(saved+job.offset,job.length,scratch+root.write);
         k=job.last+1;
     }
-    while(k<(int)plan.order.size())factor_panel(plan.order[k++],scratch,0);
+    while(k<(int)plan.order.size())factor_panel(plan.order[k++],scratch,0,true);
 }
 }
 

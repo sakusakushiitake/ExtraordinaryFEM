@@ -50,7 +50,7 @@ def main():
     parser.add_argument("--skip-gui",action="store_true")
     parser.add_argument("--avx2",action=argparse.BooleanOptionalAction,default=None,
                         help="Default: detect local AVX2/FMA support. Use --no-avx2 for portable builds.")
-    parser.add_argument("-j","--jobs",type=int,default=min(6,os.cpu_count() or 2))
+    parser.add_argument("-j","--jobs",type=int,default=min(32,os.cpu_count() or 2))
     parser.add_argument("--test",action="store_true")
     args=parser.parse_args()
     if args.avx2 is None:args.avx2=host_avx2()
@@ -59,7 +59,6 @@ def main():
     TOOLS.mkdir(exist_ok=True)
     CACHE.mkdir(exist_ok=True)
     os.environ["PATH"]=os.pathsep.join([str(ROOT/".runtime/Scripts"),str(TOOLS/"mingw64/bin"),os.environ["PATH"]])
-    os.environ.setdefault("OMP_NUM_THREADS","4")
     os.environ["OPENBLAS_NUM_THREADS"]="1"
     cfg=["-G","Ninja","-DCMAKE_BUILD_TYPE=Release"]
     if args.setup:

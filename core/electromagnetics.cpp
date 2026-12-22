@@ -841,7 +841,8 @@ Output Wave::te(const Values &p,const Media &mat,const CVec &sigma,bool full){
             a(b.b,b.b)+=robin*bb;
         }
     }
-    a.dirichlet(locked,CVec(m.n),rhs);a.factor();
+    a.dirichlet(locked,CVec(m.n),rhs);
+    {Stopwatch ft;a.factor();a.factor_seconds+=ft.lap();}
     auto u=a.solve(rhs);
     auto &r=o.stats;
     double drive=0;

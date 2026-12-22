@@ -367,28 +367,30 @@ class SilaneCache(AdaptiveMomentCache):
         # whenever the local Newton update cannot establish its orientation.
         gas=self._gas(state)
         t=state.Te
+        solves=0
         for _ in range(12):
             try:r,b=self.record(gas,td)
             except ValueError:break
-            self.stats["direct_solves"]+=1
+            solves+=1
             if abs(b["temperature"]-t)<1.e-9*t:
                 delta=td*1.e-5
                 plus=gas.direct(td+delta,channels=False)
-                self.stats["direct_solves"]+=1
-                if plus["status"]=="ok" and plus["temperature"]>b["temperature"]:return r,gas
+                solves+=1
+                if plus["status"]=="ok" and plus["temperature"]>b["temperature"]:return r,gas,solves
                 break
             candidate=td+slope*(t-b["temperature"])
             if not .7*td<candidate<1.3*td:break
             td=candidate
         def forward(v):
-            self.stats["direct_solves"]+=1
+            nonlocal solves
+            solves+=1
             return gas.direct(v,channels=False)
         graph=BranchMap(forward,self.fields)
         if not graph.arcs:raise ValueError("closure_invalid: witness arc missing")
         roots=graph.roots(t,len(graph.arcs)-1)
         if len(roots["candidates"])!=1:raise ValueError("branch_conflict: full witness")
-        self.stats["direct_solves"]+=1
-        return self.record(gas,roots["candidates"][0]["field_td"])[0],gas
+        solves+=1
+        return self.record(gas,roots["candidates"][0]["field_td"])[0],gas,solves
 
     def indicators(self,gas,full,row):
         mt={k:np.zeros_like(gas.u) for k in self.targets}
@@ -518,15 +520,25 @@ class SilaneCache(AdaptiveMomentCache):
         self.indicator={k:[0.]*4 for k in self.targets}
         start=perf_counter()
         bad_reduction=False
-        for i in query:
+        def _eval_witness(i):
             x,t=point[i],te[i]
             full={k:float(frac[k][i]) for k in self.targets}
             state=self.full_state(full,tg[i],t)
             approx=self.active.evaluate(x,t,0,False)
             td=approx["field_td"]
             slope=self.active.evaluate(x,t,0,True)["field_td"]
-            ref,gas=self.solve_witness(state,td,slope)
-            reduced,_=self.solve_witness(self.state(x,t),td,slope)
+            ref,gas,s1=self.solve_witness(state,td,slope)
+            reduced,_,s2=self.solve_witness(self.state(x,t),td,slope)
+            return i,x,t,full,approx,ref,gas,reduced,s1+s2
+        w_workers=min(self.workers,len(query))
+        if w_workers>1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=w_workers) as pool:
+                evaluated=list(pool.map(_eval_witness,query))
+        else:
+            evaluated=[_eval_witness(i) for i in query]
+        for i,x,t,full,approx,ref,gas,reduced,solves in evaluated:
+            self.stats["direct_solves"]+=solves
             self.indicators(gas,full,ref)
             for pair,A,B in zip(pairs,(approx,reduced,approx),(reduced,ref,ref)):
                 for group,key,used,exact,limit,den in self.compare(A,B,full):

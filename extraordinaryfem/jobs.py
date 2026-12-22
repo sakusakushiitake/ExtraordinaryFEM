@@ -110,7 +110,9 @@ class Jobs:
             opts={"creationflags":subprocess.CREATE_NO_WINDOW} if os.name=="nt" else {}
             env=os.environ.copy()
             cores=psutil.cpu_count(logical=False) or os.cpu_count() or 2
-            env.update(PYTHONUTF8="1",OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS=str(min(32,max(1,cores//self.workers))))
+            default_threads=str(min(32,max(1,cores//self.workers)))
+            omp_threads=env.get("EFEM_THREADS") or (env.get("OMP_NUM_THREADS") if self.workers==1 and env.get("OMP_NUM_THREADS") else default_threads)
+            env.update(PYTHONUTF8="1",OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS=str(omp_threads))
             with (path/"process.log").open("wb") as log:
                 process=subprocess.Popen([sys.executable,"-m","extraordinaryfem.worker",str(path)],env=env,
                                          stdout=log,stderr=log,**opts)

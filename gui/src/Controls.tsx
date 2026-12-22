@@ -4,7 +4,7 @@ import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh,R1
 import {Chart} from "./Chart"
 import {
  gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,R1_PHYSICAL_ONLY,
- DEFAULT_HYDROGENATED_DENSITY,RegisteredCollisions,NumberBox,Group
+ DEFAULT_HYDROGENATED_DENSITY,RegisteredCollisions,NumberBox,Group,ComputeDeviceControl
 } from "./controlWidgets"
 import {Networks,RefinementForm,StudyForm} from "./StudyAndChemistryForms"
 
@@ -326,6 +326,7 @@ export function Controls(props:Props){
     {!silane&&<>{number("ion_cx_cross_section","イオン断面積","m²")}{number("stochastic_factor","確率加熱係数")}</>}
    </Group>}
    {!planar&&<Group name="数値設定" icon={<Settings2/>} closed>
+    <ComputeDeviceControl value={String(p.compute_device??"auto")} onChange={v=>update({compute_device:v})}/>
     {silane&&<>
       <Fixed label="EEDF" value="二項近似" why="R1 は eedf=two_term を要求します"/>
       {explicitH2?<Select label="エネルギー分割" value={String(p.energy_cells)} options={{480:"480",960:"960",1920:"1920"}}

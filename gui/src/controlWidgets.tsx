@@ -102,3 +102,32 @@ export function Group({name,icon,children,closed=false}:{name:string,icon:ReactN
  const [open,set]=useState(!closed)
  return <section className="group"><button className="groupTitle" onClick={()=>set(!open)} aria-expanded={open}>{icon}{name}<span className="spacer"/>{open?<ChevronDown/>:<ChevronRight/>}</button>{open&&<div className="controls">{children}</div>}</section>
 }
+
+// GET /v1/capabilities: detected CPU thread budget and OpenCL GPU devices.
+type Capabilities={cpu_cores?:number,omp_threads?:number,backend?:string,gpu?:{available?:boolean,selected_device?:string,devices?:{name:string,vendor:string,compute_units:number,memory_mb:number,fp64:boolean}[]}}
+let capRequest:Promise<Capabilities>|null=null
+function useCapabilities(){
+ const [data,set]=useState<Capabilities|null>(null)
+ useEffect(()=>{
+  let live=true
+  capRequest??=api<Capabilities>("capabilities").catch(()=>{capRequest=null;return {}})
+  capRequest.then(v=>{if(live)set(v)})
+  return ()=>{live=false}
+ },[])
+ return data
+}
+
+export function ComputeDeviceControl({value,onChange}:{value?:string,onChange:(v:string)=>void}){
+ const cap=useCapabilities()
+ const gpu=cap?.gpu
+ const dev=value||"auto"
+ const hwNote=!cap?"計算環境を確認しています…":
+  gpu?.available
+   ?`CPU ${cap.omp_threads??cap.cpu_cores??1} スレッド · GPU: ${gpu.selected_device??"OpenCL"}`
+   :`CPU ${cap.omp_threads??cap.cpu_cores??1} スレッド · OpenCL GPU 未検出（CPU 実行）`
+ return <>
+  <Select label="計算デバイス" value={dev} options={{auto:"自動（GPU 優先）",gpu:"GPU 優先（OpenCL）",cpu:"CPU のみ"}}
+   onChange={onChange} title="compute_device · auto / gpu は OpenCL 対応 GPU を自動使用（イオン軌道追跡など）。描画は WebGL2 GPU。"/>
+  <small className="note">{hwNote}</small>
+ </>
+}

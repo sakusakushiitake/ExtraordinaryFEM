@@ -330,36 +330,52 @@ struct GeneralPlasma {
         std::vector<Vec> trial;
         mixture.reset();
         for(int k=0;k<4;++k)mixture.add(ions[k],k==0,k==0?0.:k==1?1.:.5);
-        for(int k=0;k<4;++k){
+        struct SpeciesOut{double err=0.,recomb=0.;Vec edge,next;};
+        std::array<SpeciesOut,4> out_sp;
+        std::array<std::exception_ptr,4> sp_err;
+        int nworkers=std::min(4,omp_get_max_threads());
+        #pragma omp parallel for schedule(static,1) num_threads(nworkers) if(nworkers>1 && !omp_in_parallel())
+        for(int k=0;k<4;++k)try{
+            Operator local_op(g);
+            Vec lD(n),lsrc(n),lsink(n),lold(n);
             int j=7+k;
-            double production=0.,loss=0.;
+            double production=0.,loss=0.,rec=0.;
             for(int i=0;i<n;++i){
                 auto& c=cells[i];
                 double W=mixture.W[i],v=g.vol[i];
                 double speed=std::sqrt(kb*Tg[i]/(2*pi*net.mass[j]));
                 double prob=k==0 || k==3?gamma:1.;
                 double out=flow?flow*mixture.Nin*g.exit[i]/aout:0.;
-                D[i]=W*p.at("binary_diffusion")*std::pow(Tg[i]/300.,1.75)*101325./pressure;
-                src[i]=c.rates.production[j]*v+(k==0?scale*(walls[i][4]+walls[i][5]):0.);
+                lD[i]=W*p.at("binary_diffusion")*std::pow(Tg[i]/300.,1.75)*101325./pressure;
+                lsrc[i]=c.rates.production[j]*v+(k==0?scale*(walls[i][4]+walls[i][5]):0.);
                 double rate=c.n[j]>0?c.rates.loss[j]/c.n[j]:0.;
-                sink[i]=W*(rate*v+speed*prob*g.wall[i])+out;
-                old[i]=c.n[j]/W;
-                production+=src[i];loss+=old[i]*sink[i];
-                if(k==0 || k==3)recombined+=.5*speed*prob*g.wall[i]*c.n[j];
+                lsink[i]=W*(rate*v+speed*prob*g.wall[i])+out;
+                lold[i]=c.n[j]/W;
+                production+=lsrc[i];loss+=lold[i]*lsink[i];
+                if(k==0 || k==3)rec+=.5*speed*prob*g.wall[i]*c.n[j];
             }
-            op.assemble(D,sink,nullptr,false,&mixture.convection);
-            auto flux=op.flux(old);
+            local_op.assemble(lD,lsink,nullptr,false,&mixture.convection);
+            auto flux=local_op.flux(lold);
             double defect=0.;
-            for(int i=0;i<n;++i)defect+=std::abs(flux[i]-src[i]);
-            double err=defect/std::max(production+loss,1.);
-            report[names[j]+"_residual"]=err;maxerr=std::max(maxerr,err);
-            mixture.add(op.edge_flux(old),k==2,k==2?0.:k==1?1.:.5);
+            for(int i=0;i<n;++i)defect+=std::abs(flux[i]-lsrc[i]);
+            out_sp[k].err=defect/std::max(production+loss,1.);
+            out_sp[k].recomb=rec;
+            out_sp[k].edge=local_op.edge_flux(lold);
             Vec next(n);
             if(production>0.){
-                next=op.solve(src,1.e-23);
+                next=local_op.solve(lsrc,1.e-23);
                 for(int i=0;i<n;++i)next[i]*=mixture.W[i];
             }
-            trial.push_back(std::move(next));
+            out_sp[k].next=std::move(next);
+        }catch(...){sp_err[k]=std::current_exception();}
+        for(int k=0;k<4;++k)if(sp_err[k])std::rethrow_exception(sp_err[k]);
+        for(int k=0;k<4;++k){
+            int j=7+k;
+            report[names[j]+"_residual"]=out_sp[k].err;
+            maxerr=std::max(maxerr,out_sp[k].err);
+            recombined+=out_sp[k].recomb;
+            mixture.add(out_sp[k].edge,k==2,k==2?0.:k==1?1.:.5);
+            trial.push_back(std::move(out_sp[k].next));
         }
         report["neutral_residual"]=maxerr;
         report["wall_O2_recombined_s"]=recombined;
@@ -435,10 +451,11 @@ struct GeneralPlasma {
             report["seconds_gcr_ortho"]+=to;
             report["seconds_h_solve"]+=th;
         };
+        Vec dots(n);
         auto inner=[&](const State& x,const State& y){
-            double sum=0.;
-            for(int i=0;i<n;++i)sum+=x[i].dot(y[i]);
-            return sum;
+            #pragma omp parallel for schedule(static) if(n>=1024)
+            for(int i=0;i<n;++i)dots[i]=x[i].dot(y[i]);
+            return std::accumulate(dots.begin(),dots.end(),0.);
         };
         for(int attempt=0;attempt<2;++attempt){
             if(!age || age>=8 || attempt){
@@ -465,11 +482,13 @@ struct GeneralPlasma {
                 phase.lap();auto v=J.apply(u);tj+=phase.lap();
                 for(size_t j=0;j<V.size();++j){
                     double t=inner(v,V[j]);
+                    #pragma omp parallel for schedule(static) if(n>=1024)
                     for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
                 }
                 double d=std::sqrt(inner(v,v));
                 if(!(d>0 && std::isfinite(d)))break;
                 double t=inner(v,r)/d;
+                #pragma omp parallel for schedule(static) if(n>=1024)
                 for(int i=0;i<n;++i){
                     u[i]/=d;v[i]/=d;
                     r[i]-=t*v[i];dx[i]+=t*u[i];

@@ -3,7 +3,7 @@
 namespace ef::coupled {
 namespace {
 double sum(const Vec& a){return std::accumulate(a.begin(),a.end(),0.);}
-Pattern stokes_pattern(const Gas& g){
+Pattern stokes_pattern(const Gas& g,const Values& p){
     std::vector<std::pair<int,int>> edges;
     for(int k=0;k<2;++k){
         for(int i=0;i<g.n;++i)edges.emplace_back(i+k*g.n,i+2*g.n);
@@ -14,7 +14,15 @@ Pattern stokes_pattern(const Gas& g){
         }
     }
     for(auto& f:g.links)edges.emplace_back(f.i+2*g.n,f.j+2*g.n);
-    return Pattern(3*g.n,edges);
+    const bool nd=use_nd(p,g.n,8000);
+    const bool par=get(p,"parallel_front")>0;
+    Int order;
+    if(nd){
+        std::vector<Point> pts(3*g.n);
+        for(int i=0;i<g.n;++i)pts[i]=pts[i+g.n]=pts[i+2*g.n]=g.m.x[g.m.node[i]];
+        order=nd_order(pts,edges);
+    }
+    return Pattern(3*g.n,edges,order,nd,par);
 }
 }
 
@@ -22,7 +30,7 @@ ReactingGas::ReactingGas(const Gas& gas,const Values& cfg,const chem::Network& n
  :g(gas),p(cfg),net(network),grid(g.m),layout(net,init.at("feed")),Y(net.gas,Vec(g.n)),
   Tg(g.n,get(p,"gas_temperature")),rho(g.n),total_rho(g.n),wind(g.links.size()),volume_flow(g.links.size()),
   exhaust(g.n),pressure(g.n),ur(g.n),uz(g.n),feed(init.at("feed")),wall_mass(g.n),inlet(g.n),
-  flux(net.gas,Vec(g.n)),absorption(net.gas,Vec(g.n)),momentum(stokes_pattern(g)),S(momentum),n(g.n){
+  flux(net.gas,Vec(g.n)),absorption(net.gas,Vec(g.n)),momentum(stokes_pattern(g,p)),S(momentum),n(g.n){
     require(grid.interior.size()==g.links.size() && sum(g.exit)>0 && sum(g.inlet)>0,"Invalid gas mesh or ports");
     silicon_film=layout.index("Si_bulk");hydrogen_film=layout.index("H_bulk");
     if(init.contains("impact_formation")){

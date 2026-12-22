@@ -1,13 +1,16 @@
 #pragma once
 #include "mesh.hpp"
+#include <atomic>
+#include <exception>
 #include <memory>
+#include <omp.h>
 
 namespace ef {
 // Compressed lower triangle. Off diagonal contributions can be entered in
 // either order. LDL^T below deliberately does NOT conjugate complex entries.
 struct FrontPlan;
 Int nd_order(const std::vector<Point>&,const std::vector<std::pair<int,int>>&);
-inline bool use_nd(const Values& opts,int sites,int threshold=12000){
+inline bool use_nd(const Values& opts,int sites,int threshold=8000){
     return get(opts,"ordering_nd")>0 || (get(opts,"ordering_auto") && sites>=threshold);
 }
 template<class T> class Sym;
@@ -53,6 +56,9 @@ public:
     const Pattern &s;
     std::vector<T> a, d, l;
     double factor_seconds=0.;
+    std::vector<std::vector<T>> scratch_y;
+    Int dag_child_count, dag_leaves;
+    bool dag_planned=false;
     Sym(const Pattern& p):s(p),a(p.addr.size()-p.n-1),d(p.n),l(p.start.back()){}
     T& operator()(int i,int j) {return a[s.at(i,j)];}
     void clear(){std::fill(a.begin(),a.end(),T{});}
@@ -60,8 +66,7 @@ public:
         if(s.front){frontal_factor(*this);return;}
         auto &p=s.p; auto &start=s.start;
         int n=s.n;
-        std::vector<T> y(n);
-        for(int k=0;k<n;++k) {
+        auto factor_col=[&](int k,std::vector<T>& y){
             for(int j=p[k];j<p[k+1];++j)y[s.row[j]]+=a[s.index[j]];
             T pivot=y[k];y[k]=T{};
             for(int f=s.deps->begin[k];f<s.deps->begin[k+1];++f){
@@ -74,6 +79,65 @@ public:
             if(!(std::abs(pivot)>1e-100) || !std::isfinite(std::abs(pivot)))
                 throw std::runtime_error("Singular FEM system: check constraints, disconnected regions and excitation.");
             d[k]=pivot;
+        };
+        if(n>=1024 && !omp_in_parallel() && omp_get_max_threads()>1){
+            if(!dag_planned){
+                dag_planned=true;
+                dag_child_count.assign(n,0);
+                for(int i=0;i<n;++i)if(s.parent[i]>=0)++dag_child_count[s.parent[i]];
+                Vec chain(n,1.);
+                for(int k=0;k<n;++k)chain[k]=1.+double(s.deps->begin[k+1]-s.deps->begin[k]);
+                for(int k=n-1;k>=0;--k)if(s.parent[k]>=0)chain[k]+=chain[s.parent[k]];
+                dag_leaves.clear();
+                for(int k=0;k<n;++k)if(dag_child_count[k]==0)dag_leaves.push_back(k);
+                std::sort(dag_leaves.begin(),dag_leaves.end(),
+                          [&](int u,int v){return chain[u]!=chain[v]?chain[u]>chain[v]:u<v;});
+            }
+            if(dag_leaves.size()>1){
+                const int nt=std::min(omp_get_max_threads(),(int)dag_leaves.size());
+                if((int)scratch_y.size()<nt)scratch_y.resize(nt);
+                for(int t=0;t<nt;++t)if((int)scratch_y[t].size()!=n)scratch_y[t].assign(n,T{});
+                auto deps=std::make_unique<std::atomic<int>[]>(n);
+                for(int i=0;i<n;++i)deps[i].store(dag_child_count[i],std::memory_order_relaxed);
+                std::atomic<int> next_leaf{0};
+                std::atomic<bool> failed{false};
+                std::vector<std::exception_ptr> errs(nt);
+                const int nleaves=(int)dag_leaves.size();
+                #pragma omp parallel num_threads(nt)
+                {
+                    const int tid=omp_get_thread_num();
+                    auto& y=scratch_y[tid];
+                    try{
+                        while(!failed.load(std::memory_order_relaxed)){
+                            int idx=next_leaf.fetch_add(1,std::memory_order_relaxed);
+                            if(idx>=nleaves)break;
+                            int k=dag_leaves[idx];
+                            while(true){
+                                factor_col(k,y);
+                                if(failed.load(std::memory_order_relaxed))break;
+                                int par=s.parent[k];
+                                if(par<0 || deps[par].fetch_sub(1,std::memory_order_acq_rel)!=1)break;
+                                k=par;
+                            }
+                        }
+                    }catch(...){
+                        failed.store(true,std::memory_order_relaxed);
+                        std::fill(y.begin(),y.end(),T{});
+                        errs[tid]=std::current_exception();
+                    }
+                }
+                for(auto& e:errs)if(e)std::rethrow_exception(e);
+                return;
+            }
+        }
+        if(scratch_y.empty())scratch_y.resize(1);
+        if((int)scratch_y[0].size()!=n)scratch_y[0].assign(n,T{});
+        auto& y=scratch_y[0];
+        try{
+            for(int k=0;k<n;++k)factor_col(k,y);
+        }catch(...){
+            std::fill(y.begin(),y.end(),T{});
+            throw;
         }
     }
     std::vector<T> solve(const std::vector<T>& b) const {

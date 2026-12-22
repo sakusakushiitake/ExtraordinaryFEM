@@ -265,6 +265,14 @@ footer svg{height:13px;width:13px}
 .vectorTools button,.vectorTools select{border:0;font-size:11px;border-radius:4px;color:#d5deef;padding:4px 7px;background:transparent}
 .vectorTools select{color-scheme:dark;background:#2c405c;height:26px}
 .vectorTools button.active,.vectorTools button:hover{background:#40668a;color:white}
+.scaleTools{position:absolute;right:80px;top:10px;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:6px;background:#1f3046f2;border:1px solid #4a5e765e;color:#d5deef;font-size:11px}
+.scaleTools.belowStale{top:42px}
+.scaleTools label{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.scaleTools input{width:76px;height:23px;font-size:11px;color:#fff;background:#132135;border:1px solid #4a5e7699;border-radius:4px;padding:0 5px}
+.scaleTools input.invalid{border-color:#ff6b6b;background:#3a1922}
+.scaleTools button{border:0;font-size:11px;border-radius:4px;color:#d5deef;padding:3px 7px;background:#2c405c;height:23px}
+.scaleTools button:hover:not(:disabled){background:#40668a;color:#fff}
+.scaleTools button:disabled{opacity:.45;cursor:default}
 @media(max-height:830px){.vectorTools{left:40px;top:35px}}
 
 .portSettings{font-size:11px;color:#526a89;margin:3px 0 10px}

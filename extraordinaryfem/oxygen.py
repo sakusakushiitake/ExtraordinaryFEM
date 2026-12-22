@@ -522,20 +522,33 @@ class OxygenCache(AdaptiveMomentCache):
         peaks=dict.fromkeys(WITNESS_LIMITS,0.)
         self.worst={}
         self.failed_points=[]
-        for node,point,te in regions.values():
+        def _eval_oxygen_witness(item):
+            node,point,te=item
             approx=self.active.evaluate(point,te,0,False)
             state=self.state(point,te)
             oracle=self._gas(state)
             options=self._options(state)
             td=approx["field_td"]
             derivative=self.active.evaluate(point,te,0,True)["field_td"]
+            solves=0
             for _ in range(10):
                 direct,a=self._record(oracle,td,options)
-                self.stats["direct_solves"]+=1
+                solves+=1
                 if abs(a["temperature"]-te)<1.e-7*te:break
                 td+=derivative*(te-a["temperature"])
             else:raise ValueError("closure_invalid: ICP energy witness")
             aggregate_losses(direct,a)
+            return node,point,te,approx,state,direct,solves
+        items=list(regions.values())
+        w_workers=min(self.workers,len(items))
+        if w_workers>1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=w_workers) as pool:
+                evaluated=list(pool.map(_eval_oxygen_witness,items))
+        else:
+            evaluated=[_eval_oxygen_witness(it) for it in items]
+        for node,point,te,approx,state,direct,solves in evaluated:
+            self.stats["direct_solves"]+=solves
             for group,key,error,used,ref in witness_errors(approx,direct,state):
                 peaks[group]=max(error,peaks[group])
                 if error>WITNESS_LIMITS[group]:self.failed_points.append(point)

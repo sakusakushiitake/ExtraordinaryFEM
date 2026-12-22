@@ -18,7 +18,7 @@ static std::vector<std::pair<int,int>> adjacency(const Mesh&m,int blocks=1){
 }
 static Pattern gas_matrix(const Mesh& m,const Values& p,int blocks,const std::vector<std::pair<int,int>>& edges){
     int n=(int)m.node.size();
-    bool nd=use_nd(p,n,blocks==1?40000:20000);
+    bool nd=use_nd(p,n,8000);
     Int order;
     if(nd){
         std::vector<Point> xy;
@@ -38,7 +38,7 @@ static Pattern gas_pattern(const Mesh& m,const Values& p,StageCache* cache,bool&
     if(cache){
         // Exact ordered comparison, including the global-to-local indexing.
         // Equal node counts or a hash alone would not establish compatibility.
-        if(cache->pattern && cache->pattern->nd==use_nd(p,(int)m.node.size(),40000) &&
+        if(cache->pattern && cache->pattern->nd==use_nd(p,(int)m.node.size(),8000) &&
            cache->pattern->parallel==(get(p,"parallel_front")!=0) && cache->nodes==m.node && cache->edges==edges){
             reused=true;
             auto stored=std::move(cache->pattern);

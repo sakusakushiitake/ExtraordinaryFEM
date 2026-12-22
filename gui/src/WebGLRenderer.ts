@@ -12,7 +12,7 @@
 import {normalize,type Mesh} from "./types"
 
 export type View={width:number,height:number,dpr:number,k:number,x0:number,y0:number,mirror:boolean}
-export type Paint={values?:ArrayLike<number>,cell:boolean,gasOnly:boolean,plain:boolean,min:number,max:number,log:boolean,constant?:boolean}
+export type Paint={values?:ArrayLike<number>,cell:boolean,gasOnly:boolean,plain:boolean,min:number,max:number,log:boolean,constant?:boolean,wire?:boolean}
 export interface FieldRenderer{
  readonly kind:"webgl2"|"canvas2d"
  readonly adapter?:string
@@ -74,6 +74,56 @@ void main(){
  }
  color=vec4(texelFetch(u_colormap,ivec2(int(floor(1023.*clamp(t,0.,1.)+.5)),0),0).rgb,1.);
 }`
+const wireVertex=`#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+layout(location=0) in uint a_node;
+uniform sampler2D u_xy;
+uniform int u_width;
+uniform vec2 u_size;
+uniform vec2 u_origin;
+uniform float u_k;
+uniform float u_sign;
+ivec2 at(int i){return ivec2(i%u_width,i/u_width);}
+void main(){
+ vec2 p=texelFetch(u_xy,at(int(a_node)),0).xy;
+ vec2 s=vec2(u_origin.x+u_sign*p.x*u_k,u_origin.y-p.y*u_k);
+ gl_Position=vec4(s.x/u_size.x*2.-1.,1.-s.y/u_size.y*2.,0.,1.);
+}`
+const wireFragment=`#version 300 es
+precision highp float;
+uniform vec4 u_color;
+out vec4 color;
+void main(){color=u_color;}`
+
+// Deduplicate undirected mesh edges once per mesh load so wireframe rendering
+// draws each interior edge once via GPU gl.LINES instead of 3x per triangle on CPU.
+function buildEdges(mesh:Mesh){
+ const {tri,elements}=mesh
+ if(!elements)return new Uint32Array(0)
+ let cap=16
+ while(cap<elements*4)cap<<=1
+ const mask=cap-1
+ const ka=new Int32Array(cap).fill(-1),kb=new Int32Array(cap)
+ const out=new Uint32Array(elements*6)
+ let count=0
+ const add=(u:number,v:number)=>{
+  const a=u<v?u:v,b=u<v?v:u
+  let h=(Math.imul(a,2654435761)^Math.imul(b,2246822519))&mask
+  while(true){
+   const cur=ka[h]
+   if(cur===-1){ka[h]=a;kb[h]=b;out[count++]=a;out[count++]=b;return}
+   if(cur===a&&kb[h]===b)return
+   h=(h+1)&mask
+  }
+ }
+ for(let e=0;e<elements;e++){
+  const a=tri[3*e],b=tri[3*e+1],c=tri[3*e+2]
+  add(a,b);add(b,c);add(c,a)
+ }
+ return out.subarray(0,count)
+}
 
 function compile(gl:WebGL2RenderingContext,type:number,source:string){
  const shader=gl.createShader(type)!
@@ -86,15 +136,20 @@ class GLRenderer implements FieldRenderer{
  readonly kind="webgl2"
  readonly adapter:string|undefined
  private program:WebGLProgram
+ private wireProgram:WebGLProgram
  private vao:WebGLVertexArrayObject
+ private wireVao:WebGLVertexArrayObject
  private indices:WebGLBuffer
+ private wireIndices:WebGLBuffer
  private xy:WebGLTexture
  private material:WebGLTexture
  private value:WebGLTexture
  private colormap:WebGLTexture
  private width:number
  private count=0
+ private wireCount=0
  private loc:Record<string,WebGLUniformLocation|null>={}
+ private wloc:Record<string,WebGLUniformLocation|null>={}
  constructor(private canvas:HTMLCanvasElement,private gl:WebGL2RenderingContext,palette:number[][]){
   try{
    const ext=gl.getExtension("WEBGL_debug_renderer_info")
@@ -107,11 +162,24 @@ class GLRenderer implements FieldRenderer{
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)&&!gl.isContextLost())throw new Error(gl.getProgramInfoLog(program)||"link")
   for(const name of ["u_xy","u_value","u_material","u_width","u_cell","u_size","u_origin","u_k","u_sign","u_colormap","u_mode","u_log","u_constant","u_min","u_max","u_mats"])
    this.loc[name]=gl.getUniformLocation(program,name)
+  const wireProgram=this.wireProgram=gl.createProgram()!
+  gl.attachShader(wireProgram,compile(gl,gl.VERTEX_SHADER,wireVertex))
+  gl.attachShader(wireProgram,compile(gl,gl.FRAGMENT_SHADER,wireFragment))
+  gl.linkProgram(wireProgram)
+  if(!gl.getProgramParameter(wireProgram,gl.LINK_STATUS)&&!gl.isContextLost())throw new Error(gl.getProgramInfoLog(wireProgram)||"wire link")
+  for(const name of ["u_xy","u_width","u_size","u_origin","u_k","u_sign","u_color"])
+   this.wloc[name]=gl.getUniformLocation(wireProgram,name)
   this.width=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
   this.vao=gl.createVertexArray()!
   this.indices=gl.createBuffer()!
   gl.bindVertexArray(this.vao)
   gl.bindBuffer(gl.ARRAY_BUFFER,this.indices)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribIPointer(0,1,gl.UNSIGNED_INT,0,0)
+  this.wireVao=gl.createVertexArray()!
+  this.wireIndices=gl.createBuffer()!
+  gl.bindVertexArray(this.wireVao)
+  gl.bindBuffer(gl.ARRAY_BUFFER,this.wireIndices)
   gl.enableVertexAttribArray(0)
   gl.vertexAttribIPointer(0,1,gl.UNSIGNED_INT,0,0)
   gl.bindVertexArray(null)
@@ -147,6 +215,10 @@ class GLRenderer implements FieldRenderer{
   gl.bindBuffer(gl.ARRAY_BUFFER,this.indices)
   gl.bufferData(gl.ARRAY_BUFFER,mesh.tri,gl.STATIC_DRAW)
   this.count=mesh.tri.length
+  const edges=buildEdges(mesh)
+  gl.bindBuffer(gl.ARRAY_BUFFER,this.wireIndices)
+  gl.bufferData(gl.ARRAY_BUFFER,edges,gl.STATIC_DRAW)
+  this.wireCount=edges.length
  }
  setField(values:ArrayLike<number>|undefined){
   this.upload(this.value,values&&values.length?values:new Float32Array(1),1)
@@ -173,25 +245,49 @@ class GLRenderer implements FieldRenderer{
   gl.uniform1i(u.u_constant,paint.constant||!(paint.max>paint.min)?1:0)
   gl.uniform1f(u.u_min,paint.min);gl.uniform1f(u.u_max,paint.max)
   gl.uniform3fv(u.u_mats,materialColors.flat().map(v=>v/255))
+  gl.disable(gl.BLEND)
   for(const sign of view.mirror?[1,-1]:[1]){
    gl.uniform1f(u.u_sign,sign)
    gl.drawArrays(gl.TRIANGLES,0,this.count)
+  }
+  if(paint.wire&&this.wireCount){
+   const w=this.wloc
+   gl.useProgram(this.wireProgram)
+   gl.bindVertexArray(this.wireVao)
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.xy)
+   gl.uniform1i(w.u_xy,0)
+   gl.uniform1i(w.u_width,this.width)
+   gl.uniform2f(w.u_size,view.width,view.height)
+   gl.uniform2f(w.u_origin,view.x0,view.y0)
+   gl.uniform1f(w.u_k,view.k)
+   // Premultiplied alpha for #bfdef5 at ~48% opacity over the field raster.
+   gl.uniform4f(w.u_color,0.749*0.48,0.871*0.48,0.961*0.48,0.48)
+   gl.enable(gl.BLEND)
+   gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+   for(const sign of view.mirror?[1,-1]:[1]){
+    gl.uniform1f(w.u_sign,sign)
+    gl.drawArrays(gl.LINES,0,this.wireCount)
+   }
+   gl.disable(gl.BLEND)
   }
   gl.bindVertexArray(null)
  }
  dispose(){
   const gl=this.gl
   for(const t of [this.xy,this.material,this.value,this.colormap])gl.deleteTexture(t)
-  gl.deleteBuffer(this.indices);gl.deleteVertexArray(this.vao);gl.deleteProgram(this.program)
+  gl.deleteBuffer(this.indices);gl.deleteBuffer(this.wireIndices)
+  gl.deleteVertexArray(this.vao);gl.deleteVertexArray(this.wireVao)
+  gl.deleteProgram(this.program);gl.deleteProgram(this.wireProgram)
  }
 }
 
 class CanvasRenderer implements FieldRenderer{
  readonly kind="canvas2d"
  private mesh?:Mesh
+ private edges:Uint32Array=new Uint32Array(0)
  private values?:ArrayLike<number>
  constructor(private canvas:HTMLCanvasElement,private palette:number[][]){}
- setMesh(mesh:Mesh){this.mesh=mesh}
+ setMesh(mesh:Mesh){this.mesh=mesh;this.edges=buildEdges(mesh)}
  setField(values:ArrayLike<number>|undefined){this.values=values}
  render(view:View,paint:Paint){
   const {canvas,palette}=this,m=this.mesh
@@ -224,6 +320,17 @@ class CanvasRenderer implements FieldRenderer{
    }
   }
   c.putImageData(image,0,0)
+  if(paint.wire&&this.edges.length){
+   c.strokeStyle="#bfdef57a";c.lineWidth=Math.max(.55,.55*view.dpr);c.beginPath()
+   for(const sign of view.mirror?[1,-1]:[1]){
+    for(let i=0;i<m.nodes;i++){sx[i]=(view.x0+sign*xy[2*i]*view.k)*view.dpr;sy[i]=(view.y0-xy[2*i+1]*view.k)*view.dpr}
+    for(let i=0;i<this.edges.length;i+=2){
+     const a=this.edges[i],b=this.edges[i+1]
+     c.moveTo(sx[a],sy[a]);c.lineTo(sx[b],sy[b])
+    }
+   }
+   c.stroke()
+  }
  }
  dispose(){}
 }

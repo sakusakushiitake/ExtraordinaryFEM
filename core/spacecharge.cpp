@@ -115,7 +115,7 @@ struct ChargeSolve::Impl {
         auto product=[&](const Vector& a,const Vector& b) {
             // Evaluate independent terms in parallel, then sum in node
             // order to retain the FP64 reference rounding at every team size.
-            #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
+            #pragma omp parallel for schedule(static) if(g.n>=1024)
             for(int i=0;i<g.n;++i)
                 products[i]=sq(weight)*a[i][phi]*b[i][phi]+a[i].template tail<4>().dot(b[i].template tail<4>());
             return std::accumulate(products.begin(),products.end(),0.);
@@ -201,7 +201,7 @@ struct ChargeSolve::Impl {
             stats["charge_krylov_steps"]+=1.;
             for(int j=0;j<it;++j){
                 double a=product(v,images[j]);
-                #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
+                #pragma omp parallel for schedule(static) if(g.n>=1024)
                 for(int i=0;i<g.n;++i){
                     z[i]-=a*basis[j][i];
                     v[i]-=a*images[j][i];
@@ -221,7 +221,7 @@ struct ChargeSolve::Impl {
             if(now<=cutoff){
                 if(mixed){
                     auto exact=A.apply(x);
-                    #pragma omp parallel for schedule(static) if(g.n>=(A.split?8192:1024))
+                    #pragma omp parallel for schedule(static) if(g.n>=1024)
                     for(int i=0;i<g.n;++i)exact[i]=A.b[i]-exact[i];
                     now=residual(exact);
                     if(!(now<=cutoff))break;

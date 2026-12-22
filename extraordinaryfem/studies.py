@@ -1,12 +1,17 @@
 """Bounded sweeps and constrained mesh searches share the normal Project path."""
 from __future__ import annotations
+from concurrent.futures import ProcessPoolExecutor,as_completed
 from itertools import product
 from math import prod,isfinite
+import os
+from pathlib import Path
+import tempfile
 from typing import Literal
+import psutil
 from pydantic import Field,model_validator
 from .config import Model,Strict,changed,quantity
 from .project import Project
-from .result import assessment,recommendation_eligible
+from .result import Result,assessment,recommendation_eligible
 
 class Start(Strict):
     """One path through the same operating points, optionally in reverse order."""
@@ -462,14 +467,107 @@ def finalize_cases(report,finalize):
         finalize(r["index"],flags,dict(flags,finalized=True,**{k:r[k] for k in FINAL_KEYS if r.get(k) is not None}))
 
 
-def execute(study,notify=None,store=None,finalize=None):
-    report=_execute(study,notify,store)
+def _init_study_worker(omp_threads:int):
+    os.environ["OMP_NUM_THREADS"]=str(omp_threads)
+    os.environ["OPENBLAS_NUM_THREADS"]="1"
+    from . import _core
+    if hasattr(_core,"set_omp_threads"):_core.set_omp_threads(omp_threads)
+
+
+def _run_sweep_unit(unit,continuation:bool,save_dir:str|None):
+    """Execute one independent sweep case or continuation path inside a worker process."""
+    previous={}
+    used=0
+    out=[]
+    for i,number,path_dump,model_dump,params in unit:
+        path=Start.model_validate(path_dump) if path_dump is not None else None
+        model=Model.model_validate(model_dump) if model_dump is not None else None
+        item=dict(index=i,parameters=params,eligible=False)
+        if path is not None:item.update(path=number,start=path.model_dump(exclude_none=True))
+        def single(case,start=None):
+            nonlocal used
+            used+=1
+            return Project(case).solve(initial=start)
+        saved_file=None
+        try:
+            if model is None:raise ValueError("Invalid perturbed model")
+            warm=None
+            if continuation and number in previous:
+                prev,prevno=previous[number]
+                if compatible(model,prev.model):
+                    item["continued_from"]=prevno
+                    warm=prev
+            via=path.via if path is not None else []
+            if warm is None:
+                if path and path.seed_mesh is not None:
+                    seed=single(changed(model,{"size":path.seed_mesh}))
+                    item.update(seed_convergence=seed.convergence,seed_nodes=len(seed.mesh.points))
+                    if not seed.convergence["converged"]:raise ValueError("Initial mesh solution did not converge")
+                    warm=seed
+                for delta in via:
+                    case=changed(model,delta)
+                    if not compatible(model,case):
+                        raise ValueError("An initialization step changed the gas domain")
+                    seed=single(case,warm)
+                    item.setdefault("via",[]).append(dict(settings=delta,convergence=seed.convergence,
+                        mesh_hash=seed.mesh.digest,solution_id=seed.solution_id(),absorbed_W=seed.stats.get("absorbed")))
+                    if not seed.convergence["converged"] or seed.convergence["extinct"]:
+                        raise ValueError("Initialization path did not reach a sustained discharge")
+                    warm=seed
+            if warm is not None and not via:
+                try:
+                    r=single(model,warm)
+                    if not r.convergence["converged"]:raise ValueError("Continuation did not converge")
+                except (ValueError,RuntimeError,FloatingPointError) as e:
+                    item["cold_retry"]=str(e)
+                    r=single(model)
+            else:r=single(model,warm)
+            if continuation and r.convergence["converged"]:
+                previous[number]=(r,i)
+            if model.parameters.mode in ("swp","icp","ccp"):
+                item["start_state"]=(r.metadata["continued_from"]["solution_id"]
+                                     if r.metadata.get("initialization")=="continuation"
+                                     else [model.parameters.ne_initial,model.parameters.te_initial])
+            r.metadata["study"]={k:v for k,v in item.items() if k!="eligible"}
+            if model.parameters.collision_dataset_id:
+                item["collision_pin"]=r.metadata["collision_preflight"]["pin"]
+            summary=r.summary()
+            if save_dir is not None:
+                saved_file=str(Path(save_dir)/f"case-{i}.h5")
+                r.save(saved_file)
+            item.update(stats=r.stats,convergence=r.convergence,wafer=summary["wafer"],
+                        wafer_full=summary["wafer_full"],warnings=r.warnings,mesh_hash=r.mesh.digest,
+                        solution_id=r.metadata.get("solution_id") or r.solution_id(),
+                        initialization=r.metadata.get("initialization"))
+            assess_case(summary,item,None)
+        except (ValueError,RuntimeError,FloatingPointError) as e:
+            item.update(error=str(e),eligible=False)
+        out.append((i,item,saved_file))
+    return out,used
+
+
+def _sweep_worker_plan(unit_count:int,workers:int|None):
+    if unit_count<=1:return 1,1
+    cores=psutil.cpu_count(logical=False) or os.cpu_count() or 1
+    if workers is not None:
+        w=max(1,min(unit_count,int(workers)))
+    elif os.environ.get("EFEM_STUDY_WORKERS"):
+        w=max(1,min(unit_count,int(os.environ["EFEM_STUDY_WORKERS"])))
+    else:
+        target_omp=4 if cores>=16 else 2
+        w=min(unit_count,16,max(1,cores//target_omp))
+    omp=max(1,min(32,cores//w))
+    return w,omp
+
+
+def execute(study,notify=None,store=None,finalize=None,workers=None):
+    report=_execute(study,notify,store,workers=workers)
     if finalize is not None:finalize_cases(report,finalize)
     report["finalized"]=True
     return report
 
 
-def _execute(study,notify=None,store=None):
+def _execute(study,notify=None,store=None,workers=None):
     records=[]
     opt=isinstance(study,Optimization)
     total=study.budget if opt else study.count
@@ -544,11 +642,46 @@ def _execute(study,notify=None,store=None):
         return item
 
     if not opt:
+        units=[]
+        idx=0
+        for number,path in enumerate(study.paths or [None]):
+            path_dump=path.model_dump(exclude_none=True) if path is not None else None
+            path_items=[]
+            for model,params in study.cases(path):
+                model_dump=model.model_dump(mode="json") if model is not None else None
+                entry=(idx,number,path_dump,model_dump,params)
+                idx+=1
+                if study.continuation:path_items.append(entry)
+                else:units.append([entry])
+            if study.continuation and path_items:units.append(path_items)
+        n_workers,omp_per_worker=_sweep_worker_plan(len(units),workers)
+        if n_workers>1:
+            done_items={}
+            with tempfile.TemporaryDirectory(prefix="efem-study-") as tmpdir:
+                save_dir=tmpdir if store is not None else None
+                with ProcessPoolExecutor(max_workers=n_workers,initializer=_init_study_worker,
+                                         initargs=(omp_per_worker,)) as pool:
+                    futures=[pool.submit(_run_sweep_unit,u,study.continuation,save_dir) for u in units]
+                    completed_cases=0
+                    for fut in as_completed(futures):
+                        unit_out,unit_used=fut.result()
+                        used+=unit_used
+                        for ci,item,saved_file in unit_out:
+                            done_items[ci]=(item,saved_file)
+                            completed_cases+=1
+                            if notify:notify(completed_cases-1,total,0,{})
+                for ci in range(idx):
+                    item,saved_file=done_items[ci]
+                    if store is not None and saved_file is not None:
+                        store(ci,Result.load(saved_file))
+                    records.append(item)
+            return dict(**summarize_paths(study,records),assessment=study_assessment(records),cases=records,best_index=None,feasible_count=0,
+                        solves=used,eligible_count=sum(r["eligible"] for r in records),study_workers=n_workers)
         for number,path in enumerate(study.paths or [None]):
             previous.clear()
             for model,params in study.cases(path):evaluate(model,params,path,number)
         return dict(**summarize_paths(study,records),assessment=study_assessment(records),cases=records,best_index=None,feasible_count=0,
-                    solves=used,eligible_count=sum(r["eligible"] for r in records))
+                    solves=used,eligible_count=sum(r["eligible"] for r in records),study_workers=1)
 
     designs=[]
     best=None

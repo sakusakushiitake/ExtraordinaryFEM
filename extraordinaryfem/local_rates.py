@@ -189,7 +189,7 @@ from . import _core, chemistry
 from .collision_data import MAP, CollisionSet
 
 MIB = 1 << 20
-BUDGET = dict(records=96*MIB,index=32*MIB,scratch=128*MIB,reconstruction=32*MIB,temporary=32*MIB)
+BUDGET = dict(records=96*MIB,index=32*MIB,scratch=256*MIB,reconstruction=32*MIB,temporary=32*MIB)
 POLICY = "temporal/equal/isotropic/pairwise-v1/linear-remap/Kuhn-log-T-v1"
 
 
@@ -252,7 +252,7 @@ class _Store:
         self.budget=BUDGET | (budget or {})
         if any(not 0<v<=BUDGET[k] for k,v in self.budget.items()):raise ValueError("Invalid moment budget")
         self.worker_bytes=int(worker_bytes)
-        self.workers=min(6,_core.rate_threads(),self.budget["scratch"]//self.worker_bytes)
+        self.workers=min(32,_core.rate_threads(),self.budget["scratch"]//self.worker_bytes)
         if self.workers<1:raise MemoryError("Direct solve exceeds scratch budget")
         self.records={}
         self.age={}

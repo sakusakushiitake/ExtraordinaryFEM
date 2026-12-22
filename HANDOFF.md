@@ -102,3 +102,13 @@
   - **S1 テンプレート既定値反映**（`extraordinaryfem/templates.py`）：`shin_2022`（`vibration_model="transport"`, `electron_transport="eedf"`）、`kang_2011`（`electron_transport="eedf"`, `relaxation=0.18`）、`yasaka_2013`（`microwave_reference="net"`）。
   - **マルチコア CPU 最適化**：3/4/6 スレッド上限撤廃（物理コア自動検出・最大 32T：`__init__.py`, `jobs.py`, `cli.py`, `local_rates.py`, `front.cpp`, `plasma.cpp`, `coupled_driver.cpp`, `coupled_flow.cpp`）、`parallel_front=True`・`ordering="auto"` 既定化、`core/block.hpp` 消去木葉部分木並列因子分解（ビット完全一致・再利用スクラッチ）、`core/general_plasma.cpp` `local(i)` OpenMP 並列化（lookup 約 5 倍高速化、`icp_300mm` 14.8k 節点 `1.78×`、`icp_ar_o2` 9.2k 節点 `1.42×` 高速化）。
   - **GPU 描画＆解析**：GUI の `WebGLRenderer.ts` / `Solid.tsx` へ `powerPreference: "high-performance"` と `Viewport.tsx` GPU 描画ステータス表示を追加。解析側は `core/gpu_opencl.hpp`（`OpenCL.dll` 動的ロード・SDK 不要・NVIDIA/AMD/Intel 自動検出＆CPU 自動フォールバック）と `compute_device="auto"|"cpu"|"gpu"` を実装し、RF シースイオン軌道モンテカルロ（`core/ions.cpp`）の OpenCL FP64 GPU 実行（50,000 イオンで Intel UHD 630 iGPU でも 6 コア CPU 比 `1.59×` 高速・誤差 `0.7%`）および `_core.gpu_info()` / `_core.gpu_benchmark()` を追加。
+- **S4-5（GUI 使い勝手向上・GPU メッシュ描画・Astra 6.3 助言に基づく多コア本格対応）**:
+  - **GUI 機能追加＆高速化**（`gui/dist` 再ビルド・Playwright E2E 検証済み）：
+    - `物理条件 → 数値設定` に **`計算デバイス`**（`auto` / `gpu` / `cpu`）セレクタと検出 CPU スレッド数・OpenCL GPU 名のライブ表示を追加（`gui/src/controlWidgets.tsx`, `Controls.tsx`）。
+    - **`メッシュ表示` の GPU WebGL2 高速化**：従来の CPU Canvas2D 全三角形ループ（毎フレーム重複描画）を撤廃し、`gui/src/WebGLRenderer.ts` でメッシュ読込時に無向辺を重複排除して GPU バッファへ 1 回転送、専用ラインシェーダ `gl.LINES` で描画（Canvas2D フォールバックも重複排除辺を使用）。
+    - **カラープロット手動スケール**：`Viewport.tsx` に `範囲` トグルと `最小`/`最大`/`自動` 入力バーを追加（線形・Log 両対応、不正値ガード、2D/3D/凡例へ即時反映、物理量切替時に自動リセット）。
+  - **多コア CPU スケーリング本格改善（Astra 6.3 監査ベース・全点ビット再現性維持）**：
+    - `core/block.hpp`（`Blocks<N>::factor_impl`）および `core/numerics.hpp`（`Sym<T>::factor`）を、平坦な葉並列＋直列セパレータ方式から **決定的消去木 DAG スケジューラ**（原子依存カウンタ＋最重クリティカルパス優先ディスパッチ＋再利用スクラッチ）へ刷新し、中間セパレータ群も並列因子分解。
+    - `core/front.cpp` の上位セパレータパネル後続 Schur 更新（`A22 -= L21 D11 L21^T`）を列タイル単位で OpenMP 並列化、`work/16` 分割粒度および `use_nd` 自動閾値を 8,000 節点へ引下げ（`numerics.hpp`, `transport.cpp`, `coupled_flow.cpp`）。`Wave::te` の `factor_seconds` 計測漏れを補修（`electromagnetics.cpp`）。
+    - `core/general_plasma.cpp` の独立 4 中性種方程式の並列化と `general_plasma.cpp`/`coupled_charge.cpp` の決定的 GCR 内積・ベクトル更新並列化、`spacecharge.cpp` の `A.split` 閾値分離。
+    - `extraordinaryfem/local_rates.py` の残存 6 ワーカー上限撤廃（`BUDGET["scratch"]` 256 MiB）、`silane.py`/`oxygen.py` の witness 直接 Boltzmann 求解並列化、`studies.py` の独立スイープケース並列プロセス実行（`ProcessPoolExecutor` + 物理コア割当 + 決定的順序保証 + `_core.set_omp_threads`）、`jobs.py`/`environment.ps1`/`build.py` のスレッド制御整理。

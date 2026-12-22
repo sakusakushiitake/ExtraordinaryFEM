@@ -109,10 +109,11 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             report["seconds_gcr_ortho"]+=to;
             report["seconds_h_solve"]+=th;
         };
+        Vec dots(n);
         auto inner=[&](const State& x,const State& y){
-            double sum=0.;
-            for(int i=0;i<n;++i)sum+=x[i].dot(y[i]);
-            return sum;
+            #pragma omp parallel for schedule(static) if(n>=1024)
+            for(int i=0;i<n;++i)dots[i]=x[i].dot(y[i]);
+            return std::accumulate(dots.begin(),dots.end(),0.);
         };
         bool freshly_factored=false;
         double attempt_start=tf+ts+tj+to+th;
@@ -172,11 +173,13 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                 }
                 for(size_t j=0;j<V.size();++j){
                     double t=inner(v,V[j]);
+                    #pragma omp parallel for schedule(static) if(n>=1024)
                     for(int i=0;i<n;++i){u[i]-=t*U[j][i];v[i]-=t*V[j][i];}
                 }
                 double d=std::sqrt(inner(v,v));
                 if(!(d>0 && std::isfinite(d))){to+=phase.lap();++report["charge_breakdowns"];break;}
                 double t=inner(v,r)/d;
+                #pragma omp parallel for schedule(static) if(n>=1024)
                 for(int i=0;i<n;++i){
                     u[i]/=d;v[i]/=d;
                     r[i]-=t*v[i];dx[i]+=t*u[i];

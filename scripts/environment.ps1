@@ -7,7 +7,7 @@ $env:Path = "$root\.runtime\Scripts;$root\.tools\mingw64\bin;$env:Path"
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $env:OPENBLAS_NUM_THREADS = '1'
-if (!$env:OMP_NUM_THREADS) { $env:OMP_NUM_THREADS = '4' }
+# Leave OMP_NUM_THREADS unset by default so extraordinaryfem auto-scales to physical cores (up to 32).
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 function Assert-EfemExit {
     if ($LASTEXITCODE -ne 0) { throw "Command failed ($LASTEXITCODE)" }
