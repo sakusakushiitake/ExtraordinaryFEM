@@ -1,9 +1,9 @@
-"""Offline N2(X) fixed-bath screening, no pooling, dissociation or transport.
+"""Offline N2(X) fixed-bath screening, open dissociation sink, no pooling or transport.
 
 E(v)-E(0) = hc v [omega_e - omega_e*x_e (v+1)], benchmark constants in
 cm^-1 (cf. Pintassilgo & Guerra 2017 R3 Morse mismatch). No refit to IAA:
 max error 1.20 meV through 15. E45 = 9.483 eV, below the ~9.75 eV limit.
-Close the ladder at 45. The quadratic extrapolation is not a dissociation fit.
+Reset dissociated molecules at zero. The quadratic extrapolation is not a dissociation fit.
 
 Guerra et al. 2004 p.7 Fig.3 solid: microwave 433 MHz, 50 Td, Tv ~6200 K,
 440 Pa, R=19 mm, Tg=1000 K, ne=3e16/m3, [N]/N ~1%. Open circles are
@@ -12,7 +12,7 @@ Guerra et al. 2004 p.7 Fig.3 solid: microwave 433 MHz, 50 Td, Tv ~6200 K,
 Te isn't specified there. Maxwellian Te and DC ne are screening assumptions.
 Use [N]/N as approximate [N]/[N2]. No digitized rate tables are implied.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import product
 import json
@@ -46,6 +46,7 @@ class Case:
     R: float = .05  # effective radius
     gamma: float = .01  # EFEM config vibration_wall
     cascade: bool = False
+    atom_scale: float = 1.  # .2 reproduces the old afterglow reduction
 
     @property
     def density(self):
@@ -68,15 +69,8 @@ def vv_rate(T, i, j, model="A"):
     fitted to the two tails. Extrapolate times i*j for other donors.
     Both normalization and mismatch differ from B. C removes only F.
     """
-    if model == "B":
-        return vib._vv_rate(T, i, j)
-    resonant = 8e-21 * (T / 300)**1.5 * i * j
-    if model == "C":
-        return resonant
-    if model != "A":
-        raise ValueError(model)
-    gamma = .28 * (np.hypot(j - i, 6.) - 6.) * np.cbrt(300 / T)
-    return resonant * np.exp(-gamma)
+    return vib._vv_rate(T, i, j, {"A": "ssh_suppressed", "B": "legacy_surrogate",
+                                 "C": "ssh_resonant"}[model])
 
 
 def exchanges(T, levels, model):
@@ -115,25 +109,30 @@ def electrons(Te):
     return rates
 
 
-def linear(c):
-    """Row generator. Richards and Guerra 2019 Eq.24 as in vt_coefficients,
-    Ar efficiency unity, extrapolated to 45. Reset to zero or Pyrex cascade
-    (Guerra 2004), uniform gas impingement, long cylinder A/V=2/R.
+def vt_down(T, i):
+    """m3/s. Retain Richards molecular extrapolation (Billing matrix unavailable).
+    Guerra 2004 Eq.14 form, existing EFEM coefficients, equal jumps 1..5, without the fivefold
+    afterglow attenuation. Pintassilgo 2017 Fig.2 is single jump only.
     """
-    T = c.Tg
     t = np.cbrt(T)
+    mol = 3e-10 * np.exp(-400/t + 886/t**2) * i * np.exp(1.94*(i-1)/t)
+    atom = (i >= 7)*1e-16*2.212e4/T**1.426*np.exp(
+        -3.210e4/(T**.8147*i) + 2.521e5/(T**1.044*i*i))
+    atom += (i >= 9)*1e-16*9.240e4/T**1.635*np.exp(
+        -1.823e4/(T**.6984*i) + 9.893e3/(T**.4376*i*i))
+    return mol, atom
+
+
+def linear(c):
+    """Bound transitions, Ar efficiency unity, long cylinder A/V=2/R."""
+    T = c.Tg
     rates = c.ne * electrons(c.Te)
     i = v[1:]
-    mol = 3e-10 * np.exp(-400/t + 886/t**2) * i * np.exp(1.94*(i-1)/t)
-    atom = .2e-16 * 2.212e4/T**1.426 * np.exp(
-        -3.210e4/(T**.8147*i) + 2.521e5/(T**1.044*i*i))
-    atom[i < 7] = 0
-    atom += (i >= 9) * .2e-16 * 9.240e4/T**1.635 * np.exp(
-        -1.823e4/(T**.6984*i) + 9.893e3/(T**.4376*i*i))
+    mol, atom = vt_down(T, i)
     for jump in range(1, 6):
         h = v[jump:]
         l = h - jump
-        down = atom[h-1] * c.atoms * c.n2
+        down = atom[h-1] * c.atom_scale * c.atoms * c.n2
         if jump == 1:
             down += mol * c.density
         rates[h, l] += down
@@ -142,7 +141,30 @@ def linear(c):
     return rates - np.diag(rates.sum(axis=1))
 
 
-def solve(c, model="A", initial=None):
+def escape(c, model="A"):
+    """One-way final step to D0, rates per molecule in /s.
+    Charge all energy removed here to dissociation separately from bound heat.
+    """
+    gap = 9.75 - E[-1]
+    mol, atom = vt_down(c.Tg, 46)
+    vt = (mol*c.density + atom*c.atom_scale*c.atoms*c.n2)*np.exp(-gap/(K*c.Tg))
+    vv = c.n2*vv_rate(c.Tg, v[1:], 46, model)/(1+(v[1:] == 45))
+    vv *= np.exp(np.minimum(np.diff(E)-gap, 0)/(K*c.Tg))
+    return vt, vv
+
+
+def escape_jacobian(p, vv):
+    # Donor drops one level, acceptor resets from 45 to zero.
+    d = np.zeros((45, 46))
+    d[v[:-1], v[1:]] = vv*p[-1]
+    d[:, -1] += vv*p[1:]
+    J = np.diff(d, axis=0, prepend=0., append=0.)
+    J[0] += d.sum(axis=0)
+    J[-1] -= d.sum(axis=0)
+    return J
+
+
+def solve(c, model="A", initial=None, open_top=True):
     """Damped Newton, pseudo-transient continuation on the simplex.
 
     Each exchange transports probability down bond i and up bond j.
@@ -151,6 +173,9 @@ def solve(c, model="A", initial=None):
     even in the tail, not just a small change in mean energy.
     """
     L = linear(c)
+    vt, vv = escape(c, model)
+    if open_top:
+        L[-1, [0, -1]] += [vt, -vt]
     i, j, _, k, r = exchanges(c.Tg, E, model)
     k *= c.n2
     r *= c.n2
@@ -165,6 +190,8 @@ def solve(c, model="A", initial=None):
             np.add.at(D, (i, col), val)
             np.add.at(D, (j, col), -val)
         J = np.diff(D, axis=0, prepend=0., append=0.)
+        if open_top:
+            J += escape_jacobian(p, vv)
         f = (L.T + .5*J) @ p  # quadratic Euler identity
         J += L.T
         if np.all(abs(f[1:]) < 1e-13 * (abs(J[1:]) @ p) + 1e-80):
@@ -184,7 +211,7 @@ def solve(c, model="A", initial=None):
 
 
 # Tune missing MW Maxwellian Te and DC density to approximate Tv01.
-MW = Case("Guerra_MW", 440, 1, 1000, .8, 3e16, .01, .019, 4.5e-4, True)
+MW = Case("Guerra_MW", 440, 1, 1000, .73, 3e16, .01, .019, 4.5e-4, True)
 DC = Case("Guerra_DC", .5*TORR, 1, 340, 3., 2.7e15, .0059, .0075, 4.5e-4, True)
 WAVE = Case("Wave3", 2*TORR, .5, 793, .66, 1.817e16, .0005997)
 
@@ -208,37 +235,171 @@ def cases():
     yield Case("3T", 3*TORR, .5, 900, 1., 1e17)
 
 
+# V4. The two transported quantities are eV per molecule. A positive
+# population vector is realizable iff lo/E7 + hi/E45 <= 1.
+BANDS = np.column_stack((E*(v < 8), E*(v >= 8)))
+
+
+def thermal(T):
+    p = np.exp(-E/(K*T))
+    return p/p.sum()
+
+
+# Compact C++ layout. Increasing conditional means, followed by normalized
+# row vectors. Linear interpolation preserves both mass and mean exactly.
+# Include inverted branches and endpoint deltas for the entire simplex.
+def manifold(levels, penalty=0):
+    beta = np.r_[np.geomspace(150, .01, 360), 0, -np.geomspace(.01, 150, 128)]
+    z = -beta[:, None]*levels - penalty
+    p = np.exp(z-z.max(axis=1)[:, None])
+    p /= p.sum(axis=1)[:, None]
+    p = np.vstack((np.eye(len(levels))[0], p, np.eye(len(levels))[-1]))
+    means = p @ levels
+    # Drop saturated rows whose means differ only by roundoff.
+    keep = np.r_[True, (means[1:-1] > levels[0]+1e-11)
+                 & (means[1:-1] < levels[-1]-1e-11), True]
+    return means[keep], p[keep]
+
+
+LOW = manifold(E[:8])
+# Weak N quenching allows low-level Treanor curvature to survive.
+# Reference curvature hc*omega_ex_e/kTg near 1000 K.
+TREANOR = manifold(E[:8], -.021*v[:8]*(v[:8]-1))
+HIGH = manifold(E[8:])
+# Soft rollover above the plateau to represent rapid multiquantum VT.
+TAIL = manifold(E[8:], .012*np.maximum(v[8:]-20, 0)**2)
+FULL = manifold(E)
+H_AXIS = FULL[1][:, 8:] @ E[8:]
+
+
+def interpolate(table, mean, anchor=None):
+    axis, p = table
+    i = np.searchsorted(axis, mean)
+    if i == 0 or i == len(axis):
+        return p[0 if i == 0 else -1]
+    left, right = axis[i-1], axis[i]
+    lrow, rrow = p[i-1], p[i]
+    # Insert the exact local thermal row in the enclosing interval.
+    if anchor is not None and left < anchor[0] < right:
+        if mean <= anchor[0]:
+            right, rrow = anchor
+        else:
+            left, lrow = anchor
+    x = (mean-left)/(right-left)
+    return (1-x)*lrow + x*rrow
+
+
+def conditional(table, mean, eq, levels):
+    if eq.sum() == 0:
+        return interpolate(table, mean)
+    row = eq/eq.sum()
+    return interpolate(table, mean, (row @ levels, row))
+
+
+def reconstruct(c, lo, hi):
+    """Empirical shapes for fixed baths. Only the moment constraints are exact.
+
+    Start with the full thermal distribution carrying the specified high
+    energy. A deficit in low energy relative to this reference indicates
+    a broad plateau. Hot electrons also deplete v=1 relative to v=0.
+    Coefficients are screening estimates from this scan, not independent
+    validation. No state-to-state solve or nonlinear inversion in assembly.
+    """
+    if min(lo, hi) < 0 or lo/E[7]+hi/E[-1] > 1+1e-14:
+        raise ValueError("Unrealizable vibrational energies")
+    eq = thermal(c.Tg)
+    if np.allclose([lo, hi], eq @ BANDS, atol=0, rtol=2e-14):
+        return eq
+    ref = interpolate((H_AXIS, FULL[1]), hi, (eq @ BANDS[:, 1], eq))
+    a = ref[:8].sum()
+    mu = hi/ref[8:].sum() if hi else E[8]
+    deficit = (ref[:8] @ E[:8]-lo)/max(a, 1e-12)
+    drive = (hi-(eq @ BANDS)[1])**2
+    drive /= drive + .01**2
+    hot = np.clip((c.Te-1)/1.2, 0, 1)
+    excess = max(deficit, 0)
+    mu += drive*(3*deficit-.20*hot)
+    # Reserve enough low mass even for a limiting delta at v=7.
+    mu = np.clip(mu, max(E[8], hi/max(1-lo/E[7], 1e-15)), E[-1])
+    f = hi/mu
+    taper = drive/(1+(excess/.22)**4)
+    h = (1-taper)*conditional(HIGH, mu, eq[8:], E[8:]) + taper*interpolate(TAIL, mu)
+    ground = drive*(.47*excess/(1+2*excess)
+                    + hot*.10*np.exp(-.9*(c.Te-2.2))/(1+(excess/.15)**2))
+    excited = max(lo/E[7], (1-f)*(1-ground))
+    mean = lo/max(excited, 1e-30)
+    mix = drive/(1+(c.atoms/.002)**2)
+    low = excited*((1-mix)*conditional(LOW, mean, eq[:8], E[:8])
+                   + mix*interpolate(TREANOR, mean))
+    low[0] += max(1-f-excited, 0)
+    return np.r_[low, f*h]
+
+
+def sources(c, lo, hi):
+    """Bound VV and VT, eV/molecule/s. Positive Q heats the gas.
+
+    Native layout: cache k/(i+1)/(j+1) and r/(i+1)/(j+1) by j-i
+    for the Morse ladder, applying the identical-pair factor once.
+    Accumulate 45 bond currents. Multiply Q by n2*EV for W/m3.
+    To include wall/electron kinetics add p @ (L-L_vt) @ BANDS.
+    Open sink adds .5*escape_jacobian(p,vv) @ p projected onto
+    BANDS and -vt*p[45]*E45 to the high component only (VT escape).
+
+    J_cut is signed energy entering high levels through bond 7->8.
+    Escape, electrons and wall are external terms, outside thermal balance.
+    """
+    p = reconstruct(c, lo, hi)
+    eq = thermal(c.Tg)
+    # Subtract the identically zero thermal current before summing.
+    i, j, d, k, r = exchanges(c.Tg, E, "A")
+    current = c.n2*(k*(p[i+1]*p[j]-eq[i+1]*eq[j])
+                    - r*(p[i]*p[j+1]-eq[i]*eq[j+1]))
+    up = np.bincount(j, current, minlength=45)-np.bincount(i, current, minlength=45)
+    q = current @ d
+    dh = up @ np.diff(BANDS[:, 1])
+    vt = -(p-eq) @ linear(replace(c, ne=0, gamma=0)) @ BANDS
+    return dict(Q_VV=q, J_cut=up[7]*E[8], VV_lo=-q-dh, VV_hi=dh,
+                Q_VT_lo=vt[0], Q_VT_hi=vt[1])
+
+
+def limited_step(state, change):
+    """Local assembly guard for a proposed energy increment in eV/N2.
+
+    Apply the returned common multiplier to *all* paired source increments
+    (including translational heat). Transport needs the same realizability
+    check on shared face fluxes. Never clip individual energy reservoirs.
+    """
+    cap = E[[7, 45]]
+    x = np.asarray(state)/cap
+    dx = np.asarray(change)/cap
+    mass = np.r_[x, 1-x.sum()]
+    delta = np.r_[dx, -dx.sum()]
+    losing = delta < 0
+    scale = np.clip(np.min(-mass[losing]/delta[losing], initial=1.), 0., 1.)
+    # Stay inside the limiting face despite division/multiplication roundoff.
+    if scale < 1:
+        scale *= 1-8*np.finfo(float).eps
+    return np.asarray(state)+scale*np.asarray(change), scale
+
+
+def metrics(c, p, levels=E):
+    return np.array([heat(c, p, levels), levels[1]/K/np.log(p[0]/p[1]),
+                     p[4:7].sum(), p[14:25].sum()])
+
+
 def compare(c):
     p = solve(c)
-    b = solve(c, "B")
-    unsuppressed = solve(c, "C")
-    tv = vib.temperature(p @ E)
+    lo, hi = p @ BANDS
+    tv = vib.temperature(lo+hi)
     q = vib.populations(tv)
-    t01 = E[1] / K / np.log(p[0]/p[1])
-    # Ideal Treanor log p = const - v E1/kT01 + hc omega_ex_e v(v-1)/kTg.
-    # Stationary point of that extrapolation, distinct from a real minimum.
-    star = .5 + E[1]*c.Tg/(2*14.324/8065.54429*t01)
-    minima = np.where((p[1:-1] < p[:-2]) & (p[1:-1] < p[2:]))[0] + 1
-    a3, b2 = heat(c, p), heat(c, q, IAA, "B")
+    target = metrics(c, p)
+    pred = metrics(c, reconstruct(c, lo, hi))
     row = dict(name=c.name, Pa=c.Pa, x=c.x, Tg=c.Tg, Te=c.Te, ne=c.ne,
-               atoms=c.atoms, Tv_eff=tv, Tv_01=t01, treanor_vstar=star,
-               minimum=int(minima[0]) if minima.size else None,
-               Q_VV_V3_mW=a3, Q_VV_V3_surrogate_mW=heat(c, b, E, "B"),
-               Q_B_on_A=heat(c, p, E, "B"), Q_VV_V2_surrogate_mW=b2,
-               Q_C=heat(c, unsuppressed, E, "C"), C_p15=unsuppressed[15],
-               Q_VV_V2_suppressed_mW=heat(c, q, IAA), Q_ratio=a3/b2,
-               p_15_ratio=p[15]/q[15], A_p15=p[15], B_p15=b[15], B_p45=b[45], A_p45=p[45])
-    errors = [abs(b2/a3-1)]
-    for label, band in (("p_vge4", slice(4, None)), ("p_4_6", slice(4, 7)),
-                        ("p_14_24", slice(14, 25))):
-        row[label] = p[band].sum()
-        ratio = row[label] / q[band].sum()
-        row[label+"_ratio"] = ratio
-        errors.append(abs(1/ratio-1))
-    row["trigger"] = bool(max(errors) > .1)
+               atoms=c.atoms, moments=[lo, hi], V3=list(target),
+               V2=list(metrics(c, q, IAA)), V4=list(pred),
+               Q_V3_BC=[heat(c, solve(c, model), model=model) for model in ("B", "C")])
     if c in (MW, DC):
         row["p_samples"] = list(p[[0, 1, 8, 15, 20, 30, 40, 45]])
-        row["Tv_high"] = (E[24]-E[15])/K/np.log(p[15]/p[24])
     return row
 
 
@@ -252,31 +413,27 @@ def rounded(x):
 
 def summary():
     rows = [compare(c) for c in cases()]
-    groups = {"10-60Pa": ["scan"], "2-3Torr": ["2T", "3T", "Wave3"],
-              "30-60mTorr": ["Singh100", "Singh400", "Kang", "Kimura"]}
-    counts = {}
-    for group, labels in groups.items():
-        subset = [r for r in rows if r["name"] in labels]
-        counts[group] = dict(n=len(subset), triggered=sum(r["trigger"] for r in subset),
-                             Q_same_A=sum(int(abs(r["Q_VV_V2_suppressed_mW"] /
-                                                  r["Q_VV_V3_mW"] - 1) > .1) for r in subset))
-        for key in ("Q", "p_vge4", "p_4_6", "p_14_24"):
-            counts[group][key] = sum(int(abs(1/r[key+"_ratio"]-1) > .1) for r in subset)
-    verdict = {g: count["triggered"] > 0 for g, count in counts.items()}
+    errors = {m: np.abs([np.array(r[m])/r["V3"]-1 for r in rows]) for m in ("V2", "V4")}
+    for r, e2, e4 in zip(rows, errors["V2"], errors["V4"]):
+        r["gain_pp"] = list(100*(e2-e4))
+    old = replace(MW, Te=.8, atom_scale=.2)
+    ablation = [solve(old, open_top=False), solve(old), solve(replace(MW, Te=.8)), solve(MW)]
     return rounded(dict(
-        schema="vdf46-v1", units="Q in mW/cm3, T in K except Te eV, ne m^-3, x=N2/(Ar+N2), atoms=N/N2",
-        convention="A=Fig1 approximation B=Phase3A C=A without mismatch. V3 A/B/C separately solved. Both V2 at mean energy of A. Q_B_on_A holds p fixed. Ratios A/V2 (Q uses B V2). Bands inclusive, V2 zero above 15. treanor_vstar ideal, minimum observed.",
-        assumptions="Screening inputs, not experimental fits. Default N/N2=.01, R_eff=.05 m, gamma=.01 reset. Guerra Pyrex cascade, MW Te and DC ne calibrated to Tv01. Closed upper boundary may trap population.",
-        Guerra="Fig3 samples v=0,1,8,15,20,30,40,45. FIGURE-READ MW solid ~1e-2 at 8, ~1e-3 at 20, ~1e-5 at 30. Open afterglow points ~1e-2 near 8. DC dashed ~1e-3 at 35. Model overpopulates high tail. Filled marker different discharge.",
-        Wave3="ar_n2_wave3_validation.json 2T_50N2_vv1: rounded 793 K peak, mean 712.3 K, Tv 6972 K. 19.27 W spatial total cannot be equated to uniform local heating.",
-        gate="Any abs(V2/V3-1)>0.1 for Q or three bands, any case in group. Q_same_A separately counts heating errors holding rates fixed.",
-        phase4=verdict, exceedances=counts, rows=rows))
+        MW_steps=["closed .2 .80", "open .2 .80", "open 1 .80", "open 1 .73"],
+        MW_samples=[list(p[[0, 1, 8, 15, 20, 30, 40, 45]]) for p in ablation],
+        Fig3="MW approximate p8=.01 p20=.001 p30=.00001. Steps: boundary, atomic multiplier, Te eV.",
+        Q_V3_BC="separate legacy, resonant solves in mW/cm3",
+        schema="vdf46-v2", units="Pa, K, Te eV, ne m^-3, x=N2/(Ar+N2), atoms=N/N2",
+        columns=["Q_VV_mW_cm3", "T01_K", "p_4_6", "p_14_24"],
+        convention="V3 open 46, V2 IAA16 at V3 total energy, V4 reconstruction at V3 moments (lo,hi eV). V2/V3/V4 suppressed. gain_pp = 100*(abs(V2/V3-1)-abs(V4/V3-1)).",
+        assumptions="Screening inputs. In-sample shape estimates. R=.05 m, gamma=.01 reset except Guerra Pyrex cascade. MW Te and DC ne calibrated to T01. Samples v=0,1,8,15,20,30,40,45.",
+        MAPE={m:list(e.mean(axis=0)*100) for m,e in errors.items()}, rows=rows))
 
 
 if __name__ == "__main__":
     data = summary()
     raw = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("},{", "},\n{").encode()
-    if len(raw) >= 30000:
+    if len(raw) >= 35000:
         raise ValueError(len(raw))
     OUTPUT.write_bytes(raw)
-    print(len(raw), data["phase4"])
+    print(len(raw), data["MAPE"])
