@@ -1,6 +1,6 @@
-# ExtraordinaryFEM セッション引き継ぎ書（Strategic Reset v2：分離ラダー版）
+# ExtraordinaryFEM セッション引き継ぎ書（Phase S1–S4 完了 → Ar/N₂ キネティクス高度化トラック）
 
-- **更新日**: 2026-12-22（Phase S1・S2 Round 1–4 交差検証・Phase S3 完了）
+- **更新日**: 2026-12-22（Phase S1–S4-5 完了・Ar/N₂ 一次論文 20 本精読＆Astra 6.3 合意設計完了）
 - **作業ルート**: `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（ブランチ: `main`）
 - **GitHub リモート**: `https://github.com/sakusakushiitake/ExtraordinaryFEM`
 - **Python 実行環境**: `.\.runtime\Scripts\python.exe`（`PYTHONUTF8=1` 推奨、一時ファイルは `runs\` へ逃がして最後に削除）
@@ -112,3 +112,37 @@
     - `core/front.cpp` の上位セパレータパネル後続 Schur 更新（`A22 -= L21 D11 L21^T`）を列タイル単位で OpenMP 並列化、`work/16` 分割粒度および `use_nd` 自動閾値を 8,000 節点へ引下げ（`numerics.hpp`, `transport.cpp`, `coupled_flow.cpp`）。`Wave::te` の `factor_seconds` 計測漏れを補修（`electromagnetics.cpp`）。
     - `core/general_plasma.cpp` の独立 4 中性種方程式の並列化と `general_plasma.cpp`/`coupled_charge.cpp` の決定的 GCR 内積・ベクトル更新並列化、`spacecharge.cpp` の `A.split` 閾値分離。
     - `extraordinaryfem/local_rates.py` の残存 6 ワーカー上限撤廃（`BUDGET["scratch"]` 256 MiB）、`silane.py`/`oxygen.py` の witness 直接 Boltzmann 求解並列化、`studies.py` の独立スイープケース並列プロセス実行（`ProcessPoolExecutor` + 物理コア割当 + 決定的順序保証 + `_core.set_omp_threads`）、`jobs.py`/`environment.ps1`/`build.py` のスレッド制御整理。
+
+---
+
+## 4. 新規トラック（完了済み合意設計 → 次セッション実行対象）：Ar/N₂ キネティクス高度化
+
+Phase S1–S4（COMSOL 交差検証・安定化・軽量化・多コア/GPU 化）がすべて完了したため、ユーザーの主用途である **Ar/N₂ ICP/SWP（主領域：10–60 Pa、副領域：2–3 Torr = 267–400 Pa）** に向けた物理モデル高度化へ移行する。
+
+### 4.1 一次論文コーパス（全 20 本ローカル保持済み）と合意設計書
+- **ローカル PDF（20 本、`docs/references/*.pdf` は `.gitignore` 除外でローカル保持）**:
+  - ユーザー提供 15 本：`kimura2010`, `thorsteinsson2009`, `singh2000`, `henriques2002_part1/2`, `bogaerts2009_ar_n2/ar_o2`, `zhu2010`, `siepa2014`, `viggiano1993`, `kato1996`, `kato1998`, `kolts1977`, `pintassilgo2017`, `bohringer1982`
+  - オープンアクセス取得 5 本：`klages2020`, `guerra2003`, `guerra2004`, `kato2005`, `schmalzried2023_thesis`
+- **必読ドキュメント（新セッション開始時に必ず読むこと）**:
+  - **[docs/ar_n2_kinetics_design_2026-12-22.md](docs/ar_n2_kinetics_design_2026-12-22.md)**：Antigravity と Astra 6.3 による全 20 本精読・2 ラウンド議論の最終合意仕様書（全方程式・反応速度係数・誤差幅・エネルギー収支・検証計画を網羅）。
+  - **[docs/references/README.md](docs/references/README.md)**：全 20 本の文献カタログと優先順位サマリ。
+
+### 4.2 確定した主要設計合意（コード未着手・すべて非破壊切替で段階導入）
+1. **前期解離復元（Phase 1A）**: `iaa-2023.txt.gz` の `N2/17` は Cosby (1993) から Table 11.6 全前期解離成分を差し引いて作成されているため、`legacy` / `core4` / `iaa_full`（`N2/20` $a\,^1\Pi_g$ に $\ge 9.7537\text{ eV}$、`N2/19` $C\,^3\Pi_u$ に $\ge 12.14\text{ eV}$ の物理ゲート付き）を実装し、`iaa_full` を目標物理構成とする。`singh2000` Table II・`kang_2011` で $\gamma_N \in \{0.001, 0.005, 0.01, 0.05, 0.10, 0.20\}$ との要因検証を必ず併走する。
+2. **$\mathrm{N}^+$ 既存バグ修正 ＆ 双方向電荷移動（Phase 1B・1D）**:
+   - `core/plasma.cpp` 既存の `n_charge_transfer = 1e-16`（$\mathrm{N}^+ + \mathrm{N}_2 \to \mathrm{N} + \mathrm{N}_2^+$）は **1.05 eV 吸熱方向**のため物理設定で `0.0` に無効化し、発熱方向 R25（$\mathrm{N}_2^+ + \mathrm{N} \to \mathrm{N}_2 + \mathrm{N}^+$、`7.2e-19*(Tg/300)`）＋励起種経由 R26 ($v=4\text{–}6$) / R27 ($\mathrm{N}_2(A)$) を導入。`Ar+ + N` は `viggiano1993` p.3527 に従い熱ベースラインから除外。
+   - `vibration.py::charge_transfer()` の $v\ge 4$ 中心値を `viggiano1993` Fig. 3 に合わせて `1.0e-16`（感度幅 `0 / 1.2e-17 / 1.0e-16 / 7.6e-16`）へ整理。
+   - `kato1996`/`kato1998` 準拠の**正規化スケール 2 群 冷/熱 $\mathrm{N}_2^+$ クロージャ**（$A'=S_h+n_i U, B'=S_c+n_i D, \delta'=n_i(L_h-L_c)$、$\beta_{e,\mathrm{proxy}} = 1 - 0.917 p_0 - 0.083 p_1$）を Phase 1D で `core/vibration.hpp`・`core/plasma.cpp`・`core/spacecharge.cpp` へ導入。
+3. **$\mathrm{Ar}_m + \mathrm{N}_2$ 分岐 ＆ ガス加熱（Phase 1C・3A）**:
+   - `Ar_m + N2 -> Ar + 2N` は `klages2020` に基づきデフォルト**不採用**。総クエンチ `3.2e-17` を維持して `Ar_to_C = 1.60e-17` / `Ar_to_B = 1.60e-17` の 50:50 分割（`kolts1977`）、`Ar_to_B.gas_heat_ev` は `0.52 / 2.10 / 4.197 eV` の段階比較。
+   - $\mathrm{N}_2(A)$ プーリング発熱は `pintassilgo2017`（`4.0 / 0.4 eV` + $v=2$ 振動注入）を主案、`guerra2004`（`2.0 / 0.4 eV` + $v=8/2$）を比較案。
+   - 既存 16 準位ラダーへの詳細釣合付き非調和 V–V ガス加熱 $H_{VV}(T_g, T_v)$ は Phase 3A のオプトイン中間モデルとし、2–3 Torr 定量主張前にオフライン 46 準位 state-to-state VDF（Phase 3B）で Treanor との乖離を検証する。
+4. **$\mathrm{Ar}(4s)$ 共鳴準位 2 準位分離（Phase 2A）＆ クラスタイオン事前スクリーニング（Phase 3B → 4）**:
+   - `Ar_res4`（$1s_4$, `Ar/1`）と `Ar_res2`（$1s_2$, `Ar/2`）は光学的厚さ 4.07 倍・$\mathrm{N}_2$ クエンチ 6.7 倍差のため**最初から 2 準位分離**＋連続脱出因子 $\eta(\tau_j)$ で実装。
+   - $\mathrm{N}_3^+$（`singh2000` Table II で 4 Pa でも 5–8%）および $\mathrm{N}_4^+$（2–3 Torr 900 K では $\mathrm{N}_2(a')$ 会合電離が鍵）は、まず `chem_model.py`＋解後フィールド診断でスクリーニング（$\xi_{\mathrm{Ar}}$, $T^{-1.64}$ vs $T^{-3.8}$, C51 vs R29 解離法則）し、影響が 5–10% を超える場合に Phase 4 の C++ 汎用多イオン輸送へ進む。
+   - `ArN` / `ArN+` / `ArN2+` は 0.1–850 Pa の主要モデルいずれでも不要のため**見送り**。
+
+### 4.3 次セッションの最初のアクション
+1. `docs/ar_n2_kinetics_design_2026-12-22.md` のロードマップに従い、まず **Phase 0（現行ベースライン＆エネルギー収支診断スナップショット固定）＋ Phase 1A〜1C** から着手する。
+2. 変更のたびに `.\.runtime\Scripts\python.exe -m pytest -q`（既存 94 件＋新規回帰テスト）全通過と、既存デフォルト非破壊（opt-in 切替＋要因比較完了後にデフォルト昇格判断）を厳守すること。
+3. C++ を変更した場合は `.\.runtime\Scripts\python.exe build.py`（または `.\Build.cmd`）で `_core` を再ビルドして検証すること。
