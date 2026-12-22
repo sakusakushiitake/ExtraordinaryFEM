@@ -24,3 +24,4 @@ validation/phase*_baseline.json
 validation/phase*_isolated.json
 docs/ExtraordinaryFEM_highlights_*.html
 docs/ExtraordinaryFEM_scientific_report_*.html
+docs/references/*.pdf
