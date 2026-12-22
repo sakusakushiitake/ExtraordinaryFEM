@@ -67,8 +67,10 @@
   - **S1-B（2.45 GHz Ar SWP：`Yasaka 2013`）**: `net=True` で勾配トレンド符号が実測一致へ回復。`matching="automatic"`（循環電力 29–68 kW、空洞壁損 40–92 W、中心集中 `grad=-0.359`）と `matching="off"`（壁損 3.7 W、外周集中 `grad=+0.203`、CV `14.4%`）が実測（`grad=+0.003`）を両側から挟む構造を実証。`wave_refinements=1, wave_pressure=3` の影響は `0.1%` 未満であり共鳴層分解不足が主因ではないことを棄却。
   - **S1-C（純 $\mathrm{N}_2$ ICP：`Shin 2022`）**: `vibration_model="transport"` + `electron_transport="eedf"` で 600 W 中央値 $T_e$ 誤差が **`26.2% → 8.7%`** へ回復。単一固定効率 $\eta_{\mathrm{RF}}=0.40$ で全 9 条件収束・中央値誤差 **$T_e$ `10.7%` / $n_e$ `29.7%`**（既定 `96.1%` から大幅改善）。
 
-### Phase S2（EFEM 側パック構築・Push 完了 → Sol 6.2 返却待ち）：`benchmarks/comsol_pack/`
-`docs/external_benchmark_protocol.md`（B0–B5 規約）に準拠し、**Sol 6.2 向け自動スクリプト（`comsol_java/*.java`）＋ GUI 手順書（`SOL_6_2_INSTRUCTIONS.md`）の両対応パック**を構築・EFEM ベースライン全点収束（計 20 秒・Peak RSS 157.33 MB、`pytest` 60/60 通過）まで完了済み：
+### Phase S2（Round 1 `C0` 合格済み → Round 2 `C1`–`C3` 返却待ち）：`benchmarks/comsol_pack/`
+`docs/external_benchmark_protocol.md`（B0–B5 規約）に準拠し、**Sol 6.2 向け自動スクリプト（`comsol_java/*.java`）＋ GUI 手順書（`SOL_6_2_INSTRUCTIONS.md`）の両対応パック**を構築・EFEM ベースライン全点収束（計 20 秒・Peak RSS 157.33 MB、`pytest` 60/60 通過）まで完了済み。
+- **Round 1（2026-12-22 完了・[docs/comsol_c0_cross_validation_2026-12-22.md](docs/comsol_c0_cross_validation_2026-12-22.md)）**: COMSOL `v2027 build 310`（32 thr, MUMPS, P2）から `comsol_results/comsol_bundle.json`（5.91 KB）を受領し、**`C0_icp` コイル抵抗差 `+0.18%`（径方向 $E_{\mathrm{rms}}$ `0.73% L2`）・`C0_swp` $|S_{11}|$ 差 `0.009%`（臨界未満）/`-0.22%`（臨界超え・軸方向 $E_{\mathrm{rms}}$ `1.43% L2`）** で合格。
+- **Round 2（進行中・[benchmarks/comsol_pack/SOL_6_2_ROUND2_INSTRUCTIONS.md](benchmarks/comsol_pack/SOL_6_2_ROUND2_INSTRUCTIONS.md)）**: COMSOL 側 `C1`–`C3` の未収束要因（Stationary Newton・LJ $\sigma=0$ ゼロ除算・30 励起チャンネル全種化）を特定し、`Frequency-Transient`＋非ゼロ LJ パラメータ＋`Ar/8,Ar/9` 準安定割当による再実行指示書を整備済み。
 - **Case C0（固定複素導電率 EM：`B1-icp` & `B1-swp`）**: 13.56 MHz 4 ターン ICP（`Wave::te` / `em_p2`）と 2.45 GHz 単一同軸 SWP（臨界密度未満・超えの解析的 $\sigma_p(r,z)$、`subcell=True/False`）で電磁場離散化差を純粋分離。
 - **Case C1（単純円筒 13.56 MHz 純 Ar ICP・固定吸収電力）**: $R=0.15\text{ m}, H=0.08\text{ m}$, `p=20/50 mTorr`, `P_abs=100/300 W`, 同一 `iaa-2023` Ar 断面積（Maxwellian & Two-term EEDF）。`core/plasma.cpp` を直接検証。
 - **Case C2（単一同軸給電 2.45 GHz 単純円筒 純 Ar SWP・固定吸収電力）**: 50 Ω 単一同軸導波管＋石英窓＋単純円筒（$R=0.15\text{ m}, H=0.10\text{ m}$）, `p=20/50 mTorr`, `P_abs=200/400 W`, 同一 `iaa-2023` Ar 断面積。8 スロット共振アーティファクトを排除して `core/plasma.cpp` + `Wave::tm` を検証。

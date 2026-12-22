@@ -67,15 +67,27 @@ def relative_l2_diff(
     *,
     cylindrical_r: bool = False,
 ) -> float:
-    """Compute relative L2 difference interpolated onto the reference coordinate grid.
+    """Compute relative L2 difference on the common (coarser) coordinate grid.
 
+    Interpolating the finer curve onto the coarser sample coordinates avoids
+    spurious linear-interpolation overshoot when comparing a 61-point baseline
+    against a compact 11-point COMSOL bundle near steep skin/resonance layers.
     Uses 2*pi*r weighting when cylindrical_r=True (mandatory for axisymmetric radial
     profiles per docs/external_benchmark_protocol.md #6).
     """
-    interp = np.interp(coord_ref, coord_cmp, val_cmp)
-    weight = (2.0 * math.pi * np.maximum(coord_ref, 0.0)) if cylindrical_r else np.ones_like(coord_ref)
-    num = float(np.trapezoid(((interp - val_ref) ** 2) * weight, coord_ref))
-    den = float(np.trapezoid((val_ref ** 2) * weight, coord_ref))
+    if len(coord_cmp) < len(coord_ref):
+        grid = coord_cmp
+        a = np.interp(grid, coord_ref, val_ref)
+        b = val_cmp
+    else:
+        grid = coord_ref
+        a = val_ref
+        b = np.interp(grid, coord_cmp, val_cmp)
+    weight = (2.0 * math.pi * np.maximum(grid, 0.0)) if cylindrical_r else np.ones_like(grid)
+    num = float(np.trapezoid(((b - a) ** 2) * weight, grid))
+    den = float(np.trapezoid((a ** 2) * weight, grid))
+    if den <= 1e-60:
+        den = float(np.trapezoid((b ** 2) * weight, grid))
     if den <= 1e-60:
         return 0.0 if num <= 1e-60 else math.inf
     return math.sqrt(max(0.0, num) / den)
