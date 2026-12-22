@@ -56,6 +56,28 @@ def n2_predissociation_table(mode):
     return table
 
 
+# Phase 2A/2B rate-only product moments (design 2026-12-22 §6, §8). Unfiltered
+# target-local indices in DIGEST -> (moment name, threshold in eV). Parent
+# collisions already carry their energy cost in <gas>_loss; these moments
+# have no _loss suffix and never enter the EEDF operator.
+EXCITED_STATE_MOMENTS = {
+    "two_state": {("Ar",1):("Ar_res4",11.62),     # Ar(4s)[3/2]1, 1s4, 3P1
+                  ("Ar",2):("Ar_res2",11.83)},    # Ar(4s')[1/2]1, 1s2, 1P1
+    "state_resolved": {("N",1):("N_2D",2.38),     # N(2p3 2D)
+                       ("N",2):("N_2P",3.58),     # N(2p3 2P)
+                       ("N2",30):("N2_ap",8.398)},  # N2(a' 1Sigma_u-)
+}
+
+
+def excited_state_moments(*modes):
+    out = {}
+    for mode in modes:
+        if mode in ("off", None):continue
+        if mode not in EXCITED_STATE_MOMENTS:raise ValueError(f"Unknown excited-state model: {mode}")
+        out.update(EXCITED_STATE_MOMENTS[mode])
+    return out
+
+
 @dataclass(frozen=True)
 class Block:
     target: str

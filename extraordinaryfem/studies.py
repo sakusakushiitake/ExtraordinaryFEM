@@ -106,7 +106,7 @@ VARIABLE_GROUPS = {
         gas_temperature wall_temperature
     """,
     "uncertainty": """
-        n2_plus_closure
+        n2_plus_closure ar_resonance_model ar_trapping_mode n_excited_model
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
