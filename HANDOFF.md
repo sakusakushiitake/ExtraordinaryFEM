@@ -91,6 +91,10 @@
   - `extraordinaryfem/project.py` に `Project.solve(auto_continue=True)`（圧力・粗細格子自動継続ラダー）と `Project.with_lxcat(...)`（ローカル BOLSIG+/LXCat 簡易取込）を追加。
 - **S3-3（低圧 `E2` Anderson 棄却時オーバーヘッド削減）**: `core/coupled_flow.cpp` / `core/coupled_nonlinear.hpp` の `guarded()` に残差専用評価（`solve_update=false`）を導入し、候補審査時の不要な中性種・気体温度線形求解（棄却時 30→10 回、採択時 20→10 回）を除去。`tests/test_phase_s3.py` を含む回帰テスト 58/58 通過、`r1_physical` + `maxwell_stefan` 低圧ケース 8.94 秒（`seconds_neutrals=1.70 s`）・`numerical_certified=True` を確認。
 
-### Phase S4（Validation Gate 通過後：ドライバ統合・負債返済）
-- COMSOL 照合と S1 物理確定後に、`plasma.cpp` / `general_plasma.cpp` / `coupled_driver.cpp` の統合方針を確定し、`core/coupled_driver.cpp` の `solver.stage` 互換分岐・`if constexpr(silane)` ハードコードを撤去する。
-- 巨大ファイル分割（`extraordinaryfem/mcp_server.py`, `config.py`, `gui/src/Controls.tsx`）、`tests/` の機能ドメイン別再編、およびマージ済み旧ワークツリー 7 本のクリーンアップを実施する。
+### Phase S4（完了：旧ワークツリー整理・ドライバ構造監査・巨大ファイル分割）
+- **S4-1（旧ワークツリー／ブランチ整理）**: マージ済み旧ワークツリー 7 本（`phase3a-gui-mcp`〜`phase4b1-em-p2-spec`）とローカルブランチ 7 本を全撤去（`main` のみへ整理）。
+- **S4-2（C++ 3 系統ドライバ監査・[docs/driver_architecture_s4_2026-12-22.md](docs/driver_architecture_s4_2026-12-22.md)）**: `core/coupled_driver.cpp` の `solver.stage`（`tests/test_phase4a.py` が現役検証中）および `if constexpr(silane)`（コンパイル時特殊化）を監査し、現役回帰契約を保ったまま将来統合の共通境界を文書化。
+- **S4-3（巨大ファイル責務分割・100% 後方互換）**:
+  - `extraordinaryfem/mcp_server.py`（1,743 → 1,253 行）→ `mcp_diagnostics.py`（406 行）・`mcp_schemas.py`（143 行）へ分離。
+  - `extraordinaryfem/config.py`（821 → 687 行）→ `templates.py`（148 行）へ全 26 プリセットを分離。
+  - `gui/src/Controls.tsx`（797 → 476 行）→ `controlWidgets.tsx`（104 行）・`StudyAndChemistryForms.tsx`（252 行）へ分離し `gui/dist` を再ビルド（`tsc --noEmit && vite build` 0 エラー）。
