@@ -571,7 +571,7 @@ def plasma_provider(model):
     # The legacy Rates constructor needs an interval for its reporting
     # guards. All actual coefficients come from the frozen native view.
     table=dict(temperature=np.array([.05,25.]))|model.mechanism.compile()
-    if cache.vib:table.update(heavy_table(model.chemistry))
+    if cache.vib:table.update(heavy_table(model.chemistry,vv_heating=model.parameters.vv_heating))
     return table,cache.u,cache
 
 @dataclass(frozen=True)

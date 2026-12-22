@@ -18,9 +18,11 @@ struct Vibrations {
     }
     struct Local {
         double T=0.,p0=1.,last=0.,cx=0.,cx_energy=0.,vt=0.;
-        double p1=0.,p46=0.,e46=0.;
+        double p1=0.,p46=0.,e46=0.,vv=0.;
     };
     bool active=false,level=false;
+    bool vv_active=false;
+    Vec phi_vv;
     double atom=1.,molecule=1.,inlet=0.;
     std::array<double,3> quench{};
     Vec T,Tv,E,p0,last,k_m,k_a,k_c,k_ce;
@@ -56,6 +58,12 @@ struct Vibrations {
             }
         }
         require(k_m.size()==E.size()*T.size() && k_a.size()==k_m.size(),"Invalid V-T rates");
+        vv_active=get(p,"vv_heating")!=0.;
+        if(vv_active){
+            require(data.contains("rx_vib_phi_vv"),"Missing V-V heating table");
+            phi_vv=data.at("rx_vib_phi_vv");
+            require(phi_vv.size()==E.size()*T.size(),"Invalid V-V heating table");
+        }
         inlet=locate(Tv,get(p,"gas_temperature"))(E);
         gas.resize(n);
     }
@@ -66,6 +74,7 @@ struct Vibrations {
         };
         auto& a=gas[i];
         a.T=v(Tv);a.p0=v(p0);a.last=v(last);
+        a.vv=vv_active?(1./Tg-1./a.T)*rate(phi_vv):0.;
         if(!p1_tab.empty())a.p1=v(p1_tab);
         if(!p46_tab.empty())a.p46=v(p46_tab);
         if(!e46_tab.empty())a.e46=v(e46_tab);

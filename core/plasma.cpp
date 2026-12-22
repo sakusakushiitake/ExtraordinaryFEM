@@ -1450,6 +1450,8 @@ struct Plasma {
         double inlet=sum(g.inlet);
         double excite=0.,recover=0.,react=0.,cool=0.,out=0.,cold=0.,total=0.,wall=0.;
         Vec Tv(n),excited(n),tail(n),Qvt(n),Qev(n),extrapolated(n),ct(n);
+        Vec Qvv(report && vib.vv_active?n:0);
+        double vv_total=0.;
         for(int i=0;i<n;++i){
             double local=u.ev[i];
             double gasN=std::max(N2[i],1.);
@@ -1492,6 +1494,13 @@ struct Plasma {
             double resistance=count*(other+(std::max(0.,a.vt)+down+ct_loss+vib_loss)*inv);
             sink[i]=resistance+outlet+surface;
             source[i]=count*(up+returned+vib_gain-std::min(0.,a.vt))+(inlet>0.?feed*g.inlet[i]/inlet:0.);
+            if(vib.vv_active){
+                double loss=N2[i]*a.vv; // eV per N2(X) per second
+                sink[i]+=count*std::max(0.,loss)*inv;
+                source[i]-=count*std::min(0.,loss);
+                vv_total+=count*loss;
+                if(report)Qvv[i]=q*N2[i]*loss;
+            }
             excite+=count*up;recover+=count*down;
             react+=count*chemical;cool+=count*a.vt;
             wall+=surface*local;out+=outlet*local;
@@ -1503,6 +1512,9 @@ struct Plasma {
                 cold+=ne[i]*g.vol[i]*k.cold;extrapolated[i]=k.cold;
             }
         }
+        // The existing power ledger uses vibration_vt_W for all transfer
+        // to translation. vibration_vv_W is the V-V share of that total.
+        if(vib.vv_active)cool+=vv_total;
         double input=excite+feed,released=recover+react+cool+wall+out;
         v["vibration_error"]=(input-released)/std::max({1.,input,released});
         if(report){
@@ -1521,6 +1533,10 @@ struct Plasma {
             auto& y=result.nodes;
             y["Tv"]=m.extend(Tv);y["N2_vibrational"]=m.extend(excited);
             y["q_vt"]=m.extend(Qvt);y["q_ev"]=m.extend(Qev);
+            if(vib.vv_active){
+                v["vibration_vv_W"]=vv_total*q;
+                y["q_vv"]=m.extend(Qvv);
+            }
             y["eedf_extrapolation"]=m.extend(extrapolated);
             y["k_Ar_charge"]=m.extend(ct);
             if(v["vibration_cold_fraction"]>1.e-10)result.warnings.push_back("cold_eedf");
@@ -1539,6 +1555,7 @@ struct Plasma {
         double cp=kb*(2.5+fraction)*pressure/(kb*Tin);
         double inlet_heat=flow>0?flow/sum(g.inlet)*Tin:0.;
         double deposited=0.,removed=0.,exhausted=0.;
+        double vv_gas_W=0.;
         for(int i=0;i<n;++i){
             double T=u.Tg[i];
             double h=wall_heat(T,Ar[i]+u.ArM[i],N2[i]+u.N2A[i],u.N[i]);
@@ -1560,6 +1577,11 @@ struct Plasma {
             exhausted+=wat*(T-Tin)*cp;
             double watts=ne[i]*q*elastic(i,u.Te[i],local_rates(i,u.Te[i]))+q*rx.heat[i];
             if(vib.active)watts+=q*N2[i]*(vib.gas[i].vt+ne[i]*local_rates(i,u.Te[i]).rot);
+            if(vib.vv_active){
+                double vv_w=q*N2[i]*(N2[i]*vib.gas[i].vv);
+                watts+=vv_w;
+                vv_gas_W+=vv_w*g.vol[i];
+            }
             if(charge)watts+=q*ion_work[i]/g.vol[i];
             if(charge && !charge->kinetic_divergence().empty())watts-=charge->kinetic_divergence()[i]/g.vol[i];
             Qi[i]=watts;
@@ -1567,6 +1589,7 @@ struct Plasma {
             source[i]=temperature_source+watts*g.vol[i]/cp;
         }
         v["gas_deposited_W"]=deposited;v["gas_walls_W"]=removed;v["gas_exhaust_W"]=exhausted;
+        if(vib.vv_active)v["gas_vv_W"]=vv_gas_W;
         v["gas_energy_error"]=(deposited-removed-exhausted)/std::max({1.e-6,std::abs(deposited),std::abs(removed),std::abs(exhausted)});
         if(diagnostics){
             op.assemble(D,sink,nullptr,true);
