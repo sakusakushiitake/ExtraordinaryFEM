@@ -521,6 +521,9 @@ struct Plasma {
     Vec enthalpy,electric_work,ion_work;
     int mode;
     double fraction,pressure,Tin,emit,flow,per_area,ac_freq,cex,exchange,recomb_rate;
+    double r25_rate,r26_rate,r27_rate,k_rc,k_rh,k_hc,k_ch_eff,k_hc_ar,beta_f,beta_e_offset;
+    bool two_group,coupled=false;
+    Vec freq_10,freq_12,freq_21,hot,reverse,Da_h;
     RFState rf;
     bool full_rf=true,rf_reused=false,energy_inexact=false,strict_inner=false;
     double transport_tol=transport_goal;
@@ -587,6 +590,19 @@ struct Plasma {
         emit=get(p,"secondary_emission");
         cex=get(p,"rx_Ar_charge",7.e-17);
         exchange=get(p,"rx_N_charge",1.e-16);
+        r25_rate=get(p,"rx_R25",0.);
+        r26_rate=get(p,"rx_R26",0.);
+        r27_rate=get(p,"rx_R27",0.);
+        two_group=get(p,"n2_plus_two_group",0.)!=0.;
+        k_rc=get(p,"n2_plus_k_rc",9.2e-18);
+        k_rh=get(p,"n2_plus_k_rh",3.83e-16);
+        k_hc=get(p,"n2_plus_k_hc",5.2e-16);
+        k_ch_eff=get(p,"n2_plus_k_ch_eff",4.15e-16);
+        k_hc_ar=get(p,"n2_plus_k_hc_ar",0.);
+        beta_f=get(p,"n2_plus_beta_f",.95);
+        beta_e_offset=get(p,"n2_plus_beta_e_offset",0.);
+        for(Vec* x:{&freq_10,&freq_12,&freq_21})x->resize(n);
+        if(two_group)for(Vec* x:{&hot,&reverse,&Da_h})x->resize(n);
         recomb_rate=get(p,"rx_N2_recomb",1.e-13);
         require(pressure>0 && Tin>0 && fraction>=0 && fraction<=1,"Invalid neutral conditions");
         for(auto &a:surface)a.resize(n);
@@ -659,6 +675,45 @@ struct Plasma {
             }
         }
         rx.evaluate(u,Ar,N2,ne,g.vol);
+        if(two_group || r25_rate || r26_rate || r27_rate)update_transfer();
+    }
+    double k25(int i)const{return r25_rate*(u.Tg[i]/300.);}
+    double freq_26(int i)const{return vib.active?r26_rate*vib.gas[i].p46*N2[i]:0.;}
+
+    // Scaled source balance avoids dividing by the molecular ion density.
+    static double hot_fraction(double A,double B,double delta){
+        if(A+B<=0.)return 0.;
+        if(delta<0.)return 1.-hot_fraction(B,A,-delta);
+        return 2*A/(A+B+delta+std::sqrt(sq(A+B-delta)+4*B*delta));
+    }
+    void update_transfer(){
+        coupled=false;
+        for(int i=0;i<n;++i){
+            freq_12[i]=k25(i)*u.N[i];
+            freq_21[i]=freq_26(i)+r27_rate*u.N2A[i];
+            if(two_group){
+                double p0=vib.active?vib.gas[i].p0:1.,p1=vib.active?vib.gas[i].p1:0.;
+                double beta_e=std::clamp(1.-.917*p0-.083*p1+beta_e_offset,0.,1.);
+                double t=u.Te[i],ni=u.ni[1][i];
+                double forward=vib.transfer(i,cex)*N2[i]*u.ni[0][i];
+                double electron=ne[i]*local_rates(i,t).ion[1]*N2[i];
+                double other=freq_21[i]*u.ni[2][i]+rx.production[Mechanism::N2Ion][i];
+                double sh=beta_f*forward+beta_e*electron;
+                double sc=std::max(0.,forward+electron+other-sh);
+                double down=N2[i]*p0*k_hc+Ar[i]*k_hc_ar,up=N2[i]*(1.-p0)*k_ch_eff;
+                hot[i]=hot_fraction(sh+ni*up,sc+ni*down,ni*((k_rh-k_rc)*Ar[i]));
+                reverse[i]=k_rc+(k_rh-k_rc)*hot[i];
+                freq_10[i]=reverse[i]*Ar[i];
+
+                // Compare hot-group relaxation and loss to Bohm escape plus
+                // ambipolar diffusion across a half gap (also for Poisson).
+                double mu=mu_ref[1]*nstp/neutral[i];
+                double diff=mu*(t+kb*u.Tg[i]/q)/(1.+mu*me*nu[i]/q);
+                double transport=std::sqrt(q*t/masses[1])*g.wall[i]/g.vol[i]+diff/sq(.5*get(p,"gap"));
+                Da_h[i]=(down+up+k_rh*Ar[i]+alpha(t)*ne[i]+freq_12[i])/std::max(transport,1.e-12);
+            }
+            coupled|=freq_10[i]!=0. || freq_12[i]!=0.;
+        }
     }
     using Steady=std::chrono::steady_clock;
     Steady::time_point last_tick=Steady::now();
@@ -1013,7 +1068,8 @@ struct Plasma {
                 c.source[j][i]+=rx.production[Mechanism::ArIon+j][i];
                 c.chemical[j][i]=rx.destruction[Mechanism::ArIon+j][i];
             }
-            c.loss[0][i]=vib.transfer(i,cex)*N2[i];c.loss[1][i]=alpha(t)*ne[i];c.loss[2][i]=exchange*N2[i];
+            c.loss[0][i]=vib.transfer(i,cex)*N2[i];c.loss[1][i]=alpha(t)*ne[i];c.loss[2][i]=exchange*N2[i]+freq_21[i];
+            c.transfer_10[i]=freq_10[i];c.transfer_12[i]=freq_12[i];
             bool swarm=get(p,"swarm_transport") && k.muN>0 && k.DN>0;
             c.electron_mu[i]=swarm?k.muN/neutral[i]:q/(me*nu[i]);
             c.electron_diffusion[i]=swarm?k.DN/neutral[i]:t*c.electron_mu[i];
@@ -1042,37 +1098,53 @@ struct Plasma {
     }
     Triple particles(const Vec&T,bool diagnostics=false){
         Triple next;
-        for(int j:{0,2,1}){
-            for(int i=0;i<n;++i){
-                double t=T[i],cs=std::sqrt(q*t/masses[j]),Ti=kb*u.Tg[i]/q;
-                auto k=local_rates(i,t);
-                double production=0,s=0;
-                if(j==0){
-                    production=ne[i]*(k.ion[0]*Ar[i]+k.step*u.ArM[i]);
-                    s=vib.transfer(i,cex)*N2[i];
-                }else if(j==1){
-                    production=ne[i]*k.ion[1]*N2[i];s=alpha(t)*ne[i];
+        if(coupled)next=u.ni;
+        for(int sweep=0;sweep<20;++sweep){
+            Triple previous;
+            if(coupled && !diagnostics)previous=next;
+            for(int j:{0,2,1}){
+                for(int i=0;i<n;++i){
+                    double t=T[i],cs=std::sqrt(q*t/masses[j]),Ti=kb*u.Tg[i]/q;
+                    auto k=local_rates(i,t);
+                    double production=0,s=0;
+                    if(j==0){
+                        production=ne[i]*(k.ion[0]*Ar[i]+k.step*u.ArM[i]);
+                        s=vib.transfer(i,cex)*N2[i];
+                    }else if(j==1){
+                        production=ne[i]*k.ion[1]*N2[i];s=alpha(t)*ne[i];
 
-                }else{
-                    production=ne[i]*(k.ion[2]*u.N[i]+k.di*N2[i]);
-                    s=exchange*N2[i];
+                    }else{
+                        production=ne[i]*(k.ion[2]*u.N[i]+k.di*N2[i]);
+                        s=exchange*N2[i]+freq_21[i];
+                    }
+
+                    production+=rx.production[Mechanism::ArIon+j][i];
+                    s+=rx.destruction[Mechanism::ArIon+j][i];
+                    if(j==1)production+=N2[i]*(vib.transfer(i,cex)*next[0][i]+exchange*next[2][i]);
+                    if(j==1)production+=freq_21[i]*next[2][i];
+                    if(coupled){
+                        if(j==1)s+=freq_10[i]+freq_12[i];
+                        else production+=(j==0?freq_10[i]:freq_12[i])*next[1][i];
+                    }
+                    sink[i]=s*g.vol[i]+cs*g.wall[i];
+                    source[i]=production*g.vol[i];
+                    double mu=mu_ref[j]*nstp/neutral[i];
+                    D[i]=mu*(t+Ti)/(1+mu*me*nu[i]/q);
+                    drift[i]=std::log(t+Ti);
                 }
-
-                production+=rx.production[Mechanism::ArIon+j][i];
-                s+=rx.destruction[Mechanism::ArIon+j][i];
-                if(j==1)production+=N2[i]*(vib.transfer(i,cex)*next[0][i]+exchange*next[2][i]);
-                sink[i]=s*g.vol[i]+cs*g.wall[i];
-                source[i]=production*g.vol[i];
-                double mu=mu_ref[j]*nstp/neutral[i];
-                D[i]=mu*(t+Ti)/(1+mu*me*nu[i]/q);
-                drift[i]=std::log(t+Ti);
+                if(diagnostics){
+                    next[j]=u.ni[j];
+                    op.assemble(D,sink,&drift,true);
+                }else next[j]=op.transport(D,source,sink,&drift);
+                // Element transport uses frozen densities once per outer step.
+                if(!sweep && gas_mix.active)gas_mix.add(op.edge_flux(u.ni[j]),j==0,j==0?0.:(j==1?1.:.5));
+                for(double &x:next[j])x=std::max(0.,x);
             }
-            if(diagnostics){
-                next[j]=u.ni[j];
-                op.assemble(D,sink,&drift,true);
-            }else next[j]=op.transport(D,source,sink,&drift);
-            if(gas_mix.active)gas_mix.add(op.edge_flux(u.ni[j]),j==0,j==0?0.:(j==1?1.:.5));
-            for(double &x:next[j])x=std::max(0.,x);
+            if(!coupled || diagnostics)break;
+            double change=0.;
+            for(int j=0;j<3;++j)for(int i=0;i<n;++i)
+                change=std::max(change,std::abs(next[j][i]-previous[j][i])/std::max(1.,next[j][i]));
+            if(change<1.e-10)break;
         }
         return next;
     }
@@ -1123,9 +1195,11 @@ struct Plasma {
                 s+=ne[i]*k.step;
             }else if(j==1){
                 f+=ne[i]*k.exc_A*N2[i];
+                s+=r27_rate*u.ni[2][i];
             }else if(j==2){
                 f+=ne[i]*((2*k.diss+k.di)*N2[i]+2*alpha(T)*u.ni[1][i])+exchange*N2[i]*u.ni[2][i];
-                s+=ne[i]*k.ion[2];
+                f+=freq_21[i]*u.ni[2][i];
+                s+=ne[i]*k.ion[2]+k25(i)*u.ni[1][i];
             }else if(j==3)f+=ne[i]*k.exc_B*N2[i];
             else if(j==4)f+=ne[i]*k.exc_C*N2[i];
             source[i]=f*g.vol[i];
@@ -1217,7 +1291,16 @@ struct Plasma {
             double other=rx.destruction[Mechanism::Nitrogen2][i]+u.ni[2][i]*exchange+
                          ne[i]*(k.ion[1]+k.di+k.diss+k.exc_A+k.exc_B+k.exc_C);
             double ct_loss=a.cx_energy*u.ni[0][i];
-            double chemical=local*other+ct_loss;
+            // rx.vib wired at Wave 2 merge
+            // eV per ground-state molecule per second. Only R26 samples v=4..6.
+            ct_loss+=r26_rate*a.e46*u.ni[2][i];
+            double returned=0.;
+            if(two_group){
+                double quantum=u.ni[1][i]*N2[i]*vib.e1/gasN;
+                returned=quantum*hot[i]*a.p0*k_hc;
+                ct_loss+=quantum*(1.-hot[i])*(1.-a.p0)*k_ch_eff;
+            }
+            double chemical=local*other+ct_loss-returned;
             double diffusion=get(p,"binary_diffusion",2.e-5)*std::pow(u.Tg[i]/300.,1.75)*101325./pressure;
             D[i]=gasN*diffusion;
             double outlet=per_area*g.exit[i]*gas_mix.Nin*(gas_mix.active?gasN/gas_mix.W[i]:fraction);
@@ -1235,7 +1318,7 @@ struct Plasma {
             double inv=1./std::max(1.e-25,local);
             double resistance=count*(other+(std::max(0.,a.vt)+down+ct_loss)*inv);
             sink[i]=resistance+outlet+surface;
-            source[i]=count*(up-std::min(0.,a.vt))+(inlet>0.?feed*g.inlet[i]/inlet:0.);
+            source[i]=count*(up+returned-std::min(0.,a.vt))+(inlet>0.?feed*g.inlet[i]/inlet:0.);
             excite+=count*up;recover+=count*down;
             react+=count*chemical;cool+=count*a.vt;
             wall+=surface*local;out+=outlet*local;
@@ -1640,6 +1723,29 @@ struct Plasma {
             }
         }
         if(!extinct)vibration(true);
+        if(two_group || r25_rate || r26_rate || r27_rate){
+            double low=0.,total=0.,r25=0.,r26=0.,r27=0.,back=0.;
+            for(int i=0;i<n;++i){
+                double molecular=u.ni[1][i]*g.vol[i],atomic=u.ni[2][i]*g.vol[i];
+                r25+=freq_12[i]*molecular;
+                r26+=freq_26(i)*atomic;
+                r27+=r27_rate*u.N2A[i]*atomic;
+                back+=freq_10[i]*molecular;
+                total+=molecular;
+                if(two_group && Da_h[i]<10.)low+=molecular;
+            }
+            if(r25_rate)v["event_R25_s"]=r25;
+            if(r26_rate)v["event_R26_s"]=r26;
+            if(r27_rate)v["event_R27_s"]=r27;
+            if(two_group){
+                v["event_reverse_ct_s"]=back;
+                v["Da_h_min"]=minimum(Da_h);
+                v["Da_h_low_fraction"]=total>0.?low/total:0.;
+                result.nodes["n2plus_hot_fraction"]=m.extend(hot);
+                result.nodes["k_N2_reverse_ct"]=m.extend(reverse);
+                result.nodes["Da_h"]=m.extend(Da_h);
+            }
+        }
         if(charge)charge->fields(result,{u.phi,u.electron,u.ni},coefficients(u.Te));
         auto &o=result;auto &r=o.stats;
         for(auto &[name,value]:v)if(!r.contains(name))r[name]=value;

@@ -9,11 +9,12 @@ struct BulkState {
 };
 // Reactions are linearized at frozen electron density and energy.
 // Sources are rates per volume before division by density. Losses are s^-1.
-// transfer[j] for j=0,2 adds charge to species 1.
+// loss[j] for j=0,2 adds charge to species 1. transfer_1j reverses it.
 struct Continuity {
     Triple source,loss,chemical;
     Vec electron_mu,electron_diffusion,temperature,gas_temperature,neutral;
-    Continuity(int n):electron_mu(n),electron_diffusion(n){
+    Vec transfer_10,transfer_12;
+    Continuity(int n):electron_mu(n),electron_diffusion(n),transfer_10(n),transfer_12(n){
         for(auto*a:{&source,&loss,&chemical})for(auto&v:*a)v.resize(n);
     }
 };
