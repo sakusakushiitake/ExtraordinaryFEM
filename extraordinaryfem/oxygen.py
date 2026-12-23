@@ -11,8 +11,8 @@ import numpy as np
 
 from . import _core
 from .chem_model import AMU, Chemistry, Reaction, Species
-from .chemistry import KB, EV, ME
-from .collision_data import builtin, DIGEST, MASS_U
+from .chemistry import KB, EV
+from .collision_data import builtin, DIGEST
 from .local_rates import RateState, AdaptiveMomentCache
 
 IAA="https://doi.org/10.5281/zenodo.8192503"
@@ -718,6 +718,7 @@ def icp(model,mesh,initial,progress,*,coupled=False):
     raw["warnings"].append("oxygen_transport")
     discarded=initial is not None and effective=="temperature_ladder_restart"
     return raw,dict(plasma_model="CoupledDriver" if coupled else "GeneralPlasma",chemistry_digest=network.digest,
+        chemistry=dict(origin="bundled_literature",dataset_id="iaa-2023-ar-o2",source=IAA,sha256=DIGEST),
         requested_initial=requested,effective_initial=effective,parent_discarded=discarded,
         effective_initial_hash=start_hash,branch_independent=effective!="temperature_ladder_restart",
         moment_witness_worst=getattr(provider,"worst",None),

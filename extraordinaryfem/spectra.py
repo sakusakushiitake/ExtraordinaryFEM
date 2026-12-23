@@ -93,36 +93,52 @@ def wave_grid(r,fields):
 
 def resolve(r,additional_levels,changes):
     from .project import Project
-    from .config import changed
+    from .config import changed, CLUSTER_DEFAULTS, PHASE2_DEFAULTS
     p=r.model.parameters
     allowed={"wave_pressure","pressure_poles","pressure_solver","wave_fraction","tm_basis","max_nodes","phase_deg","coherent",
              "microwave_power","inner_power_fraction","matching","matching_inner","matching_outer",
              "microwave_frequency","microwave_reference","wall_conductivity","port_model"}
     if set(changes)-allowed:
         raise ValueError("Expected a TM wave override, got "+", ".join(sorted(set(changes)-allowed)))
+    if changes.get("wave_pressure", 3) != 3:
+        changes.setdefault("pressure_poles", 0)
+    # Keep the parent model intact. Frozen TM loads carry no discharge
+    # equations, including the opt-in Ar/N2 tracers and cluster closure.
     model=changed(r.model,dict(mode="microwave",bias_mode="off",sheath_domain="fixed",
+        n2_plus_closure="off",vv_heating=False,rate_cache="off",**PHASE2_DEFAULTS,**CLUSTER_DEFAULTS,
         ne_initial=0.,ion_transport="drift_diffusion",vibration_model="off",electron_samples=0,electron_wave_refinements=0,
         ion_samples=0,hybrid_iterations=0,gas_model="reservoir",rate_model="inlet",coulomb="off",
         wave_refinements=additional_levels,**changes))
     fields=drude(r)
-    if model.parameters.wave_pressure and fields and "Te" not in fields:
+    if fields and "Te" not in fields:
         if p.mode=="swp":
             nodes=r.mesh.kernel.gas_nodes
             fields["Te"]=r.nodes["Te"][nodes]/r.nodes["ac_inertia"][nodes]
-        else:fields["Te"]=np.full_like(fields["ne"],p.te_initial)
+        elif "drude_effective_Te" in r.nodes:
+            fields["Te"]=r.nodes["drude_effective_Te"][r.mesh.kernel.gas_nodes]
+        elif model.parameters.wave_pressure:fields["Te"]=np.full_like(fields["ne"],p.te_initial)
     if p.mode=="swp" and fields:
         fields["physical_Te"]=r.nodes["Te"][r.mesh.kernel.gas_nodes]
-    if not model.parameters.wave_pressure:fields.pop("Te",None)
     mesh,fields=wave_grid(r,fields)
-    result=Project(model)._single(fields=fields,mesh_override=mesh)
+    def solve_wave():
+        load=dict(fields)
+        if not model.parameters.wave_pressure:load.pop("Te",None)
+        return Project(model)._single(fields=load,mesh_override=mesh)
+    result=solve_wave()
     diagnostic={k:v.tolist() for k,v in result.series.items() if k.startswith("wave_level_")}
     transport_marks=np.r_[r.series.get("wave_marks",[]),result.series.get("wave_marks",[])]
     if "wave_marks" in result.series:
         mesh,fields=wave_grid(result,fields)
         model=changed(model,dict(wave_refinements=0))
         limited=result.stats.get("wave_limited")
-        result=Project(model)._single(fields=fields,mesh_override=mesh)
+        result=solve_wave()
         if limited:result.warnings.append("wave_budget")
+    if "Te" in fields and not model.parameters.wave_pressure:
+        # A later local -> pressure comparison must not silently substitute
+        # the uniform seed temperature for the effective AC temperature.
+        effective=np.zeros(len(mesh.points))
+        effective[mesh.kernel.gas_nodes]=fields["Te"]
+        result.nodes["drude_effective_Te"]=effective
     if len(transport_marks):result.series["transport_wave_marks"]=transport_marks
     result.metadata["frozen_wave"]={"source":r.origin(),"source_converged":r.convergence["converged"],
         "source_mesh":r.mesh.digest,"source_wave_levels":r.stats.get("wave_levels",0),

@@ -22,12 +22,14 @@ type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,ou
 // Their domain is "boundary": the points cover the wafer, chamber wall, window, inlet and exhaust patches.
 export type FieldMeta={label:string,quantity:string,species:string|null,phase:string,location:"node"|"cell"|"boundary_node"|"wafer"|"surface_quadrature",domain:"plasma_gas"|"all"|"wafer"|"boundary",unit:string,nonnegative:boolean,preferred_scale:"log"|"linear",is_boundary:boolean,locations?:string[]}
 // GET /v1/results/{id}?summary=true · small and available before any array is fetched.
-export type Summary={field_metadata?:Record<string,FieldMeta>,assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels,surface?:Labels}}
+type ElectronEnergy={threshold:number,limit_W:number,absolute_W:number,outside_floor_W:number,
+ floor_fraction:number,floor_limit_ratio:number,floor_alone_exceeds:boolean,outside_alone_exceeds:boolean,local_passed:boolean,floor_eV:number}
+export type Summary={electron_energy?:ElectronEnergy,field_metadata?:Record<string,FieldMeta>,assessment?:Assessment,power_ledger?:Ledger,power_balance?:Numbers,name:string,mode:string,convergence:{converged:boolean,iterations:number,extinct:boolean,residual:number},mesh:Numbers,stats:Numbers,warnings:Warning[],metadata:Metadata,wafer:Record<string,Numbers>,wafer_full?:Record<string,Numbers>,ring?:Record<string,Numbers>,fields:{nodes:Labels,cells:Labels,surface?:Labels}}
 // nodes / cells hold only the arrays fetched so far (see fields for what exists).
 export type FieldData=Record<string,Float32Array|number[]>
 export type Result=Omit<Summary,"mesh">&{id:string,case?:number,mesh:Mesh,project:Config,series:Data,nodes:FieldData,cells:FieldData}
 export type Job={id:string,state:string,kind:string,elapsed:number,created:number,checkpoint:boolean,peak_rss_bytes:number,error?:{message:string},progress?:{case:number,cases:number,iteration:number,metrics:Numbers}}
-export type StudyCase={scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
+export type StudyCase={rotation_passed?:boolean,ar_n2_kinetics?:Metadata["ar_n2_kinetics"],scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
 export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean,branch_checked?:boolean,multiple_solutions?:boolean,diagnostics?:string[],recommendation_eligible?:boolean}
 export type Study={designs?:Design[],goals?:{metric:string,direction:string}[],pareto?:number[],best_design?:number|null,feasible_design_count?:number,solves?:number,multiple_solutions?:boolean,secants?:{axis:string,path:number,start:number,end:number,first:number,last:number,derivative:Numbers,elasticity:Numbers}[],cases:StudyCase[],best_index:number|null,eligible_count:number}
 export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",icp_ar_o2:"Ar/O₂ ICP · 電気陰性プラズマ",icp_sih4_ar:"SiH₄/Ar ICP · PECVD 成膜",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
@@ -39,6 +41,7 @@ export const fields:Labels={
  bias_potential_re:"RF 電位・実部",bias_potential_im:"RF 電位・虚部",q_bias_bulk:"RF バルク吸収",
  Tv:"N₂ 振動温度",vibration_energy:"N₂ 振動エネルギー",N2_vibrational:"振動励起 N₂ 密度",q_vt:"振動から並進への移行",q_ev:"振動への電子正味電力",k_Ar_charge:"Ar⁺ 電荷移行係数",eedf_extrapolation:"EEDF の外挿割合",
  Ar_plus_ur:"Ar⁺ 速度 r",Ar_plus_uz:"Ar⁺ 速度 z",N2_plus_ur:"N₂⁺ 速度 r",N2_plus_uz:"N₂⁺ 速度 z",N_plus_ur:"N⁺ 速度 r",N_plus_uz:"N⁺ 速度 z",
+  N4_plus:"N₄⁺ 密度",N3_plus:"N₃⁺ 密度",N4_plus_ur:"N₄⁺ 速度 r",N4_plus_uz:"N₄⁺ 速度 z",N3_plus_ur:"N₃⁺ 速度 r",N3_plus_uz:"N₃⁺ 速度 z",
  alpha:"電気陰性度 α = n₋/nₑ",alpha_s:"壁面電気陰性度 αₛ（境界節点のみ）",sheath_drop:"シース電圧降下（境界節点のみ）",window_drop:"誘電体窓シース電圧降下（境界節点のみ）",ground_drop:"接地壁シース電圧降下（境界節点のみ）",ion_z2_density:"イオン ΣZ²n",O2_equivalent:"酸素の供給換算比",
  O2:"O₂ 密度",O:"O 原子密度",O2_plus:"O₂⁺ 密度",O_plus:"O⁺ 密度",O_minus:"O⁻ 負イオン密度",O2_a:"O₂(a¹Δg) 密度",O_D:"O(¹D) 密度",
  N2_equivalent:"窒素の供給換算比",ground_N2_fraction:"基底状態の N₂ 比率",element_divergence:"窒素元素の収支残差",N:"N 原子密度",Ar:"Ar 密度",N2:"N₂ 密度",Ar_plus:"Ar⁺ 密度",N2_plus:"N₂⁺ 密度",N_plus:"N⁺ 密度",
@@ -52,7 +55,7 @@ export const fields:Labels={
  SiH4:"SiH₄ 密度",SiH3:"SiH₃ ラジカル密度",SiH2:"SiH₂ ラジカル密度",SiH:"SiH ラジカル密度",Si2H6:"Si₂H₆（ジシラン）密度",H2:"H₂ 密度",H:"H 原子密度",
  SiH3_plus:"SiH₃⁺ イオン密度",SiH2_plus:"SiH₂⁺ イオン密度",H3_plus:"H₃⁺ イオン密度",H2_plus:"H₂⁺ イオン密度",SiH3_minus:"SiH₃⁻ 負イオン密度",
  Kn_gap:"クヌーセン数 Kn（ギャップ基準）",rho:"ガス質量密度",mixture_conductivity:"混合ガス熱伝導率",mixture_viscosity:"混合ガス粘性係数"}
-export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
+export const species:Labels={ion_heat_flux:"イオン熱",N2_A_flux:"N₂(A)",N2_B_flux:"N₂(B)",N2_C_flux:"N₂(C)",ion_flux:"総イオン",Ar_plus_flux:"Ar⁺",N2_plus_flux:"N₂⁺",N_plus_flux:"N⁺",N4_plus_flux:"N₄⁺",N3_plus_flux:"N₃⁺",N_flux:"N 原子",Ar_meta_flux:"Ar 準安定種",N_recombined:"N 壁面再結合",ne_flux:"電子",O2_plus_flux:"O₂⁺",O_plus_flux:"O⁺",O_minus_flux:"O⁻",O_flux:"O 原子",
  SiH3_flux:"SiH₃",SiH2_flux:"SiH₂",H_flux:"H 原子",H2_plus_flux:"H₂⁺",SiH3_minus_flux:"SiH₃⁻",deposition_rate:"堆積速度",Si_atoms_m2_s:"Si 原子堆積束",theta_H_ads:"吸着 H 被覆率 θ_H",theta_vacant:"空きサイト被覆率 θᵥ",
  SiH_flux:"SiH ラジカル到達束",a_Si_H_rate:"a-Si:H 換算成膜速度",H_film_atoms_m2_s:"膜中 H 取り込み束"}
 // Thickness-rate wafer series stored in m/s and shown in Å/min (60 s × 10¹⁰ Å/m).
@@ -99,7 +102,8 @@ export const pc=(x:number)=>x==null?"—":(x*100).toFixed(2)+"%"
 export const precise=(x:number)=>Math.abs(x-1)<.01||x>1
 export const ratioPc=(x:number|null|undefined)=>x==null||!Number.isFinite(x)?"—":(x*100).toFixed(precise(x)?8:2)+"%"
 // Signed solver quantities (C4b-2.1 element/mass residuals): never drawn on a log scale.
-export const isSigned=(res:HasMeta,key:string)=>fieldMeta(res,key)?.nonnegative===false&&/residual/.test(fieldMeta(res,key)?.quantity??"")
+export const isSigned=(res:HasMeta,key:string)=>key==="q_energy_defect"||key==="q_N2_rotation"||
+ (fieldMeta(res,key)?.nonnegative===false&&/residual/.test(fieldMeta(res,key)?.quantity??""))
 // Chemical species keys (O2_plus, SiH3_minus, Ar_meta, O_D, ...) → readable formula.
 const SPECIES=/^(?:(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*)+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?$/
 const STATES:Labels={plus:"⁺",minus:"⁻","2plus":"²⁺",meta:"*",D:"(¹D)",a:"(a¹Δg)",b:"(b¹Σg⁺)"}
@@ -238,7 +242,7 @@ export function gasOnly(field:string,res:Result|null){
  if(meta)return meta.domain==="plasma_gas"
  return legacyGas(field,res)||(hasNode(res,field)&&res?.fields.nodes[field]==="m⁻³"&&!!formula(field))||["alpha","alpha_s","ion_z2_density","O2_equivalent","sheath_drop"].includes(field)
 }
-function legacyGas(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
+function legacyGas(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","N4_plus","N3_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
 // Normalized colour coordinate in [0, 1]. A constant field, or a span that has
 // no width at this precision (|min| ~ 1e17 in float32), maps to 0.5, never NaN.
 export function normalize(v:number,min:number,max:number,log:boolean,constant=false){

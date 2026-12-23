@@ -172,9 +172,9 @@ def metadata(key=BUILTIN):
         channels=load(base)
         md=metadata(base)
         return md|dict(base=base,omitted=omit,omitted_labels=[channels[i].label for i in omit],
-                       channels=len(channels)-len(omit),selection_id=key)
+                       channels=len(channels)-len(omit),selection_id=key,origin=md["origin"],dataset_id=key)
     if key==BUILTIN:
-        return dict(sha256=DIGEST,source="https://doi.org/10.5281/zenodo.8192503",
+        return dict(origin="bundled_literature",dataset_id=BUILTIN,sha256=DIGEST,source="https://doi.org/10.5281/zenodo.8192503",
                     author="Anthony Schmalzried",license="CC BY 4.0",version="v1",
                     retrieved="2026-12-15",units=["eV","m2"])
     if not re.fullmatch("[0-9a-f]{64}",key):raise ValueError("Invalid chemistry identifier")
@@ -183,7 +183,8 @@ def metadata(key=BUILTIN):
         raise ValueError("Cross sections are not registered locally. Import the original file or choose iaa-2023.")
     meta=json.loads(path.read_text(encoding="utf8"))
     if meta.get("sha256")!=key:raise ValueError("Cross-section metadata hash mismatch")
-    return meta
+    # Provenance is derived on read; the registered JSON on disk is unchanged.
+    return meta|{"origin":"user_registered","dataset_id":key}
 
 def load(key=BUILTIN):
     return _load(key,"" if key==BUILTIN else str(directory()))
@@ -651,7 +652,8 @@ def for_model(model):
         table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
                               p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation,**extra)
         if grid:table=table|heavy_table(model.chemistry,p.vib_ct_v4_rate,vv_heating=p.vv_heating,
-                                  vv_rate_model=p.vv_rate_model,v4=p.vibration_vdf=="two_moment")
+                                   vv_rate_model=p.vv_rate_model,v4=p.vibration_vdf=="two_moment",
+                                   pumping=p.vibration_pumping)
     else:
         table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
                               freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation,

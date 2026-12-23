@@ -54,6 +54,7 @@ def frost_mobility(pressure,temperature):
 
 
 def metadata():
-    return dict(source="https://iopscience.iop.org/article/10.1088/1361-6595/aa5cce/data",
+    return dict(origin="bundled_literature",dataset_id="becker-2017-ar",
+                source="https://iopscience.iop.org/article/10.1088/1361-6595/aa5cce/data",
                 doi="10.1088/1361-6595/aa5cce",sha256=DIGEST,license="CC BY 3.0",
                 gas_temperature_K=300.,interval_eV=read()[0,[0,-1]].tolist())

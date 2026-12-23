@@ -1,4 +1,6 @@
-"""Run python -m validation.phase2b_1 after Build.cmd --skip-gui."""
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Run python -m validation.phase2b_1 after Build.cmd --skip-gui."""
 from __future__ import annotations
 
 import hashlib

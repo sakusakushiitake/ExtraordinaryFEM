@@ -329,6 +329,10 @@ class Controls(Strict):
     cold_rates: Literal["auto","legacy","extended"]=Field(default="auto",exclude_if=lambda x:x=="auto")
     kinetic_grid: Literal["uniform","refined"]=Field(default="uniform",exclude_if=lambda x:x=="uniform")
     n2_rotation: Literal["forward_only","reversible"]=Field(default="forward_only",exclude_if=lambda x:x=="forward_only")
+    n2_rotation_restart: bool = Field(default=True, exclude_if=lambda x: x,
+        description="Allow numerical restarts of stalled uniform-grid RF coupling within max_iterations")
+    swp_recovery: bool = Field(default=True, exclude_if=lambda x: x,
+        description="Resolve steep rate intervals and stalled SWP iterations without changing the physical model")
     triplet_solver: Literal["auto","scalar","coupled"]=Field(default="auto",exclude_if=lambda x:x=="auto")
     rate_model: Literal["inlet","local"]="inlet"
     rate_tg_grid: list[Annotated[float,Field(ge=100,le=6000)]]=Field(default_factory=list,max_length=10)
@@ -336,6 +340,10 @@ class Controls(Strict):
     rate_dissociation_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     vibration_model: Literal["off","transport"]="off"
     vibration_vdf: Literal["boltzmann","two_moment"] = Field(default="boltzmann",exclude_if=lambda x:x=="boltzmann")
+    vibration_pumping: Literal["low","state_resolved"] = Field(default="low",exclude_if=lambda x:x=="low",
+        description="V4 e-V band partition. State-resolved Maxwellian weights retain gross EEDF powers.")
+    vibration_products: bool = Field(default=False,exclude_if=lambda x:not x,
+        description="Couple open V4 ladder escape to N2(X) consumption and two N(4S) products.")
     vv_rate_model: Literal["ssh_suppressed","ssh_resonant","legacy_surrogate"] = Field(
         default="ssh_suppressed",exclude_if=lambda x:x=="ssh_suppressed")
     vv_heating: bool = Field(default=False,exclude_if=lambda x:not x)
@@ -387,6 +395,10 @@ class Controls(Strict):
                 raise ValueError("Ar/N2 convergence options require Ar/N2 fluid kinetics without hybrid MCC")
             if self.mode not in ("swp","icp","ccp","dc_glow","microwave"):
                 raise ValueError("Ar/N2 convergence options require a supported plasma mode")
+        if self.vibration_pumping!="low" and self.vibration_vdf!="two_moment":
+            raise ValueError("state_resolved pumping requires a two_moment VDF")
+        if self.vibration_products and self.vibration_vdf!="two_moment":
+            raise ValueError("vibration_products requires a two_moment VDF")
         if self.vibration_vdf=="two_moment":
             if self.vibration_model!="transport" or {"O2","SiH4"} & self.gas.keys() or not self.gas.get("N2"):
                 raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
@@ -639,8 +651,9 @@ class Model(Strict):
         p=self.parameters
         compatible=(p.mode=="swp" and p.gas.get("N2",0.)>0. and self.chemistry=="iaa-2023" and
                     p.rate_cache=="off" and p.eedf=="two_term" and not p.hybrid_iterations and
-                    p.kinetic_grid=="uniform" and p.n2_rotation=="forward_only" and
-                    cold_limit(60./p.energy_cells)<.058 and
+                    # Reversing the rotational exchange alone must leave
+                    # the table and triplet method unchanged on either grid.
+                    p.kinetic_grid=="uniform" and cold_limit(60./p.energy_cells)<.058 and
                     (p.vibration_model=="off" or (p.vibration_vdf=="two_moment" and p.coulomb=="off")))
         # An explicit choice opts out of automatic pairing. This keeps
         # one-factor ablations independent when the other option is omitted.
@@ -648,6 +661,17 @@ class Model(Strict):
         cold=("extended" if pair else "legacy") if p.cold_rates=="auto" else p.cold_rates
         triplet=("coupled" if pair else "scalar") if p.triplet_solver=="auto" else p.triplet_solver
         return dict(cold_rates=cold,triplet_solver=triplet,kinetic_grid=p.kinetic_grid,n2_rotation=p.n2_rotation)
+
+    def rotation_pair(self):
+        """Cold-start controls for an isolated F/R comparison on the selected grid."""
+        p=self.parameters
+        if (p.mode not in ("swp","icp","ccp") or not set(p.gas)<={"Ar","N2"} or
+                p.hybrid_iterations):
+            raise ValueError("Rotation comparison requires an Ar/N2 discharge without hybrid MCC")
+        # Resolve auto exactly once. Keep explicit numeric choices, VDF,
+        # heat routing inputs, grid, drive and tolerances identical.
+        base=self.kinetic_options()
+        return tuple(changed(self,dict(base,n2_rotation=mode)) for mode in ("forward_only","reversible"))
 
     def frozen_kinetics(self):
         """Pin effective settings in SWP checkpoints and saved results."""
@@ -725,6 +749,10 @@ class Model(Strict):
         options=self.kinetic_options()
         if options["triplet_solver"]=="coupled":vals["triplet_coupled"]=1.
         if p.n2_rotation=="reversible":vals["rotation_reversible"]=1.
+        # A refined RF trajectory can still converge after a long plateau.
+        # Do not restart either rotational model on a different path there.
+        vals["n2_rotation_restart"]=float(p.n2_rotation_restart and p.kinetic_grid=="uniform"
+                                          and options["cold_rates"]=="extended")
         if options["cold_rates"]=="extended":vals["extended_rates"]=1.
         vals.update(self.mechanism.controls(p))
         return vals
@@ -757,9 +785,10 @@ def ar_n2_physics(level="validated", **overrides):
     params = dict(vibration_model="transport", n2_predissociation="iaa_full",
                   n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
     # Explicit resets: downgrading full -> validated never leaves stale flags.
-    params.update(cold_rates="auto",kinetic_grid="uniform",n2_rotation="forward_only",triplet_solver="auto")
+    params.update(cold_rates="auto",kinetic_grid="uniform",n2_rotation="forward_only",triplet_solver="auto",n2_rotation_restart=True)
     params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
-                  vv_heating=False, vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
+                  vv_heating=False, vibration_vdf="boltzmann", vibration_pumping="low", vibration_products=False,
+                  vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
     if level in ("full", "high_pressure"):
         mech.update(ar_resonance=True, n_excited=True)
         params.update(ar_resonance_model="two_state", ar_trapping_mode="continuous",
@@ -818,6 +847,9 @@ def changed(model: Model, params):
     # inherited closure only when no explicit VDF was requested.
     if params.get("vibration_model")=="off" and "vibration_vdf" not in params:
         data["parameters"].pop("vibration_vdf",None)
+    if params.get("vibration_model")=="off" or params.get("vibration_vdf")=="boltzmann":
+        data["parameters"].pop("vibration_pumping",None)
+        data["parameters"].pop("vibration_products",None)
     if params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical":
         for key,expected in (("neutral_transport","chapman_enskog"),("collision_profile","distinct")):
             if key=="neutral_transport" and params.get(key)=="maxwell_stefan":continue

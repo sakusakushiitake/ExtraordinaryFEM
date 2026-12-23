@@ -27,8 +27,8 @@ def test_linear_and_uniform_ion_charge():
         assert result["stats"]["poisson_defect_v"]<1.e-11
 
 
-@pytest.mark.parametrize("species",[0,1,2])
-def test_planar_energy(species):
+@pytest.mark.parametrize("species,mass",list(enumerate([39.948,28.0134,14.0067,56.0268,42.0201])))
+def test_planar_energy(species,mass):
     cfg,d=domain()
     s=_core.edge_field(cfg,d)["series"]
     r0=np.linspace(0,.201,151)
@@ -37,6 +37,8 @@ def test_planar_energy(species):
     assert np.all(f["status"]==1)
     np.testing.assert_allclose(f["radius"],r0,atol=1.e-12)
     np.testing.assert_allclose(f["energy"],231.5,atol=1.e-9)
+    expected=2*d["z"][-1]*np.sqrt(mass*1.6605390666e-27/EV)/(np.sqrt(3.)+np.sqrt(463.))
+    np.testing.assert_allclose(f["time"],expected,rtol=1.e-10)
     assert np.max(f["angle"])<1.e-8
     assert len(f["lengths"])==11 and 3*sum(f["lengths"])==len(f["tracks"])
 
@@ -120,6 +122,33 @@ def test_round_trip_guards_and_iead(tmp_path):
     with pytest.raises(ValueError):r.edge_sheath(phases=17)
     with pytest.raises(ValueError):EdgeStudy(ions=["N_plus","N_plus"])
     with pytest.raises(ValueError):EdgeStudy(density="flux",boundary="planar")
+
+
+def test_edge_species_coverage(tmp_path):
+    r=Project.from_template("swp_50ohm").set_parameters(
+        size=.007,powered_ring_width=.008,compute_device="cpu").solve()
+    opts=dict(samples=128,phases=16,bins=12,axial_cells=28,radial_cells=18,guard_cells=6)
+    default=r.edge_sheath(**opts)
+    assert default.study.ions==["Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"]
+    assert not {"N4_plus","N3_plus"}.intersection(default.history)
+    assert default.metadata["omitted_species"]==[]
+    assert "ion_species_omitted" not in default.warnings
+
+    # Put additional ions on the ring only to distinguish wafer and electrode rates.
+    for s,scale in ((r.wafer,0.),(r.ring,.1)):
+        s.data["N4_plus_flux"]=scale*s["ion_flux"]
+        s.data["N4_plus_flux"][0]=0.
+        s.data["ion_flux"]=s["ion_flux"]+s["N4_plus_flux"]
+    y=r.edge_sheath(**opts)
+    assert "N4_plus" in y.history and "ion_mix" in y.warnings
+    assert y.metadata["omitted_species"]==[]
+    assert EdgeResult.load(y.export(tmp_path/"cluster.h5")).metadata==y.metadata
+    partial=r.edge_sheath(ions=default.study.ions[:3],**opts)
+    assert "ion_species_omitted" in partial.warnings
+    assert partial.metadata["omitted_species"]==["N4_plus"]
+    total=sum(s["area"]@s["ion_flux"] for s in (r.wafer,r.ring))
+    assert partial.metadata["omitted_flux_fraction"]==pytest.approx(
+        (r.ring["area"]@r.ring["N4_plus_flux"])/total)
 
 
 def test_nonlinear_cylindrical_order():

@@ -1,12 +1,13 @@
 import {useState} from "react"
+import {RotationOptions} from "./Rotation"
 import {Antenna,Atom,CirclePlus,FlaskConical,GitBranch,Layers,Orbit,PencilRuler,Plus,Settings2,SlidersHorizontal,Trash2,Triangle,Undo2,Upload,Waypoints,Zap} from "lucide-react"
 import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh,R1_OPTIONS} from "./types"
-import {Chart} from "./Chart"
 import {
  gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,R1_PHYSICAL_ONLY,
  DEFAULT_HYDROGENATED_DENSITY,RegisteredCollisions,NumberBox,Group,ComputeDeviceControl
 } from "./controlWidgets"
 import {Networks,RefinementForm,StudyForm} from "./StudyAndChemistryForms"
+import {applyParameterUpdate,chemistryProfileUpdate,modeChangeUpdate,r1Value} from "./controlTransitions"
 
 export {gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,DEFAULT_HYDROGENATED_DENSITY,NumberBox}
 
@@ -16,7 +17,7 @@ const panels=[["physics","物理条件",SlidersHorizontal],["geometry","形状",
 export function Controls(props:Props){
  const {config:c,set,panel,setPanel,draft,tool,setTool,setDraft,mesh,rebuild,report,busy}=props
  const p=c.parameters,g=c.geometry,m=c.mesh
- const update=(v:Record<string,any>)=>set({...c,parameters:{...p,...v,...(v.gas_heat===false?{electron_heat_fraction:0,temperature_jump_mfp:0}:{}),...(v.mode&&!["swp","icp","ccp"].includes(v.mode)?{rate_model:"inlet",gas_model:"reservoir"}:{}),...(v.vibration_model==="transport"?{hybrid_iterations:0}:{}),...(v.gas&&!(v.gas.N2>0)||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{vibration_model:"off"}:{}),...(v.transport_model==="ambipolar"||v.mode&&!["swp","icp","ccp"].includes(v.mode)?{ion_transport:"drift_diffusion"}:{}),...(v.eedf==="maxwellian"||(v.mode&&!["swp","icp","ccp"].includes(v.mode))?{coulomb:"off"}:{})}})
+ const update=(v:Record<string,any>)=>set({...c,parameters:applyParameterUpdate(p,v)})
  const geo=(v:Record<string,any>)=>set({...c,geometry:{...g,...v}})
  const number=(k:string,l:string,u="",s=1,low?:number,high?:number)=><NumberBox label={l} value={p[k]} unit={u} factor={s} onChange={v=>update({[k]:v})} min={low} max={high}/>
  const dim=(k:string,l:string,i=-1)=><NumberBox label={l} unit="mm" value={i<0?g[k]:g[k][i]} factor={.001} onChange={v=>geo({[k]:i<0?v:g[k].map((x:number,j:number)=>j===i?v:x)})}/>
@@ -39,14 +40,11 @@ export function Controls(props:Props){
  const gas=["swp","icp","ccp","dc_glow"].includes(p.mode),wave=["swp","microwave","edge"].includes(p.mode)
  const partner=partnerGas(p.gas),oxygen="O2" in p.gas,silane="SiH4" in p.gas
  // R1 controls with their schema defaults (omitted from the JSON while unchanged).
- const r1=(k:string)=>p[k]??R1_DEFAULTS[k]
+ const r1=(k:string)=>r1Value(p,R1_DEFAULTS,k)
  const physical=silane&&r1("chemistry_profile")==="r1_physical"
  const silylBad=physical&&Number(r1("silyl_sticking"))>Number(r1("silyl_loss"))
- // r1_physical forces Chapman–Enskog and distinct cross sections (config.py);
- // the reference profile rejects non-default silyl / abstraction parameters.
- const chemistry=(x:string)=>update(x==="r1_physical"?{chemistry_profile:x,neutral_transport:"chapman_enskog",collision_profile:"distinct",binary_diffusion:2e-5}:
-  {chemistry_profile:x,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26,h2_plus_model:"qssa",...R1_PHYSICAL_ONLY,
-   ...(r1("neutral_transport")==="maxwell_stefan"?{neutral_transport:"chapman_enskog"}:{})})
+ // Profile switch rules: controlTransitions.chemistryProfileUpdate.
+ const chemistry=(x:string)=>update(chemistryProfileUpdate(p,x,R1_DEFAULTS,R1_PHYSICAL_ONLY))
  const explicitH2=physical&&r1("h2_plus_model")==="explicit"
  const filmH=Number(r1("film_hydrogen_fraction"))||0
  const research=physical&&(r1("silyl_non_growth_branch")!=="coverage_split"||filmH>0||Number(r1("electron_heat_fraction"))>0||
@@ -57,7 +55,7 @@ export function Controls(props:Props){
    {panel==="physics"&&<>
    <div className="sectionPad mode">
     <h3>解析条件</h3>
-    <select aria-label="解析モード" value={p.mode} onChange={e=>{const mode=e.target.value;update({mode,...(!["swp","microwave"].includes(mode)?{microwave_reference:"incident",wave_pressure:0,pressure_poles:0,wave_refinements:0}:{}),...(mode==="edge"?{matching:"off",wall_conductivity:0,ne_initial:0,inner_power_fraction:1}:["swp","icp","ccp"].includes(mode)&&!p.ne_initial?{ne_initial:1e17}:{})})}}>
+    <select aria-label="解析モード" value={p.mode} onChange={e=>update(modeChangeUpdate(p,e.target.value))}>
      {Object.entries(modes).filter(([k])=>!["pic","rf_fluid"].includes(k)||planar).map(([k,v])=><option key={k} value={k}>{v}</option>)}
     </select>
    </div>
@@ -254,9 +252,22 @@ export function Controls(props:Props){
      <small>すべり・温度跳躍は一次の感度評価で、遷移流・自由分子流での妥当性は未検証です。符号付き電位は浮遊窓のシース領域を追加で認証する研究用の設定です（既定は無効）。いずれも結果は research_only になります。</small>
     </details>
    </Group>}
+   {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!oxygen&&!silane&&<RotationOptions p={p} update={update}/>}
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
     {p.vibration_model==="transport"&&<>
+     <Select label="振動準位分布" value={p.vibration_vdf??"boltzmann"}
+       options={{boltzmann:"単一振動温度",two_moment:"V4・低準位と高準位"}}
+       onChange={x=>update({vibration_vdf:x})}/>
+     {p.vibration_vdf==="two_moment"&&<>
+      <Select label="上限解離の生成物" value={String(!!p.vibration_products)}
+       options={{"false":"エネルギーのみ","true":"N₂ 消費と 2 N 生成"}}
+       onChange={x=>update({vibration_products:x==="true"})}/>
+      <Select label="電子励起の配分" value={p.vibration_pumping??"low"}
+       options={{low:"低準位のみ",state_resolved:"46 準位の重みで配分"}}
+       onChange={x=>update({vibration_pumping:x})}/>
+      <small>励起電力の配分には Maxwell 分布と推定断面積を使います。実験との照合は未完了です。</small>
+     </>}
      {options("vibration_charge_transfer","Ar⁺ → N₂⁺",{level:"振動準位別",constant:"一定の速度係数"})}
      <small>振動緩和確率</small>
      {number("vibration_wafer","ウェハ","%",.01,0,100)}
@@ -264,7 +275,7 @@ export function Controls(props:Props){
      {number("vibration_window","誘電体窓","%",.01,0,100)}
      {number("vt_atoms","N 衝突の緩和倍率","倍")}
      {number("vt_molecules","Ar・N₂ の緩和倍率","倍")}
-     <small>N₂(X) の振動準位を局所振動温度で近似します。高準位と壁面反応には仮定を含みます。電子 MCC は診断専用です。</small>
+     <small>高準位と壁面反応には仮定を含みます。電子 MCC は診断専用です。</small>
     </>}
    </Group>}
    {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="RF バイアス" icon={<Zap/>}>

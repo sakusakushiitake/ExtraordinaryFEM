@@ -11,6 +11,9 @@ KEY_STATS=(
     "resonance_hz","current","electric_energy","magnetic_energy","ring_ion_fraction","em_error","energy_error",
     "worst_power_error","rf_balance_error","particle_error","poisson_error","current_divergence","iterations",
     "residual","s11_re","s11_im","device_s11_re","device_s11_im","terminal_power","supply_power",
+    "vibration_escape_s","vibration_N_source_s","vibration_N2_loss_s","vibration_N_share","vibration_diss_W",
+    "vibration_pump_lo_W","vibration_pump_hi_W","vibration_lo_error","vibration_hi_error",
+    "wave_modulation_max","pressure_coarse_fraction","phase_mixing_W","pressure_redistribution_W",
 )
 # GeneralPlasma (electronegative Ar/O2 ICP) and C2 EEDF moment cache metrics,
 # reported in 'stats' and grouped in 'diagnostics' whenever a result has them.
@@ -383,6 +386,18 @@ def plasma_diagnostics(stats,meta):
     if meta.get("plasma_model")=="CoupledDriver" or any(k in stats for k in ("deposition_A_min","Si_utilization")):
         block={k:stats[k] for k in PECVD_STATS if k in stats}
         if block:out["pecvd"]=block
+    if meta.get("ar_n2_kinetics") and "floor_nodes" in stats:
+        from .rotation import energy_diagnostics
+        energy=energy_diagnostics(stats)
+        if energy:
+            out["electron_energy"]=energy|{k:stats[k] for k in (
+                "energy_local_residual","Te_min","floor_nodes","floor_absolute_W","floor_signed_W",
+                "floor_rotation_W","floor_min_update_eV","floor_inventory_fraction","rotation_restart_iteration",
+                "cost_N2_rotation_W","gas_rotation_W","rotation_transfer_error_W",
+                "energy_knot_corrections","energy_knot_slopes","coupling_relaxation_iteration",
+                "coupling_relaxation","coupling_restart_iteration","coupling_restart_relaxation",
+                "coupling_strict_iteration") if k in stats}
+            out["ar_n2_kinetics"]=_plain_tree(meta["ar_n2_kinetics"])
     r1=pecvd_r1(stats,meta)
     if r1:out["pecvd_r1"]=r1
     if meta.get("plasma_model"):out["plasma_model"]=meta["plasma_model"]

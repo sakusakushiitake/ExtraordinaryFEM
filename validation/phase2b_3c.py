@@ -1,4 +1,6 @@
-"""C3c certification and sensitivity experiments.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+C3c certification and sensitivity experiments.
 
 Run with the runtime Python. --diagnostics DIR and --profiles DIR allow
 separating sweeps from serial cold timings. Only temporary fields in DIR

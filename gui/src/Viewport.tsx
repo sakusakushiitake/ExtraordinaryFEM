@@ -214,7 +214,7 @@ export function Viewport({ringEdge,probe,mesh,res,field,setField,stale,tool,draf
   <div className="bar viewBar">
    <div className="fieldName"><span className="rampIcon"/>{res&&keys.length?<select aria-label="表示する物理量" value={field} onChange={e=>setField(e.target.value)}>{keys.map(k=><option key={k} value={k}>{label(k,res)}</option>)}</select>:<b>断面形状</b>}</div>
    {res&&<button className={"logButton "+(f.log?"active":"")} onClick={()=>setLog(!log)} disabled={signed} title={signed?"符号付きの量（"+(fieldMeta(res,field)?.label??field)+"）は線形表示のみ":"対数表示"}>Log</button>}
-   {res&&!showSketch&&<button className={"logButton "+(scaleOpen||hasCustom?"active":"")} onClick={()=>setScaleOpen(v=>!v)} title="カラープロットの最小・最大スケールを手動設定">範囲{hasCustom?" *":""}</button>}
+   {res&&!showSketch&&<button className={"scaleButton "+(scaleOpen||hasCustom?"active":"")} onClick={()=>setScaleOpen(v=>!v)} title="カラープロットの最小・最大スケールを手動設定">範囲{hasCustom?" *":""}</button>}
    <div className="spacer"/>
    <div className="segmented">
     <button className={!solid&&!wire?"active":""} title="断面表示" onClick={()=>{S(false);setWire(false)}}><ScanLine/>断面</button>

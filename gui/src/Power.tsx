@@ -10,12 +10,14 @@ const terms:Record<string,string>={
  sheath_wafer_work_W:"ウェハシース仕事",sheath_ground_work_W:"接地シース仕事",electron_wall_loss:"電子の境界損失",electron_pressure_work:"電子の電場仕事",
  ion_pressure_work:"イオンの電場仕事",secondary_recovery_W:"二次電子への戻り",chemical_to_gas_W:"反応発熱として移行",
  cost_elastic_W:"弾性衝突",cost_Ar_exc_W:"Ar 励起",cost_Ar_meta_W:"Ar 準安定状態",cost_Ar_ion_W:"Ar 電離",cost_Ar_step_W:"Ar 段階電離",
- cost_N2_vibration_W:"N₂ 振動励起",cost_N2_superelastic_W:"N₂ 超弾性衝突",cost_N2_rotation_W:"N₂ 回転励起",
+ cost_N2_vibration_W:"N₂ 振動励起",cost_N2_superelastic_W:"N₂ 超弾性衝突",cost_N2_rotation_W:"N₂ 回転の正味損失",
+ gas_rotation_W:"N₂ 回転からガスへ",rotation_mismatch_W:"N₂ 回転の移送差",
  cost_N2_ion_W:"N₂ 電離",cost_N2_di_W:"N₂ 解離性電離",cost_N2_diss_W:"N₂ 解離",
  cost_N2_A_W:"N₂(A) 励起",cost_N2_B_W:"N₂(B) 励起",cost_N2_C_W:"N₂(C) 励起",cost_N2_exc_W:"N₂ その他励起",
  cost_N_ion_W:"N 電離",cost_N_exc_W:"N 励起",cost_network_W:"反応系の電子損失",cost_recombination_W:"再結合",
  cost_mc_threshold_W:"MCC 反応閾値の補正",ion_kinetic_out_W:"イオンの運動エネルギー",
  vibration_inlet_W:"振動エネルギー流入",vibration_input_W:"電子による振動励起",superelastic_W:"電子に戻る電力",
+ vibration_diss_W:"振動準位上限からの解離",
  vibration_wall_W:"壁面で緩和",vibration_chemical_W:"分子反応で消失",vibration_vt_W:"振動から並進へ",vibration_exhaust_W:"排気に伴う振動損失",
  gas_exhaust_W:"排気の顕熱",gas_walls_W:"壁への熱伝達",reaction_heat_W:"反応発熱"
 }
@@ -53,6 +55,12 @@ export function Power({res}:{res:Result}){
    </select>
    <span className={Math.abs(row.relative_error)>.01?"auditAlert":""}>差 {fmt(row.residual_W,4)} W　{pc(Math.abs(row.relative_error))}</span>
    {key==="vibration"&&<small>緩和確率（ウェハ・壁・窓） {["wafer","wall","window"].map(x=>pc(res.project.parameters["vibration_"+x])).join(" · ")}</small>}
+   {key==="vibration"&&res.stats.vibration_escape_s!=null&&<small>
+    解離 {fmt(res.stats.vibration_escape_s)} s⁻¹　{res.stats.vibration_N_source_s==null?"生成物は未連成":
+    "N 原子生成 "+fmt(res.stats.vibration_N_source_s)+" s⁻¹"}
+    {res.stats.vibration_N_share!=null&&"　体積生成の "+pc(res.stats.vibration_N_share)}
+    {res.stats.vibration_pump_hi_W!=null&&"　高準位への正味励起 "+fmt(res.stats.vibration_pump_hi_W)+" W"}
+   </small>}
    <div className="spacer"/>
    <button onClick={download} title="全収支を保存"><Download/>CSV</button>
   </div>

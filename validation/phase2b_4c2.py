@@ -1,4 +1,6 @@
-"""Conservative R1 sensitivity campaign, synthetic electron data only.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Conservative R1 sensitivity campaign, synthetic electron data only.
 Run 'seed' before transport/accuracy cases. Use a clean runs subfolder.
 """
 import sys

@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 from . import _core
 from .config import Strict
 from .chemistry import KB
-from .chem_model import Chemistry, Species, Reaction, Channels, Positive, Nonnegative, AMU
+from .chem_model import Chemistry, Species, Reaction, Channels, Positive, Nonnegative
 from .mesh import Mesh
 from .result import gauss_uniformity
 
@@ -344,7 +344,7 @@ class DepositionResult:
         if not row["utilization_certified"] and available>0 and steady:self.warnings.append("silicon_budget")
 
     def _knudsen(self):
-        t=self.nodes["Tg"];rho=self.nodes["rho"]
+        t=self.nodes["Tg"]
         p=self.model
         lam=KB*t/(math.sqrt(2.)*p.cross_section*p.outlet.pressure)
         gap=float(self.mesh.points[:,1].max())

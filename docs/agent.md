@@ -80,7 +80,7 @@ with Experiment("swp_300mm", budget=budget) as exp:
 | budget.max_jobs | 8。再試行を含むワーカー起動回数。細分化は複数格子を計算しても 1 ジョブ |
 | budget.timeout_s | 1800 秒。実験全体で共有し、各ワーカーに残り時間を渡す |
 | budget.memory_mb | 8192 MiB。子プロセスを含むワーカーのメモリを定期監視。瞬間的な超過はあり得る |
-| budget.max_nodes | 120000。モデルの mesh.max_nodes と小さい方を使用 |
+| budget.max_nodes | 120000。モデルの mesh.max_nodes と小さい方を使用。上限は出力・保存する格子の節点数に適用する。1 次元スラブの PIC は `2 × (pic_cells + 1)`、RF 流体は `2 × (rf_cells + 1)` で、超える条件はワーカー起動前の入力検証で拒否する |
 | cases[].retry_iterations | 既定は無効。単一解析でソルバーが未収束なら、明示したより大きな反復上限で最初から 1 回だけ再計算 |
 | cases[].refine_levels | 既定は通常解析。2〜9 で格子収束を確認。再試行との併用不可 |
 
@@ -97,6 +97,12 @@ CLI は標準出力に JSON を返す。終了コード 0 は数値収束（細�
   `null` は未評価として扱う。
 - 候補の比較には `design_eligible` とモデル適用範囲を確認する。
   `recommendation_eligible` が偽なら、未検証項目を明記し設計推奨を避ける。
+- `trust_summary.provenance.data_source` は断面積・係数表の出所。`verified_literature`（同梱の文献データ）、
+  `user_supplied`（登録データ）、`synthetic_demo`、`not_applicable`（放電なし）、`unknown`（出所不明）。
+- Python の `Project.solve(auto_continue=True)` は要求した圧力と格子に到達できないと
+  `AutoContinuationError` を送出する。`partial_result` は途中段の解で、警告
+  `continuation_incomplete` と `metadata["auto_continuation"]` の要求・到達条件を確認する。
+  要求条件の結果として扱わない。
 - `runs/agent/<実験ID>/` に実行条件 `plan.json` と全試行 `history.json` が残る。
   一括実行の元の計画は `input.json`。再実行には `.\efem.cmd agent <計画ファイル>` を使う。
   結果は毎回別ディレクトリに保存される。

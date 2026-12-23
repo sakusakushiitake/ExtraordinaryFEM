@@ -7,18 +7,25 @@ from __future__ import annotations
 import hashlib
 from contextvars import ContextVar
 import math
-from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 from .chem_model import Chemistry, Species, Reaction, AMU
 from .collision_data import (CollisionCatalogue, BranchMap, CollisionDataset, CollisionChannel, ProductBranch,
-                             Block, DIGEST, builtin)
+                             DIGEST, builtin)
 from .local_rates import AdaptiveMomentCache, RateState, _curve, _digest
-from .chemistry import KB, ME, EV
+from .chemistry import KB
 from .pecvd import Feed, uniformity
 from .silane_certification import certification, certify, decisions, same_measure
 
+# Public interface. AMU and the silane_certification names are compatibility
+# re-exports (silane.certify, silane.certification, ... are used by callers).
+__all__ = [
+    "AMU", "EVENTS", "EXCLUDED", "IONS", "NEUTRALS", "SOURCE", "SPECIES", "SilaneCache", "SpeciesLayout",
+    "assemble_result", "certification", "certify", "collision_library", "compile_catalogue", "decisions",
+    "deposition", "effective_parameters", "hydrogenated", "inlet_silicon", "loss_roles", "mechanism",
+    "run_native", "same_measure", "seed", "solve", "start_id", "synthetic_dataset",
+]
 # Private, call-local ablation switch. No process-wide solver setting.
 _solver_stage=ContextVar("r1_solver_stage",default=4)
 

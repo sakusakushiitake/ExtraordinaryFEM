@@ -1,4 +1,6 @@
-"""R1 numerical verification. Default: all tests, including fresh cold profiles.
+"""Historical archive generator tied to commit 354cb16~1. Only --extended reads the archived report.
+
+R1 numerical verification. Default: all tests, including fresh cold profiles.
 Use --diagnostics DIR then --profiles DIR to isolate timings from other work.
 All local collision bytes are synthetic and live outside the source tree.
 """
@@ -18,6 +20,7 @@ import h5py
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from validation._historical import require_historical_inputs
 from extraordinaryfem import Project,Result,oxygen,power,silane as si,_core
 from extraordinaryfem.chemistry import KB,EV
 from extraordinaryfem.collision_data import CollisionDataset
@@ -315,6 +318,7 @@ def profiles(dest):
 
 
 def extended_audit(dest):
+    require_historical_inputs(Path(__file__).name,[OUT])
     # Recheck the original independent profiles without replacing their
     # cold timings. Reject stale or unrelated saved fields.
     data=json.loads(OUT.read_text(encoding="utf8"))

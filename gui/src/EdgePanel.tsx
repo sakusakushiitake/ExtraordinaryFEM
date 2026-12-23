@@ -13,6 +13,14 @@ export type Edge={kind:"edge",id:string,source:string,case:number|null,study:Set
  stats:Record<string,number>,warnings:string[],metadata:{wafer_m:number,powered_m:number,guard_m:number,Te_eV:number},
  collection:Record<string,Record<string,number>>,profiles:Record<string,Fields>,preview:Preview}
 type Props={edge:Edge|null,id:string,which?:number,result:Result,busy:boolean,submit:(path:string,body:unknown)=>void}
+const BASE_IONS=["Ar_plus","N2_plus","N_plus"]
+const EDGE_IONS=[...BASE_IONS,"N4_plus","N3_plus"]
+// Base ions always; N₄⁺/N₃⁺ only when the parent result has their wafer flux
+// (cluster ions on) or a stored study already selected them.
+function edgeIons(result:Result,chosen:string[]=[]){
+ const has=(k:string)=>k+"_flux" in (result.wafer||{})||k+"_flux" in (result.series||{})
+ return EDGE_IONS.filter(k=>BASE_IONS.includes(k)||has(k)||chosen.includes(k))
+}
 const viewLabels:Record<string,string>={map:"電位降下と軌道",radial_angle:"径方向角度",angle:"全入射角",
  energy:"エネルギー",impact_flux:"着地束",heat_flux:"着地熱流束",iead:"エネルギー・角度分布",
  effective_hits:"有効標本数",charge:"ガード帯電量",current:"ガード電流",status:"粒子の行き先"}
@@ -51,7 +59,7 @@ function EdgeMap({e,phase,ion,zoom}:{e:Edge,phase:number,ion:string,zoom:boolean
   const paths=Object.entries(p.tracks).filter(([k])=>ion==="all"||ion===k)
   g.lineWidth=1.8
   for(const [name,lines] of paths){
-   g.strokeStyle=({Ar_plus:"#fff3d8b8",N2_plus:"#c3fbfcbf",N_plus:"#ffb6dca8"} as Record<string,string>)[name]
+   g.strokeStyle=({Ar_plus:"#fff3d8b8",N2_plus:"#c3fbfcbf",N_plus:"#ffb6dca8",N4_plus:"#ffd166b8",N3_plus:"#b8f2a6b8"} as Record<string,string>)[name]
    for(const line of lines){
     g.beginPath()
     for(const [x,z] of line)g.lineTo(project(x)*W,(1-z/height)*B)
@@ -120,9 +128,10 @@ export function EdgePanel({edge:e,id,which,result,busy,submit}:Props){
  const phases=Array.from({length:Math.max(0,Math.min(512,result.series.wafer_drop.length)-7)},(_,i)=>i+8).filter(n=>result.series.wafer_drop.length%n===0)
  const [edit,X]=useState(!e),[open,O]=useState(false),[ion,I]=useState("all"),[mode,M]=useState("map")
  const [phase,P]=useState(-1),[zoom,Z]=useState(true),[error,E]=useState("")
+ const available=edgeIons(result,e?.study?.ions)
  const [cfg,S]=useState<Settings>(e?.study||{boundary:"dielectric",density:"average",permittivity:3.8,thickness:.002,backing_fraction:0,phases:phases.find(n=>n>=32)??phases[phases.length-1],
   samples:10000,launch_extension:0,guard_cells:8,radial_cells:64,axial_cells:64,phase_steps:48,seed:237,
-  bins:60,collisions:"phelps",tracks:36,ions:["Ar_plus","N2_plus","N_plus"],thermal:true,max_steps:100000,cell_step:.6})
+  bins:60,collisions:"phelps",tracks:36,ions:available,thermal:true,max_steps:100000,cell_step:.6})
  const set=(k:string,v:unknown)=>S({...cfg,[k]:v,...(k==="boundary"&&v==="planar"?{density:"average"}:{})})
  function num(k:string,title:string,scale=1){
   return <label>{title}<input aria-label={title} type="number" min="0" step="any" value={+(cfg[k]*scale).toPrecision(9)} onChange={ev=>set(k,+ev.target.value/scale)}/></label>
@@ -141,7 +150,7 @@ export function EdgePanel({edge:e,id,which,result,busy,submit}:Props){
   if(unit[mode]&&data){
    const x=data.r.map(v=>v*1000),y=data[mode]
    const valid=(i:number)=>mode==="effective_hits"||data.effective_hits[i]>=10
-   const use=x.map((r,i)=>i).filter(i=>!zoom||(x[i]>=1000*e.metadata.wafer_m-35&&x[i]<=1000*e.metadata.guard_m+10))
+   const use=x.map((_,i)=>i).filter(i=>!zoom||(x[i]>=1000*e.metadata.wafer_m-35&&x[i]<=1000*e.metadata.guard_m+10))
    const values=use.map(i=>valid(i)?y[i]:NaN),r=use.map(i=>x[i])
    lines.push({x:r,y:values,label:viewLabels[mode]})
    const se=data[mode+"_se"]
@@ -196,7 +205,7 @@ export function EdgePanel({edge:e,id,which,result,busy,submit}:Props){
      {num("radial_cells","半径分割")}{num("axial_cells","高さ分割")}{num("guard_cells","ガード分割")}
      {num("seed","乱数シード")}{num("max_steps","軌道ステップ上限")}{num("phase_steps","最小時間分割")}{num("cell_step","移動上限 / 格子")}{num("tracks","表示軌道数")}
      <label>横熱速度<input type="checkbox" checked={cfg.thermal} onChange={ev=>set("thermal",ev.target.checked)}/></label>
-     {["Ar_plus","N2_plus","N_plus"].map(k=><label key={k}>{species[k+"_flux"]}<input type="checkbox" checked={cfg.ions.includes(k)}
+     {available.map(k=><label key={k}>{species[k+"_flux"]}<input type="checkbox" checked={cfg.ions.includes(k)}
          onChange={ev=>set("ions",ev.target.checked?[...cfg.ions,k]:cfg.ions.filter((v:string)=>v!==k))}/></label>)}
     </div>
     <p>裏面の駆動率 0% で接地、100% で電極と同電位。入射域の外側への延長には端点のイオン束を仮定します。軌道数 0 で電位のみ計算できます。</p>

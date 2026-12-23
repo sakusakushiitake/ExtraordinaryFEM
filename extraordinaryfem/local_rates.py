@@ -652,7 +652,8 @@ def plasma_provider(model):
     # guards. All actual coefficients come from the frozen native view.
     table=dict(temperature=np.array([.05,25.]))|model.mechanism.compile()
     if cache.vib:table.update(heavy_table(model.chemistry,vv_heating=model.parameters.vv_heating,
-        vv_rate_model=model.parameters.vv_rate_model,v4=model.parameters.vibration_vdf=="two_moment"))
+        vv_rate_model=model.parameters.vv_rate_model,v4=model.parameters.vibration_vdf=="two_moment",
+        pumping=model.parameters.vibration_pumping))
     return table,cache.u,cache
 
 @dataclass(frozen=True)

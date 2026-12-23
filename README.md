@@ -6,6 +6,12 @@
 
 詳細な定式化・数値手法・検証記録は **[技術レポート (2026-12-16)](docs/ExtraordinaryFEM_technical_report_2026-12-16.html)** を参照してください（単独の HTML で、オフラインで開けます。GUI ではガイド ⓘ →「技術レポートを開く」）。
 
+915 MHz SWP の加熱分布を調べるには [縦波の比較と高圧 Ar/N₂ の検証](docs/phase5.md) を参照してください。固定負荷と再連成、入射電力一定と吸収電力一定を分けて比較できます。
+
+SWPの3組成・5圧力・5電力をまとめて計算するには、GUIの「探索」→「Ar/N₂ 一括（可逆回転）」または [rotation-sweep](docs/rotation_sweep.md) を使います。最初から全点を可逆回転で独立に解きます。
+
+N₂を含むSWPで未収束となる場合は [電子温度下限の診断と可逆回転の比較](docs/convergence_915.md) を参照してください。GUIまたは `rotation-compare` で、元の入力を維持したまま回転の順方向のみと可逆の結果を比較できます。
+
 ## セットアップ（Windows）
 
 必要なもの: [uv](https://docs.astral.sh/uv/) と Node.js（`npm`）。C++ ツールチェーン（WinLibs MinGW-w64 GCC、Eigen、AMGCL、MFEM）は `Setup.cmd` が SHA-256 を検証して `.tools` に取得し、CMake / Ninja は `.runtime` に入ります。マシン全体の設定は変更しません。
@@ -103,6 +109,7 @@ MCP クライアントの設定例（`.cmd` を直接起動できないクライ
 | `efem_estimate_cost` | メッシュ生成のみで節点数・メモリ・時間区分を見積もる |
 | `efem_solve` | 節点数・時間・メモリ上限付きで求解し、`convergence`・`assessment`・`execution_profile`・電力収支・ウェハ均一性・警告・主要指標を返す（節点配列は返さない）。`output` は `<root>/runs` 以下の `.h5` のみ |
 | `efem_sweep` | 有界の掃引。`paths` で複数初期値・往復掃引による分岐確認 |
+| `efem_wave_sensitivity` | SWP の縦波比較。固定負荷と再連成の差、格子差、警告、判定保留の理由を取得 |
 | `efem_optimize` | 設計・運転変数のみの最適化（`edge_exclusion`・`size`・`tolerance`・`mechanism.*` などは既定で拒否）。`best`・`pareto` を返す |
 | `efem_inspect_result` | 既存 `.h5` の要約・均一性・電力収支・点サンプル・線上分布（件数上限あり）。`include=["deposition"]` で PECVD の堆積速度（Å/min）、Si/H/Ar 元素収支、データ品質、衝突データのハッシュ、ウェハ・側壁・窓ごとの境界ガウス点の要約を返す（配列・ローカルパス・断面積表は返さない） |
 

@@ -5,7 +5,46 @@ import numpy as np
 from . import _core
 from .chemistry import EV,EPS0
 
-IONS=("Ar_plus","N2_plus","N_plus")
+FLOW_IONS=("Ar_plus","N2_plus","N_plus")
+CLUSTER_IONS=("N4_plus","N3_plus")
+IONS=FLOW_IONS+CLUSTER_IONS
+_CLUSTER_MODEL=("Constant isotropic elastic scattering on Ar and N2 only, "
+                "no in-sheath dissociation or asymmetric charge transfer")
+ION_SPECS={
+    "Ar_plus":dict(index=0,mass_amu=39.948,collision_model="Ar Phelps fit or constant elastic and CX, N2 elastic"),
+    "N2_plus":dict(index=1,mass_amu=28.0134,collision_model="Constant elastic on Ar and N2, resonant CX on N2"),
+    "N_plus":dict(index=2,mass_amu=14.0067,collision_model="Constant isotropic elastic on Ar and N2 only"),
+    "N4_plus":dict(index=3,mass_amu=56.0268,collision_model=_CLUSTER_MODEL),
+    "N3_plus":dict(index=4,mass_amu=42.0201,collision_model=_CLUSTER_MODEL),
+}
+_OTHER_FLUXES={"ion_flux","ne_flux","ion_heat_flux","N_flux","Ar_meta_flux","N2_A_flux",
+               "N2_B_flux","N2_C_flux","O_flux","SiH3_flux","SiH2_flux","SiH_flux","H_flux",
+               "O_minus_flux","SiH3_minus_flux"}
+
+
+def _flux_coverage(model,keys,rate,tracked_rates,total):
+    """Audit incident surface rates independently of the sampled trajectories."""
+    tracked=float(sum(tracked_rates.values()))
+    if total is None:total=tracked
+    # The full and high-pressure mechanisms also export neutral excited-state
+    # fluxes (Ar_res4, Ar_res2, N_2D, N_2P, N2_ap) under the same suffix.
+    neutral={state.name+"_flux" for state in model.mechanism.states}
+    omitted=sorted(k.removesuffix("_flux") for k in keys
+                   if k.endswith("_flux") and not k.startswith("ring_")
+                   and k not in _OTHER_FLUXES and k not in neutral
+                   and k.removesuffix("_flux") not in tracked_rates and rate(k)>0)
+    fraction=max(0.,(total-tracked)/total) if total>0 else 0.
+    return dict(tracked_species=list(tracked_rates),omitted_species=omitted,
+                tracked_flux_s=tracked,total_ion_flux_s=total,omitted_flux_fraction=fraction,
+                partial_result=fraction>1.e-6 or bool(omitted))
+
+
+def _wafer_coverage(result,histories):
+    series=result.series
+    def rate(key):return float(series["area"]@series[key])
+    return _flux_coverage(result.model,series,rate,{k:f["rate"] for k,f in histories.items()},
+                          rate("ion_flux") if "ion_flux" in series else None)
+
 
 def ion_flow(mesh, fields, *, pressure, gas_temperature=300., ion_cx_cross_section=5e-19,
              tolerance=1e-8, max_iterations=2000, momentum_relaxation=.45):
@@ -13,8 +52,9 @@ def ion_flow(mesh, fields, *, pressure, gas_temperature=300., ion_cx_cross_secti
 
     SI units except for Te [eV]. Each array is scalar, full-mesh or gas-only in
     mesh.kernel.gas_nodes order. Keys are potential, Te, Tg, the ion names in
-    IONS and their *_source volumetric production rates. The density, electric
-    field and neutral gas (at rest) are imposed. Use Project.solve() with
+    FLOW_IONS (Ar_plus, N2_plus, N_plus) and their *_source volumetric
+    production rates. The density, electric field and neutral gas (at rest)
+    are imposed. Use Project.solve() with
     ion_transport="momentum" to couple to the rest of the system.
     """
     cfg=dict(pressure=pressure, gas_temperature=gas_temperature, ion_cx_cross_section=ion_cx_cross_section,
@@ -24,10 +64,10 @@ def ion_flow(mesh, fields, *, pressure, gas_temperature=300., ion_cx_cross_secti
         raise ValueError("Invalid momentum settings")
     gas=mesh.kernel.gas_nodes
     args={}
-    if not gas or "potential" not in fields or not any(name in fields for name in IONS):
+    if not gas or "potential" not in fields or not any(name in fields for name in FLOW_IONS):
         raise ValueError("Expected gas mesh, potential and ion density")
     for name,field in fields.items():
-        if name not in ("potential","Te","Tg",*IONS) and name not in [s+"_source" for s in IONS]:
+        if name not in ("potential","Te","Tg",*FLOW_IONS) and name not in [s+"_source" for s in FLOW_IONS]:
             raise ValueError(f"Unknown momentum field {name}")
         values=np.asarray(field,dtype=float)
         if values.ndim==0:values=np.full(len(gas),values)
@@ -85,11 +125,13 @@ def impacts(result,*,samples=4096,seed=237,phase_steps=48,segments=256,
               compute_gpu=1. if p.compute_device=="gpu" else (-1. if p.compute_device=="cpu" else 0.))
     traces={}
     for idx,ion in enumerate(IONS):
+        if ion+"_flux" not in result.series:continue
         rate=result.series["area"]@result.series[ion+"_flux"]
         if rate<=0:continue
         f=_core.ion_trace(base|dict(species=idx,seed=(seed+5287*idx)%(2**32)),rf)
         traces[ion]=dict(rate=rate,**f)
-    if not traces:raise ValueError("No incident ion flux")
+    if not traces and not _wafer_coverage(result,traces)["partial_result"]:
+        raise ValueError("No incident ion flux")
     return traces
 
 def append(result):
@@ -100,12 +142,14 @@ def append(result):
                       elastic=p.ion_elastic_cross_section,max_steps=p.ion_max_steps)
     stats=result.stats
     series=result.series
+    coverage=_wafer_coverage(result,histories)
     result.metadata["ion_transport"]=dict(model="1D3V periodic sheath",seed=p.random_seed,
         collision_model=p.ion_collisions,weighting="Bohm-flux mixture, conditional on arrival",
-        sampling="independent histories for each populated species",source="Phelps 2005 (Ar+ in Ar), constant cross sections otherwise")
+        sampling="independent histories for each populated species",source="Phelps 2005 (Ar+ in Ar), constant cross sections otherwise",
+        collision_models={k:ION_SPECS[k]["collision_model"] for k in histories},**coverage)
     stats["seconds_ions_mcc"]=time.perf_counter()-t0
     stats["ion_samples"]=p.ion_samples*len(histories)
-    total=sum(f["rate"] for f in histories.values())
+    total=coverage["tracked_flux_s"]
     samples=[]
     heat_flux=np.zeros_like(series["r"])
     for species,h in histories.items():
@@ -128,8 +172,24 @@ def append(result):
         stats[species+"_cx_mean"]=float(np.mean(h["cx"][good]))
         samples.append((species,e,a,h["phase"][good],w))
         heat_flux+=series[species+"_flux"]*(EV*e.mean())
-    if len(samples)!=len(histories):
-        result.warnings.append("ion_missing");return
+    if p.ion_collisions!="off" and (p.gas.get("N2",0)>0 or any(k in histories for k in CLUSTER_IONS)):
+        if "ion_mix" not in result.warnings:result.warnings.append("ion_mix")
+    if coverage["partial_result"] and "ion_species_omitted" not in result.warnings:
+        result.warnings.append("ion_species_omitted")
+    if len(samples)!=len(histories) and "ion_missing" not in result.warnings:
+        result.warnings.append("ion_missing")
+    if coverage["partial_result"] or len(samples)!=len(histories):
+        # A repeated append must not expose a previous, fully normalized mixture.
+        for key in ("iedf","iadf","iedf_energy","iedf_width","iadf_angle","ion_impact_phase",
+                    "iead_probability","ion_phase_probability","ion_phase_energy","ion_heat_flux"):
+            series.pop(key,None)
+        for species in IONS:
+            series.pop(species+"_iedf",None)
+            series.pop(species+"_iadf",None)
+        for key in ("ion_mean_ev","ion_se_ev","ion_mean_angle_deg","ion_impact_power"):
+            stats.pop(key,None)
+        result.wafer.data.pop("ion_heat_flux",None)
+        return
     eu=np.linspace(0,1,181)**2*max(np.max(e) for _,e,*_ in samples)*1.001
     au=np.linspace(0,90,91)
     ph=np.linspace(0,360,73)
@@ -153,4 +213,3 @@ def append(result):
     stats["ion_mean_angle_deg"]=float(sum(w*a.mean() for _,_,a,_,w in samples))
     stats["ion_impact_power"]=float(np.dot(heat_flux,series["area"]))
     result.wafer.data["ion_heat_flux"]=heat_flux[np.argsort(series["r"])]
-    if p.ion_collisions!="off" and p.gas.get("N2",0)>0:result.warnings.append("ion_mix")

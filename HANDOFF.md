@@ -6,6 +6,19 @@
 - **Python 実行環境**: `.\.runtime\Scripts\python.exe`（`PYTHONUTF8=1` 推奨、一時ファイルは `runs\` へ逃がして最後に削除）
 - **GUI / ビルド**: `.\Build.cmd`（全ビルド） / `cd gui; npm.cmd run build` / デスクトップ起動 `.\ExtraordinaryFEM.cmd` / ブラウザ GUI `.\efem.cmd serve --browser`
 
+## 最新ステータス（2026-12-23 更新）
+
+- **Phase 5（M1・M2）** は [実行手順](docs/phase5.md) と [検証記録](docs/phase5_results.md) を参照。固定負荷への切替、縦波の対比較、開放上限解離の生成物と46準位の励起配分を追加。旧設定の再現のため `vibration_products` は既定で無効、`vibration_pumping` は `low`。高圧検証では生成物を明示的に有効化した。
+
+- **完了**: Phase S1–S4（COMSOL 交差検証・安定化・2 層 `trust_summary`・巨大ファイル分割・多コア/GPU 化、§3）と Ar/N₂ キネティクス高度化 Phase 0–4 / Waves 1–7（§4.3）。
+- **進行中の改善**: [docs/project_review_2026-12-23.md](docs/project_review_2026-12-23.md) の指摘に基づく修正。
+  - A. クラスタイオン（N₄⁺/N₃⁺）の軌道追跡脱落：非対応種の入射束を検知し混合分布・熱流束を停止（警告 `ion_species_omitted`）。GUI 端部パネルは存在する N₄⁺/N₃⁺ を選択肢に表示。
+  - B. `Project.solve(auto_continue=True)` は要求圧力・格子に到達できない場合 `AutoContinuationError` を送出し、途中解は `partial_result`（警告 `continuation_incomplete`、`metadata["auto_continuation"]` に要求・到達条件）として渡す。`checkpoint` と `fields` は最終段のみに適用。
+  - C. 1 次元スラブ（PIC: `2 × (pic_cells + 1)`、RF 流体: `2 × (rf_cells + 1)`）の出力節点数を `max_nodes` で入力検証時に拒否（Project / agent / MCP 共通）。
+  - D. 出典を `metadata["chemistry"]["origin"]` / `dataset_id` で明示し、`trust_summary.provenance.data_source` に `not_applicable` / `unknown` を追加（旧 HDF5 は出典 URL で判定）。
+  - 静的検査の解消（`ruff F401/F811/F841` 0 件、`tsc --noUnusedLocals --noUnusedParameters` 0 件。`mcp_server.py` / `silane.py` の互換再エクスポートは `__all__` で明示）。
+- **検証範囲**　レビュー E の21条件は保存則付き v2 に更新。高圧6条件は別に評価した。F の過去入力は [復元手順](validation/README.md) を参照。N₃⁺・N₄⁺ は質量別の弾性軌道と親イオンの消失感度を評価可能。娘イオンの輸送、励起断面積の実測検証、強電界の非線形応答、純 Ar の大域 Newton 法は未実装。
+
 ---
 
 ## 1. 現在の確定到達点（3 トラック統合済み・リポジトリ軽量化済み）
@@ -94,7 +107,7 @@
 ### Phase S4（完了：旧ワークツリー整理・ドライバ構造監査・巨大ファイル分割）
 - **S4-1（旧ワークツリー／ブランチ整理）**: マージ済み旧ワークツリー 7 本（`phase3a-gui-mcp`〜`phase4b1-em-p2-spec`）とローカルブランチ 7 本を全撤去（`main` のみへ整理）。
 - **S4-2（C++ 3 系統ドライバ監査・[docs/driver_architecture_s4_2026-12-22.md](docs/driver_architecture_s4_2026-12-22.md)）**: `core/coupled_driver.cpp` の `solver.stage`（`tests/test_phase4a.py` が現役検証中）および `if constexpr(silane)`（コンパイル時特殊化）を監査し、現役回帰契約を保ったまま将来統合の共通境界を文書化。
-- **S4-3（巨大ファイル責務分割・100% 後方互換）**:
+- **S4-3（巨大ファイル責務分割・100% 後方互換）**（行数は S4 時点の記録。以後の変更で増減している）:
   - `extraordinaryfem/mcp_server.py`（1,743 → 1,253 行）→ `mcp_diagnostics.py`（406 行）・`mcp_schemas.py`（143 行）へ分離。
   - `extraordinaryfem/config.py`（821 → 687 行）→ `templates.py`（148 行）へ全 26 プリセットを分離。
   - `gui/src/Controls.tsx`（797 → 476 行）→ `controlWidgets.tsx`（104 行）・`StudyAndChemistryForms.tsx`（252 行）へ分離し `gui/dist` を再ビルド（`tsc --noEmit && vite build` 0 エラー）。
@@ -115,11 +128,13 @@
 
 ---
 
-## 4. 新規トラック（完了済み合意設計 → 次セッション実行対象）：Ar/N₂ キネティクス高度化
+## 4. 新規トラック：Ar/N₂ キネティクス高度化（実装完了）
+
+> §4.1–4.2 は 2026-12-22 時点の設計記録（当時の「次セッション実行対象」「コード未着手」の表記を含む）として残す。現在の実装状態は §4.3 を参照。
 
 Phase S1–S4（COMSOL 交差検証・安定化・軽量化・多コア/GPU 化）がすべて完了したため、ユーザーの主用途である **Ar/N₂ ICP/SWP（主領域：10–60 Pa、副領域：2–3 Torr = 267–400 Pa）** に向けた物理モデル高度化へ移行する。
 
-### 4.1 一次論文コーパス（全 20 本ローカル保持済み）と合意設計書
+### 4.1 一次論文コーパス（全 20 本ローカル保持済み）と合意設計書（設計記録・2026-12-22 時点）
 - **ローカル PDF（20 本、`docs/references/*.pdf` は `.gitignore` 除外でローカル保持）**:
   - ユーザー提供 15 本：`kimura2010`, `thorsteinsson2009`, `singh2000`, `henriques2002_part1/2`, `bogaerts2009_ar_n2/ar_o2`, `zhu2010`, `siepa2014`, `viggiano1993`, `kato1996`, `kato1998`, `kolts1977`, `pintassilgo2017`, `bohringer1982`
   - オープンアクセス取得 5 本：`klages2020`, `guerra2003`, `guerra2004`, `kato2005`, `schmalzried2023_thesis`
@@ -127,7 +142,7 @@ Phase S1–S4（COMSOL 交差検証・安定化・軽量化・多コア/GPU 化�
   - **[docs/ar_n2_kinetics_design_2026-12-22.md](docs/ar_n2_kinetics_design_2026-12-22.md)**：Antigravity と Astra 6.3 による全 20 本精読・2 ラウンド議論の最終合意仕様書（全方程式・反応速度係数・誤差幅・エネルギー収支・検証計画を網羅）。
   - **[docs/references/README.md](docs/references/README.md)**：全 20 本の文献カタログと優先順位サマリ。
 
-### 4.2 確定した主要設計合意（コード未着手・すべて非破壊切替で段階導入）
+### 4.2 確定した主要設計合意（設計記録・2026-12-22 時点。当時はコード未着手。実装は §4.3 で完了）
 1. **前期解離復元（Phase 1A）**: `iaa-2023.txt.gz` の `N2/17` は Cosby (1993) から Table 11.6 全前期解離成分を差し引いて作成されているため、`legacy` / `core4` / `iaa_full`（`N2/20` $a\,^1\Pi_g$ に $\ge 9.7537\text{ eV}$、`N2/19` $C\,^3\Pi_u$ に $\ge 12.14\text{ eV}$ の物理ゲート付き）を実装し、`iaa_full` を目標物理構成とする。`singh2000` Table II・`kang_2011` で $\gamma_N \in \{0.001, 0.005, 0.01, 0.05, 0.10, 0.20\}$ との要因検証を必ず併走する。
 2. **$\mathrm{N}^+$ 既存バグ修正 ＆ 双方向電荷移動（Phase 1B・1D）**:
    - `core/plasma.cpp` 既存の `n_charge_transfer = 1e-16`（$\mathrm{N}^+ + \mathrm{N}_2 \to \mathrm{N} + \mathrm{N}_2^+$）は **1.05 eV 吸熱方向**のため物理設定で `0.0` に無効化し、発熱方向 R25（$\mathrm{N}_2^+ + \mathrm{N} \to \mathrm{N}_2 + \mathrm{N}^+$、`7.2e-19*(Tg/300)`）＋励起種経由 R26 ($v=4\text{–}6$) / R27 ($\mathrm{N}_2(A)$) を導入。`Ar+ + N` は `viggiano1993` p.3527 に従い熱ベースラインから除外。
@@ -142,11 +157,11 @@ Phase S1–S4（COMSOL 交差検証・安定化・軽量化・多コア/GPU 化�
    - $\mathrm{N}_3^+$（`singh2000` Table II で 4 Pa でも 5–8%）および $\mathrm{N}_4^+$（2–3 Torr 900 K では $\mathrm{N}_2(a')$ 会合電離が鍵）は、まず `chem_model.py`＋解後フィールド診断でスクリーニング（$\xi_{\mathrm{Ar}}$, $T^{-1.64}$ vs $T^{-3.8}$, C51 vs R29 解離法則）し、影響が 5–10% を超える場合に Phase 4 の C++ 汎用多イオン輸送へ進む。
    - `ArN` / `ArN+` / `ArN2+` は 0.1–850 Pa の主要モデルいずれでも不要のため**見送り**。
 
-### 4.3 実装完了状況（Ar/N₂ Phase 0–4 / Waves 1–7 完了）
+### 4.3 実装完了状況（現在の状態：Ar/N₂ Phase 0–4 / Waves 1–7 完了）
 全フェーズ（Phase 0〜4）が `main` に統合・Astra High Advisor 監査済・回帰テスト通過済。**既定 `Model()` / `Mechanism()` はビット一致で完全維持**し、`from extraordinaryfem import ar_n2_physics`（または `Project.with_ar_n2_physics(level=...)`）で段階的に有効化可能：
 
 - `level="validated"`（Waves 1–2）: `iaa_full` 前期解離、`fix_n_plus`（R25–R27）、50:50 `Ar_to_B/C` + Pintassilgo 4.0/0.4 eV プーリング（`vib_energy_ev`・`unresolved_energy_ledger`）、正規化 2 群 `N₂⁺`（`vib_ct_v4_rate=1e-16`）。
 - `level="full"`（Waves 1–3 + 5）: 上記＋`Ar(4s)` 2 状態 `Blocks<3>` 強結合＋連続捕獲、`N(²D,²P)/N₂(a′)`（Kimura Table III `k43/k44`、`12.15/10.96 eV` 実エネルギー差・`(1-γ_N)` 壁帰還）、改訂 SSH V–V 加熱（`ssh_suppressed`）。
 - `level="high_pressure"`（Phase 4, Waves 6–7, 60 Pa–3 Torr 向け opt-in）: 上記＋ネイティブ C++ 汎用正イオン輸送 `Blocks<5|6|7>`（`cluster_ions="n3_n4"`：`N₄⁺`/`N₃⁺` 連成・両極性ブロック解法・`StageCache` 空因子防御済）＋2 群振動モデル V4 `Blocks<2>`（`vibration_vdf="two_moment"`、537 KB 1D テーブル・シンプレックス実行可能領域・`< 1e-3` 厳密認証）。
 - **検証サマリ JSON（全 7 ファイル `< 40 KB`）**: `ar_n2_phase0_baseline.json`, `ar_n2_phase1a_factorial.json`, `ar_n2_wave2_validation.json`, `ar_n2_wave3_validation.json`, `cluster_ion_screening_summary.json`, `vdf_46level_summary.json`, `ar_n2_phase4_final_validation.json`（21/21 収束）。
-- **今後の研究課題**: V4 開放上限解離の `2 N` 原子生成接続、`extraordinaryfem/chemistry.py` の `< 0.25 eV` 低温端拡張（`2 Torr 90% N₂` / `3 Torr 50% N₂`）、100–200 mTorr 純 Ar の大域 Newton 化、V4 の状態別 e–V 励起テーブル化。詳細は `docs/ar_n2_kinetics_design_2026-12-22.md` §10 を参照。
+- **Phase 4 終了時点の課題**は `docs/ar_n2_kinetics_design_2026-12-22.md` §10 に記録。低温端拡張の採用条件は [915 MHz の収束比較](docs/convergence_915.md)、振動解離と励起配分の検証は上記 Phase 5 を参照。

@@ -217,7 +217,6 @@ def _full(study,model,profiles,params,h):
 def search(study:LauncherStudy,results,progress:Callable|None=None):
     """Run a differential-evolution screen and re-rank on a finer grid."""
     from scipy.optimize import differential_evolution
-    from .project import Project
     model=study.model
     space=study.space
     started=perf_counter()

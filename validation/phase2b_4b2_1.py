@@ -1,4 +1,6 @@
-"""C4b-2.1. Run suites seed, 200, 350, 500, flow, summarize or all.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+C4b-2.1. Run suites seed, 200, 350, 500, flow, summarize or all.
 Use a new runs subdirectory. Strict steps start from the saved numerical
 candidate even if the one-sided utilization gate rejected it. No rejected
 state is ever reported as a certified operating point.

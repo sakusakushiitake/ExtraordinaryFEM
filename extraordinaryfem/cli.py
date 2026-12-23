@@ -24,10 +24,24 @@ def main(argv=None):
     agent.add_argument("--root", default="runs/agent", help="Parent directory for new experiments")
     cmd.add_parser("mcp",add_help=False,help="Model Context Protocol (MCP) stdio server for AI agents; see 'efem mcp --help'")
     t=cmd.add_parser("new");t.add_argument("template",choices=TEMPLATES);t.add_argument("file")
-    for name in ["solve","mesh","validate"]:
-        p=cmd.add_parser(name);p.add_argument("file",help="Template name or JSON path")
+    for name in ["solve","mesh","validate","wave-sensitivity","rotation-compare","rotation-sweep"]:
+        help_text="Run a uniform reversible-rotation SWP sweep (75 cold starts or a CSV)"
+        p=cmd.add_parser(name,**({"help":help_text} if name=="rotation-sweep" else {}));p.add_argument("file",help="Template name or JSON path")
         p.add_argument("--set",action="append",default=[],metavar="KEY=VALUE")
-        if name!="validate":p.add_argument("-o","--output",default="result.h5" if name=="solve" else "mesh.json")
+        if name!="validate":p.add_argument("-o","--output",default="result.h5" if name=="solve" else name+".json")
+        if name in ("rotation-compare","rotation-sweep"):
+            p.add_argument("--progress",action="store_true",help="Write progress to stderr")
+            p.add_argument("--csv",metavar="FILE",help="Also write a CSV with per-case diagnostics")
+            p.add_argument("--conditions",metavar="CSV",help="Columns gas, pressure_Pa, power_W. "+
+                           ("One reversible cold start per line. Default: 75 cases." if name=="rotation-sweep"
+                            else "Two cold starts per line."))
+            if name=="rotation-sweep":
+                p.add_argument("--save-dir",help="New directory for per-case HDF5 files")
+        if name=="wave-sensitivity":
+            p.add_argument("--levels",type=int,default=1)
+            p.add_argument("--frozen-only",action="store_true")
+            p.add_argument("--closures",nargs="+")
+            p.add_argument("--references",nargs="+",choices=["incident","absorbed"])
         if name=="solve":
             p.add_argument("--initial",help="Continue from a converged coupled result .h5")
             p.add_argument("--checkpoint");p.add_argument("--resume",action="store_true");p.add_argument("--progress",action="store_true")
@@ -174,6 +188,46 @@ def main(argv=None):
                 params[k]=val
             model.set_parameters(**params)
             if a=="validate":emit(model.validate())
+            elif a in ("rotation-compare","rotation-sweep"):
+                from .rotation import compare_conditions,write_comparison_csv
+                single=a=="rotation-sweep"
+                if single and params.get("n2_rotation","reversible")!="reversible":
+                    raise ValueError("rotation-sweep always uses n2_rotation=reversible")
+                target=Path(args.output)
+                if args.csv and Path(args.csv).resolve()==target.resolve():
+                    raise ValueError("Choose different files for JSON and CSV output")
+                for path in [target]+([Path(args.csv)] if args.csv else []):
+                    if path.exists():raise FileExistsError(f"Choose a new output file: {path}")
+                    if single and args.save_dir and path.resolve()==Path(args.save_dir).resolve():
+                        raise ValueError("Choose a directory separate from the report files")
+                def done(i,n,row):
+                    emit(dict(completed=i,total=n,id=row["id"],status=row["status"]),sys.stderr)
+                if single:
+                    report=model.reversible_sweep(args.conditions,save_dir=args.save_dir,
+                                                  progress=done if args.progress else None)
+                elif args.conditions:
+                    report=compare_conditions(model,args.conditions,progress=done if args.progress else None)
+                else:
+                    def finished(name,row):
+                        emit(dict(rotation=name,ok=row["ok"]),sys.stderr)
+                    report=model.compare_rotation(progress=finished if args.progress else None)
+                encoded=json.dumps(report,allow_nan=False,ensure_ascii=False,indent=2)
+                target.parent.mkdir(parents=True,exist_ok=True)
+                with target.open("x",encoding="utf8") as fp:
+                    fp.write(encoded)
+                if args.csv:
+                    Path(args.csv).parent.mkdir(parents=True,exist_ok=True)
+                    write_comparison_csv(report,args.csv)
+                counts=report.get("counts") or {report["status"]:1}
+                emit(dict(output=str(target),counts=counts,csv=args.csv))
+                if any(counts.get(k) for k in ("neither","regressed","failed","error")):return 3
+            elif a=="wave-sensitivity":
+                opts={k:v for k in ("closures","references") if (v:=getattr(args,k))}
+                report=model.wave_sensitivity(levels=args.levels,coupled=not args.frozen_only,**opts)
+                Path(args.output).write_text(json.dumps(report,allow_nan=False,indent=2),encoding="utf8")
+                emit(dict(output=args.output,rows=len(report["rows"]),error=report.get("error")))
+                if "error" in report or any("error" in r or not r["converged"] or not r["conservation"]
+                                            for r in report["rows"]):return 3
             elif a=="mesh":
                 mesh=model.mesh()
                 Path(args.output).write_text(json.dumps(mesh.json()),encoding="utf8")

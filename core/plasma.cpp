@@ -6,6 +6,7 @@
 #include "triplet.hpp"
 #include "mixture.hpp"
 #include "vibration.hpp"
+#include "vibration_v4_cell.hpp"
 #include "bias.hpp"
 #include "spacecharge.hpp"
 #include "submesh.hpp"
@@ -496,6 +497,11 @@ struct Plasma {
     Vec &D=primary.D,&sink=primary.sink,&source=primary.source;
     int rf_workers=1,neutral_workers=1;
     Rates rates;
+    // A folded swarm curve can put two temperatures closer than the
+    // finite-difference stencil. Keep the original table and its slopes.
+    static constexpr double energy_difference=.002;
+    static constexpr int energy_steps=14, startup_steps=32;
+    std::vector<std::pair<double,double>> narrow_intervals;
     Mechanism rx;
     State u;
     Mixture gas_mix;
@@ -680,6 +686,12 @@ struct Plasma {
         :m(mesh),p(cfg),mat(data),g(m,cfg,get(cfg,"charge_stage_reuse")?cache:nullptr),n(g.n),primary(g),rates(coeff,p),rx(n,coeff,p),u(n,p,init,rx),gas_mix(g,p),vib(n,coeff,p),
          ne(n),nu(n),Ar(n),N2(n),neutral(n),Q(n),Qrf(n),Qi(n),loss(n),bohm(n),drift(n),ac_loss(n),ac_mass(n){
         mode=(int)get(p,"discharge");
+        if(mode==1 && get(p,"swp_recovery",1.) && !get(p,"fraction_n2")){
+            for(size_t j=1;j<rates.T.size();++j){
+                double lo=rates.T[j-1],hi=rates.T[j];
+                if(hi>lo && hi-lo<2*energy_difference*hi)narrow_intervals.emplace_back(lo,hi);
+            }
+        }
         if(rates.local || rates.X.size()>1 || vib.active)stencils.resize(n);
         full_rf=get(p,"rf_harmonics",1)<=1 || !get(p,"bias_type") || mode==4 || init.contains("Te");
         if(init.contains("kin_loss")){
@@ -1255,6 +1267,11 @@ struct Plasma {
         double update=1.;
         v.try_emplace("energy_inner_limit_hits",0.);
         Vec T=u.Te;
+        // Isolated inner-limit hits are common at ignition. Intervene only
+        // when they persist beyond the normal charge startup period.
+        const bool resolve_knots=!provider && !narrow_intervals.empty() && v.at("energy_inner_limit_hits")>=startup_steps;
+        Vec prior;
+        if(resolve_knots)prior=T;
         double power=dot(Q,g.vol)+rf.heat+get(v,"electron_pressure_work");
         double inelastic=0,wall=0;
         for(int i=0;i<n;++i){
@@ -1266,7 +1283,7 @@ struct Plasma {
         if(ledger_only)return {};
         // The extra pass only reassembles the last candidate for the
         // nonlinear residual. Never take a fifteenth linear solve.
-        for(int it=0;it<=14;++it){
+        for(int it=0;it<=energy_steps;++it){
             Stopwatch clock;
             if(provider){
                 bool missing=false;
@@ -1280,9 +1297,11 @@ struct Plasma {
                 }
                 if(missing)throw OutsideView{};
             }
-            #pragma omp parallel for schedule(static) if(n>=1024)
+            const bool check_interval=resolve_knots && it>=energy_steps/2;
+            int resolved=0;
+            #pragma omp parallel for schedule(static) if(n>=1024) reduction(+:resolved)
             for(int i=0;i<n;++i){
-                double t=T[i],dh=t*.002;
+                double t=T[i],dh=t*energy_difference;
                 double kappa=q*t/(me*nu[i]);
                 if(get(p,"swarm_transport") && local_rates(i,t).DN>0.)kappa=local_rates(i,t).DN/neutral[i];
                 D[i]=2.5*ne[i]*kappa;
@@ -1292,20 +1311,28 @@ struct Plasma {
                     lower=std::max(lower,vertex.curve->T.front());
                     upper=std::min(upper,vertex.curve->T.back());
                 }
-                double grad=(f(upper)-f(lower))/(provider?upper-lower:2*dh);
+                bool inside=false;
+                if(check_interval)for(auto [lo,hi]:narrow_intervals){
+                    if(lo<=t && t<=hi){
+                        lower=std::max(lower,lo);upper=std::min(upper,hi);
+                        inside=true;++resolved;break;
+                    }
+                }
+                double grad=(f(upper)-f(lower))/(provider || inside?upper-lower:2*dh);
                 sink[i]=std::max({0.,.7*val/t,grad});
                 source[i]=(Q[i]+Qrf[i])*g.vol[i]/q+sink[i]*t-val;
                 if(charge)source[i]+=electric_work[i];
             }
+            if(resolved)v["energy_knot_slopes"]+=resolved;
             op.assemble(D,sink,nullptr,false,charge?&enthalpy:nullptr);
             // Re-evaluate the nonlinear balance at the candidate T. The
             // artificial Jacobian sink cancels against the matching RHS term.
-            if(update<eta || it==14){
+            if(update<eta || it==energy_steps){
                 Vec lhs=op.flux(T);
                 double imbalance=0.;
                 for(int i=0;i<n;++i)imbalance+=std::abs(lhs[i]-source[i]);
                 double relative=q*imbalance/std::max(1.e-15,std::abs(power));
-                bool limit=it==14;
+                bool limit=it==energy_steps;
                 if(limit)++v["energy_inner_limit_hits"];
                 bool exact=energy_converged(update,relative,limit);
                 if(exact || limit || relative<eta){
@@ -1335,6 +1362,19 @@ struct Plasma {
             double err=0;
             for(int i=0;i<n;++i){
                 double t=admissible_Te(std::clamp(next[i],.6*T[i],T[i]*1.45));
+                if(resolve_knots){
+                    // Two steps crossed the same narrow interval in opposite
+                    // directions. Sample its interior once so the next Newton
+                    // step sees the in-segment derivative. Only the *original*
+                    // control-volume residual can certify this temperature.
+                    if(check_interval)for(auto [lo,hi]:narrow_intervals){
+                        if((prior[i]>hi && T[i]<lo && t>hi) || (prior[i]<lo && T[i]>hi && t<lo)){
+                            t=std::midpoint(lo,hi);
+                            ++v["energy_knot_corrections"];break;
+                        }
+                    }
+                    prior[i]=T[i];
+                }
                 if(provider){
                     // If the requested lower halo is below the zero-field
                     // equilibrium, reject inadmissible Newton steps. Never
@@ -1670,6 +1710,10 @@ struct Plasma {
                 f+=ne[i]*k.exc_A*N2[i];
                 s+=r27_rate*u.ni[2][i];
             }else if(j==2){
+                // Open V4 boundary: N2(X) -> 2 N(4S). Ground-state N2
+                // is recovered from the elemental inventory (occupiedN2
+                // includes N/2). A second molecular sink would count it twice.
+                if(vib.products)f+=2.*N2[i]*vib.gas[i].escape_rate;
                 if(n_resolved){
                     // Threshold-gated N(4S)+N(2D) dissociation excludes block 20
                     // (a 1Pi_g -> 2 N(4S)) and u < 12.1377 eV. Total N atoms
@@ -2036,6 +2080,7 @@ struct Plasma {
             res[a]->density=std::move(y[a]);
         }
     }
+    static constexpr double steady_triplet_threshold=.01;
     bool triplet_damping(double outer){
         if(!triplet_system)return false;
         bool restart=false;
@@ -2058,7 +2103,7 @@ struct Plasma {
             double total=dot(u.N2A,g.vol);
             if(total>0.)triplet_inv_dt=sum(triplet_work[0]->source)/total;
             triplet_swings=0;triplet_damped=0;restart=true;
-        }else if(triplet_inv_dt && (outer<.01 || triplet_damped>=96 || (limiting && triplet_damped>=24))){
+        }else if(triplet_inv_dt && (outer<steady_triplet_threshold || triplet_damped>=96 || (limiting && triplet_damped>=24))){
             // A small initial inventory can make the first residence
             // time arbitrarily short. Always retry the steady map.
             triplet_inv_dt=0.;triplet_swings=0;restart=true;
@@ -2074,16 +2119,7 @@ struct Plasma {
         using System=Blocks<2>;
         using Pair=System::V;
         using Field=System::Vector;
-        struct Cell {
-            Vibrations::Bath bath;
-            double count,surface,outlet,up,down,other,injection;
-            Pair feed;
-        };
-        struct Rates {
-            Vibrations::Sources s;
-            Pair chemical,net;
-        };
-        std::vector<Cell> cells(n);
+        std::vector<V4Cell> cells(n);
         Field x(n);
         int nt_v4=std::min(omp_get_max_threads(),std::max(1,n/32));
         std::vector<std::exception_ptr> errors(n);
@@ -2123,24 +2159,13 @@ struct Plasma {
                 c.surface+=areas[side]*gasN*speed;
             }
             sink[i]=c.surface+c.outlet;
+            c.ar_plus=u.ni[0][i];c.n2_plus=u.ni[1][i];c.n_plus=u.ni[2][i];
+            c.hot=two_group?hot[i]:0.;
+            c.cex_rate=cex;
         });
         auto rates_at=[&](int i,const Pair& z,Vibrations::Row* population=nullptr){
-            auto& c=cells[i];
-            auto p=vib.reconstruct_v4(z[0],z[1],c.bath);
-            if(population)*population=p;
-            auto a=vib.moments_fast(p,cex);
-            Rates r;
-            r.s=vib.v4_sources(p,c.bath);
-            const auto& s=r.s;
-            r.chemical=c.other*z+u.ni[0][i]*Pair(a.cx_energy-a.cx_hi,a.cx_hi);
-            r.chemical[0]+=r26_rate*a.e46*u.ni[2][i]-c.injection;
-            if(two_group)r.chemical[0]+=u.ni[1][i]*vib.e1*((1-hot[i])*(1-a.p0)*k_ch_eff-hot[i]*a.p0*k_hc);
-            // EEDF rates are frozen with the electron equation. Include
-            // superelastic removal in the implicit low-band diagonal.
-            double down=c.down*z[0]/std::max(u.ev[i],1.e-30);
-            r.net=Pair(c.up-down+s.S_lo_vv-s.Q_vt_lo-s.diss_lo,
-                       s.S_hi_vv-s.Q_vt_hi-(s.diss_energy-s.diss_lo))-r.chemical;
-            return r;
+            return evaluate_v4_cell_rates(vib,cells[i],z,u.ev[i],cex!=0.,two_group,
+                                          r26_rate,k_ch_eff,k_hc,population);
         };
 
         // Lift the same SG edge stencil to both energy components.
@@ -2157,35 +2182,27 @@ struct Plasma {
         }
         const auto transport=A.diagonal;
         Field source0(n);
-        Pair scale=Pair::Ones(),balance=Pair::Zero();
-        double input=0.,recover=0.,react=0.,cool=0.,vv=0.,wall=0.,out=0.,total=0.,diss=0.,cold=0.;
-        std::vector<Rates> initial(n);
+        V4Budget budget;
+        double cold=0.;
+        std::vector<V4Rates> initial(n);
         std::vector<Vibrations::Row> pop0(n);
         each_node([&](int i){
             initial[i]=rates_at(i,x[i],&pop0[i]);
             source0[i]=initial[i].net;
         });
-        for(int i=0;i<n;++i){
-            const auto& c=cells[i];
-            const auto& r=initial[i];
-            const auto& s=r.s;
-            double count=c.count;
-            Pair loss=sink[i]*x[i];
-            balance+=count*r.net+c.feed-loss;
-            scale+=loss+c.feed+count*(r.chemical.cwiseAbs()+Pair(c.up+c.down+std::abs(s.S_lo_vv)+std::abs(s.Q_vt_lo),
-                                                               std::abs(s.S_hi_vv)+std::abs(s.Q_vt_hi)));
-            input+=count*c.up;recover+=count*c.down;react+=count*r.chemical.sum();
-            cool+=count*(s.Q_vt_lo+s.Q_vt_hi);vv+=q*N2[i]*s.Q_vv*g.vol[i];
-            diss+=count*s.diss_energy;
-            total+=count*x[i].sum();wall+=c.surface*x[i].sum();out+=c.outlet*x[i].sum();
-        }
-        v["vibration_lo_error"]=balance[0]/scale[0];
-        v["vibration_hi_error"]=balance[1]/scale[1];
-        v["vibration_error"]=balance.sum()/std::max(1.,input+feed.sum());
+        for(int i=0;i<n;++i)budget.add(cells[i],initial[i],x[i],sink[i],N2[i],g.vol[i]);
+        const auto& scale=budget.scale;
+        v["vibration_lo_error"]=budget.balance[0]/scale[0];
+        v["vibration_hi_error"]=budget.balance[1]/scale[1];
+        v["vibration_error"]=budget.balance.sum()/std::max(1.,budget.input+feed.sum());
         if(report){
             Vec tv(n),th(n),tail(n),pop(n),ct(n),vt(n),vvfield(n),ev(n),extra(n),excited(n);
+            Vec events(n),diss_power(n),pump_hi(n);
             for(int i=0;i<n;++i){
                 const auto& a=vib.gas[i];
+                events[i]=N2[i]*a.escape_rate;
+                diss_power[i]=q*N2[i]*initial[i].s.diss_energy;
+                pump_hi[i]=q*N2[i]*initial[i].pump_hi;
                 tv[i]=a.T;th[i]=a.T_high;tail[i]=a.last;pop[i]=a.p14_24;ct[i]=a.cx;
                 vt[i]=q*N2[i]*a.vt;vvfield[i]=q*N2[i]*a.q_vv;
                 ev[i]=q*N2[i]*(cells[i].up-cells[i].down);
@@ -2197,12 +2214,24 @@ struct Plasma {
             y["ev_lo"]=m.extend(u.ev);y["ev_hi"]=m.extend(u.ev_hi);
             y["p14_24"]=m.extend(pop);y["N2_vibrational"]=m.extend(excited);
             y["q_vt"]=m.extend(vt);y["q_vv"]=m.extend(vvfield);y["q_ev"]=m.extend(ev);
+            y["vibration_diss_rate"]=m.extend(events);
+            y["q_vibration_diss"]=m.extend(diss_power);
+            v["vibration_escape_s"]=dot(g.vol,events);
+            if(vib.products){
+                v["vibration_N2_loss_s"]=v["vibration_escape_s"];
+                v["vibration_N_source_s"]=2.*v["vibration_N2_loss_s"];
+            }
+            if(vib.resolved_pump){
+                y["q_ev_hi"]=m.extend(pump_hi);
+                v["vibration_pump_hi_W"]=dot(g.vol,pump_hi);
+                v["vibration_pump_lo_W"]=dot(g.vol,ev)-v["vibration_pump_hi_W"];
+            }
             y["eedf_extrapolation"]=m.extend(extra);y["k_Ar_charge"]=m.extend(ct);
-            v["vibration_input_W"]=input*q;v["superelastic_W"]=recover*q;
-            v["vibration_vt_W"]=cool*q+vv;v["vibration_vv_W"]=vv;
-            v["vibration_diss_W"]=diss*q;v["vibration_chemical_W"]=react*q;
-            v["vibration_exhaust_W"]=out*q;v["vibration_inlet_W"]=feed.sum()*q;
-            v["vibration_wall_W"]=wall*q;v["vibration_J"]=total*q;
+            v["vibration_input_W"]=budget.input*q;v["superelastic_W"]=budget.recover*q;
+            v["vibration_vt_W"]=budget.cool*q+budget.vv;v["vibration_vv_W"]=budget.vv;
+            v["vibration_diss_W"]=budget.diss*q;v["vibration_chemical_W"]=budget.react*q;
+            v["vibration_exhaust_W"]=budget.out*q;v["vibration_inlet_W"]=feed.sum()*q;
+            v["vibration_wall_W"]=budget.wall*q;v["vibration_J"]=budget.total*q;
             v["vibration_tail_max"]=maximum(tail);v["vibration_cold_fraction"]=cold/dot(ne,g.vol);
             v["vibration_T_max"]=maximum(tv);v["vibration_T_avg"]=dot(g.vol,tv)/sum(g.vol);
             v["vibration_T_high_max"]=maximum(th);v["p14_24_avg"]=dot(g.vol,pop)/sum(g.vol);
@@ -2212,7 +2241,7 @@ struct Plasma {
         }
 
         std::vector<Vibrations::Row> trial_pop(n);
-        std::vector<Rates> trial_rates(n);
+        std::vector<V4Rates> trial_rates(n);
         auto residual=[&](const Field& z,Field& rhs,Field& src,bool reuse=false){
             rhs=A.apply(z);
             Pair norm=Pair::Zero();
@@ -2815,7 +2844,10 @@ struct Plasma {
         if(report){
             double inventory=0.,cold=0.,vol=0.,rot=0.;
             int count=0;
-            Vec extra(n);
+            Vec extra(n),defect_density,rotation_density;
+            if(fraction>0.){defect_density.resize(n);rotation_density.resize(n);}
+            v["electron_temperature_floor_eV"]=electron_floor;
+            v["energy_local_goal"]=energy_goal;
             v["Te_min"]=minimum(state.Te);
             for(auto key:{"floor_nodes","floor_volume","floor_inventory","floor_absolute_W","floor_signed_W",
                           "floor_transport_W","floor_wall_W","floor_rotation_W","floor_vibration_W","floor_elastic_W",
@@ -2824,21 +2856,34 @@ struct Plasma {
                 double t=state.Te[i],amount=g.vol[i]*ne[i];
                 auto k=local_rates(i,t);
                 inventory+=amount;
+                // Frozen, signed control-volume balance. A positive defect
+                // means losses plus outward transport exceed heating.
+                double defect=(lhs[i]-rhs[i])*q;
+                double multiplier=kine.empty()?1.:kine[i].loss;
+                double rotation=q*ne[i]*N2[i]*k.rot*multiplier;
+                if(fraction>0.){
+                    defect_density[i]=defect/g.vol[i];
+                    rotation_density[i]=rotation;
+                }
                 if(k.cold>0.){
                     extra[i]=k.cold;++count;vol+=g.vol[i];
                     cold+=amount*k.cold;rot+=q*amount*N2[i]*k.cold_rot;
                 }
                 if(t>electron_floor+1.e-12)continue;
-                double defect=(lhs[i]-rhs[i])*q;
                 v["floor_nodes"]+=1.;v["floor_volume"]+=g.vol[i];v["floor_inventory"]+=amount;
                 v["floor_signed_W"]+=defect;v["floor_absolute_W"]+=std::abs(defect);
                 v["floor_transport_W"]+=lhs[i]*q;
                 v["floor_wall_W"]+=edge_loss(i,t)*q;
-                v["floor_rotation_W"]+=q*amount*N2[i]*k.rot;
+                v["floor_rotation_W"]+=rotation*g.vol[i];
                 v["floor_vibration_W"]+=q*amount*N2[i]*(k.vibr+k.super);
                 v["floor_elastic_W"]+=q*amount*elastic(i,t,k);
                 v["floor_heating_W"]+=(Q[i]+Qrf[i])*g.vol[i]+(charge?q*electric_work[i]:0.);
                 if(!unconstrained_te.empty())v["floor_min_update_eV"]=std::min(v["floor_min_update_eV"],unconstrained_te[i]-t);
+            }
+            v["floor_inventory_fraction"]=v["floor_inventory"]/std::max(1.,inventory);
+            if(fraction>0.){
+                result.nodes["q_energy_defect"]=m.extend(defect_density);
+                result.nodes["q_N2_rotation"]=m.extend(rotation_density);
             }
             if(get(p,"extended_rates")){
                 v["cold_nodes"]=count;v["cold_volume"]=vol;v["cold_inventory_fraction"]=cold/std::max(1.,inventory);
@@ -3062,8 +3107,17 @@ struct Plasma {
         return std::move(result);
     }
 };
-} // namespace
-Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,Progress callback,StageCache* cache,moment::Provider* provider){
+// Keep the complete progress trace when the RF/chemistry iteration stalls.
+// Each attempt owns its solver state; the first is destroyed before the retry.
+struct RotationRestart {
+    Fields history;
+    int spent=0;
+    double residual=0.,seconds=0.,relaxation=0.;
+    int shortened=0;
+    double short_residual=0.,short_seconds=0.;
+};
+Output discharge_attempt(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,
+                         const Progress& callback,StageCache* cache,moment::Provider* provider,RotationRestart& restart){
     using Clock=std::chrono::steady_clock;
     auto t=Clock::now();
     if(get(p,"glow_lfa"))return glow(m,p,r,init,callback);
@@ -3076,15 +3130,40 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         a.rates.local=get(p,"cache_local")!=0;
         a.stencils.resize(a.n);
     }
-    int limit=(int)get(p,"max_iterations",120);
+    const int offset=restart.spent;
+    int limit=(int)get(p,"max_iterations",120)-offset;
     int it=0;
     double relax=get(p,"relaxation",.35);
     bool warm=get(p,"fmg_transfer") && init.contains("Te");
     bool ok=false,extinct=a.unpowered();
-    Fields trace;
+    auto& trace=restart.history;
     Anderson accel;
     int depth=(int)get(p,"anderson");
+    constexpr int short_history=4;
+    if(restart.shortened){
+        a.v["rotation_restart_iteration"]=restart.shortened;
+        a.v["rotation_restart_residual"]=restart.short_residual;
+        a.v["rotation_restart_depth"]=short_history;
+    }
+    if(restart.relaxation){
+        relax=restart.relaxation;
+        a.v["coupling_restart_iteration"]=offset;
+        a.v["coupling_restart_residual"]=restart.residual;
+        a.v["coupling_restart_relaxation"]=relax;
+    }else if(restart.shortened)depth=short_history;
     bool qr=get(p,"anderson_qr")!=0 && depth>0;
+    // The cold-start recoveries change only the mixing strategy. Never
+    // discard a supplied seed, an adaptive view or an FMG/sheath transfer.
+    const bool independent=!offset && init.empty() && !cache && !provider && !a.nested && a.mode==1;
+    const bool feedback=independent && a.bias && a.triplet_system && qr && depth>short_history &&
+        get(p,"extended_rates") && get(p,"n2_rotation_restart",1.);
+    const bool can_restart=feedback && get(p,"rotation_reversible");
+    const bool recovery=independent && get(p,"swp_recovery",1.) && qr;
+    if(get(p,"rotation_reversible") || feedback || offset)
+        a.v["rotation_restart_eligible"]=can_restart || (feedback && recovery && relax<.2) || offset>0;
+    const int window=std::max(24,4*depth);
+    double progress_best=INFINITY;
+    int last_gain=0;
     double best=1.e90;
     // A loose predictor may fail the saved-state ion balance after
     // restoring the exact electron energy and current equations.
@@ -3094,12 +3173,12 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     Output o;
     for(;it<limit && !extinct;){
         ++it;
-        if(get(p,"space_charge") && !a.charge && (it>32 || (it>=4 && a.v["residual"]<.06))){
+        if(get(p,"space_charge") && !a.charge && (it>Plasma::startup_steps || (it>=4 && a.v["residual"]<.06))){
             a.start_charge();accel.reset();
         }
         // Use one harmonic during startup on a uniform seed. The full
         // nonlinear circuit is required before accepting convergence.
-        if(!a.full_rf && (it>32 || (it>=4 && a.v["residual"]<.06))){
+        if(!a.full_rf && (it>Plasma::startup_steps || (it>=4 && a.v["residual"]<.06))){
             a.full_rf=true;accel.reset();
             a.v["rf_harmonic_start"]=it;
         }
@@ -3108,6 +3187,25 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         if(qr && !a.wafer_history.empty()){
             profiles={&a.wafer_history,&a.ground_history};
             for(auto profile:profiles)before.insert(before.end(),profile->begin(),profile->end());
+        }
+        if(recovery && qr && a.charge && it>limit/2 && it>=4*window &&
+           !get(a.v,"final_residual_retries")){
+            double prev=get(a.v,"residual",1.);
+            // With driven sheaths, allow slowly decaying RF transients to
+            // settle without changing the original path near convergence.
+            const double stalled=get(p,"bias_type")?std::max(.1,2*target):2*target;
+            if(!a.fraction && it==limit/2+1 && prev>stalled && relax<.3 && get(p,"periodic_ions")){
+                // Align the base Picard step with the QR step already used
+                // below. Discard secants belonging to the former map.
+                accel.reset();relax=.3;
+                a.v["coupling_relaxation_iteration"]=it;
+                a.v["coupling_relaxation"]=relax;
+            }
+            if(!get(p,"bias_type") && it>3*limit/4 && a.triplet_system && get(a.v,"triplet_ptc_steps") &&
+               prev<2*target && !a.strict_inner){
+                a.strict_inner=true;
+                a.v.try_emplace("coupling_strict_iteration",it);
+            }
         }
         double e=a.iterate(relax);
         bool map_changed=a.triplet_damping(e);
@@ -3144,7 +3242,7 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
         if(get(p,"ion_momentum"))trace["history_ion_momentum_residual"].push_back(get(a.v,"ion_momentum_residual",1.));
         if(a.vib.active)trace["history_vibration_error"].push_back(get(a.v,"vibration_error"));
         if(a.gas_mix.active)trace["history_element_error"].push_back(get(a.v,"element_error"));
-        a.v["elapsed"]=std::chrono::duration<double>(Clock::now()-t).count();
+        a.v["elapsed"]=restart.seconds+std::chrono::duration<double>(Clock::now()-t).count();
         ok=e<target;
         extinct=a.v["ne_avg"]<1.e10 || get(a.v,"extinct")>0.;
         ok=ok && a.transport_tol==transport_goal && !a.energy_inexact && !a.vibration_inexact && a.full_rf && !a.rf_reused && !extinct && get(a.v,"thermal_limited")==0 && (!get(p,"space_charge") || a.charge);
@@ -3189,10 +3287,45 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
             if(it%10==0 || it==limit || ok || extinct || refined){
                 auto state=a.u.fields();
                 if(a.nested)a.nested->save(state);
-                callback(it,a.v,&state);
-            }else callback(it,a.v,nullptr);
+                callback(offset+it,a.v,&state);
+            }else callback(offset+it,a.v,nullptr);
         }
         if(ok || extinct)break;
+        const bool forward_stall=recovery && feedback && !can_restart && it==limit/2 &&
+            it>=4*window && get(a.v,"triplet_ptc_steps") && e>=.03;
+        // A shortened QR history may itself remain unstable on an
+        // incident-power load. Try a less damped map only after a full
+        // observation window, with at least half this attempt left.
+        const bool short_stall=restart.shortened && !restart.relaxation && get(p,"swp_recovery",1.) &&
+            !get(p,"power_reference") && it==std::max(4*window,(limit+offset)/2-offset) &&
+            it<=limit/2 && e>=.05 && best>=.03;
+        if((forward_stall || short_stall) && a.full_rf && !get(a.v,"final_residual_retries") &&
+           e>target && relax<.2){
+            // Persistent oscillation on the coupled RF map. The restart
+            // changes only the damping, never the rotational exchange.
+            restart.relaxation=.2;
+            restart.seconds=a.v["elapsed"];
+            restart.spent=offset+it;
+            restart.residual=e;
+            return {};
+        }
+        if(can_restart && a.full_rf && it<=limit/2 && !get(a.v,"final_residual_retries")){
+            if(e<.8*progress_best){progress_best=e;last_gain=it;}
+            // A slowly improving stationary solution is not by itself
+            // evidence of unstable feedback. Require a previous attempt
+            // to damp the triplet or reset the Anderson history.
+            bool unstable=get(a.v,"triplet_ptc_steps")>0. ||
+                          (anderson_restarts && e>1.4*progress_best);
+            // Below the triplet release threshold the steady map can
+            // finish on its own. Discarding it can double the work.
+            if(unstable && it>=2*window && it-last_gain>=window &&
+               e>=Plasma::steady_triplet_threshold && e>target){
+                restart.short_seconds=restart.seconds=a.v["elapsed"];
+                restart.shortened=restart.spent=it;
+                restart.short_residual=restart.residual=e;
+                return {};
+            }
+        }
     }
     if(extinct)o=a.vacuum(it,a.unpowered());
     if(cache && get(o.stats,"converged")){
@@ -3225,6 +3358,30 @@ Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,cons
     o.stats["seconds_bias_solve"]=a.bias?a.bias->solve_seconds:0.;
     o.stats["seconds_bias_lift"]=a.bias?a.bias->lift_seconds:0.;
     o.series.merge(trace);
+    if(offset){
+        o.stats["iterations"]+=offset;
+        o.stats["outer_iterations"]+=offset;
+        if(restart.shortened)o.stats["rotation_restart_seconds"]=restart.short_seconds;
+        if(restart.relaxation)o.stats["coupling_restart_seconds"]=restart.seconds-restart.short_seconds;
+    }
     return o;
+}
+} // namespace
+
+Output discharge(const Mesh&m,const Values&p,const Media&mat,const Fields&r,const Fields&init,
+                 Progress callback,StageCache* cache,moment::Provider* provider){
+    using Clock=std::chrono::steady_clock;
+    auto start=Clock::now();
+    RotationRestart restart;
+    Output out;
+    // At most one shorter history and one change of relaxation. Each
+    // attempt spends part of the same iteration budget.
+    int used;
+    do{
+        used=restart.spent;
+        out=discharge_attempt(m,p,mat,r,init,callback,cache,provider,restart);
+    }while(used<restart.spent);
+    if(restart.spent)out.stats["core_seconds"]=std::chrono::duration<double>(Clock::now()-start).count();
+    return out;
 }
 } // namespace ef

@@ -1,7 +1,6 @@
 """Common entry point for Python, REST workers, command line and WebView2."""
 from __future__ import annotations
 from pathlib import Path
-import json
 import os
 import platform
 import time
@@ -42,6 +41,22 @@ def record_execution(result):
         avx2=bool(_core.avx2), transport_relaxed_iters=int(s.get("transport_relaxed_iters",0)))
     result.metadata["backend"] = ("C++20 CPU FP64 + FP32 charge factors" if precision == 32
                                   else "C++20 CPU FP64")
+
+
+class AutoContinuationError(RuntimeError):
+    """solve(auto_continue=True) stopped before the requested condition.
+
+    partial_result is the last intermediate Result (or None), tagged with the
+    continuation_incomplete warning and metadata['auto_continuation']. It is
+    not a solution at the requested pressure or mesh size."""
+    def __init__(self,message,*,partial_result=None,requested=None,reached=None,stages=None,reason="",direct_attempt=None):
+        super().__init__(message)
+        self.partial_result=partial_result
+        self.requested=dict(requested or {})
+        self.reached=dict(reached or {})
+        self.stages=list(stages or [])
+        self.reason=reason
+        self.direct_attempt=dict(direct_attempt or {})
 
 
 class Project:
@@ -139,21 +154,39 @@ class Project:
         return result
 
     def _solve_auto_continue(self,*,progress=None,checkpoint=None,fields=None):
-        """Automatic pressure and coarse-to-fine mesh continuation ladder."""
+        """Automatic pressure and coarse-to-fine mesh continuation ladder.
+
+        Returns a Result at the requested pressure and mesh size. If a stage
+        before the target fails, raises AutoContinuationError carrying the last
+        intermediate Result (marked continuation_incomplete) instead of
+        returning it as if it were the requested condition."""
+        # Invalid models fail here, never inside the fallback ladder.
+        self.validate()
         p=self.model.parameters
         target_p=float(p.pressure)
         target_size=float(self.model.mesh.size)
         is_silane="SiH4" in p.gas
+        requested={"pressure_Pa":target_p,"mesh_size_m":target_size}
         # For moderate conditions try direct solve first; fall back to ladder on failure.
         if not (is_silane and target_p>80.):
             try:
                 direct=self.solve(progress=progress,checkpoint=checkpoint,fields=fields,auto_continue=False)
-                if direct.convergence["converged"] and not direct.convergence.get("extinct"):
-                    direct.metadata["auto_continuation"]={"used":False,"stages":[]}
+            except (ValueError,RuntimeError,FloatingPointError) as ex:
+                direct_attempt={"attempted":True,"succeeded":False,"converged":False,"extinct":False,
+                                "error":f"{type(ex).__name__}: {ex}"}
+            else:
+                direct_attempt={"attempted":True,"succeeded":True,"converged":bool(direct.convergence["converged"]),
+                                "extinct":bool(direct.convergence.get("extinct")),"error":None}
+                if direct_attempt["converged"] and not direct_attempt["extinct"]:
+                    direct.metadata["auto_continuation"]={"used":False,"completed":True,"target_reached":True,
+                        "requested_pressure_Pa":target_p,"requested_mesh_size_m":target_size,
+                        "reached_pressure_Pa":target_p,"reached_mesh_size_m":target_size,
+                        "failure_reason":None,"direct_attempt":direct_attempt,"stages":[]}
                     return direct
-            except (ValueError,RuntimeError,FloatingPointError):
-                pass
-        # Build deterministic pressure ladder (<= 2x per step) on a staging mesh.
+        else:
+            direct_attempt={"attempted":False,"reason":"skipped_high_pressure_silane"}
+        # Deterministic pressure ladder (<= 1.8x per step) on a staging mesh,
+        # then one refinement stage to the requested mesh size if needed.
         coarse_size=max(target_size,0.005) if target_size<0.0045 else target_size
         pressures=[]
         if target_p>80.:
@@ -162,28 +195,68 @@ class Project:
                 pressures.append(round(cur,4))
                 cur=min(target_p,cur*1.8)
         pressures.append(target_p)
+        plan=[(pr,coarse_size) for pr in pressures]
+        if coarse_size>target_size:
+            plan.append((target_p,target_size))
+
+        def record(result,reached,reason,target_reached):
+            result.metadata["auto_continuation"]={"used":True,"completed":reason is None,"target_reached":target_reached,
+                "requested_pressure_Pa":target_p,"requested_mesh_size_m":target_size,
+                "reached_pressure_Pa":reached["pressure_Pa"],"reached_mesh_size_m":reached["mesh_size_m"],
+                "failure_reason":reason,"direct_attempt":direct_attempt,"stages":stages}
+
+        def incomplete(result,reached,reason):
+            if "continuation_incomplete" not in result.warnings:
+                result.warnings.append("continuation_incomplete")
+            record(result,reached,reason,False)
+
         stages=[]
         parent=None
-        for idx,pr in enumerate(pressures):
-            stage_proj=Project(self.model).set_parameters(pressure=pr,size=coarse_size)
+        for idx,(pr,sz) in enumerate(plan):
+            is_final=idx==len(plan)-1
+            if pr==target_p and sz==target_size:
+                stage_proj=Project(self.model)
+            else:
+                stage_proj=Project(self.model).set_parameters(pressure=pr,size=sz)
             if self._local_collisions is not None:
                 stage_proj._local_collisions=self._local_collisions
-            parent=stage_proj.solve(progress=progress,initial=parent,auto_continue=False)
-            stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":coarse_size,
-                           "converged":bool(parent.convergence["converged"]),
-                           "iterations":int(parent.convergence["iterations"])})
-            if not parent.convergence["converged"]:
-                parent.metadata["auto_continuation"]={"used":True,"completed":False,"stages":stages}
-                return parent
-        if coarse_size>target_size:
-            result=self.solve(progress=progress,checkpoint=checkpoint,initial=parent,fields=fields,auto_continue=False)
-            stages.append({"stage":len(stages)+1,"pressure_Pa":target_p,"mesh_size_m":target_size,
-                           "converged":bool(result.convergence["converged"]),
-                           "iterations":int(result.convergence["iterations"])})
-        else:
-            result=parent
-        result.metadata["auto_continuation"]={"used":True,"completed":bool(result.convergence["converged"]),"stages":stages}
-        return result
+            # Checkpoint and requested fields belong to the requested condition only.
+            extra=dict(checkpoint=checkpoint,fields=fields) if is_final else {}
+            try:
+                cur=stage_proj.solve(progress=progress,initial=parent,auto_continue=False,**extra)
+            except (ValueError,RuntimeError,FloatingPointError) as ex:
+                error=f"{type(ex).__name__}: {ex}"
+                stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":sz,"converged":False,
+                               "extinct":False,"iterations":0,"error":error})
+                reached={"pressure_Pa":float(parent.model.parameters.pressure) if parent is not None else None,
+                         "mesh_size_m":float(parent.model.mesh.size) if parent is not None else None}
+                reason=f"stage_error: {error}"
+                if parent is not None:incomplete(parent,reached,reason)
+                raise AutoContinuationError(
+                    f"Automatic continuation failed at stage {idx+1}/{len(plan)} "
+                    f"(pressure={pr} Pa, size={sz} m): {error}",
+                    partial_result=parent,requested=requested,reached=reached,stages=stages,
+                    reason=reason,direct_attempt=direct_attempt) from ex
+            converged=bool(cur.convergence["converged"])
+            extinct=bool(cur.convergence.get("extinct"))
+            stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":sz,"converged":converged,
+                           "extinct":extinct,"iterations":int(cur.convergence["iterations"]),"error":None})
+            if not is_final and (not converged or extinct):
+                reason="stage_extinct" if extinct else "stage_not_converged"
+                reached={"pressure_Pa":pr,"mesh_size_m":sz}
+                incomplete(cur,reached,reason)
+                raise AutoContinuationError(
+                    f"Automatic continuation stopped at stage {idx+1}/{len(plan)} "
+                    f"(pressure={pr} Pa, size={sz} m) before the requested pressure={target_p} Pa, "
+                    f"size={target_size} m: {reason}",
+                    partial_result=cur,requested=requested,reached=reached,stages=stages,
+                    reason=reason,direct_attempt=direct_attempt)
+            parent=cur
+        # The final stage solved the requested condition; report its own status.
+        completed=bool(parent.convergence["converged"] and not parent.convergence.get("extinct"))
+        reason=None if completed else ("final_extinct" if parent.convergence.get("extinct") else "final_not_converged")
+        record(parent,{"pressure_Pa":target_p,"mesh_size_m":target_size},reason,True)
+        return parent
 
     def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None,shared=None):
         begin=time.perf_counter()
@@ -232,7 +305,8 @@ class Project:
         if model.discharge:
             if p.mode=="pic":
                 meta.update(plasma_model="1D3V electrostatic PIC/MCC, Ar, absorbing plane electrodes",
-                    chemistry={"source":"https://doi.org/10.1088/0963-0252/8/3/201","ion_model":p.pic_ion_fit,"revision":"ar-fig3-r2",
+                    chemistry={"origin":"bundled_literature","dataset_id":"phelps-1999-ar-becker",
+                        "source":"https://doi.org/10.1088/0963-0252/8/3/201","ion_model":p.pic_ion_fit,"revision":"ar-fig3-r2",
                         "thresholds_ev":[11.55,15.76]} if p.pic_cross_sections=="becker" else chemistry.metadata(model.chemistry),
                     eedf="particle histogram",experimentally_validated=False,dimensions=1)
             elif p.mode=="rf_fluid" and p.rf_electron_model!="project":
@@ -263,6 +337,11 @@ class Project:
                     meta["ar_n2_kinetics"]=dict(**model.kinetic_options(),
                         rotation_heat=("external_bath" if not p.gas_heat else
                                        "signed" if p.n2_rotation=="reversible" else "vibration_only"))
+                    if p.vibration_vdf=="two_moment":
+                        meta["ar_n2_kinetics"].update(vibration_products=p.vibration_products,
+                            vibration_pumping=p.vibration_pumping, pumping_weights=(
+                                "shifted_cross_sections_maxwellian_46" if p.vibration_pumping=="state_resolved"
+                                else "low_band_only"))
                 meta.update(vibration_model=p.vibration_model,bulk_ion_transport=p.ion_transport,gas_model=p.gas_model,rate_model=p.rate_model,
                             rate_axes={k:rates[k].tolist() for k in ("tg_grid","fraction_grid","dissociation_grid","vibration_energy_grid","ionization_grid") if k in rates})
                 if p.cluster_ions!="off":
@@ -395,7 +474,24 @@ class Project:
         meta.update(total_seconds=end-begin,coefficients_seconds=start-tmesh,solve_seconds=end-start)
         s=raw["stats"]
         if "ar_n2_kinetics" in meta:
-            meta["ar_n2_kinetics"]["triplet_active"]=bool(s.get("triplet_coupled"))
+            from .rotation import energy_diagnostics
+            meta["ar_n2_kinetics"].update(triplet_active=bool(s.get("triplet_coupled")),
+                                          rotation_restart_enabled=p.n2_rotation_restart,
+                                          rotation_restart_eligible=bool(s.get("rotation_restart_eligible")))
+            if s.get("coupling_restart_iteration"):
+                warnings.append("coupling_restart")
+            if p.gas.get("N2"):
+                energy=energy_diagnostics(s)
+                if energy.get("floor_alone_exceeds") and not energy["local_passed"]:
+                    warnings.append("electron_floor_residual")
+                if p.n2_rotation=="reversible" and p.kinetic_grid=="uniform":
+                    warnings.append("rotation_uniform_grid")
+                if s.get("rotation_restart_iteration"):
+                    warnings.append("rotation_restart")
+            if p.vibration_products or p.vibration_pumping=="state_resolved":
+                warnings.append("vibration_reconstruction")
+            if "vibration_N_source_s" in s and s.get("N_production_s",0.)>0:
+                s["vibration_N_share"]=s["vibration_N_source_s"]/s["N_production_s"]
         if s.get("feed_forward",0)>10*s.get("incident",0):warnings.append("strong_matching")
         if "float_voltage" in s and p.linear_solver=="amg":warnings.append("scalar_amg_fallback")
         raw["warnings"].extend(warnings)
@@ -457,6 +553,29 @@ class Project:
         """Constrained derivative-free search. Bounds are numeric in project units."""
         from .studies import Optimization,execute
         return execute(Optimization(model=self.model,bounds=bounds,**options),notify,store)
+
+    def compare_rotation(self, *, progress=None):
+        """Solve independent forward-only and reversible cold starts on this model's grid.
+
+        Keep the effective table, triplet solver and all other inputs fixed.
+        Returns a JSON-safe comparison. Each side has its own iteration budget.
+        """
+        from .rotation import compare_rotation
+        return compare_rotation(self.model,progress=progress)
+
+    def reversible_sweep(self, conditions=None, *, progress=None, save_dir=None):
+        """Run Ar/N2 SWP cases with reversible rotation from the initial state.
+
+        Use the 75 public example conditions or the supplied CSV. The source
+        project is unchanged. Set save_dir to a new directory for HDF5 results.
+        """
+        from .rotation import reversible_sweep
+        return reversible_sweep(self,conditions,progress=progress,save_dir=save_dir)
+
+    def wave_sensitivity(self, *, progress=None, initial=None, **settings):
+        """Compare linear longitudinal responses at fixed load and after re-equilibration."""
+        from .wave_study import WaveSensitivity, run
+        return run(self, WaveSensitivity(**settings), progress=progress, initial=initial)
 
     def solve_adaptive(self,*,progress=None,store=None,**settings):
         """Run a sequence of refined meshes. The solver and the mesh

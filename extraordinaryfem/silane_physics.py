@@ -6,7 +6,7 @@ import math
 import numpy as np
 from .chem_model import Reaction, Species, AMU
 from .chemistry import KB, EV
-from .transport_data import R, F, nist_records, r1_properties
+from .transport_data import R, F, nist_records
 
 AM="https://doi.org/10.1039/A705066F"
 NIST="https://kinetics.nist.gov/kinetics/Detail?id=1997ART%2FMIL4259-4264%3A1"

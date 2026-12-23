@@ -1,4 +1,6 @@
-"""Numerical verification of H2+ transport; no licensed curves in this suite."""
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Numerical verification of H2+ transport; no licensed curves in this suite."""
 import hashlib
 import json
 import os

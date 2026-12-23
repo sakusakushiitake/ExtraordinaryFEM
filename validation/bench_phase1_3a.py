@@ -1,4 +1,6 @@
-"""Phase 1-3A: one fresh child process per combination, no B4 jobs.
+"""Historical archive script tied to commit 354cb16~1.
+
+Phase 1-3A: one fresh child process per combination, no B4 jobs.
 
 Run with python -m validation.bench_phase1_3a suite OUTPUT.
 The optional --original file is the unmodified c3870a8 B3 capture. On that
@@ -18,6 +20,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from validation._historical import require_historical_inputs
 from validation.bench_phase1_2b import (BASELINE, PREVIOUS, PHASE_A, CASES, GHZ, ROOT,
                                       field_data, compare, profile, same_solution)
 
@@ -83,9 +88,10 @@ def child(case, variant, threads, path):
 
 
 def suite(output, original, extend=None):
+    files = (BASELINE,PREVIOUS,PHASE_A,PHASE_B)
+    require_historical_inputs(Path(__file__).name, files)
     if output.exists():
         raise FileExistsError(output)
-    files = (BASELINE,PREVIOUS,PHASE_A,PHASE_B)
     base, prev, a, b = [json.loads(p.read_bytes())["runs"] for p in files]
     report = dict(sha256={p.name:sha256(p.read_bytes()).hexdigest() for p in files},
                   variants=VARIANTS, sizes=SIZES, runs={}, OPENBLAS_NUM_THREADS=1, OMP_DYNAMIC=False,

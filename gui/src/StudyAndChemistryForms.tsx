@@ -2,6 +2,7 @@ import {useEffect,useState} from "react"
 import {Play,Undo2,Waypoints} from "lucide-react"
 import {api,Config,fmt,errText} from "./types"
 import {CrossSections} from "./CrossSections"
+import {RotationSweep} from "./RotationSweep"
 import {gasNames,Group,NumberBox,Select} from "./controlWidgets"
 
 type FormProps={config:Config,set:(x:Config)=>void,report:(e:string)=>void,busy:boolean,study:(path:string,p:any)=>void}
@@ -162,7 +163,9 @@ export function StudyForm({study,busy,report,config}:Pick<FormProps,"study"|"bus
  const cost=variation==="pressure"?3:variation==="path"?2+pathPoints.split(/[,、\s]+/).filter(Boolean).length:1
  const [continuation,C]=useState(false)
  const [pathMode,S]=useState("single"),[starts,D]=useState("1e16, 1e17, 3e17"),[gap,G]=useState(3)
- const sweep=method==="sweeps"
+ const canRotate=config.parameters.mode==="swp"&&!oxygen&&!silane&&!config.parameters.hybrid_iterations
+ const mode=method==="rotation"&&!canRotate?"sweeps":method
+ const sweep=mode==="sweeps"
  const rf=["swp","icp","ccp"].includes(config.parameters.mode)
  const multiple=sweep&&rf&&pathMode!=="single"
  function start(){
@@ -200,7 +203,7 @@ export function StudyForm({study,busy,report,config}:Pick<FormProps,"study"|"bus
    }
    if(budget<3*cost){report("3 案以上の比較には、計算回数の上限を "+3*cost+" 以上にしてください。");return}
    const both=objective==="mix"
-   study(method,{model:config,continuation:variation!=="path"&&continuation,bounds,method:search,
+   study(mode,{model:config,continuation:variation!=="path"&&continuation,bounds,method:search,
     objective:both?"wafer_full.ion_flux.cv":objective,
     direction:both||objective.endsWith("cv")?"min":"max",budget,scenarios,constraints,
     ...(both?{objective_scale:.1,additional:[{metric:"wafer_full.N_flux.cv",weight:nWeight,scale:.1}]}:{})})
@@ -211,12 +214,13 @@ export function StudyForm({study,busy,report,config}:Pick<FormProps,"study"|"bus
   if(multiple&&!both&&(nums.length<2||nums.some(x=>!Number.isFinite(x)||x<=0))){report("2 個以上の正の初期値を指定してください。");return}
   const paths=!multiple?[]:both?[{}, {reverse:true}]:nums.map(x=>pathMode==="seed_mesh"?{seed_mesh:x*.001}:{ne_initial:x})
   if(Math.max(1,paths.length)*v.length>128||paths.length>16){report("最大 16 経路、合計 128 条件までです。");return}
-  study(method,{model:config,paths,branch_tolerance:gap*.01,continuation:both||continuation,axes:{[axis]:v}})
+  study(mode,{model:config,paths,branch_tolerance:gap*.01,continuation:both||continuation,axes:{[axis]:v}})
  }
  return <div className="sectionPad">
   <h3>設計探索</h3>
   <div className="controls">
-  <Select label="方式" value={method} onChange={M} options={{sweeps:"条件掃引",optimizations:"制約付き最適化"}}/>
+  <Select label="方式" value={mode} onChange={M} options={{sweeps:"条件掃引",...(canRotate?{rotation:"Ar/N₂ 一括（可逆回転）"}:{}),optimizations:"制約付き最適化"}}/>
+  {mode==="rotation"?<RotationSweep config={config} study={study} busy={busy}/>:<>
   <Select label="変数" value={axis} onChange={k=>{A(k);V(axes[k][1]);if(k===axis2)A2("")}} options={Object.fromEntries(Object.entries(axes).map(([k,v])=>[k,v[0]]))}/>
   <label className="miniTitle">{sweep?"評価点（カンマ区切り）":"範囲（最小値・最大値を使用）"}<input value={values} onChange={e=>V(e.target.value)}/></label>
   {!sweep&&<>
@@ -248,5 +252,6 @@ export function StudyForm({study,busy,report,config}:Pick<FormProps,"study"|"bus
   </>}
   {rf&&(sweep||variation!=="path")&&(!multiple||pathMode!=="both")&&<Select label="初期値" value={String(continuation)} onChange={x=>C(x==="true")} options={{"false":"各点独立","true":"前の解を使用"}}/>}
   <p className="note">収束と収支を確認し、モデル適用範囲に注意してください。結果は履歴に保存されます。</p>
-  <button className="primary" disabled={busy} onClick={start}><Play/>{sweep?"掃引を開始":"最適化を開始"}</button></div></div>
+  <button className="primary" disabled={busy} onClick={start}><Play/>{sweep?"掃引を開始":"最適化を開始"}</button></>}
+  </div></div>
 }

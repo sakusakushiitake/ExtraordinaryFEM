@@ -1,4 +1,6 @@
-"""Synthetic verification only. All densities and rates are particle based."""
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Synthetic verification only. All densities and rates are particle based."""
 from pathlib import Path
 import hashlib
 import json

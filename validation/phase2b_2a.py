@@ -1,4 +1,6 @@
-"""Run with python -m validation.phase2b_2a. Independent temporal swarms, no fits.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Run with python -m validation.phase2b_2a. Independent temporal swarms, no fits.
 The angular-truncation comparison is reported separately from algebraic
 and statistical consistency tests. No reuse of old benchmark results.
 """

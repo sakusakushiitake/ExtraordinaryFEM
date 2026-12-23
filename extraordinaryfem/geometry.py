@@ -150,9 +150,34 @@ def topology(model):
     if model.parameters.mode in ("swp","microwave","edge"):
         for tag,weight in [(7,model.parameters.inner_power_fraction),(8,1-model.parameters.inner_power_fraction)]:
             if weight>0 and tag not in tags.values():raise ValueError("Missing powered microwave port")
-    area=sum(p.area for _,p in faces)
-    if area/model.mesh.size**2*1.15>model.mesh.max_nodes:raise ValueError("Estimated mesh exceeds node budget")
+    if model.parameters.mode in ("pic","rf_fluid"):
+        # 1D slab modes: the saved mesh is a two-column extrusion of the cells.
+        check_node_budget(model)
+    else:
+        area=sum(p.area for _,p in faces)
+        if area/model.mesh.size**2*1.15>model.mesh.max_nodes:raise ValueError("Estimated mesh exceeds node budget")
     return coords,list(edges),loops,tags
+
+def check_node_budget(model:Model)->int|None:
+    """Output-node count of a 1D slab mode, checked against mesh.max_nodes.
+
+    PIC and RF fluid results are saved on a radial extrusion with two nodes
+    per grid point (pic.slab). Other modes return None (area estimate in
+    topology, actual count after meshing)."""
+    p=model.parameters
+    if p.mode=="pic":
+        nodes=2*(p.pic_cells+1)
+        if nodes>model.mesh.max_nodes:
+            raise ValueError(f"Estimated mesh exceeds node budget: PIC slab requires {nodes} output nodes "
+                             f"(2 * ({p.pic_cells} + 1)), above max_nodes={model.mesh.max_nodes}")
+        return nodes
+    if p.mode=="rf_fluid":
+        nodes=2*(p.rf_cells+1)
+        if nodes>model.mesh.max_nodes:
+            raise ValueError(f"Estimated mesh exceeds node budget: RF fluid slab requires {nodes} output nodes "
+                             f"(2 * ({p.rf_cells} + 1)), above max_nodes={model.mesh.max_nodes}")
+        return nodes
+    return None
 
 def dxf_regions(data:bytes,material=1,scale=None):
     """Read closed outlines or stitched LINE/ARC segments from ASCII DXF."""

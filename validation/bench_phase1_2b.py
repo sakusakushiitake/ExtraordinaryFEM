@@ -1,4 +1,6 @@
-"""Phase 1-2B cold, single-use processes. Run as python -m validation.bench_phase1_2b suite FILE."""
+"""Historical archive script tied to commit 354cb16~1.
+
+Phase 1-2B cold, single-use processes. Run as python -m validation.bench_phase1_2b suite FILE."""
 import argparse
 from hashlib import sha256
 import json
@@ -9,6 +11,9 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from validation._historical import require_historical_inputs
 from validation.bench_phase1 import BASELINE, CASES, compare, profile
 from validation.bench_phase1_2a import PREVIOUS, NAMES, ROOT, field_data, same_solution
 
@@ -100,6 +105,7 @@ def worker(case, mode, path):
 
 
 def suite(output):
+    require_historical_inputs(Path(__file__).name, REFERENCE)
     if output.exists() or output.resolve() in REFERENCE:
         raise FileExistsError(output)
     base, previous, phase_a = [json.loads(p.read_bytes())["runs"] for p in REFERENCE]

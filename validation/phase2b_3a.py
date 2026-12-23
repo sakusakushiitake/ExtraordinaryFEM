@@ -1,4 +1,6 @@
-"""Run python -m validation.phase2b_3a. All C2 replay files go to a temporary directory.
+"""Historical archive script tied to commit 354cb16~1.
+
+Run python -m validation.phase2b_3a. All C2 replay files go to a temporary directory.
 The 1D reference and matched tests use a uniform pair source for the sheath
 comparison. Plasma chemistry is separately verified with prescribed reservoirs.
 """
@@ -17,6 +19,10 @@ from time import perf_counter
 
 import numpy as np
 
+ROOT=Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0,str(ROOT))
+from validation._historical import require_historical_inputs
 from extraordinaryfem import _core
 from extraordinaryfem.chem_model import AMU
 from extraordinaryfem.chemistry import EV,KB,ME
@@ -24,7 +30,6 @@ from extraordinaryfem.oxygen import (mechanism, OxygenSlab, continuation, sheath
                                   collision_manifest, EXCLUDED, GASES)
 from validation import phase2b_2b as previous
 
-ROOT=Path(__file__).resolve().parents[1]
 OUTPUT=Path(__file__).with_name("phase2b_3a_results.json")
 
 
@@ -237,6 +242,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--replay",type=Path,help="Fresh C2 replay from the same build; otherwise run its full suite")
     args=parser.parse_args()
+    require_historical_inputs(Path(__file__).name,[previous.OUTPUT])
     start=perf_counter()
     if args.replay:
         if args.replay.resolve()==previous.OUTPUT.resolve():raise ValueError("Do not use the historical C2 report")

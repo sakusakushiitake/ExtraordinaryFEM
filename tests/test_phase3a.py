@@ -237,10 +237,22 @@ def mcp(tmp_path_factory):
     assert session.close()==0
 
 
+def test_mcp_paired_wave_study(mcp):
+    args=dict(template="swp_50ohm",parameters=dict(size=.008,max_iterations=600),
+              study=dict(closures=["local","isothermal"],references=["incident"],
+                         levels=0,check_seed=False,coupled=False))
+    failed,data=mcp.tool("efem_wave_sensitivity",args)
+    assert not failed,data
+    assert data["recommendation_eligible"] is False
+    assert data["rows"][0]["effect"]["absorbed"]["band"]=="unresolved"
+    failed,_=mcp.tool("efem_wave_sensitivity",args|dict(max_nodes=100))
+    assert failed
+
+
 def test_mcp_lists_tools_and_resources(mcp):
     tools={t["name"]:t for t in mcp.request("tools/list")["result"]["tools"]}
     assert set(tools)=={"efem_capabilities","efem_validate_model","efem_estimate_cost","efem_solve",
-                        "efem_sweep","efem_optimize","efem_inspect_result"}
+                        "efem_sweep","efem_optimize","efem_inspect_result","efem_wave_sensitivity"}
     for tool in tools.values():
         schema=tool["inputSchema"]
         assert schema["type"]=="object" and schema["additionalProperties"] is False and tool["description"]

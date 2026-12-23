@@ -30,6 +30,8 @@ def slab(model,z=None):
     r=g.wafer_radius
     if z is None:z=np.linspace(0,g.gap,model.parameters.pic_cells+1)
     n=len(z)
+    if 2*n>model.mesh.max_nodes:
+        raise ValueError(f"Mesh node budget exceeded: slab requires {2*n} output nodes, above max_nodes={model.mesh.max_nodes}")
     points=np.column_stack([np.repeat([0.,r],n),np.tile(z,2)])
     a=np.arange(n-1,dtype=np.int32);b=a+n
     tri=np.vstack([np.column_stack([a,b,b+1]),np.column_stack([a,b+1,a+1])])

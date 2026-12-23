@@ -99,8 +99,8 @@ details>*{margin-block:7px}
 .fieldName{display:flex;align-items:center;gap:6px;min-width:0}
 .rampIcon{width:6px;height:18px;border-radius:2px;background:linear-gradient(#e64a39,#ffdb58,#43cdab,#158dde,#2d3883)}
 .fieldName select{font-size:14px;font-weight:650;border:0;padding:1px;max-width:160px}
-.logButton{font-size:11px;height:24px;border:1px solid #d5dfec;color:#61758f;background:#fff;padding:2px 7px}
-.logButton.active{color:var(--accent);background:#f2f7ff;border-color:#b2ccee}
+.logButton,.scaleButton{font-size:11px;height:24px;border:1px solid #d5dfec;color:#61758f;background:#fff;padding:2px 7px}
+.logButton.active,.scaleButton.active{color:var(--accent);background:#f2f7ff;border-color:#b2ccee}
 .segmented{border:1px solid #dbe2ed;border-radius:6px;display:flex;padding:2px;background:#f4f7fb;gap:2px}
 .segmented button{height:25px;color:#61738c;font-size:12px;gap:5px;padding:3px 9px;border-radius:4px}
 .segmented .active{background:white;color:var(--accent);box-shadow:0 1px 3px #20345426}
@@ -283,6 +283,11 @@ footer svg{height:13px;width:13px}
 .waveActions{padding:4px 0;flex-wrap:wrap;gap:12px}
 .waveActions label{display:flex;gap:5px;align-items:center;color:var(--muted);white-space:nowrap}
 .waveActions select,.waveActions button{font-size:12px}
+.waveCompare{padding:6px 0 12px;margin-bottom:10px;border-bottom:1px solid var(--border)}
+.waveCompare th,.waveCompare td{white-space:nowrap;padding:5px 8px}
+.waveCompare strong{margin-right:12px}
+.waveCompare .waveActions{display:inline-flex;margin-right:12px}
+.waveCompare td:last-child{white-space:normal;min-width:13em;max-width:32em;text-align:left}
 
 /* Phase 3A · layered cross-section: GPU (or CPU) field raster below a crisp 2D overlay */
 .plot canvas.fieldLayer{position:absolute;inset:0;pointer-events:none;cursor:default}
@@ -347,6 +352,33 @@ button.assessWarnings:hover{filter:brightness(.97)}
 .control.fixedSetting{opacity:.78}
 .control.fixedSetting>b{width:51%;max-width:144px;font-weight:600;font-size:12px;color:#5f7189;text-align:right}
 .r1Hint{color:#9a3412}
+.controls>.control:has(+ .rotationSweep)>select{width:calc(100% - 44px);max-width:none}
+.rotationSweep{display:grid;gap:12px;min-width:0;font-size:12px;line-height:1.55;color:#364e6a}
+.rotationSweep p{margin:0}
+.rotationSweep small{font-size:11.5px;color:#526982;line-height:1.5}
+.rotationSweep .rotationGases{display:flex;gap:10px;flex-wrap:wrap;border:1px solid #dbe4ee;border-radius:7px;min-width:0;padding:7px 10px 10px;margin:0}
+.rotationSweep legend{padding:0 4px;font-weight:600}
+.rotationGases label{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.rotationGases input{width:14px;height:14px;margin:0;accent-color:#195da9}
+.rotationSweep .miniTitle input{width:100%;min-width:0}
+.rotationSummary{display:grid;gap:4px;background:#f1f6fa;border-radius:7px;padding:10px 12px}
+.rotationSummary b{margin-left:auto}
+.rotationTable th,.rotationTable td{white-space:nowrap}
+.rotationTable th:first-child,.rotationTable td:first-child{white-space:normal;min-width:135px}
+.rotationCount{text-align:center;font-weight:600;color:#2a5775}
+.rotationSweep .primary{justify-content:center}
+.rotationOptions summary,.rotationBalance summary{cursor:pointer;font-size:12px;color:#305b8a;font-weight:600}
+.rotationOptions summary{padding:6px 0}
+.energyWithin{color:#225b95;background:#e6f0fb}
+.energyAbove{color:#944410;background:#fff1dc}
+.rotationBalance .values,.rotationBalance details{margin-top:11px}
+.rotationBalance .values .row{flex-wrap:wrap}
+.rotationBalance .values b{margin-left:auto}
+.rotationBalance .link{display:block}
+.rotationContrast{font-size:12px;line-height:1.5;color:#435b78}
+.rotationContrast p{margin:8px 0}
+.rotationContrast .border{width:100%;justify-content:center;color:#1a60b3;font-size:12px}
+.rotationNote{font-size:12px;line-height:1.55;color:#874419;background:#fff6e6;padding:9px 10px;border-radius:6px;margin:10px 0 0}
 /* Phase 3B-4 · five-stage decision, research-only badge and C4c-2 controls. Own classes
    only: the convergence tag keeps sole ownership of .green, so a synthetic or research
    run is never shown in the full-validation green. */

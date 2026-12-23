@@ -5,6 +5,7 @@ import {api,Config,download,errText,finalStates,fmt,hasCell,hasNode,isVolumeFiel
 import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
 import type {Spectrum} from "./SpectrumPanel"
+import type {WaveComparisonResult} from "./WaveComparison"
 import {Controls} from "./Controls"
 import {Diagnostics,LowerPanel,EffectiveParameters} from "./Diagnostics"
 import {Viewport} from "./Viewport"
@@ -31,6 +32,7 @@ function App(){
  const [edge,EdgeView]=useState<Edge|null>(null)
  const [swarm,SwarmView]=useState<import("./Swarm").Swarm|null>(null)
  const [spectrum,Spec]=useState<Spectrum|null>(null)
+ const [waveStudy,setWaveStudy]=useState<WaveComparisonResult|null>(null)
  const [study,S]=useState<Study|null>(null),[studyKey,sk]=useState("")
  const [probe,Q]=useState<Point[]>([[0,.075],[.15,.075]])
  const [ready,up]=useState(false)
@@ -79,7 +81,7 @@ function App(){
  async function open(id:string,isComparison:boolean,caseNo:number|undefined,ticket:number):Promise<boolean>{
   const live=()=>ticket===loading.current
   // Summary first: diagnostics, warnings and the assessment bar appear before any array arrives.
-  const s=await api<Summary|Study|Spectrum|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
+  const s=await api<Summary|Study|Spectrum|WaveComparisonResult|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
   if(!live())return false
   if("kind" in s){
    const r=s.kind==="edge"?await api<Edge>("results/"+id):s
@@ -90,6 +92,7 @@ function App(){
    if(!live())return false
    if(r.kind==="launchers"){Launch(r);T("launchers");return true}
    if(r.kind==="edge"){EdgeView(r);T("edge");return true}
+   if(r.kind==="wave_sensitivity"){setWaveStudy(r);T("waves");return true}
    Spec(r);T("spectrum");return true
   }
   if("cases" in s){S(s);sk(id);T("study");return true}
@@ -105,7 +108,7 @@ function App(){
   // Mesh (binary), series and only the displayed field(s) in parallel.
   const r=await loadResult(id,caseNo,s,res=>[pickField(res,fieldNow.current),...(res.series.rf_z?["ne","Ar_plus"]:[])].filter(Boolean))
   if(!live())return false
-  stamp.current++;Spec(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
+  stamp.current++;Spec(null);setWaveStudy(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
   F(current=>pickField(r,current))
   V(current=>r.wafer[current]||r.series[current]?current:r.wafer.ion_flux?"ion_flux":Object.keys(r.wafer)[0]??"ion_flux")
   const shape=r.project.geometry
@@ -137,6 +140,20 @@ function App(){
  async function solve(c:Config,resume?:string,initial?:{id:string,case?:number}){
   B(true);E("")
   try{await api("validate",c);await submit("jobs",{model:c,resume,initial})}catch(e){report(e)}
+ }
+ async function compareRotation(){
+  if(!res||busy||stale)return
+  const k=res.metadata.ar_n2_kinetics
+  if(!k)return
+  B(true)
+  try{
+   // Use the original input, not the deformed final sheath geometry.
+   const {model}=await api<{model:Config}>("jobs/"+key+"/request")
+   const next={...model,parameters:{...model.parameters,cold_rates:k.cold_rates,triplet_solver:k.triplet_solver,
+    kinetic_grid:k.kinetic_grid,n2_rotation:"reversible"}}
+   set(next)
+   await solve(next)
+  }catch(e){report(e)}
  }
  async function resume(id:string){
   try{
@@ -203,9 +220,11 @@ function App(){
    <div className="center">
     <Viewport ringEdge={(res?.project||config).geometry.powered_ring_width>0?(res?.project||config).geometry.wafer_radius:undefined} probe={tab==="probe"&&res?probe:undefined} mesh={mesh} res={res} field={field} setField={F} stale={stale} tool={tool} draft={draft} regions={config.geometry.regions} edges={config.geometry.boundaries}
      pick={p=>D(a=>tool==="edit"||tool==="line"&&a.length===2?a:[...a,p.map(v=>Math.round(v*1000)/1000) as Point])} fitKey={fit} busy={busy}/>
-    <LowerPanel swarm={swarm} launchers={launchers} applyLauncher={c=>{setConfig(c);P("geometry");alert("選んだ寸法を基準解の入力に反映しました。解析実行で連成状態を再計算します。")}} edge={edge} spectrum={spectrum} submit={submit} applyFeed={params=>{setConfig({...config,parameters:{...config.parameters,...params}});P("physics");alert("給電条件を入力に反映しました。解析実行で再計算します。")}} probe={{id:key,which,field,endpoints:probe,setPoints:Q}} res={res} other={other} flux={flux} setFlux={V} tab={tab} change={T} jobs={jobs} choose={choose} resume={resume} busy={busy} study={study} studyKey={studyKey} clearCompare={()=>compare(null)}/>
+    <LowerPanel waveStudy={waveStudy} swarm={swarm} launchers={launchers} applyLauncher={c=>{setConfig(c);P("geometry");alert("選んだ寸法を基準解の入力に反映しました。解析実行で連成状態を再計算します。")}} edge={edge} spectrum={spectrum} submit={submit} applyFeed={params=>{setConfig({...config,parameters:{...config.parameters,...params}});P("physics");alert("給電条件を入力に反映しました。解析実行で再計算します。")}} probe={{id:key,which,field,endpoints:probe,setPoints:Q}} res={res} other={other} flux={flux} setFlux={V} tab={tab} change={T} jobs={jobs} choose={choose} resume={resume} busy={busy} study={study} studyKey={studyKey} clearCompare={()=>compare(null)}/>
    </div>
-   <Diagnostics r={shown} job={job} flux={flux} setFlux={V} open={O}/>
+   <Diagnostics r={shown} job={job} flux={flux} setFlux={V} open={O} showField={res&&!busy?F:undefined}
+    compareRotation={res&&!busy&&!frozen&&!stale&&which==null&&config.parameters.gas.N2>0&&
+     !config.parameters.hybrid_iterations&&jobs.some(j=>j.id===key&&j.kind==="solve")?compareRotation:undefined}/>
   </main>
   <footer>
    <span><i className={"connection "+(ready?"on":"")}/>ローカル接続</span>

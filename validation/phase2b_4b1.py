@@ -1,4 +1,6 @@
-"""C4b staged measurements. Frozen baseline HDF5 files come from commit
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+C4b staged measurements. Frozen baseline HDF5 files come from commit
 805679d using phase2b_4a2.py --child DIR base_E1 E1 mixed (also E2).
 No baseline is inferred from a different executable or from rounded means.
 """

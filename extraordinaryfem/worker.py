@@ -56,6 +56,24 @@ def work(path):
     elif kind=="swarm":
         from .swarm import SwarmStudy
         write_json(path/"summary.json",SwarmStudy.model_validate(spec["study"]).report())
+    elif kind=="wave_sensitivity":
+        from .wave_study import WaveSensitivity
+        options=WaveSensitivity.model_validate(spec["study"])
+        origin=spec.get("source")
+        case=spec.get("case")
+        if origin is None:
+            project=Project(spec["model"])
+        else:
+            import re
+            from .result import Result
+            if not re.fullmatch(r"[a-f0-9]{32}",origin):raise ValueError("Invalid result ID")
+            source=path.parent/origin/("result.h5" if case is None else f"case-{int(case)}.h5")
+            project=Project(Result.load(source).model)
+        total=len(options.references)*len(options.closures)*(1+options.coupled)*(1+options.verify_grid)
+        steps=iter(range(total))
+        report=project.wave_sensitivity(progress=lambda row:event(next(steps),total,0,{"levels":row["levels"]}),
+                                       **options.model_dump())
+        write_json(path/"summary.json",dict(kind=kind,source=origin,case=case,report=report))
     elif kind in ("spectrum","edge","launchers","wave"):
         import re
         from .result import Result

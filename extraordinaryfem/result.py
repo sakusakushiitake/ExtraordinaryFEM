@@ -5,7 +5,6 @@ import json
 import math
 from pathlib import Path
 import os
-import platform
 from uuid import uuid4
 from xml.sax.saxutils import escape
 import numpy as np
@@ -24,6 +23,7 @@ UNITS = {
     "density_potential_rms":"V","q_phase_mixing":"W/m³","chi_rms":"V","chi_inner_re":"V","chi_inner_im":"V","chi_outer_re":"V","chi_outer_im":"V",
     "pressure_flux_r":"W/m²","pressure_flux_z":"W/m²","J_mw_rms":"A/m²","q_em_work":"W/m³","drude_Te":"eV",
     "potential":"V","q_mw":"W/m³","q_rf":"W/m³","q_loss":"W/m³","q_gas":"W/m³",
+    "q_energy_defect":"W/m³","q_N2_rotation":"W/m³",
     "E_rms":"V/m","H_rms":"A/m","B":"T","Br":"T","Bz":"T","E":"V/m","Er":"V/m","Ez":"V/m",
     "joule":"W/m³","Aphi":"T m","current":"A","phase_deg":"°","wafer_drop":"V","ground_drop":"V",
     "wafer_voltage":"V","capacitor_voltage":"V","wafer_charge":"C","electron_current":"A",
@@ -34,10 +34,12 @@ UNITS.update({k:"m⁻³" for k in ("SiH4","SiH3","SiH2","SiH","Si2H6","H","H2","
 UNITS.update(ion_energy_eV="eV",stefan_velocity="m/s",drop="V",mass_flux="kg m⁻² s⁻¹")
 UNITS.update(deposition_rate="m/s",Si_atoms_m2_s="m⁻² s⁻¹")
 UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
+             Tv_high="K",vibration_energy_hi="eV",ev_hi="eV",ev_lo="eV",q_vv="W/m³",p14_24="1",
+             q_ev_hi="W/m³",q_vibration_diss="W/m³",vibration_diss_rate="m⁻³ s⁻¹",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
 UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a")})
 UNITS.update(window_drop="V",ground_drop="V",alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
-UNITS.update(drude_physical_Te="eV",wave_power_W="W")
+UNITS.update(drude_physical_Te="eV",drude_effective_Te="eV",wave_power_W="W")
 WARNINGS={
     "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
     "mixture_limited":"混合気体の成分比に範囲制限が適用されました。",
@@ -51,6 +53,7 @@ WARNINGS={
     "power_ledger":"電力収支に1%を超える残差があります。制御領域ごとの入出力と反復残差を確認してください。",
     "vibration_thermal":"N₂(X)の振動準位分布をボルツマン分布で近似しました。高準位の断面積、電荷移行および壁面緩和への感度を確認してください。",
     "vibration_tail":"最高振動準位の割合が1%を超えました。振動準位の打ち切りと解離率への影響に注意してください。",
+    "vibration_reconstruction":"V4 の高準位分布は2つの振動エネルギーから推定しています。46準位の参照計算と解離率が大きく異なる場合があります。N原子の生成割合と励起配分への感度を確認してください。",
     "cold_eedf":"局所電界で実現できる最低電子温度を下回る表の成分を使用しました。分布を平均エネルギーに合わせて外挿しています。eedf_extrapolation で影響範囲を確認してください。",
     "mesh_unconverged":"格子の収束を確認できませんでした。各段の相対変化と終了理由を確認してください。",
     "hybrid_clipped":"局所係数と粒子平均の比に上限または下限を適用しました。補正範囲を確認してください。",
@@ -73,6 +76,8 @@ WARNINGS={
     "ion_sampling":"イオンの到着数が少ないか、打ち切った軌道が0.5%を超えています。粒子数または追跡ステップ上限を増やしてください。",
     "ion_return":"5%を超えるイオンがシースからバルクに戻りました。到着分布の注入位置依存性を確認してください。",
     "ion_missing":"入射種の一部が時間内に到着しなかったため、混合分布を出力できません。",
+    "ion_species_omitted":"ウェハ入射イオン束の一部が軌道追跡の対象外種のため、混合エネルギー・角度分布とイオン熱流束の出力を停止しました。metadata['ion_transport'] を確認してください。",
+    "continuation_incomplete":"自動継続が要求された圧力または格子サイズに到達する前に中断した中間解です。metadata['auto_continuation'] の要求条件と到達条件を確認してください。",
     "ion_mix":"イオンの窒素関連衝突には一定断面積を使用し、異種間電荷移行を軌道追跡に含めていません。",
     "lossless_cavity":"固有値解析ではPEC壁を仮定し、導電率と誘電損失を無視しています。",
     "eigen_convergence":"固有値が未収束です。探索周波数を変更してください。",
@@ -102,6 +107,10 @@ WARNINGS={
     "sheath_displaced":"ウェハシースを電子欠乏層と仮定しました。端での横方向の束と層内の体積反応は含みません。",
     "sheath_iteration":"シース端位置が未収束です。厚さとギャップ、各反復の状態を確認してください。",
     "rf_harmonics":"RF電源電圧の未解像の高調波成分が3%を超えています。高調波次数と位相分割を増やしてください。",
+    "electron_floor_residual":"電子温度の下限にある節点だけで局所エネルギー残差の許容値に達しています。符号付きの不足電力、回転損失、加熱と輸送の内訳を確認してください。",
+    "rotation_uniform_grid":"可逆回転の低温側の交換量は一様エネルギー格子の分割幅に敏感です。低エネルギーを細分化した格子でも比較してください。",
+    "rotation_restart":"RF 連成の停滞後に同じ初期条件から Anderson 履歴を短くして再計算しました。物理設定と総反復上限は同じです。",
+    "coupling_restart":"RF 連成の残差が大きいため、緩和係数を変えて同じ初期状態から再計算しました。物理設定と総反復上限は同じです。",
     "rate_range":"電子温度が反応係数テーブルを外れ、端点値を使用しました。",
     "wave_nonlinear":"高周波の電子密度変動が局所密度の20%を超える箇所があります。線形応答近似を確認してください。",
     "wave_pressure":"波動に電子圧力の線形応答を含めました。プラズマ境界で高周波電子電流の法線成分をゼロとする流体近似です。",
@@ -157,21 +166,22 @@ WARNING_GROUPS = {
         wave_nonlinear wave_budget sheath_iteration eigen_convergence dc_range dc_step
         pic_periodic pic_resolution pic_energy_balance rf_conservation rf_eedf_clipped
         mcc_empty mcc_truncation mcc_dc_step mcc_timestep rf_profile
+        ion_species_omitted continuation_incomplete electron_floor_residual
     """.split()),
     "model_applicability": frozenset("""
         r1_extrapolation higher_silane_outflow h2_plus_transport
         knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
         synthetic_plasma electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
-        underresolved vibration_thermal vibration_tail hybrid_clipped mcc_power mcc_noise
+        underresolved vibration_thermal vibration_tail vibration_reconstruction hybrid_clipped mcc_power mcc_noise
         mcc_recovery mcc_sparse mcc_transient ion_sampling ion_return ion_mix port_non_tem
         sheath_collapse dc_floor rf_ion_time rf_harmonics broadening sealed outside_range
-        thin_window rf_regularization rf_background high_incident_power
+        thin_window rf_regularization rf_background high_incident_power rotation_uniform_grid
     """.split()),
     "advisory": frozenset("""
         geometry_approximation scalar_amg_fallback pic_planar rf_planar lossless_cavity
         mcc_frozen mode_conversion dc_lfa unpowered open_load extinction wave_pressure
-        kinetic_pressure rf_becker rf_time_refined
+        kinetic_pressure rf_becker rf_time_refined rotation_restart coupling_restart
     """.split()),
 }
 WARNING_CATEGORY = {code: group for group, codes in WARNING_GROUPS.items() for code in codes}
@@ -239,6 +249,15 @@ def recommendation_eligible(a):
                 and a.get("experimentally_validated") is True)
 
 
+NON_DISCHARGE_MODES = frozenset(("electrostatic", "conduction", "magnetic", "microwave", "edge",
+                                 "cavity_tm", "cavity_te", "surface_mode"))
+# chemistry["origin"] -> provenance data_source
+DATA_ORIGINS = {"bundled_literature": "verified_literature", "user_registered": "user_supplied",
+                "synthetic": "synthetic_demo", "not_applicable": "not_applicable"}
+# Sources of the bundled literature tables (IAA 2023, Phelps/Becker PIC, Becker 2017).
+BUNDLED_SOURCES = ("zenodo.8192503", "doi.org/10.1088/0963-0252/8/3/201", "10.1088/1361-6595/aa5cce")
+
+
 def trust_summary(assess, metadata, mode=None):
     """Universal non-blocking two-layer trust summary across all gas systems.
 
@@ -253,10 +272,19 @@ def trust_summary(assess, metadata, mode=None):
     chem_src = str(chem_meta.get("source") or "")
     if fidelity in ("synthetic", "hybrid_unvalidated"):
         data_source = "synthetic_demo"
-    elif metadata.get("collision_dataset_id") or (chem_src and "zenodo.8192503" not in chem_src and "doi.org/10.1088/0963-0252/8/3/201" not in chem_src):
+    elif metadata.get("collision_dataset_id"):
         data_source = "user_supplied"
-    else:
+    elif chem_meta.get("origin"):
+        data_source = DATA_ORIGINS.get(str(chem_meta["origin"]), "unknown")
+    # Legacy fallback for stored results written before chemistry["origin"].
+    elif any(ref in chem_src for ref in BUNDLED_SOURCES):
         data_source = "verified_literature"
+    elif chem_src:
+        data_source = "user_supplied"
+    elif mode in NON_DISCHARGE_MODES:
+        data_source = "not_applicable"
+    else:
+        data_source = "unknown"
 
     if assess.get("experimentally_validated") is True:
         tier = "L3"
@@ -589,9 +617,16 @@ class Result:
     def trust(self):
         return trust_summary(self.assessment, self.metadata, self.model.parameters.mode)
 
+    @property
+    def electron_energy(self):
+        """Final absolute imbalance and contribution from temperature-limited nodes."""
+        from .rotation import energy_diagnostics
+        return energy_diagnostics(self.stats)
+
     def summary(self):
         assess = self.assessment
         return dict(assessment=assess, trust_summary=trust_summary(assess, self.metadata, self.model.parameters.mode),
+                    electron_energy=self.electron_energy,
                     name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
                     convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
                     ring=self.ring.summary(),warnings=[dict(code=w,category=warning_category(w),message=WARNINGS.get(w,w)) for w in self.warnings],

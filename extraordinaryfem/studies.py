@@ -111,7 +111,7 @@ VARIABLE_GROUPS = {
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
-        dielectric_charging rate_model n2_rotation vibration_model vibration_vdf vv_rate_model vv_heating gas_model transport_model electron_transport
+        dielectric_charging rate_model n2_rotation vibration_model vibration_vdf vibration_pumping vibration_products vv_rate_model vv_heating gas_model transport_model electron_transport
         h2_plus_model h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
         silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
         electron_heat_fraction slip_length_mfp temperature_jump_mfp
@@ -132,7 +132,7 @@ VARIABLE_GROUPS = {
     "numerical": """
         generator size wafer_spacing interface_spacing wall_factor max_nodes refine radial_bands axial_bands
         sheath_height port_model inner_mode outer_mode rf_field_mode rf_field_tolerance energy_adaptive
-        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front compute_device fast_rates cold_rates kinetic_grid triplet_solver rate_cache anderson_qr
+        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front compute_device fast_rates cold_rates kinetic_grid triplet_solver n2_rotation_restart swp_recovery rate_cache anderson_qr
         sheath_iterations sheath_tolerance sheath_cells momentum_relaxation rf_cells rf_closure_density
         rf_closure_energy rf_energy_floor rf_absolute_tolerance rf_step_refinement rf_max_newton rf_seed
         rf_stretch rf_discretization rf_order pic_splitting pic_particles pic_limit pic_steps pic_cells
@@ -342,6 +342,11 @@ def assess_case(summary,item,opt=None):
     for key in ("requested_initial","effective_initial","parent_discarded","effective_initial_hash","branch_independent"):
         if key in summary.get("metadata",{}):item[key]=summary["metadata"][key]
     item["assessment"]=evaluation
+    kinetics=summary.get("metadata",{}).get("ar_n2_kinetics",{})
+    if kinetics.get("n2_rotation")=="reversible":
+        from .rotation import rotation_passed
+        item["ar_n2_kinetics"]=kinetics
+        item["rotation_passed"]=rotation_passed(evaluation,summary["convergence"],summary.get("electron_energy",{}))
     item["excluded"]=evaluation["excluded_warnings"]
     item["eligible"]=evaluation["design_eligible"]
     if opt is not None and item["eligible"]:

@@ -1,4 +1,6 @@
-"""Ar/O2 verification. Run from the repository root with the runtime Python.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Ar/O2 verification. Run from the repository root with the runtime Python.
 
 Default: fresh E0 sweeps and cold profiles. --sweeps FILE and --profiles FILE
 separate trend calculations from the serial performance measurements. The

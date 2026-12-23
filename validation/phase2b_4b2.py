@@ -1,4 +1,6 @@
-"""C4b-2, L0 conservation and L1 trend comparisons. No experimental score.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+C4b-2, L0 conservation and L1 trend comparisons. No experimental score.
 Run with .runtime/Scripts/python validation/phase2b_4b2.py [suite] [scratch]
 where suite is all, A1, A2, B1, B2, sensitivity, ladder, grid, external,
 retries or summarize. Use a new folder for a new campaign. The optional

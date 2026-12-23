@@ -1,4 +1,6 @@
-"""R1 solver ablations. Use --isolated-bench on a quiet Windows host."""
+"""Historical archive script tied to commit 354cb16~1.
+
+R1 solver ablations. Use --isolated-bench on a quiet Windows host."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -12,7 +14,9 @@ import psutil
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from validation._historical import require_historical_inputs
 BASE=Path(__file__).with_name("phase4_baseline.json")
+FRONT=BASE.with_name("phase2b_4c2_results.json")
 KEYS=("charge_factorizations charge_repeat_factors charge_krylov_steps coupled_fallbacks anderson_resets "
       "seconds_prepare_properties seconds_excl_prepare seconds_linear").split()
 
@@ -167,7 +171,7 @@ LADDER=(("fine260",260),("rise270",270),("rise280",280),("rise300",300),
 def high_plan():
     coarse=read(BASE)["cases"]["signed260.0"]
     yield "HP260",coarse["parameters"],coarse["parent"],6,4
-    front=read(ROOT/"validation/phase2b_4c2_results.json")["cases"]["signed_front260.0"]["options"]
+    front=read(FRONT)["cases"]["signed_front260.0"]["options"]
     params=coarse["parameters"]|front
     parent="HP260"
     for tag,pressure in LADDER:
@@ -340,6 +344,10 @@ def main():
     parser.add_argument("--isolated-bench",action="store_true")
     parser.add_argument("--group",choices=("all","split","standard","high","explore","summarize"),default="all")
     args=parser.parse_args()
+    if args.isolated_bench or args.group in ("split","standard"):
+        require_historical_inputs(Path(__file__).name,[BASE])
+    elif args.group in ("all","high","summarize"):
+        require_historical_inputs(Path(__file__).name,[BASE,FRONT])
     if args.isolated_bench:return official(ROOT/"runs/phase4a_isolated")
     folder=ROOT/"runs/4a"
     if args.group in ("all","split"):split(folder)

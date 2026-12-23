@@ -120,6 +120,10 @@ class Experiment:
                     )
                 }
             )
+            if summary.get("electron_energy"):
+                row["electron_energy"] = summary["electron_energy"]
+            if (summary.get("metadata") or {}).get("ar_n2_kinetics"):
+                row["ar_n2_kinetics"] = summary["metadata"]["ar_n2_kinetics"]
             row["result"] = str(folder / "result.h5")
             row["ok"] = bool(
                 summary["assessment"]["numerical_converged"]

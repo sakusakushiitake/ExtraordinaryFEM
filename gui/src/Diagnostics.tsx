@@ -2,10 +2,12 @@ import {useState,useEffect,useRef} from "react"
 import {Activity,ArrowRight,Atom,CheckCircle2,ChevronRight,Clock3,Info,Layers,RotateCw,ShieldAlert,Target,TriangleAlert,Zap} from "lucide-react"
 import {StudyTable} from "./StudyTable"
 import {Power} from "./Power"
+import {RotationDiagnostics} from "./Rotation"
 import {Distribution} from "./Distribution"
 import {LauncherPanel,type LauncherUI} from "./LauncherPanel"
 import {EdgePanel,type Edge} from "./EdgePanel"
 import {SpectrumPanel,type SweepUI} from "./SpectrumPanel"
+import {WaveComparison,type WaveComparisonResult} from "./WaveComparison"
 import {FeedMap} from "./FeedMap"
 import {TwoPort} from "./TwoPort"
 import {SwarmResults,type Swarm} from "./Swarm"
@@ -14,7 +16,7 @@ import {PhaseMap} from "./PhaseMap"
 import {Probe,ProbeProps} from "./Probe"
 import {Chart,Trace} from "./Chart"
 import {Result,Job,Study,fmt,pc,precise,ratioPc,R1_OPTIONS,BLOCKING_NAMES,RATE_SERIES,decisionStages,species,stateNames,finalStates,hasNode,formula,waferKeys,waferLabel,waferUnit,fieldMeta,type Summary} from "./types"
-type DetailsProps={r:Omit<Summary,"mesh">|null,job:Job|null,flux:string,setFlux:(x:string)=>void,open:(x:string)=>void}
+type DetailsProps={compareRotation?:()=>void,showField?:(k:string)=>void,r:Omit<Summary,"mesh">|null,job:Job|null,flux:string,setFlux:(x:string)=>void,open:(x:string)=>void}
 const metrics:Record<string,string>={phase_mixing_W:"位相混合による加熱",collisional_mw_W:"マイクロ波の衝突加熱",pressure_iterations:"圧力補正の反復回数",wave_nodes:"電磁場節点",wave_transfer_error:"格子間の電力誤差",wave_modulation_max:"最大電子密度変調率",pressure_coarse_fraction:"縦波の解像不足の吸収割合",pressure_redistribution_W:"圧力による再分配",rf_amplitude:"電源振幅",ion_arrival_m2s:"駆動側 Ar⁺ 束",rf_impedance_re:"負荷抵抗",rf_impedance_im:"リアクタンス",rf_current_error:"両電極の電流誤差",rf_ion_balance:"イオン収支誤差",rf_electron_balance:"電子収支誤差",vibration_T_avg:"平均振動温度",vibration_T_max:"最高振動温度",vibration_input_W:"振動励起への電力",superelastic_W:"超弾性衝突で回収",vibration_wall_W:"壁への振動損失",vibration_error:"振動収支の相対誤差",ion_momentum_residual:"イオン運動量残差",ion_advection_fraction:"慣性項の相対寄与",ion_kinetic_out_W:"イオン運動エネルギー流出",element_error:"元素収支の相対誤差",element_local_error:"元素の局所残差",rate_grid_outside:"係数範囲外の電子割合",pic_ni_max:"最大イオン密度",pic_current_density_peak:"基本波電流密度",pic_ion_energy_ev:"イオン到着エネルギー",pic_ion_flux:"イオン入射束",pic_population_drift:"平均期間の密度変化",pic_omega_dt:"ωₚ Δt",pic_dz_over_debye:"Δz / λᴅ",mc_Te:"軌道平均電子温度",mc_rf_work_W:"軌道の電磁仕事",mc_power_se:"電力標準誤差",hybrid_error:"粒子・流体残差",ion_mean_ev:"到着エネルギー",ion_se_ev:"標準誤差",ion_mean_angle_deg:"平均入射角",ion_impact_power:"衝撃熱入力",terminal_power:"電極への供給",ballast_power:"直列抵抗損失",surface_density:"表面波固有密度",resonance_hz:"共振周波数",current_divergence:"電流連続残差",poisson_error:"Poisson 残差",dc_bias:"DC 自己バイアス",bias_power:"RF 電力",bias_voltage_fundamental:"RF 電圧振幅",bias_current_rms:"RF 電流実効値",bias_external_loss:"外部回路損失",bias_voltage_thd:"電圧ひずみ率",bias_current_thd:"電流ひずみ率",sheath_width:"推定シース幅",ne_avg:"平均電子密度",Te_volume_average:"平均電子温度",Tg_max:"最高ガス温度",electric_energy:"静電エネルギー",magnetic_energy:"磁気エネルギー",current:"端子電流",bulk_loss:"バルク損失",float_voltage:"浮遊電位",s11_re:"Re(S₁₁)",s11_im:"Im(S₁₁)"}
 const labels:Record<string,string>={phase_mixing_W:"W",collisional_mw_W:"W",pressure_redistribution_W:"W",rf_amplitude:"V",ion_arrival_m2s:"m⁻² s⁻¹",rf_impedance_re:"Ω",rf_impedance_im:"Ω",vibration_T_avg:"K",vibration_T_max:"K",vibration_input_W:"W",superelastic_W:"W",vibration_wall_W:"W",ion_kinetic_out_W:"W",pic_ni_max:"m⁻³",pic_current_density_peak:"A/m²",pic_ion_energy_ev:"eV",pic_ion_flux:"m⁻² s⁻¹",mc_Te:"eV",mc_rf_work_W:"W",mc_power_se:"W",ion_mean_ev:"eV",ion_se_ev:"eV",ion_mean_angle_deg:"°",ion_impact_power:"W",terminal_power:"W",ballast_power:"W",surface_density:"m⁻³",resonance_hz:"Hz",dc_bias:"V",bias_power:"W",bias_voltage_fundamental:"V",bias_current_rms:"A",bias_external_loss:"W",ne_avg:"m⁻³",Te_volume_average:"eV",Tg_max:"K",electric_energy:"J",magnetic_energy:"J",current:"A",bulk_loss:"W",float_voltage:"V",sheath_width:"mm"}
 // Species volume averages (<key>_avg statistics) of any mechanism, charged first.
@@ -270,7 +272,7 @@ export function EffectiveParameters({meta}:{meta:Record<string,any>}){
   {nested.map(([k,v])=><details key={k}><summary>{k}</summary><pre>{JSON.stringify(v,null,1)}</pre></details>)}
  </section>
 }
-export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
+export function Diagnostics({r,job,flux,setFlux,open,showField,compareRotation}:DetailsProps){
  const [all,setAll]=useState(false)
  const s=r?.stats,q=r?.convergence,u=all&&r?.wafer_full?r.wafer_full[flux]:r?.wafer[flux],warn=r?.warnings||[]
  const wafers=waferKeys(r),ions=s?speciesAverages(s):[]
@@ -285,6 +287,7 @@ export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
    {warn.length>0&&<button className="alert" onClick={()=>open("warnings")}><TriangleAlert/><span>適用範囲・注意事項 {warn.length} 件</span><ChevronRight/></button>}
    </>}
   </section>
+  {r&&<RotationDiagnostics r={r} show={showField} compare={compareRotation}/>}
   {s&&s.incident>0&&<section className="rightSection">
    <h4><Zap/>主電源の電力収支</h4>
    <div className="metrics">
@@ -330,7 +333,7 @@ export function Diagnostics({r,job,flux,setFlux,open}:DetailsProps){
  </aside>
 }
 
-type TabsProps=SweepUI&LauncherUI&{swarm:Swarm|null,edge:Edge|null,applyFeed:(settings:Record<string,any>)=>void,probe:ProbeProps,res:Result|null,other:Result|null,flux:string,setFlux:(k:string)=>void,tab:string,change:(k:string)=>void,
+type TabsProps=SweepUI&LauncherUI&{waveStudy:WaveComparisonResult|null,swarm:Swarm|null,edge:Edge|null,applyFeed:(settings:Record<string,any>)=>void,probe:ProbeProps,res:Result|null,other:Result|null,flux:string,setFlux:(k:string)=>void,tab:string,change:(k:string)=>void,
  jobs:Job[],choose:(id:string,compare?:boolean,which?:number)=>void,resume:(id:string)=>void,
  study:Study|null,studyKey:string,busy:boolean,clearCompare:()=>void}
 // Deposition rates are stored in m/s and plotted in Å/min (60 s × 10¹⁰ Å/m).
@@ -376,7 +379,7 @@ function RefinementTable({r,open}:{r:Result,open:(level:number)=>void}){
   </table>
  </div>
 }
-export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpectrum,submit,applyFeed,probe,res,other,flux,setFlux,tab,change,jobs,choose,resume,study,studyKey,busy,clearCompare}:TabsProps){
+export function LowerPanel({waveStudy,swarm,launchers,applyLauncher,edge,spectrum:waveSpectrum,submit,applyFeed,probe,res,other,flux,setFlux,tab,change,jobs,choose,resume,study,studyKey,busy,clearCompare}:TabsProps){
  const d=res?.series||{}
  const [historyKey,H]=useState("residual")
  const [spectrum,U]=useState("iedf"),[rfType,Y]=useState("drop")
@@ -451,7 +454,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
  }else if(active==="convergence"){
   const y=d["history_"+historyKey]||d.history_residual
   log=historyKey==="residual";unit=log?"相対残差 (log)":historyKey;xunit="反復"
-  lines.push({x:y.map((v,i)=>i+1),y,label:unit})
+  lines.push({x:y.map((_,i)=>i+1),y,label:unit})
  }
  return <section className="lower">
   <div className="tabRow" ref={tabList} onWheel={e=>{
@@ -478,6 +481,7 @@ export function LowerPanel({swarm,launchers,applyLauncher,edge,spectrum:waveSpec
   {active==="front"&&res&&<SheathTable r={res}/>}
   {active==="resonance"&&res&&<Resonance r={res}/>}
   {active==="waves"&&res&&<div className="ledger waveLevels">
+    {res.mode==="swp"&&<WaveComparison study={waveStudy} id={probe.id} which={probe.which} result={res} busy={busy} submit={submit} key={probe.id+"-"+probe.which}/>}
     <div className="flex waveActions">
     <label>追加の分割段数 <select aria-label="追加の分割段数" value={levels} onChange={e=>L(+e.target.value)}>{Array.from({length:9},(_,j)=><option key={j}>{j}</option>)}</select></label>
     <label>電子応答 <select aria-label="固定負荷の応答" value={closure} onChange={e=>CW(e.target.value)}>{Object.entries({keep:"元の設定",cold:"局所",thermal:"圧力 γ = 3",p4:"運動論 4 極",p8:"運動論 8 極",p10:"運動論 10 極"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

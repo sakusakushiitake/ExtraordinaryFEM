@@ -1,4 +1,6 @@
-"""Phase 1-2A. Run isa on both builds, qualify on the selected build, then suite.
+"""Historical archive script tied to commit 354cb16~1.
+
+Phase 1-2A. Run isa on both builds, qualify on the selected build, then suite.
 
 python validation/bench_phase1_2a.py isa build/off.json  # after Build.cmd --no-avx2
 python validation/bench_phase1_2a.py isa build/on.json   # after Build.cmd --avx2
@@ -17,6 +19,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from validation._historical import require_historical_inputs
 from validation.bench_phase1 import BASELINE, CASES, compare, profile, summarize
 
 PREVIOUS = BASELINE.with_name("phase1_1_results.json")
@@ -142,6 +145,7 @@ def suite(report, inputs, save):
 
 
 def run(args):
+    require_historical_inputs(Path(__file__).name, [BASELINE, PREVIOUS] if args.mode == "suite" else [BASELINE])
     output = Path(args.target)
     if output.exists():
         raise FileExistsError(output)

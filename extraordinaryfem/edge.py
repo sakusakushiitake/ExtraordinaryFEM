@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import Field,field_validator,model_validator
 from . import _core
 from .config import Strict,quantity
-from .ions import IONS,EPS0,EV,_conditions
+from .ions import CLUSTER_IONS,IONS,ION_SPECS,EPS0,EV,_conditions,_flux_coverage
 
 
 class EdgeStudy(Strict):
@@ -40,7 +40,8 @@ class EdgeStudy(Strict):
     phase_steps:int=Field(default=48,ge=8,le=2048)
     cell_step:float=Field(default=.6,ge=.02,le=1.)
     max_steps:int=Field(default=100000,ge=8,le=1000000)
-    ions:list[Literal["Ar_plus","N2_plus","N_plus"]]=Field(default_factory=lambda:list(IONS),min_length=1,max_length=3)
+    ions:list[Literal["Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"]]=Field(
+        default_factory=lambda:list(IONS),min_length=1,max_length=5)
     collisions:Literal["off","constant","phelps"]="phelps"
     thermal:bool=True
 
@@ -62,7 +63,8 @@ def _surface(r,key):
     x,y=r.wafer["r"],r.wafer[key]
     if r.ring.data:
         x=np.r_[x,r.ring["r"][1:]]
-        y=np.r_[y,r.ring[key][1:]]
+        tail=r.ring[key][1:] if key in r.ring.data else np.zeros(len(r.ring["r"])-1)
+        y=np.r_[y,tail]
     return x,y
 
 
@@ -137,9 +139,10 @@ def _prepare(res,o):
 
 
 def _sample(res,o,p,f,drop,species):
+    if species+"_flux" not in res.wafer.data:return None
     cfg=res.model.parameters
     g=res.model.geometry
-    i=IONS.index(species)
+    i=ION_SPECS[species]["index"]
     x,flux=_surface(res,species+"_flux")
     if flux.max()<=0:return None
     # Radial stratification with explicit statistical weights avoids
@@ -323,7 +326,6 @@ def solve(result,study:EdgeStudy,notify=None):
             data=_sample(result,o,p,f,fields["drop"],ion)
             if data is not None:history[ion]=data
             if notify:notify(k+2,N,stats)
-        if not history:raise ValueError("No incoming flux for selected species")
     meta=dict(wafer_m=g.wafer_radius,powered_m=g.powered_radius,guard_m=g.powered_radius+g.guard,
               source_model=result.model.name,Te_eV=float(p["Te"]),Tg_K=float(p["Tg"]),
               frequency_hz=p["frequency"],pressure_pa=result.model.parameters.pressure,
@@ -345,7 +347,16 @@ def solve(result,study:EdgeStudy,notify=None):
     if p["dielectric"]:warnings.append("edge_local_capacitance")
     if g.stage_height:warnings.append("edge_step_omitted")
     if o.launch_extension:warnings.append("edge_extended")
-    if o.collisions!="off" and result.model.parameters.gas.get("N2",0):warnings.append("ion_mix")
+    if o.samples:
+        # _surface joins the shared endpoint for interpolation. Integrate the two
+        # sides separately so both quadrature weights at the junction are used.
+        def rate(key):
+            return float(sum(s["area"]@s[key] for s in (result.wafer,result.ring) if key in s.data))
+        keys=result.wafer.data.keys() | result.ring.data.keys()
+        meta.update(_flux_coverage(result.model,keys,rate,{k:rate(k+"_flux") for k in history},rate("ion_flux")))
+        if meta["partial_result"]:warnings.append("ion_species_omitted")
+    if o.collisions!="off" and (result.model.parameters.gas.get("N2",0) or any(k in history for k in CLUSTER_IONS)):
+        warnings.append("ion_mix")
     if stats["min_drop_v"]<-.5*p["Te"]:warnings.append("edge_reverse")
     if max(np.diff(f["z"]))>result.stats.get("sheath_wafer_debye",np.inf):warnings.append("edge_debye")
     r=EdgeResult(o,meta,stats,fields,history,_bins(g,o),warnings)

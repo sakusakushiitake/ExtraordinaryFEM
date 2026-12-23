@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>縦波の影響度 ｜ ExtraordinaryFEM</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f7;color:#183140;font:14px/1.65 system-ui,"Yu Gothic UI",sans-serif}
+main{margin:0 auto;max-width:1320px;padding:36px 4vw 64px}header{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}
+h1{margin:3px 0 0;font-size:clamp(22px,3vw,34px);letter-spacing:.02em}p{margin:8px 0;color:#536674}
+small{font-weight:600;letter-spacing:.1em;color:#007669}a{color:#006f64}section{background:white;border:1px solid #d7e0e3;border-radius:12px;margin-top:18px;padding:18px 22px}
+.controls{display:flex;gap:12px;flex-wrap:wrap}label{display:grid;gap:4px;font-size:12px;font-weight:600;color:#526574;flex:1;min-width:118px}select{font:inherit;font-size:14px;background:#f8fafb;border:1px solid #bacbd0;border-radius:6px;color:#163549;padding:8px}
+.table{overflow:auto;margin:14px -12px 0}table{border-collapse:collapse;font-size:13px;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{text-align:right;padding:10px;border-bottom:1px solid #e1e9eb}th{font-size:12px;color:#475e6b;background:#f1f5f6}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:#f5faf9}
+.bar{position:relative;width:148px;min-width:100px;height:12px;background:linear-gradient(to right,#f3f6f6 49.6%,#9baeb4 49.6%,#9baeb4 50.4%,#f3f6f6 50.4%)}.bar i{position:absolute;top:1px;bottom:1px;background:#0b8377}.bar i.neg{background:#3868ac}
+.tag{color:#236452;background:#dff3ed;border-radius:5px;padding:3px 8px;font-weight:600}.hold{color:#865318;background:#fff1d6}.fail{color:#933950;background:#fae9ed}
+.detail{white-space:normal;min-width:145px;max-width:245px;text-align:left;color:#566976;font-size:12px}
+.stats{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px}b{font-size:17px;color:#183140}h2{font-size:16px;margin:0}footer{margin:16px 0;color:#667783;font-size:12px}
+@media(max-width:700px){main{padding:14px}section{padding:14px}.stats{gap:12px}}
+.focus{display:flex;gap:14px;flex-wrap:wrap;align-items:stretch;margin-top:20px}.focus>div{flex:1.5;min-width:220px}
+.focus button{background:#fff;border:1px solid #bfcfd6;border-radius:10px;text-align:left;color:#183140;padding:10px 16px;flex:1;min-width:220px;font:inherit;cursor:pointer}
+.focus button:hover,.focus button:focus-visible{background:#eef6fe;outline:2px solid #3771b1}.focus button b{float:right;font-size:20px;color:#225792}
+.focus span{display:block;font-variant-numeric:tabular-nums}.focus p{font-size:13px;margin:4px 0}
+</style>
+<main>
+<header><div><small>EXTRAORDINARYFEM　/　PHASE 5</small><h1>縦波の影響度マップ</h1></div><a href="wave_map.csv" download>全条件の CSV を保存 ↓</a></header>
+<p>915 MHz 軸対称 SWP の数値感度と、2.45 GHz の補足条件。負荷と電力基準を選んで局所応答との差を比較できます。</p>
+<div class="focus" id="focus"></div>
+<section>
+<div class="controls">
+<label>比較範囲<select id="group"><option value="paired">代表条件</option><option value="deep2">500 W・再細分化</option><option value="deep5">500 W・固定負荷詳細</option><option value="resolution">500 W・高解像度</option><option value="probes">圧力・電力の追加点</option><option value="retry">初期値変更後</option></select></label>
+<label>負荷<select id="mode"></select></label>
+<label>電力基準<select id="ref"><option value="incident">入射一定</option><option value="absorbed">吸収一定</option></select></label>
+<label>応答モデル<select id="closure"></select></label><label>分割段数<select id="depth"></select></label>
+<label>評価量<select id="metric"></select></label>
+</div><div class="stats" id="stats"></div><p id="scope"></p>
+<div class="table"><table><thead><tr><th>形状</th><th>Pa</th><th>N₂</th><th>入力 W</th><th>局所</th><th>縦波あり</th><th>変化率</th><th id="axis">分布</th><th>格子差</th><th>判定</th><th class="detail">注意点</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<section><h2>読み方</h2>
+<p>変化率は同一条件の局所応答を分母とします。青は減少、緑は増加。棒の目盛りは表示中の最大絶対値に合わせて変わります。入力 W は基準解の入射電力です。吸収一定では基準解の吸収電力に合わせて入射電力を調整します。</p>
+<p>判定は絶対変化率 5% 未満を小、5% 以上 15% 未満を中、15% 以上を大とします。格子差には両モデルの細分化による変化と、モデル間の差の変動の最大値を表示します。粗い側だけの比較、格子差以下の変化、線形近似や解像度などに問題がある場合は保留です。</p>
+<p>解像不足は縦波の波長を10分割できない領域での吸収割合が1%を超えたこと、大振幅は電子密度の最大変調率が20%を超えたことを示します。未収束と収支不合格の対では変化率を表示しません。</p></section>
+<footer>公開テンプレートを利用した数値比較です。実験検証は未完了です。異なる形状間では輸送・シース条件も変わります。</footer>
+</main>
+<script>
+const data=/*DATA*/[]
+const el=id=>document.getElementById(id),val=id=>el(id).value
+const labels={frozen:"固定負荷",coupled:"再連成",kinetic4:"運動論 4 極",kinetic8:"運動論 8 極",kinetic10:"運動論 10 極",isothermal:"等温",adiabatic:"断熱",absorbed:"吸収電力 W",ne_avg:"電子密度 m⁻³",Te_max:"最高電子温度 eV",N_flux:"N 束 m⁻²s⁻¹",ion_flux:"イオン束 m⁻²s⁻¹",swp_915_ring:"リング",swp_50ohm:"50 Ω",yasaka_2013:"2.45 GHz",small:"小",medium:"中",large:"大",unresolved:"保留",resonance_thin:"共鳴層",longitudinal_resolution:"解像不足",grid_integral:"積分量の格子差",grid_profile:"分布の格子差",seed_sensitivity:"初期値依存",transport_sensitivity:"輸送格子依存",wave_nonlinear:"大振幅",wave_budget:"節点上限",no_sustained_solution:"基準解未確立",conservation:"収支未確認",not_converged:"未収束",power_ledger:"電力収支"}
+Object.assign(labels,{charge_residual:"電荷残差",incident:"入射電力 W",reflected:"反射電力 W",heat_r_m:"加熱重心 r (m)",heat_z_m:"加熱重心 z (m)",ion_flux_cv:"イオン束 CV",N_flux_cv:"N 束 CV"})
+labels.adiabatic_seed="断熱初期値"
+labels.no_refinement="追加分割なし"
+labels.invalid_pair="比較不成立"
+labels.no_sustained_solution="放電解未確立"
+el("group").add(new Option("リング・断熱初期値","restart"))
+el("group").add(new Option("純 Ar・輸送格子 4 mm","mesh4"))
+for(const opt of [...el("group").options])if(!data.some(r=>r.group===opt.value))opt.remove()
+function set(id,list,prefer){
+ const target=el(id),keep=val(id)||prefer
+ target.replaceChildren(...list.map(k=>new Option(labels[k]||k,k)))
+ if(list.includes(keep))target.value=keep
+}
+const percent=x=>x==null?"—":(100*x).toFixed(2)+"%",num=x=>x==null?"—":(+x.toPrecision(5)).toString()
+function update(){
+ const group=data.filter(r=>r.group===val("group"))
+ const options=k=>[...new Set(group.map(r=>r[k]).filter(x=>x!=null).map(String))]
+ el("ref").disabled=["resolution","restart"].includes(val("group"))
+ if(el("ref").disabled)el("ref").value="incident"
+ set("mode",options("mode"),"coupled")
+ set("closure",options("closure"),"kinetic4")
+ set("depth",options("levels").sort((a,b)=>b-a))
+ const fields=["absorbed","incident","reflected","heat_r_m","heat_z_m"]
+ set("metric",val("mode")==="frozen"?fields:fields.concat(["ne_avg","Te_max","N_flux","ion_flux","N_flux_cv","ion_flux_cv"]))
+ const m=val("metric"),rows=group.filter(r=>!r.closure||(r.mode===val("mode")&&r.reference===val("ref")&&r.closure===val("closure")&&String(r.levels)===val("depth")))
+ const max=Math.max(.01,...rows.map(r=>Math.abs(r["delta_"+m]||0)))
+ el("axis").textContent="±"+percent(max)
+ el("scope").textContent=labels[m]+"　"+(val("mode")==="frozen"?"電子密度、温度、衝突周波数と格子を固定。":"化学・輸送を再計算。")+(val("group")==="resolution"?" 格子差は両応答の変化率の最大値。高解像度でも大振幅のため保留。":"")
+ const body=el("rows");body.replaceChildren()
+ let evaluated=0,held=0
+ for(const r of rows){
+  const tr=body.insertRow(),cell=t=>{const td=tr.insertCell();td.textContent=t;return td}
+  const delta=r["delta_"+m],band=r["band_"+m]||"unresolved"
+  cell(labels[r.template]);cell(num(r.Pa));cell(Math.round(r.N2*100)+"%");cell(r.input_W)
+  cell(num(r["local_"+m]));cell(r.usable_pair?num(r[m]):"—");cell(percent(delta))
+  const box=document.createElement("div");box.className="bar";cell("").append(box)
+  if(delta!=null){
+   const bar=document.createElement("i"),w=Math.abs(delta)/max*50
+   bar.style.width=w+"%";bar.style.left=(delta<0?50-w:50)+"%";bar.className=delta<0?"neg":"";box.append(bar)
+   evaluated++;held+=Number(band==="unresolved")
+  }
+  cell(percent(r["uncertainty_"+m]))
+  const badge=document.createElement("span");badge.className="tag "+(!r.usable_pair?"fail":band==="unresolved"?"hold":"")
+  badge.textContent=!r.usable_pair?"未成立":delta==null?"対象外":labels[band];cell("").append(badge)
+  let reason=(r.issues||"").split("|").filter(Boolean).map(s=>labels[s]||s).join("、")
+  if(val("group")==="resolution")reason+="　"+r.nodes.toLocaleString()+" 節点・解像不足 "+percent(r.pressure_coarse_fraction)
+  if(r.index===4&&r.group==="paired"&&data.some(x=>x.group==="mesh4"))reason+="　4 mm の再計算は比較範囲から選択"
+  cell(reason||r.error||"—").className="detail"
+ }
+ el("stats").textContent="表示 "+rows.length+" 条件　／　比較可能 "+evaluated+"　／　うち判定保留 "+held
+}
+document.querySelectorAll("select").forEach(s=>s.onchange=update)
+const fine=data.filter(r=>r.group==="resolution"&&r.usable_pair)
+if(fine.length){
+ const info=document.createElement("div")
+ const h=document.createElement("h2")
+ h.textContent="10 Pa ・ N₂ 10% ・ 入射 500 W"
+ const p=document.createElement("p")
+ p.textContent="固定負荷での吸収電力差。大振幅・共鳴層の警告があり、物理的な影響度は保留です。各形状を選ぶと詳細が開きます。"
+ info.append(h,p);el("focus").append(info)
+ for(const id of new Set(fine.map(r=>r.index))){
+  const r=fine.filter(r=>r.index===id).sort((a,b)=>b.levels-a.levels)[0]
+  const btn=document.createElement("button"),delta=document.createElement("b"),panel=document.createElement("span")
+  delta.textContent=percent(r.delta_absorbed)
+  panel.textContent=num(r.local_absorbed)+" W → "+num(r.absorbed)+" W"
+  btn.append(delta,labels[r.template]+" ・ "+r.nodes.toLocaleString()+" 節点",panel)
+  btn.onclick=()=>{el("group").value="resolution";update();el("depth").value=String(r.levels);el("metric").value="absorbed";update()}
+  el("focus").append(btn)
+ }
+}
+el("ref").onchange=()=>{
+ if(val("metric")===val("ref"))el("metric").value=val("ref")==="absorbed"?"incident":"absorbed"
+ update()
+}
+update()
+</script>
+</html>

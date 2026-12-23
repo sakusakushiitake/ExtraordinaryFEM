@@ -1,4 +1,6 @@
-"""Matched cold-start comparisons for numerical quality controls.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Matched cold-start comparisons for numerical quality controls.
 
 Capture pre-change results in an empty directory with the ac04339 core and
 Python package on PYTHONPATH. Both sides use the same cases and thread counts:

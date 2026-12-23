@@ -300,7 +300,55 @@ def v4_tables():
 
 
 @lru_cache(maxsize=4)
-def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppressed",v4=False):
+def pumping_tables(key=BUILTIN):
+    """46-level energy-weighted e-V rates in eV m³/s, indexed by initial v.
+
+    Use the shifted 0->j cross sections and 1/(1+.15v) approximation
+    of the independent 46-level benchmark. The Maxwellian integral of
+    sigma(u)*(u-threshold+gap)*exp(-(u-threshold+gap)/Te) factors into
+    two moments per jump. Apply detailed balance before exponentiation.
+    These weights partition the actual EEDF's up/down powers.
+    """
+    E = v4_tables()["rx_vib_E46"]
+    high = np.where(np.arange(46) >= 8, E, 0.)
+    T = np.geomspace(.025, 100., 321)
+    rows = {name: np.zeros((len(T), 46)) for name in
+            ("up_total", "up_high", "down_total", "down_high")}
+    prefactor = np.sqrt(8*EV/(np.pi*9.1093837e-31*T**3))
+    for jump, ch in enumerate(transitions(key)[1][:45], 1):
+        # Registered tables may extend far beyond the low-energy
+        # resonance. Bound the regular grid and retain original knots.
+        knots = ch.energy[ch.energy >= ch.threshold]
+        if len(knots) < 2:
+            raise ValueError("Insufficient N2 excitation data above threshold")
+        u = np.unique(np.r_[knots, np.arange(knots[0], min(knots[-1], 60.), .005)])
+        x = u-ch.threshold
+        sigma = ch.interpolate(u)
+        a, b = np.empty_like(T), np.empty_like(T)
+        for start in range(0, len(T), 32):
+            chunk = slice(start, start+32)
+            weight = np.exp(-x[None, :]/T[chunk, None])*sigma
+            a[chunk] = np.trapezoid(weight, u, axis=1)*prefactor[chunk]
+            b[chunk] = np.trapezoid(weight*x, u, axis=1)*prefactor[chunk]
+        i = np.arange(46-jump)
+        gap = E[i+jump]-E[i]
+        down = (b[:, None]+a[:, None]*gap)/(1+.15*i)
+        up = down*np.exp(-gap/T[:, None])
+        for name, delta in (("total", gap), ("high", high[i+jump]-high[i])):
+            rows["up_"+name][:, :46-jump] += up*delta
+            rows["down_"+name][:, jump:] += down*delta
+    tables = {}
+    for name, array in rows.items():
+        if not np.all(np.isfinite(array) & (array >= 0)):
+            raise ValueError("Invalid V4 pumping coefficients")
+        tables["rx_vib_"+name+"_axis"] = T
+        tables["rx_vib_"+name] = array.ravel()
+    return tables
+
+
+@lru_cache(maxsize=4)
+def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppressed",v4=False,
+                pumping="low"):
     T=np.geomspace(100,6000,97)
     Tv=np.r_[40.,np.geomspace(100.,100000.,241)]
     km,ka=vt_coefficients(T[:,None],Tv[None,:],key)
@@ -317,6 +365,8 @@ def heavy_table(key,v4_rate=1.2e-17,vv_heating=False,vv_rate_model="ssh_suppress
         rx_vib_ct=ct,rx_vib_ctv=ctv)
     if v4:
         table.update(v4_tables())
+        if pumping=="state_resolved":
+            table.update(pumping_tables(key))
         table["rx_vib_rate_model"]=np.array([float(("ssh_suppressed","ssh_resonant","legacy_surrogate").index(vv_rate_model))])
     elif vv_heating:table["rx_vib_phi_vv"]=vv_kernel(T[:,None],Tv[None,:],key,vv_rate_model=vv_rate_model).ravel()
     return table

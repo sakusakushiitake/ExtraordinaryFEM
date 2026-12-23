@@ -1,4 +1,6 @@
-"""Cold C2 qualification. Relative error floors fixed before measurement."""
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Cold C2 qualification. Relative error floors fixed before measurement."""
 # Rates smaller than one event per 10^6 total inelastic collisions (per
 # target) are trace channels. Major channels account for >= 1% of events.
 # Absolute floors correspond to one event/s at N=1e21 m^-3 and 1 eV/event.

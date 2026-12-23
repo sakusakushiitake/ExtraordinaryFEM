@@ -19,7 +19,7 @@ struct Vibrations {
     struct Local {
         double T=0.,p0=1.,last=0.,cx=0.,cx_energy=0.,vt=0.;
         double T_high=0.,p14_24=0.,cx_hi=0.,q_vv=0.;
-        double p1=0.,p46=0.,e46=0.,vv=0.;
+        double p1=0.,p46=0.,e46=0.,vv=0.,escape_rate=0.;
     };
     using Row=std::array<double,46>;
     struct Table {
@@ -46,6 +46,11 @@ struct Vibrations {
         }
     };
     Table low,treanor,high,tail,full;
+    // Maxwellian state-to-state energy coefficients per initial level,
+    // summed separately for excitation and de-excitation. The EEDF sets
+    // each gross power. Only the band partition uses this approximation.
+    Table up_total,up_high,down_total,down_high;
+    bool resolved_pump=false,products=false;
     bool v4_active=false;
     int law=0;
     double ct_tail=0.;
@@ -212,6 +217,7 @@ struct Vibrations {
         a=moments(p,constant);
         a.vt=s.Q_vt_lo+s.Q_vt_hi;
         a.q_vv=s.Q_vv;
+        a.escape_rate=s.diss_rate;
     }
     bool active=false,level=false;
     bool vv_active=false;
@@ -266,6 +272,14 @@ struct Vibrations {
             low.load(data,"LOW",0,8);treanor.load(data,"TREANOR",0,8);
             high.load(data,"HIGH",8,38);tail.load(data,"TAIL",8,38);
             full.load(data,"FULL",0,46);
+            resolved_pump=data.contains("rx_vib_up_total");
+            products=get(p,"vibration_products")!=0.;
+            if(resolved_pump){
+                up_total.load(data,"up_total",0,46);
+                up_high.load(data,"up_high",0,46);
+                down_total.load(data,"down_total",0,46);
+                down_high.load(data,"down_high",0,46);
+            }
         }else if(vv_active){
             require(data.contains("rx_vib_phi_vv"),"Missing V-V heating table");
             phi_vv=data.at("rx_vib_phi_vv");

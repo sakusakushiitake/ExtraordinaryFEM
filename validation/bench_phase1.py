@@ -1,4 +1,6 @@
-"""Cold Phase 1 benchmarks. --output PATH runs the integrated and ablation plan.
+"""Historical archive script tied to commit 354cb16~1.
+
+Cold Phase 1 benchmarks. --output PATH runs the integrated and ablation plan.
 
 Each sample uses a fresh process. --only CASE ... selects diagnostic subsets.
 The frozen baseline is read-only. No previous output is replaced.
@@ -16,6 +18,9 @@ from time import perf_counter
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+from validation._historical import require_historical_inputs
 RING = dict(gas_model="mixture", rate_model="local", sheath_domain="mean")
 CASES = {
     "B0": ("swp_915_ring", dict(RING, size=.005)),
@@ -176,6 +181,7 @@ def compare(sample, reference):
 
 
 def run(output, only=None):
+    require_historical_inputs(Path(__file__).name, [BASELINE])
     if output.exists() or output.resolve() == BASELINE.resolve():
         raise FileExistsError(output)
     baseline = json.loads(BASELINE.read_bytes())

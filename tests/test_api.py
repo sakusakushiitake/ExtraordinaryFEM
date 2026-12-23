@@ -199,6 +199,22 @@ def test_swarm_and_frozen_job(app):
     assert v["stats"]["em_error"]<1.e-8
 
 
+def test_wave_sensitivity_worker(app):
+    p=Project.from_template("swp_50ohm").set_parameters(size=.008,max_iterations=600)
+    key=submit(app,"jobs",dict(model=p.model.model_dump()))
+    wait(app,key)
+    endpoint=f"results/{key}/wave-sensitivity"
+    assert app.post("/v1/"+endpoint,json=dict(closures=["local"])).status_code==422
+    child=submit(app,endpoint,dict(closures=["local","isothermal"],references=["incident"],
+                                  levels=0,check_seed=False,coupled=False))
+    wait(app,child)
+    data=app.get("/v1/results/"+child).json()
+    assert data["kind"]=="wave_sensitivity" and data["source"]==key
+    rows=data["report"]["rows"]
+    assert len(rows)==4 and rows[1]["mesh"]==rows[3]["mesh"]
+    assert rows[3]["effect"]["absorbed"]["band"]=="unresolved"
+
+
 def test_local_chemistry_registration(app, tmp_path, monkeypatch):
     from base64 import b64encode
     from hashlib import sha256

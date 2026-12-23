@@ -341,7 +341,7 @@ Fields edge_trace(const Values& p,const Fields& data){
     int nt=steps(get(p,"phases"),1,512);
     require(1.*nt*r.size()*z.size()<=2.8e7,"Electric field too large");
     Electric E(r,z,nt,data.at("drop"));
-    int species=steps(get(p,"species"),0,2);
+    int species=steps(get(p,"species"),0,4);
     int max_steps=steps(get(p,"max_steps",50000),8,1000000);
     int phase_steps=steps(get(p,"phase_steps",48),8,2048);
     int count=steps((double)launch.size(),1,500000);
@@ -358,7 +358,8 @@ Fields edge_trace(const Values& p,const Fields& data){
             "Invalid trajectory parameters");
     for(double R:launch)require(R>=0 && R<=r.back(),"Launch radius outside domain");
     auto seed=(uint64_t)random_seed;
-    double mass=(species==0?39.948:species==1?28.0134:14.0067)*amu;
+    constexpr double mass_amu[]={39.948,28.0134,14.0067,56.0268,42.0201};
+    double mass=mass_amu[species]*amu;
     double qm=q/mass,thermal=std::sqrt(kb*ti/mass);
     double bohm=std::sqrt(qm*te);
     double N=pressure/(kb*tg),max_dt=1/(f*phase_steps);

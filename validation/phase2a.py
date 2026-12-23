@@ -1,4 +1,6 @@
-"""Phase 2A. Run each section in a fresh process from the repository root.
+"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
+
+Phase 2A. Run each section in a fresh process from the repository root.
 python -m validation.phase2a {swarm,icp,branch,ramp,series,combine}
 Run ramp after icp. Intermediate rows live only in build/. No fitted parameters.
 """

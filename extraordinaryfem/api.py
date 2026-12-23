@@ -29,13 +29,14 @@ from . import chemistry
 from .config import Model, Strict
 from .geometry import dxf_regions,fillet
 from .jobs import Jobs,read_json
-from .project import Project,VERSION,capabilities,TEMPLATES
+from .project import Project,VERSION,capabilities
 from .result import Result, WARNING_CATEGORY
 from .studies import Sweep,Optimization,VARIABLE_CLASSES
 from .refinement import Refinement
 from .network import Mechanism
 from .microwave import FeedScan
 from .spectra import Spectrum, WaveStudy
+from .wave_study import WaveSensitivity
 from .swarm import SwarmStudy
 from .edge import EdgeStudy
 from .launcher import LauncherOptions
@@ -316,16 +317,25 @@ INTERNAL_DIFFUSIVITY=re.compile(r"D\d+")
 # Interpolating them over triangles would draw fake interior gradients.
 BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop","window_drop","ground_drop"})
 # Quantities solved only in the plasma gas (material 0), besides species densities.
-GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev k_Ar_charge eedf_extrapolation nu_ac ac_inertia
+GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev q_ev_hi q_vibration_diss vibration_diss_rate drude_effective_Te k_Ar_charge eedf_extrapolation nu_ac ac_inertia
+ Tv_high vibration_energy_hi ev_hi ev_lo q_vv p14_24
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
  O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
- q_loss q_gas dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
+ q_loss q_gas q_energy_defect q_N2_rotation dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
  sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity
  Kn_inlet Kn_rho Kn_T Kn_SiH4 Kn_SiH3 Re_gap flow_inertia_ratio mass_residual mixture_total_density
  element_residual_Ar element_residual_Si element_residual_H H2_plus_qssa H2_plus_source""".split())
 # C4b-2.1 signed nodal element residuals (atoms/s per control volume): never log, never clipped at zero.
-SIGNED_FIELDS=frozenset({"element_residual_Ar","element_residual_Si","element_residual_H","mass_residual"})
+SIGNED_FIELDS=frozenset({"element_residual_Ar","element_residual_Si","element_residual_H","mass_residual",
+                         "q_ev_hi","q_ev","q_vv","q_vt","q_energy_defect","q_N2_rotation","Tv_high"})
 _LABELS={
+    "q_energy_defect":"電子エネルギーの局所不均衡（正は損失超過）",
+    "q_N2_rotation":"N₂ 回転の正味電子損失（負は電子加熱）",
+    "Tv_high":"高準位の振動温度","ev_lo":"低準位の振動エネルギー","ev_hi":"高準位の振動エネルギー",
+    "vibration_energy_hi":"高準位の振動エネルギー（再開用）","p14_24":"N₂(X) の v=14〜24 占有率",
+    "vibration_diss_rate":"振動準位上限からの解離率","q_vibration_diss":"振動解離のエネルギー損失",
+    "q_ev":"電子による正味振動励起","q_ev_hi":"電子による高準位の正味振動励起",
+    "q_vv":"振動間交換による加熱","drude_effective_Te":"固定負荷の実効電子温度",
     "ne":"電子密度","Te":"電子温度","Tg":"ガス温度","potential":"電位","q_mw":"吸収電力密度","alpha":"電気陰性度 α = n₋/nₑ",
     "alpha_s":"壁面電気陰性度 αₛ（境界節点のみ）","sheath_drop":"シース電圧降下（境界節点のみ）",
     "window_drop":"誘電体窓シース電圧降下（境界節点のみ）","ground_drop":"接地壁シース電圧降下（境界節点のみ）",
@@ -729,7 +739,6 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     @app.get("/v1/results/{key}/field/{location}/{name}.bin")
     def field_stream(key:str,location:str,name:str,case:int|None=Query(None,ge=0,le=127)):
         """One nodal or cell dataset as raw little-endian float32 values."""
-        import numpy as np
         if location not in ("nodes","cells"):raise HTTPException(400,"Location must be nodes or cells")
         if not FIELD_NAME.fullmatch(name):raise HTTPException(400,"Invalid field name")
         file=resultfile(key,case)
@@ -784,6 +793,11 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         file=getfile(key,case)
         if not file.is_file():raise HTTPException(404,"Choose a completed case")
         return jobs.status(jobs.submit(dict(kind="wave",source=key,case=case,study=body.model_dump(exclude_none=True))))
+    @app.post("/v1/results/{key}/wave-sensitivity",status_code=202)
+    def wave_sensitivity(key:str,body:WaveSensitivity,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="wave_sensitivity",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
     @app.post("/v1/results/{key}/spectrum",status_code=202)
     def spectrum(key:str,body:Spectrum,case:int|None=Query(None,ge=0,le=127)):
         file=getfile(key,case)

@@ -1,4 +1,6 @@
-"""Stage 0. Run with the project Python on an otherwise idle Windows host.
+"""Historical archive script tied to commit 354cb16~1.
+
+Stage 0. Run with the project Python on an otherwise idle Windows host.
 
 One blocking child per solve. No cross-process cache, threads pinned before
 NumPy or the native module loads. Cold/warm timings exclude import, seed file
@@ -19,6 +21,9 @@ import time
 import psutil
 
 ROOT=Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0,str(ROOT))
+from validation._historical import require_historical_inputs
 OUT=Path(__file__).with_suffix(".json")
 REFERENCE=ROOT/"validation"/"phase2b_4c2_results.json"
 SCRATCH=ROOT/"runs"/"phase4"
@@ -240,6 +245,7 @@ def report(rows,old):
 def main():
     if sys.argv[1:2]==["worker"]:
         return worker(*json.loads(sys.argv[2]))
+    require_historical_inputs(Path(__file__).name,[REFERENCE])
     isolation()
     old=json.loads(REFERENCE.read_text(encoding="utf8"))["cases"]
     SCRATCH.mkdir(exist_ok=True,parents=True)

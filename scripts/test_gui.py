@@ -18,6 +18,10 @@ from extraordinaryfem.api import create_app
 def main():
     arg=argparse.ArgumentParser()
     arg.add_argument("--quick",action="store_true")
+    arg.add_argument("--rotation",action="store_true",help="Check rotation controls and signed energy maps")
+    arg.add_argument("--rotation-sweep",action="store_true",help="Run the three-gas reversible sweep workflow")
+    arg.add_argument("--rotation-all",action="store_true",help="Run the 75-point reversible sweep in the GUI")
+    arg.add_argument("--waves",action="store_true",help="Check V4 controls and a fixed-load comparison")
     opts=arg.parse_args()
     temp=ROOT/".cache"/"ui"
     temp.mkdir(exist_ok=True,parents=True)
@@ -51,7 +55,111 @@ def main():
             for width,height in [(1024,700),(1280,720)]:
                 page.set_viewport_size(dict(width=width,height=height));picture(f"width{width}")
             expect(page.locator(".green")).to_have_text("収束")
-            if not opts.quick:
+            if opts.rotation_sweep or opts.rotation_all:
+                import csv
+                from extraordinaryfem import Project
+                page.set_viewport_size(dict(width=1440,height=900))
+                swp=Project.from_template("swp_50ohm").set_parameters(
+                    size=.0075,microwave_reference="net",bias_mode="off",tolerance=.001)
+                page.locator('input[type="file"][accept=".json"]').first.set_input_files({
+                    "name":"sweep.json","mimeType":"application/json","buffer":swp.model.model_dump_json().encode()})
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="探索",exact=True).click()
+                page.get_by_label("方式",exact=True).select_option("rotation")
+                expect(page.get_by_role("button",name="75 条件を可逆回転で計算")).to_be_enabled()
+                picture("rotation-sweep")
+                page.get_by_label("一括計算の圧力").fill("100, 100")
+                expect(page.get_by_role("alert")).to_contain_text("重複")
+                count=75 if opts.rotation_all else 3
+                page.get_by_label("一括計算の圧力").fill("10, 20, 50, 100, 200" if opts.rotation_all else "100")
+                if not opts.rotation_all:page.get_by_label("一括計算の主電力").fill("200")
+                page.get_by_role("button",name=f"{count} 条件を可逆回転で計算").click()
+                expect(page.locator(".studyReport")).to_contain_text(
+                    f"収束と収支の合格 {count} / {count}",timeout=3600000 if opts.rotation_all else 240000)
+                picture("rotation-sweep-results")
+                page.get_by_label("設計パネルを拡大").click()
+                picture("rotation-sweep-table")
+                page.get_by_label("元のサイズ").click()
+                with page.expect_download() as data:
+                    page.get_by_title("設計探索を保存").click()
+                path=temp/"rotation-sweep.csv"
+                data.value.save_as(path)
+                with path.open(encoding="utf-8-sig") as stream:
+                    rows=list(csv.DictReader(stream))
+                assert len(rows)==count and all(r["rotation"]=="reversible" and r["passed"]=="true" for r in rows)
+                assert all(not r["from"] for r in rows)
+                page.get_by_role("button",name="物理条件",exact=True).click()
+                expect(page.get_by_label("回転エネルギー交換",exact=True)).to_have_value("forward_only")
+            elif opts.rotation:
+                page.set_viewport_size(dict(width=1440,height=900))
+                select=page.get_by_label("回転エネルギー交換",exact=True)
+                expect(select).to_have_value("forward_only")
+                select.select_option("reversible")
+                page.locator(".rotationOptions summary").click()
+                grid=page.get_by_label("エネルギー格子",exact=True)
+                expect(grid).to_have_value("uniform")
+                grid.select_option("refined")
+                expect(page.locator(".rotationOptions")).to_contain_text("細分化格子の自動設定")
+                expect(page.get_by_label("停滞時の再試行",exact=True)).to_have_count(0)
+                grid.select_option("uniform")
+                expect(select).to_have_value("reversible")
+                page.get_by_role("button",name="解析実行").click()
+                result=page.locator(".rotationBalance")
+                expect(result.locator("summary")).to_contain_text("可逆",timeout=90000)
+                result.locator("summary").click()
+                expect(result).to_contain_text("一様 / 拡張")
+                expect(result).to_contain_text("ガスへの回転熱")
+                result.get_by_role("button",name="局所不均衡の分布を表示").click()
+                expect(page.get_by_label("表示する物理量")).to_have_value("q_energy_defect")
+                expect(page.locator(".logButton")).to_be_disabled()
+                result.get_by_role("button",name="回転損失の分布を表示").click()
+                expect(page.get_by_label("表示する物理量")).to_have_value("q_N2_rotation")
+                expect(page.locator(".logButton")).to_be_disabled()
+                select.scroll_into_view_if_needed()
+                picture("n2-rotation")
+                from extraordinaryfem import Project
+                pocket=Project.from_template("swp_50ohm").set_parameters(
+                    gap=.25,size=.005,gas={"N2":1.},pressure=200.,microwave_power=50.,
+                    microwave_reference="net",bias_mode="off",tolerance=.001)
+                page.locator('input[type="file"][accept=".json"]').first.set_input_files({
+                    "name":"pocket.json","mimeType":"application/json","buffer":pocket.model.model_dump_json().encode()})
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="解析実行").click()
+                compare=page.get_by_role("button",name="可逆回転で初期状態から再計算")
+                expect(compare).to_be_visible(timeout=240000)
+                expect(result).to_contain_text("下限節点だけで")
+                picture("n2-floor")
+                compare.click()
+                expect(result.locator("summary")).to_contain_text("可逆",timeout=120000)
+                expect(page.locator(".green")).to_have_text("収束")
+                expect(compare).to_have_count(0)
+                picture("n2-contrast")
+            elif opts.waves:
+                page.set_viewport_size(dict(width=1440,height=900))
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_50ohm").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_label("振動エネルギー",exact=True).select_option("transport")
+                page.get_by_label("振動準位分布").select_option("two_moment")
+                page.get_by_label("上限解離の生成物").select_option("true")
+                page.get_by_label("電子励起の配分").select_option("state_resolved")
+                page.get_by_label("振動エネルギー",exact=True).select_option("off")
+                expect(page.get_by_label("振動準位分布")).to_have_count(0)
+                page.get_by_role("button",name="解析実行").click()
+                page.get_by_role("button",name="電磁場格子",exact=True).click(timeout=90000)
+                page.get_by_role("button",name="局所と4極を比較").click()
+                table=page.locator(".waveCompare tbody")
+                expect(table.locator("tr")).to_have_count(2,timeout=180000)
+                expect(table).to_contain_text("4 極")
+                page.get_by_label("比較の電力基準").select_option("absorbed")
+                expect(page.locator(".waveCompare thead")).to_contain_text("必要入射差")
+                expect(table.locator("tr").last).to_contain_text("%")
+                page.locator(".waveCompare").scroll_into_view_if_needed()
+                picture("phase5-waves")
+                with page.expect_download() as download:
+                    page.locator(".waveCompare").get_by_text("JSON 保存").click()
+                assert len(json.loads(download.value.path().read_text(encoding="utf-8"))["rows"])==8
+            elif not opts.quick:
                 page.set_viewport_size(dict(width=1440,height=900))
                 page.get_by_label("表示する物理量").select_option("q_mw")
                 page.get_by_title("対数表示").click();picture("absorption")
