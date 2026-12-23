@@ -24,9 +24,16 @@ Python は常に `.\.runtime\Scripts\python.exe` を使います（`efem.cmd` �
 | デスクトップアプリ（WebView2） | `.\ExtraordinaryFEM.cmd` |
 | ブラウザ GUI ＋ ローカル HTTP API | `.\efem.cmd serve --browser` |
 | HTTP API のみ（既定 127.0.0.1:8094） | `.\efem.cmd serve --port 8094 --workers 2` |
+| AI エージェント向けローカル解析（MCP 不要） | `.\efem.cmd agent examples\agent.json` |
 | AI エージェント向け MCP サーバー（stdio） | `.\efem.cmd mcp` |
 
 API はループバックのみで待ち受け、起動ごとに生成されるトークン（`runs\endpoint-<port>.json`）による Bearer 認証が必要です。
+
+## AI エージェントからの直接操作
+
+Python またはコマンドを実行できれば、GUI・サーバーを起動せずに解析できます。
+[操作ガイド](docs/agent.md) に計算予算、診断、再実行方法をまとめています。
+[Python の探索例](examples/agent_search.py) では、初回の計算結果から次の電圧を決めてメッシュ収束を確認します。
 
 ## コマンドライン
 

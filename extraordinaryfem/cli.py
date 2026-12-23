@@ -18,6 +18,10 @@ def main(argv=None):
     parser=argparse.ArgumentParser(prog="efem",description="ExtraordinaryFEM | axisymmetric discharge workbench")
     cmd=parser.add_subparsers(dest="action",required=True)
     cmd.add_parser("capabilities")
+    agent = cmd.add_parser("agent", help="Run a bounded JSON experiment without a server")
+    agent.add_argument("plan", nargs="?", help="Experiment plan JSON")
+    agent.add_argument("--schema", action="store_true", help="Print the plan JSON Schema")
+    agent.add_argument("--root", default="runs/agent", help="Parent directory for new experiments")
     cmd.add_parser("mcp",add_help=False,help="Model Context Protocol (MCP) stdio server for AI agents; see 'efem mcp --help'")
     t=cmd.add_parser("new");t.add_argument("template",choices=TEMPLATES);t.add_argument("file")
     for name in ["solve","mesh","validate"]:
@@ -74,6 +78,17 @@ def main(argv=None):
     a=args.action
     try:
         if a=="capabilities":emit(capabilities())
+        elif a=="agent":
+            from .agent import Plan, run_plan
+            if args.schema:
+                emit(Plan.model_json_schema())
+            elif args.plan:
+                report = run_plan(Plan.model_validate_json(Path(args.plan).read_text(encoding="utf-8-sig")),
+                                  root=args.root)
+                emit(report)
+                return 0 if report["ok"] else 3 if report["complete"] else 2
+            else:
+                raise ValueError("Specify a plan JSON path or --schema")
         elif a=="new":
             Project.from_template(args.template).save(args.file);emit({"file":args.file})
         elif a=="swarm":

@@ -1,0 +1,8 @@
+{
+  "model": "parallel_plate",
+  "budget": {"max_jobs": 2, "timeout_s": 60, "memory_mb": 2048, "max_nodes": 120000},
+  "cases": [
+    {"changes": {"voltage": 50}, "reason": "Baseline"},
+    {"changes": {"voltage": 100}, "reason": "Check quadratic energy scaling"}
+  ]
+}
