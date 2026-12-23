@@ -495,7 +495,8 @@ class PlasmaCache(_Store):
     """
     def __init__(self,model):
         p=model.parameters
-        self.key=model.chemistry
+        from .physics_db import rate_key
+        self.key=rate_key(model)
         self.n=p.energy_cells
         self.pressure=p.pressure
         self.coulomb=p.coulomb
@@ -518,6 +519,9 @@ class PlasmaCache(_Store):
         if p.rate_model=="inlet":
             self.axes[:3]=[[p.gas_temperature],[p.gas.get("N2",0.)],[0.]]
         options=[self.pressure,self.omega,self.coulomb,self.vib,p.rate_model,self.axes,self.n2_predissociation]
+        if model.physics:
+            from .physics_db import provenance_report
+            options.append(provenance_report(model)["physics_digest"])
         if self.excited:options.append(sorted(self.excited.items()))
         if model.kinetic_options()["cold_rates"]=="extended":options.append("extended")
         model_key=_identity(self.key,keys,[model.mechanism.catalog(),model.mechanism.model_dump(mode="json")],[self.n,120.],
@@ -650,8 +654,9 @@ def plasma_provider(model):
     cache=PlasmaCache(model)
     # The legacy Rates constructor needs an interval for its reporting
     # guards. All actual coefficients come from the frozen native view.
-    table=dict(temperature=np.array([.05,25.]))|model.mechanism.compile()
-    if cache.vib:table.update(heavy_table(model.chemistry,vv_heating=model.parameters.vv_heating,
+    from .physics_db import mechanism
+    table=dict(temperature=np.array([.05,25.]))|mechanism(model).compile()
+    if cache.vib:table.update(heavy_table(cache.key,vv_heating=model.parameters.vv_heating,
         vv_rate_model=model.parameters.vv_rate_model,v4=model.parameters.vibration_vdf=="two_moment",
         pumping=model.parameters.vibration_pumping))
     return table,cache.u,cache
@@ -801,6 +806,7 @@ class AdaptiveMomentCache(_Store):
         return CollisionSet(dict(zip(self.targets,state.x)),temperature=state.Tg,bins=self.n,max_ev=self.max_ev,
                     frequency=state.omega_N*state.N/(2*math.pi),density=state.N,reversible=self.reversible,
                     blocks=self.blocks,include_zero=True,masses=self.mass,vibration_temperature=state.Tv or None,
+                    target_policies=getattr(self,"target_policies",None),
                     thermal_rotation=getattr(self,"thermal_rotation",()))
 
     def state_key(self,state):

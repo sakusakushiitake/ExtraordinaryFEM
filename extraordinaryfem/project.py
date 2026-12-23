@@ -66,6 +66,31 @@ class Project:
         self._mesh=None
         self._local_collisions=None
 
+    def provenance(self,db=None):
+        from .physics_db import provenance_report
+        return provenance_report(self,db=db)
+
+    def export_citations(self,fmt="markdown",db=None):
+        from .physics_db import export_citations
+        return export_citations(self,fmt,db=db)
+
+    def _physics(self,field,value):
+        from .physics_db import PhysicsSelection
+        data=(self.model.physics or PhysicsSelection()).model_dump()
+        if field=="datasets":data[field].update(value)
+        else:data[field].append(value)
+        self.model.physics=PhysicsSelection.model_validate(data)
+        return self
+
+    def with_physics_dataset(self,target,revision_key):
+        return self._physics("datasets",{target:revision_key})
+
+    def with_channel_override(self,**kw):
+        return self._physics("channel_overrides",kw)
+
+    def with_reaction_override(self,**kw):
+        return self._physics("reaction_overrides",kw)
+
     def with_collision_dataset(self,manifest,file):
         """Resolve approved local bytes only during solve. No paths in the project or HDF5."""
         if "SiH4" not in self.model.parameters.gas:raise ValueError("Expected a silane project")
@@ -312,7 +337,11 @@ class Project:
         kernel=mesh.kernel
         tmesh=time.perf_counter()
         meta=dict(version=VERSION,mesh_hash=mesh.digest,backend="C++20 CPU FP64",os=platform.platform(),
-                  machine=platform.machine(),mesh_seconds=tmesh-begin)
+                   machine=platform.machine(),mesh_seconds=tmesh-begin)
+        if model.physics is not None:
+            if ("SiH4" in p.gas or p.mode=="pic") and any(model.physics.model_dump().values()):
+                raise ValueError("This driver requires its dedicated collision configuration")
+            meta["physics_provenance"]=self.provenance()
         if p.mode=="icp":
             meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
                         icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
@@ -409,7 +438,8 @@ class Project:
                     meta["arn_ions"]=ion_metadata(p.arn_ions)
                     meta["cluster_ions"]["ions"].extend(meta["arn_ions"]["ions"])
             if p.mode in ("swp","icp","ccp") or (p.mode=="dc_glow" and not native["glow_lfa"]):
-                meta["reaction_network"]=model.mechanism.catalog()
+                from .physics_db import mechanism
+                meta["reaction_network"]=mechanism(model).catalog()
             if p.mode=="rf_fluid":
                 meta.update(plasma_model="Time-resolved planar RF fluid, Ar, "+p.rf_discretization,
                             dimensions=1,rf_history="last RF period",electron_transport=p.electron_transport if p.rf_electron_model=="project" else p.rf_electron_model,

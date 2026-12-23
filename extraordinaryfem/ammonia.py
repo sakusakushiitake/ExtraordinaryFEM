@@ -62,7 +62,10 @@ def _impact_rates(table,record):
     targets={"H2","NH3","N2"}|({"Ar"} if table.spec.gas.get("Ar") else set())
     blocks=list(table.blocks)
     for gas in sorted(targets-{b.target for b in blocks}):
-        if gas in ("H2","NH3"):
+        from .physics_db import selected,resolve
+        if selected(table.spec.physics,gas):
+            blocks.extend(resolve(table.spec.physics,gas,directory=table.directory)[0])
+        elif gas in ("H2","NH3"):
             blocks.extend(_external(table.directory,gas))
             if gas=="H2":blocks.append(ground_attachment())
         else:blocks.extend(builtin((gas,)))
@@ -80,9 +83,9 @@ def _impact_rates(table,record):
         else:
             k=weights@np.where(u>=b.threshold,np.interp(u,b.energy,b.sigma,left=0.,right=0.),0.)
         products=b.products
-        if b.target in ("Ar","N2"):
+        if not products and b.target in ("Ar","N2"):
             products=("N","N") if b.process=="dissociation" else (b.target+"_plus",)
-        if b.target=="NH3" and 3<=b.index<=10:
+        if not products and b.target=="NH3" and 3<=b.index<=10:
             products=("NH2","H") if b.index<=8 else ("NH","H2")
         if not products:raise ValueError("Unassigned product branch "+key)
         yield b,products,float(k)
@@ -102,14 +105,17 @@ def mechanism(table,record,spec):
         events.append(Reaction(id=key,reactants=dict(Counter(left.split())),products=dict(Counter(right.split())),
             prefactor=k,source=source,**opts))
 
-    for b,products,k in _impact_rates(table,record):
+    # A catalogue of heavy and wall reactions requires no electron distribution.
+    for b,products,k in _impact_rates(table,record) if table is not None else ():
         source=PROVENANCE.get(b.target,"IAA 2023")
-        if b.target=="NH3" and 3<=b.index<=10:
+        if b.target=="NH3" and (3<=b.index<=10 or b.process=="dissociation"):
             k*=spec.dissociation_yield
             source=BAGHEL+" · assumed fragmentation branch"
         if b.target=="H2" and b.index==26:
             from .hydrogen import JANEV
             source=JANEV+" eq. 124"
+        if table.spec.physics and b.target in table.spec.physics.datasets:
+            source=table.spec.physics.datasets[b.target]
         add("electron_"+b.target+"_"+str(b.index),"e "+b.target," ".join((*products,*(["e"]*b.multiplicity))),
             k,source,temperature="electron",original_units="m3/s")
 
@@ -248,6 +254,9 @@ def run(table,field_td,ne,spec):
         raise ValueError("Inadmissible electron solution: "+str(record["status"]))
     te=record["temperature"]
     model=mechanism(table,record,spec)
+    if table.spec.physics:
+        from .physics_db import apply_reaction_overrides
+        model=apply_reaction_overrides(model,table.spec.physics.reaction_overrides)
     net=model.compile()
     initial=dict.fromkeys(net.gas,0.)
     initial["e"]=ne

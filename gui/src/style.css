@@ -165,6 +165,32 @@ details>*{margin-block:7px}
 .subnav{display:flex;gap:2px;padding:10px 8px;background:#f1f5fa}
 .subnav button{flex:1;font-size:11px;border:1px solid transparent;padding:7px 4px}
 .subnav button.active{border-color:var(--border);background:white;color:var(--accent);font-weight:600}
+.subnav{flex-wrap:wrap}
+/* Physics database panel (PhysicsDatabase.tsx) */
+.physicsDb h4{margin:6px 0 0}
+.dbTabs{display:flex;gap:2px;margin:12px 0;padding:3px;background:#f1f5fa;border-radius:6px}
+.dbTabs button{flex:1;font-size:11px;border:1px solid transparent;padding:6px 4px}
+.dbTabs button.active{border-color:var(--border);background:white;color:var(--accent);font-weight:600}
+.dbList{max-height:300px;overflow-y:auto;margin-bottom:0}
+.dbBadges{display:flex;flex-wrap:wrap;gap:4px}
+.dbBadges i{font-style:normal;font-size:10px;line-height:1;padding:3px 6px;border-radius:9px;background:#e9eef5;color:#4b5f7a}
+.dbBadges i.user{background:#e3effd;color:var(--accent)}
+.dbBadges i.warn{background:#fff1dc;color:#ab6311}
+.dbBadges i.ok{background:#dcf5ec;color:#087d63}
+.dbDetail{display:flex;flex-direction:column;gap:2px}
+.dbDetail code{font:11px Consolas,monospace}
+.dbActions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.dbActions button svg{width:14px;height:14px}
+.dbAlert{font-size:11px;line-height:1.5;padding:8px 9px;background:#fff6e8;color:#7a4a0c;border-radius:6px;overflow-wrap:anywhere}
+.dbAlert small{display:block;margin-top:4px}
+.dbTable{font-size:11px}
+.dbTable th,.dbTable td{padding:3px 5px}
+.dbRegister summary{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:12px}
+.dbRegister summary svg{width:14px;height:14px}
+.dbRegister>.controls{margin-top:9px}
+.dbOverride{justify-content:space-between;font-size:11px}
+.dbOverride small{display:block;color:var(--muted)}
+.danger{color:#b4232a}
 .reactionNote{overflow-wrap:anywhere;font-size:11px;line-height:1.5;padding:9px;background:#f3f7fb;border-radius:6px}
 .reactionNote p{margin:4px 0}
 .mechanismJSON{width:100%;resize:vertical;height:160px;border:1px solid var(--border);border-radius:5px;padding:6px;font:11px/1.4 Consolas,monospace}

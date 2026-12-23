@@ -112,13 +112,22 @@ def _mechanism(model):
     if "SiH4" in p.gas:
         from . import silane
         return silane.mechanism(),"CoupledDriver","reference_topology",{"source":silane.SOURCE}
-    mechanism=legacy_network(model.mechanism)
+    from .physics_db import mechanism as resolved
+    mechanism=legacy_network(resolved(model))
     sources={"dataset":model.chemistry}|_cluster_inventory(mechanism,p)
     return mechanism,"Ar/N2","mass_action_subset",sources
 
 
 def catalog(model):
     mechanism,driver,scope,sources=_mechanism(model)
+    extra={}
+    if model.physics is not None:
+        from .physics_db import provenance_report,apply_reaction_overrides
+        if driver=="GeneralPlasma":
+            mechanism=apply_reaction_overrides(mechanism,model.physics.reaction_overrides)
+        report=provenance_report(model)
+        extra=dict(physics=model.physics.model_dump(),physics_digest=report["physics_digest"],
+                   effective_datasets=report["effective_datasets"])
     network=mechanism.compile()
     reactions=[]
     species=[]
@@ -144,6 +153,8 @@ def catalog(model):
                             wall_reactions=walls,driver=driver))
     external={}
     for gas in sorted(model.parameters.gas.keys()&PROVENANCE.keys()):
+        if model.physics and gas in model.physics.datasets:
+            continue
         for filename,digest in PINS.items():
             if not filename.startswith(gas+"_"):
                 continue
@@ -153,6 +164,6 @@ def catalog(model):
             except (OSError,ValueError):
                 status="missing_or_mismatched"
             external[filename]=dict(source=PROVENANCE[gas],database=DATABASES[gas],sha256=digest,status=status)
-    return dict(schema="species-v1",driver=driver,scope=scope,mode=model.parameters.mode,sources=sources,
+    return dict(**extra,schema="species-v1",driver=driver,scope=scope,mode=model.parameters.mode,sources=sources,
                 external=external,species=species,reactions=reactions,mechanism_digest=network.digest,
                 experimentally_validated=False,recommendation_eligible=False)

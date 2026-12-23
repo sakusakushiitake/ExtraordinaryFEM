@@ -159,6 +159,7 @@ def select(key,omit):
 
 
 def selection(key):
+    if hasattr(key,"rows"):return key,[]
     if not re.fullmatch(KEY_PATTERN,key):raise ValueError("Invalid chemistry identifier")
     base,_,drop=key.partition("~")
     indices=list(map(int,drop.split(","))) if drop else []
@@ -167,6 +168,7 @@ def selection(key):
 
 
 def metadata(key=BUILTIN):
+    if hasattr(key,"rows"):return dict(sha256=str(key))
     if "~" in key:
         base,omit=selection(key)
         channels=load(base)
@@ -187,6 +189,9 @@ def metadata(key=BUILTIN):
     return meta|{"origin":"user_registered","dataset_id":key}
 
 def load(key=BUILTIN):
+    if hasattr(key,"rows"):
+        return tuple(Channel(b.kind,b.target,b.label,b.threshold,b.energy,b.sigma,
+             *((b.levels[0][0][-1],*b.levels[0][1:]) if b.levels else ())) for b in key.rows)
     return _load(key,"" if key==BUILTIN else str(directory()))
 
 
@@ -211,8 +216,11 @@ def dissociative_fraction(u):
 
 def channels_on_grid(key,energy,tg):
     raw=load(key)
-    builtin=key.partition("~")[0]==BUILTIN
-    if builtin:
+    builtin=hasattr(key,"rows") or key.partition("~")[0]==BUILTIN
+    if hasattr(key,"rows"):
+        from .collision_data import legacy_label
+        labels=(legacy_label(b.process) for b in key.rows)
+    elif builtin:
         from .collision_data import legacy_labels
         labels=legacy_labels(load(BUILTIN),selection(key)[1])
     weights={x.level:x.degeneracy*np.exp(-x.start_ev*EV/(KB*tg)) for x in raw if x.level>=0}
@@ -268,11 +276,12 @@ class CrossSections:
     def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=(),
                  n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
                  kinetic_grid="uniform",n2_rotation="forward_only"):
-        if n2_predissociation!="legacy" and key.partition("~")[0]!=BUILTIN:
+        pinned=hasattr(key,"rows")
+        if n2_predissociation!="legacy" and not pinned and key.partition("~")[0]!=BUILTIN:
             raise ValueError("N2 predissociation requires iaa-2023")
         if ar_resonance_model not in ("off","two_state") or n_excited_model not in ("off","state_resolved"):
             raise ValueError("Unknown excited-state model")
-        if (ar_resonance_model!="off" or n_excited_model!="off") and key.partition("~")[0]!=BUILTIN:
+        if (ar_resonance_model!="off" or n_excited_model!="off") and not pinned and key.partition("~")[0]!=BUILTIN:
             raise ValueError("Excited-state product moments require iaa-2023")
         if ar_resonance_model!="off" and "excitation" in ar_replacements:
             raise ValueError("Resolved Ar(4s) moments are incompatible with replaced Ar excitation")
@@ -352,6 +361,9 @@ class CrossSections:
         # A hash-dependent layout changes rounding and the nonlinear trajectory.
         for gas in TARGETS:
             if gas not in self.gases:continue
+            if pinned and gas in key.policies and np.min(self.elastic[gas]) < -1.e-32:
+                if key.policies[gas]=="reject":raise ValueError(f"{gas}: negative elastic reconstruction")
+                self.mt[gas]-=np.minimum(self.elastic[gas],0.)
             self.elastic[gas]=np.maximum(self.elastic[gas],0.)
             self.channels[gas+"_mt"]=self.mt[gas]
             self.channels[gas+"_elastic"]=self.elastic[gas]
@@ -635,10 +647,12 @@ def excited_options(p):
     return out
 
 def for_model(model):
+    from .physics_db import rate_key,mechanism
+    key=rate_key(model)
     p=model.parameters
     extra=excited_options(p)
     if p.mode=="dc_glow" and p.dc_model=="local_field":
-        return dc_swarm(model.chemistry,p.gas.get("N2",0),p.gas_temperature,p.pressure,
+        return dc_swarm(key,p.gas.get("N2",0),p.gas_temperature,p.pressure,
                         n2_predissociation=p.n2_predissociation,**extra)
     if model.kinetic_options()["cold_rates"]=="extended":extra["cold_rates"]="extended"
     freq=p.microwave_frequency if p.mode in ("icp","swp","microwave") else (
@@ -649,14 +663,14 @@ def for_model(model):
         if p.vibration_model=="transport":
             from .vibration import heavy_table
             grid=tuple(p.vibration_grid or [100.,1400.,2400.,3400.,4500.,5500.,7000.,8500.,10500.,13500.,18000.,27000.])
-        table,u,f=build_local(model.chemistry,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
+        table,u,f=build_local(key,p.eedf,p.pressure,freq,p.energy_cells,p.coulomb,axes(p),grid,
                               p.rate_model=="local",p.fast_rates,n2_predissociation=p.n2_predissociation,**extra)
-        if grid:table=table|heavy_table(model.chemistry,p.vib_ct_v4_rate,vv_heating=p.vv_heating,
+        if grid:table=table|heavy_table(key,p.vib_ct_v4_rate,vv_heating=p.vv_heating,
                                    vv_rate_model=p.vv_rate_model,v4=p.vibration_vdf=="two_moment",
                                    pumping=p.vibration_pumping)
     else:
-        table,u,f=rate_table(model.chemistry,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
+        table,u,f=rate_table(key,p.eedf,p.gas.get("N2",0),p.gas_temperature,p.pressure,
                               freq,p.energy_cells,p.coulomb,p.mode=="rf_fluid",n2_predissociation=p.n2_predissociation,
                               **extra)
-    if model.discharge:table=table|model.mechanism.compile()
+    if model.discharge:table=table|mechanism(model).compile()
     return table,u,f

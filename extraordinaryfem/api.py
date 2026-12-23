@@ -89,6 +89,61 @@ class CrossSectionUpload(Strict):
     content_base64: str=Field(min_length=1,max_length=9_800_000)
 
 
+MAX_UPLOAD_B64=9_800_000      # same cap as CrossSectionUpload (~7.3 MB decoded)
+
+
+class PhysicsUpload(Strict):
+    content_base64: str=Field(min_length=1,max_length=MAX_UPLOAD_B64)
+    filename: str=Field(default="upload.txt",max_length=256)
+    target: str|None=Field(default=None,max_length=16)
+    rotation_base64: str|None=Field(default=None,max_length=MAX_UPLOAD_B64)
+    rotation_filename: str|None=Field(default=None,max_length=256)
+
+
+class PhysicsRevision(PhysicsUpload):
+    version: str=Field(min_length=1,max_length=64)
+    source: str=Field(min_length=1,max_length=2048)
+    license_name: str=Field(min_length=1,max_length=256)
+    doi: str|None=Field(default=None,max_length=256)
+    bindings: dict[str,object]|list[dict[str,object]]|None=None
+    effective_policy: Literal["reject","raise_total"]="reject"
+    allow_incomplete: bool=False
+    notes: str|None=Field(default=None,max_length=4096)
+
+
+class PhysicsAdd(PhysicsRevision):
+    dataset_id: str=Field(min_length=1,max_length=64)
+
+
+class PhysicsReplace(PhysicsRevision):
+    old_key: str=Field(min_length=3,max_length=129)
+
+
+class PhysicsKey(Strict):
+    key: str=Field(min_length=3,max_length=129)
+
+
+class CitationRequest(Strict):
+    model: dict[str,object]|None=None
+    format: Literal["json","markdown","bibtex"]="json"
+
+
+def _b64(text,what="file"):
+    try:return base64.b64decode(text,validate=True)
+    except (binascii.Error,ValueError) as ex:raise HTTPException(400,f"Expected a base64 encoded UTF-8 {what}") from ex
+
+
+def physics_call(fn,*args,**kw):
+    """Physics DB call with clean, path-free HTTP errors."""
+    from .physics_tools import scrub
+    try:return fn(*args,**kw)
+    except HTTPException:raise
+    except KeyError as ex:
+        raise HTTPException(404,"Unknown physics dataset: "+scrub(ex.args[0] if ex.args else "")[:160]) from None
+    except (ValueError,UnicodeDecodeError) as ex:raise HTTPException(400,scrub(ex)) from None
+    except OSError:raise HTTPException(500,"Physics data store is unavailable") from None
+
+
 class LocalDistribution(Strict):
     r:float=Field(ge=0)
     z:float
@@ -694,6 +749,54 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         if index>=len(channels):raise HTTPException(404,"Unknown channel")
         x=channels[index]
         return x.info|{"energy":x.energy.tolist(),"sigma":x.sigma.tolist()}
+    # Physics database (portable dataset pins, revisions and citations) -------
+    from . import physics_tools
+    from .physics_db import PhysicsDB, inspect_lxcat
+    def store():return PhysicsDB()
+    @app.get("/v1/physics-db")
+    def physics_list(category:str|None=Query(None,max_length=64),target:str|None=Query(None,max_length=16),
+                     include_archived:bool=False):
+        return physics_call(physics_tools.listing,store(),category=category,target=target,include_archived=include_archived)
+    @app.get("/v1/physics-db/entry")
+    def physics_entry(key:str=Query(...,min_length=3,max_length=129)):
+        return physics_call(lambda:physics_tools.detail(store().get(key)))
+    @app.post("/v1/physics-db/inspect")
+    def physics_inspect(body:PhysicsUpload):
+        raw=_b64(body.content_base64)
+        rot=_b64(body.rotation_base64,"rotation file") if body.rotation_base64 else None
+        return physics_call(inspect_lxcat,raw,target=body.target or None,rotation_file_or_bytes=rot,
+                            filename=physics_tools.safe_name(body.filename),
+                            rotation_filename=physics_tools.safe_name(body.rotation_filename,"rotation.txt") if rot else None)
+    def physics_register(body,old_key=None):
+        raw=_b64(body.content_base64)
+        rot=_b64(body.rotation_base64,"rotation file") if body.rotation_base64 else None
+        return physics_call(physics_tools.register,store(),raw,dataset_id=getattr(body,"dataset_id",None),
+            version=body.version,source=body.source,license_name=body.license_name,target=body.target or None,
+            filename=body.filename,rotation=rot,rotation_filename=body.rotation_filename,doi=body.doi,
+            bindings=body.bindings,effective_policy=body.effective_policy,allow_incomplete=body.allow_incomplete,
+            notes=body.notes,old_key=old_key)
+    @app.post("/v1/physics-db",status_code=201)
+    def physics_add(body:PhysicsAdd):
+        rev,_=physics_register(body)
+        return physics_tools.summary(rev)
+    @app.post("/v1/physics-db/replace",status_code=201)
+    def physics_replace(body:PhysicsReplace):
+        rev,diff=physics_register(body,body.old_key)
+        return {"revision":physics_tools.summary(rev),"diff":diff}
+    @app.post("/v1/physics-db/archive")
+    def physics_archive(body:PhysicsKey):
+        physics_call(store().remove,body.key,purge=False)
+        return {"key":body.key,"archived":True,"purged":False}
+    @app.post("/v1/physics-db/restore")
+    def physics_restore(body:PhysicsKey):
+        return physics_call(lambda:physics_tools.summary(store().restore(body.key)))
+    @app.delete("/v1/physics-db/entry")
+    def physics_delete(key:str=Query(...,min_length=3,max_length=129),purge:bool=False,force:bool=False):
+        physics_call(store().remove,key,purge=purge,force=force)
+        return {"key":key,"archived":not purge,"purged":purge}
+    @app.post("/v1/physics-db/citations")
+    def physics_citations(body:CitationRequest):
+        return physics_call(lambda:physics_tools.citations(physics_tools.model_target(body.model),body.format))
     @app.post("/v1/swarms",status_code=202)
     def swarm(study:SwarmStudy):
         return jobs.status(jobs.submit(dict(kind="swarm",study=study.model_dump(mode="json"))))
@@ -787,6 +890,11 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         count=len(next(iter(surface.values()))) if surface else 0
         return {"surface":surface,"units":units,"count":count,
                 "patches":{str(k):v for k,v in sorted(SURFACE_PATCHES.items())}}
+    @app.get("/v1/results/{key}/citations")
+    def result_citations(key:str,format:Literal["json","markdown","bibtex"]="json",case:int|None=Query(None,ge=0,le=127)):
+        """Physics provenance and citations stored with (or reconstructed from) a result."""
+        file=resultfile(key,case)
+        return physics_call(lambda:physics_tools.citations(Result.load(file),format))
     @app.get("/v1/report")
     def technical_report():return report_response()
     def microwave_response(key,case):

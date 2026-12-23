@@ -1,0 +1,364 @@
+"""Portable collision pins, solver adapters and provenance."""
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from extraordinaryfem import MixtureStudy, Project, Result, chemistry
+from extraordinaryfem import physics_db as db
+from extraordinaryfem.mixtures import data_directory
+from extraordinaryfem.oxygen import _chemistry
+
+ORIGIN = {"source": "laboratory", "rationale": "sensitivity"}
+DATA = data_directory()
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("EFEM_PHYSICS_DB", str(tmp_path))
+    return db.PhysicsDB()
+
+
+def fixture(order=(0, 1, 2)):
+    return "".join(
+        [
+            "ELASTIC\nAr\n0\n-----\n0 1e-19\n200 1e-19\n-----\n",
+            "EXCITATION\nAr -> Ar(meta)\n11\n-----\n11 0\n200 1e-21\n-----\n",
+            "IONIZATION\nAr -> Ar+\n15\n-----\n15 0\n200 1e-20\n-----\n",
+        ][i]
+        for i in order
+    ).encode()
+
+
+def add(store, raw, version="1", **kw):
+    draft = db.inspect_lxcat(raw)
+    return store.add(
+        draft,
+        [raw],
+        source="fixture",
+        dataset_id="fixture",
+        version=version,
+        confirm_bindings=draft["semantic_bindings"],
+        **kw,
+    )
+
+
+def test_legacy():
+    p = Project.from_template()
+    data = p.model.model_dump()
+    assert "physics" not in data
+    other = Project(data | {"physics": None})
+    assert other.model.model_dump_json() == p.model.model_dump_json()
+    assert p.species_catalog() == other.species_catalog()
+    assert chemistry.load() is chemistry.load(other.model.chemistry)
+    assert chemistry.for_model(p.model)[0]["Ar_ion"] is chemistry.for_model(other.model)[0]["Ar_ion"]
+    assert "physics" not in MixtureStudy(gas={"Ar": 1}).model_dump()
+
+
+@pytest.mark.parametrize(
+    "name,driver",
+    [
+        ("swp_300mm", "Ar/N2"),
+        ("swp_he_n2", "GeneralPlasma"),
+        ("swp_sih4_ar", "CoupledDriver"),
+        (None, "MixtureStudy"),
+    ],
+)
+def test_sources(name, driver):
+    target = (
+        Project.from_template(name)
+        if name
+        else MixtureStudy(gas={"Ar": 1}, field_td=200, frequency=0).run()
+    )
+    r = db.provenance_report(target)
+    assert r["driver"] == driver and not r["recommendation_eligible"]
+    for fmt in ("markdown", "bibtex", "json"):
+        out = db.export_citations(r, fmt)
+        assert out and str(ROOT) not in out and out == db.export_citations(target, fmt)
+
+
+def test_digests(store, monkeypatch):
+    r = add(store, fixture())
+    p = Project.from_template().with_physics_dataset("Ar", r.key)
+    first = p.provenance(store)
+    orig = store.get
+
+    def edited(key):
+        rev = orig(key)
+        rev.sources[0].title = "edited"
+        return rev
+
+    monkeypatch.setattr(store, "get", edited)
+    second = p.provenance(store)
+    assert first["physics_digest"] == second["physics_digest"]
+    assert first["bibliographic_digest"] != second["bibliographic_digest"]
+    assert len(db.provenance_report()["effective_datasets"]) >= 20
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "C:/local",
+        r"C:\private",
+        "/tmp/x",
+        "see /Users/test",
+        "file:///local",
+        "/home/u",
+        "x\ny",
+        r"\\server",
+    ],
+)
+def test_private(value):
+    with pytest.raises(ValueError):
+        db.SourceRecord(id="x", version="1", title=value, origin="assumed", license="unknown")
+    with pytest.raises(ValueError):
+        db.ReactionOverride(op="disable", reaction_id="r", source=value, rationale="test")
+
+
+def test_revisions(store):
+    raw = fixture()
+    r = add(store, raw)
+    assert add(store, raw) == r
+    with pytest.raises(ValueError):
+        add(store, fixture((2, 0, 1)))
+    with pytest.raises(ValueError):
+        store.remove(db.IAA)
+    other = fixture((2, 1, 0))
+    draft = db.inspect_lxcat(other)
+    new, diff = store.replace(r.key, draft, other, source="test", new_version="2", confirm_bindings=True)
+    assert diff["raw_sha256_changed"] and diff["binding_diffs"]
+    for rev in (r, new):
+        assert store.load_blocks(rev.key)[1]["Ar:momentum"]
+        store.remove(rev.key)
+        assert store.get(rev.key).archived and rev.key not in [x.key for x in store.list()]
+        store.restore(rev.key)
+        with pytest.raises(ValueError):
+            store.remove(rev.key, purge=True)
+        store.remove(rev.key, purge=True, force=True)
+        assert not (store.root / "blobs" / rev.raw_sha256).exists()
+
+
+def test_external(store):
+    path = store.root / "external.txt"
+    path.write_bytes(fixture())
+    r = add(store, path, storage="external_ref")
+    assert str(path.parent) not in r.model_dump_json()
+    store.load_blocks(r.key)
+    path.write_bytes(b"modified")
+    with pytest.raises(ValueError):
+        store.load_blocks(r.key)
+
+
+def test_ambiguity(store):
+    raw = fixture().replace(b"ELASTIC", b"EFFECTIVE").replace(b"1e-19", b"1e-24")
+    assert "EFFECTIVE" in str(db.inspect_lxcat(raw)["ambiguities"])
+    with pytest.raises(ValueError, match="negative elastic"):
+        add(store, raw)
+    with pytest.raises(ValueError):
+        add(store, fixture().replace(b"200 1e-19", b"0 1e-19"))
+    raw = fixture((0, 1))
+    assert "missing_binding" in str(db.inspect_lxcat(raw)["ambiguities"])
+    r = add(store, raw, allow_incomplete=True)
+    with pytest.raises(ValueError, match="missing"):
+        db.resolve(db.PhysicsSelection(datasets={"Ar": r.key}), "Ar")
+    raw = fixture((0, 2, 2))
+    assert "duplicate" in str(db.inspect_lxcat(raw)["ambiguities"])
+    with pytest.raises(ValueError):
+        add(store, raw, "3")
+
+
+def test_synthetic_order(store):
+    results = []
+    for j, order in enumerate(((0, 1, 2), (2, 0, 1))):
+        rev = add(store, fixture(order), str(j))
+        results.append(
+            MixtureStudy(
+                gas={"Ar": 1}, frequency=0, field_td=30, physics={"datasets": {"Ar": rev.key}}
+            ).run()["solution"]["mobility_N"]
+        )
+    assert results[0] == results[1]
+
+
+@pytest.mark.parametrize("gas,template", [("He", "swp_he_n2"), ("H2", "swp_ar_h2")])
+def test_real_order(store, gas, template, tmp_path):
+    if not (DATA / (gas + "_LXCat.txt")).is_file():
+        pytest.skip("Missing phase8")
+    raw = (DATA / (gas + "_LXCat.txt")).read_text(encoding="utf-8-sig")
+    pieces = re.split(r"(?m)(?=^(?:ELASTIC|EXCITATION|IONIZATION)$)", raw)
+    shuffled = "\n".join(reversed(pieces[1:])).encode()
+    files = [shuffled]
+    if gas == "H2":
+        files.append((DATA / "H2_rot_LXCat.txt").read_bytes())
+    draft = db.inspect_lxcat(
+        shuffled, target=gas, rotation_file_or_bytes=files[-1] if gas == "H2" else None
+    )
+    if gas == "H2":
+        assert "ortho" in str(draft["ambiguities"])
+    rev = store.add(
+        draft, files, dataset_id="shuffled", version="1", source="test", confirm_bindings=True
+    )
+    pin = {"datasets": {gas: rev.key}}
+    opts = {"gas": {gas: 1}, "frequency": 0, "field_td": 100}
+    a, b = [MixtureStudy(**opts, physics=s).run()["solution"] for s in (None, pin)]
+    assert a["mobility_N"] == pytest.approx(b["mobility_N"], rel=1e-10)
+    p = Project.from_template(template)
+    legacy = p.solve()
+    result = p.with_physics_dataset(gas, rev.key).solve()
+    np.testing.assert_allclose(result.nodes["ne"], legacy.nodes["ne"], rtol=1e-6)
+    for r in (legacy, result):
+        path = tmp_path / "result.h5"
+        r.save(path)
+        restored = Result.load(path)
+        assert restored.provenance()["reconstructed_from_legacy_metadata"] == (r is legacy)
+        assert restored.export_citations() == r.export_citations()
+
+
+def test_rate_keys():
+    p = Project.from_template()
+    base = chemistry.for_model(p.model)[0]
+    p.with_channel_override(target="Ar", binding="Ar:ionization", op="scale", scale=0.9, **ORIGIN)
+    changed = chemistry.for_model(p.model)[0]
+    assert not np.array_equal(base["Ar_ion"], changed["Ar_ion"])
+    p.with_reaction_override(op="disable", reaction_id="Ar_pool", **ORIGIN)
+    assert chemistry.for_model(p.model)[0]["rx_event_Ar_pool"][0] == 0
+    with pytest.raises(ValueError, match="native-only"):
+        db.mechanism(p.with_reaction_override(op="disable", reaction_id="rx_R25", **ORIGIN).model)
+    with pytest.raises(ValueError, match="conservation"):
+        db.mechanism(
+            Project.from_template()
+            .with_reaction_override(
+                op="add",
+                reaction_id="bad",
+                prefactor=1,
+                reactants={"Ar": 1},
+                products={"N": 1},
+                **ORIGIN,
+            )
+            .model
+        )
+
+
+@pytest.mark.parametrize("op", ["scale", "disable", "replace", "add"])
+def test_reactions(op):
+    opts = dict(op=op, **ORIGIN)
+    if op == "scale":
+        opts["scale"] = 0.5
+    if op in ("replace", "add"):
+        opts["prefactor"] = 1e-17
+    for template, id in [("swp_300mm", "Ar_pool"), ("swp_he_n2", "dissociative_recombination")]:
+        p = Project.from_template(template)
+        if op == "add":
+            opts.update(reactants={"N": 2}, products={"N2": 1})
+        p.with_reaction_override(reaction_id="extra" if op == "add" else id, **opts)
+        if template == "swp_300mm":
+            from extraordinaryfem.chem_model import legacy_network
+
+            nets = [legacy_network(m).compile() for m in (p.model.mechanism, db.mechanism(p.model))]
+            moments = {}
+        else:
+            nets = [_chemistry(p.model.parameters, sel) for sel in (None, p.model.physics)]
+            moments = {
+                "k/" + k: 1e-14 for k in ("He/1", "He/43", "N/11", "N2/1", "N2/17", "N2/27", "N2/23")
+            }
+        a, b = [
+            net.context({k: 1e16 for k in net.gas}, Te=3, Tg=300, moments=moments)["source"]
+            for net in nets
+        ]
+        assert not np.array_equal(a, b)
+
+
+@pytest.mark.parametrize("op", ["scale", "disable", "replace"])
+def test_channel(op):
+    kwargs = dict(target="Ar", binding="ionization", op=op, **ORIGIN)
+    if op == "replace":
+        kwargs.update(energy_ev=[15.76, 120], sigma_m2=[0, 1e-20])
+    if op == "scale":
+        kwargs["scale"] = 0.5
+    opts = {"gas": {"Ar": 1}, "frequency": 0, "field_td": 100}
+    a, b = [
+        MixtureStudy(**opts, physics=s).run()["solution"]
+        for s in (None, {"channel_overrides": [kwargs]})
+    ]
+    assert a["ionization_N"] != b["ionization_N"]
+
+
+@pytest.mark.parametrize("op", ["scale", "disable", "replace", "add"])
+def test_ammonia(op):
+    if not (DATA / "NH3_LXCat.txt").is_file():
+        pytest.skip("Missing phase8")
+    draft = db.inspect_lxcat(DATA / "NH3_LXCat.txt", rotation_file_or_bytes=DATA / "NH3_rot_LXCat.txt")
+    assert "DISSOCIATIVE" in str(draft["ambiguities"])
+    spec = json.loads((ROOT / "examples/ammonia.json").read_bytes())
+    override = dict(op=op, reaction_id="electron_NH3_11", **ORIGIN)
+    if op == "scale":
+        override["scale"] = 0.5
+    if op in ("replace", "add"):
+        override.update(prefactor=1e-15)
+    if op == "add":
+        override.update(
+            reaction_id="extra", reactants={"e": 1, "NH3": 1}, products={"e": 2, "NH3_plus": 1}
+        )
+    a, b = [MixtureStudy(**spec, physics=s).run() for s in (None, {"reaction_overrides": [override]})]
+    assert a["density_m3"]["NH3_plus"] != b["density_m3"]["NH3_plus"]
+
+
+def test_archive_integrity_and_atomic_write(store, monkeypatch):
+    r = add(store, fixture())
+    store.remove(r.key)
+    (store.root / "blobs" / r.raw_sha256).write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="hash"):
+        store.restore(r.key)
+    assert store.get(r.key).archived
+
+    def fail(*args):
+        raise OSError("Interrupted")
+
+    monkeypatch.setattr(db.os, "replace", fail)
+    with pytest.raises(OSError):
+        add(store, fixture(), "other")
+    assert not (store.root / "manifests" / "fixture@other.json").exists()
+
+
+def test_builtin_pin():
+    p = Project.from_template()
+    a = chemistry.for_model(p.model)[0]
+    b = chemistry.for_model(p.with_physics_dataset("N2", db.IAA).model)[0]
+    for key in ("N2_ion", "N2_diss", "Ar_ion"):
+        np.testing.assert_array_equal(a[key], b[key])
+
+
+def test_one_to_many(store):
+    raw = fixture((0, 1, 1, 1, 2))
+    draft = db.inspect_lxcat(raw)
+    assert draft["semantic_bindings"]["Ar:metastable"] == [1, 2, 3]
+    r = add(store, raw)
+    selection = db.PhysicsSelection(datasets={"Ar": r.key})
+    blocks, sums, _ = db.resolve(selection, "Ar", coupled=True)
+    assert sums == {"Ar/8": ["Ar/1003"]}
+    scale = db.ChannelOverride(target="Ar", binding="metastable", op="scale", scale=0.5, **ORIGIN)
+    before, bindings, _ = store.load_blocks(r.key)
+    after, _ = db.apply_channel_overrides(before, bindings, [scale])
+    for i in (1, 2, 3):
+        np.testing.assert_array_equal(after[i].sigma, 0.5 * before[i].sigma)
+    assert len(blocks) == len(before)
+
+
+@pytest.mark.parametrize(
+    "template,gas,event", [("swp_300mm", "Ar", "Ar_pool"), ("swp_he_n2", "He", "penning_mol")]
+)
+def test_solved_overrides(template, gas, event):
+    if gas == "He" and not (DATA / "He_LXCat.txt").is_file():
+        pytest.skip("Missing phase8")
+    p = Project.from_template(template)
+    a = p.solve()
+    p.with_channel_override(op="scale", target=gas, binding="ionization", scale=0.98, **ORIGIN)
+    b = p.solve()
+    p.with_reaction_override(op="scale", reaction_id=event, scale=0.95, **ORIGIN)
+    c = p.solve()
+    for first, second in ((a, b), (b, c)):
+        assert first.provenance()["physics_digest"] != second.provenance()["physics_digest"]
+        assert not np.allclose(first.nodes["ne"], second.nodes["ne"], rtol=1e-8)

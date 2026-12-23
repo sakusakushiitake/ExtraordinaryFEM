@@ -192,6 +192,15 @@ class Mechanism(Definition):
         return v
 
 # ---------------------------------------------------------------------------
+class ResolvedMechanism(Mechanism):
+    """Transient full process list. Never append the defaults a second time."""
+    reactions:list[Reaction]=Field(max_length=128+len(BUILTINS))
+
+    @property
+    def processes(self):
+        return self.reactions
+
+
 # Ar/N2 Phase 1B/1C opt-in mechanism (design 2026-12-22 §4.4, §5.1, §5.2).
 # Nothing below alters BUILTINS or the Mechanism() defaults.
 AR_TO_B_HEAT_EV=(.52,2.10,4.197)  # control, ~50% partition, full thermalization of 11.55-7.353 eV

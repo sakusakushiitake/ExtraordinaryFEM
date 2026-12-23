@@ -9,6 +9,71 @@ from .result import Result
 def emit(data,stream=None):
     print(json.dumps(data,ensure_ascii=False,allow_nan=False),file=stream or sys.stdout,flush=True)
 
+def physics_parser(cmd):
+    """efem physics <action>: portable collision datasets, pins and citations."""
+    root=cmd.add_parser("physics",help="Physics database: datasets, revisions and citations")
+    sub=root.add_subparsers(dest="physics_action",required=True)
+    p=sub.add_parser("list",help="List dataset revisions")
+    p.add_argument("--category");p.add_argument("--target");p.add_argument("--all",action="store_true",help="Include archived revisions")
+    p=sub.add_parser("show",help="Full manifest of one revision");p.add_argument("key")
+    p=sub.add_parser("inspect",help="Draft manifest and ambiguities of an LXCat file")
+    p.add_argument("file");p.add_argument("--target");p.add_argument("--rotation",metavar="FILE")
+    def revision(p):
+        for name in ("version","source","license"):p.add_argument("--"+name,required=True)
+        p.add_argument("--doi");p.add_argument("--rotation",metavar="FILE");p.add_argument("--notes")
+        p.add_argument("--bindings",help="Confirmed semantic bindings: JSON text or a JSON file")
+        p.add_argument("--effective-policy",choices=["reject","raise_total"],default="reject")
+        p.add_argument("--allow-incomplete",action="store_true")
+    p=sub.add_parser("add",help="Register a new immutable revision")
+    p.add_argument("file");p.add_argument("--id",required=True);p.add_argument("--target");revision(p)
+    p=sub.add_parser("replace",help="Register a new version of an existing dataset")
+    p.add_argument("old_key");p.add_argument("file");revision(p)
+    p=sub.add_parser("remove",help="Archive a user revision (--purge deletes it)")
+    p.add_argument("key");p.add_argument("--purge",action="store_true");p.add_argument("--force",action="store_true")
+    p=sub.add_parser("restore",help="Restore an archived revision");p.add_argument("key")
+    p=sub.add_parser("citations",help="Provenance citations of a model, a result or the whole catalog")
+    g=p.add_mutually_exclusive_group()
+    g.add_argument("--model",help="Template name or project JSON");g.add_argument("--result",help="Result .h5")
+    p.add_argument("--format",choices=["json","markdown","bibtex"],default="json");p.add_argument("-o","--output")
+
+def physics(args):
+    from . import physics_tools as pt
+    from .physics_db import PhysicsDB, inspect_lxcat
+    db=PhysicsDB()
+    a=args.physics_action
+    if a=="list":emit(pt.listing(db,category=args.category,target=args.target,include_archived=args.all))
+    elif a=="show":emit(pt.detail(db.get(args.key)))
+    elif a=="inspect":
+        rot=Path(args.rotation).read_bytes() if args.rotation else None
+        emit(inspect_lxcat(Path(args.file).read_bytes(),target=args.target,rotation_file_or_bytes=rot,
+                           filename=pt.safe_name(Path(args.file).name),
+                           rotation_filename=pt.safe_name(Path(args.rotation).name,"rotation.txt") if args.rotation else None))
+    elif a in ("add","replace"):
+        rot=Path(args.rotation).read_bytes() if args.rotation else None
+        rev,diff=pt.register(db,Path(args.file).read_bytes(),dataset_id=getattr(args,"id",None),version=args.version,
+            source=args.source,license_name=args.license,target=getattr(args,"target",None),filename=Path(args.file).name,
+            rotation=rot,rotation_filename=Path(args.rotation).name if args.rotation else None,doi=args.doi,
+            bindings=args.bindings,effective_policy=args.effective_policy,allow_incomplete=args.allow_incomplete,
+            notes=args.notes,old_key=getattr(args,"old_key",None))
+        emit({"revision":pt.summary(rev),"diff":diff} if a=="replace" else pt.summary(rev))
+    elif a=="remove":
+        db.remove(args.key,purge=args.purge,force=args.force)
+        emit({"key":args.key,"archived":not args.purge,"purged":args.purge})
+    elif a=="restore":emit(pt.summary(db.restore(args.key)))
+    elif a=="citations":
+        if args.result:target=Result.load(args.result)
+        elif args.model:target=Project.from_template(args.model) if args.model in TEMPLATES else Project.load(args.model)
+        else:target=None
+        out=pt.citations(target,args.format,db)
+        if args.output:
+            Path(args.output).write_text(out["content"],encoding="utf8")
+            emit({"file":args.output,"format":args.format,"sources":len(out["provenance"]["sources"]),
+                  "physics_digest":out["provenance"]["physics_digest"],
+                  "bibliographic_digest":out["provenance"]["bibliographic_digest"]})
+        else:
+            sys.stdout.write(out["content"]+"\n");sys.stdout.flush()
+    return 0
+
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else list(argv)
     if argv[:1]==["mcp"]:
@@ -107,10 +172,12 @@ def main(argv=None):
         p.add_argument("--memory-mb",type=int,default=8192);p.add_argument("--timeout",type=int,default=3600)
     p=cmd.add_parser("import-cross-sections");p.add_argument("file")
     for name in ("source","license-name","version"):p.add_argument("--"+name,required=True)
+    physics_parser(cmd)
     args=parser.parse_args(argv)
     a=args.action
     try:
-        if a=="capabilities":emit(capabilities())
+        if a=="physics":return physics(args)
+        elif a=="capabilities":emit(capabilities())
         elif a=="agent":
             from .agent import Plan, run_plan
             if args.schema:

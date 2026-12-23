@@ -157,17 +157,21 @@ def parse(text, targets, assignments=None):
     return tuple(result)
 
 
+def legacy_label(process):
+    alias = {"metastable":"meta","molecular_rotation":"rotation","rotation":"rotation",
+             "ionization":"ion","vibration":"vibration","dissociation":"diss","A":"A","B":"B","C":"C"}
+    return alias.get(process,"exc")
+
+
 def legacy_labels(channels, omitted):
     """Preserve the old ABI names and original indices across duplicate exclusions."""
     ids = dict.fromkeys(MAP,0)
-    alias = {"metastable":"meta","molecular_rotation":"rotation","ionization":"ion",
-             "vibration":"vibration","dissociation":"diss","A":"A","B":"B","C":"C"}
     for index,c in enumerate(channels):
         i = ids[c.gas]
         ids[c.gas] += 1
         if index not in omitted:
             name = next(kind for a,b,kind in MAP[c.gas] if a<=i<b)
-            yield alias.get(name,"exc")
+            yield legacy_label(name)
 
 
 def builtin(targets=tuple(MAP)):
@@ -232,12 +236,15 @@ class CollisionSet:
     """
     def __init__(self,gas,temperature=300.,bins=4800,max_ev=120.,*,frequency=0.,density=1.e21,
                  reversible=False,effective_policy="reject",blocks=None,masses=None,include_zero=False,
-                 vibration_temperature=None,thermal_rotation=(),energy_grid="uniform"):
+                  vibration_temperature=None,thermal_rotation=(),energy_grid="uniform",rotation_cutoff=2.,
+                  target_policies=None):
         from . import _core
         if (not 16<=bins<=12000 or not math.isfinite(temperature+max_ev+frequency+density)
                 or min(temperature,max_ev,density)<=0 or frequency<0):
             raise ValueError("Invalid gas or energy grid")
-        if effective_policy not in ("reject","raise_total","audit"):
+        if rotation_cutoff!=2. and not 0<=rotation_cutoff<=max_ev:raise ValueError("Invalid rotational cutoff")
+        if effective_policy not in ("reject","raise_total","audit") or any(
+                v not in ("reject","raise_total") for v in (target_policies or {}).values()):
             raise ValueError("Unknown EFFECTIVE policy")
         if not all(math.isfinite(x) and x>=0 for x in gas.values()) or abs(math.fsum(gas.values())-1)>1.e-10:
             raise ValueError("Invalid gas fractions")
@@ -286,7 +293,7 @@ class CollisionSet:
                     # pure drift-diffusion in the cold part of the EEDF.
                     # Use a shared face as the boundary to avoid a double
                     # count or an uncovered interval in the quadrature.
-                    limit=self.edges[np.searchsorted(self.edges,2.)]
+                    limit=self.edges[np.searchsorted(self.edges,rotation_cutoff)]
                     rows_low,work=low_rotation_pairs(rotational,weights,u,self.widths,limit,temperature)
                     pairs.extend((i,j,x*down,x*up) for i,j,down,up in rows_low)
                 rot=thermal_rotation_weights(rotational,weights,u,max_ev,temperature,minimum=limit)
@@ -360,13 +367,14 @@ class CollisionSet:
                     self.events.append((f"N2/{label}/{j}",h,1,sig,target))
             raw = mt-down if included else mt
             negative = raw<0
+            policy=(target_policies or {}).get(name,effective_policy)
             self.audit[name] = dict(kind=elastic[0].kind,source_sha256=DIGEST if blocks is None else None,
                 attachment_inclusion_basis=("inclusive inelastic model; O2 header names elastic plus inelastic"
                     if name=="O2" else "inclusive inelastic model assumed" if included else "explicit ELASTIC"),
                 negative_without_attachment_bins=int(np.count_nonzero(raw+attachment<0)),
                 nonzero_below_threshold={str(b.index):int(np.count_nonzero((b.energy<b.threshold)&(b.sigma>0)))
                     for b in rows if b.kind=="ATTACHMENT"},
-                attachment_included=included and bool(attachment.any()),policy=effective_policy,
+                attachment_included=included and bool(attachment.any()),policy=policy,
                 blocks=len(rows),negative_bins=int(negative.sum()),
                 negative_bands_ev=_bands(negative,self.du,self.edges if self.refined else None),
                 minimum_elastic_m2=float(raw.min()),minimum_without_attachment_m2=float((raw+attachment).min()),
@@ -375,10 +383,10 @@ class CollisionSet:
             if small:self.flags.append(f"{name}:subgrid")
             if negative.any():
                 self.flags.append(f"{name}:inconsistent_effective")
-                if effective_policy=="reject":
+                if policy=="reject":
                     lo,hi=self.audit[name]["negative_bands_ev"][0]
                     raise ValueError(f"{name}: negative elastic reconstruction in {lo:g}–{hi:g} eV; inspect audit")
-                if effective_policy=="raise_total":raw=raw.copy();raw[negative]=0.
+                if policy=="raise_total":raw=raw.copy();raw[negative]=0.
             self.mt+=x*(raw+down+up)
             self.recoil+=x*raw*9.1093837139e-31/self.mass[target]
             self.mcc.append((target,0,0.,raw))

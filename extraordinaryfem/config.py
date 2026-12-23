@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Annotated, Literal
 from .network import Mechanism
+from .physics_db import PhysicsSelection
 from .chemistry import KEY_PATTERN, cold_limit
 import math
 import re
@@ -703,6 +704,7 @@ class Model(Strict):
     materials: list[Material] = Field(default_factory=default_materials,min_length=1,max_length=256)
     mechanism: Mechanism = Field(default_factory=Mechanism)
     chemistry: str = Field(default="iaa-2023",pattern=KEY_PATTERN)
+    physics: PhysicsSelection | None = Field(default=None, exclude_if=lambda x: x is None)
 
     @model_validator(mode="after")
     def consistent(self):

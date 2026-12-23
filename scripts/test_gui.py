@@ -359,6 +359,22 @@ def main():
                 expect(page.locator(".waveLevels tbody tr")).to_have_count(3)
                 expect(page.locator(".waveLevels tbody")).to_contain_text("縦波優先")
                 picture("phase6-focus")
+            elif opts.quick:
+                # Physics database tab: library, references and the O2/He/H2 subnav.
+                page.set_viewport_size(dict(width=1440,height=900))
+                page.get_by_role("button",name="反応",exact=True).click()
+                page.get_by_role("button",name="データベース",exact=True).click()
+                expect(page.locator(".physicsDb .dbList")).to_contain_text("iaa-2023@v1",timeout=30000)
+                page.get_by_role("button",name="出典・引用",exact=True).click()
+                expect(page.locator(".physicsDb")).to_contain_text("physics_digest",timeout=60000)
+                picture("physics-db")
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_he_n2").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="反応",exact=True).click()
+                expect(page.locator(".speciesCatalog")).to_be_visible(timeout=30000)
+                page.get_by_role("button",name="データベース",exact=True).click()
+                expect(page.locator(".physicsDb .dbList")).to_contain_text("loki-ist-he@789b2fb",timeout=30000)
             elif not opts.quick:
                 page.set_viewport_size(dict(width=1440,height=900))
                 page.get_by_label("表示する物理量").select_option("q_mw")

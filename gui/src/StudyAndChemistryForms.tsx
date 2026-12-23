@@ -4,6 +4,7 @@ import {api,Config,fmt,errText} from "./types"
 import {CrossSections} from "./CrossSections"
 import {RotationSweep} from "./RotationSweep"
 import {SpeciesInventory} from "./SpeciesInventory"
+import {PhysicsDatabase} from "./PhysicsDatabase"
 import {gasNames,Group,NumberBox,Select} from "./controlWidgets"
 
 type FormProps={config:Config,set:(x:Config)=>void,report:(e:string)=>void,busy:boolean,study:(path:string,p:any)=>void}
@@ -52,14 +53,17 @@ export function Networks({config,report,set,study}:Pick<FormProps,"config"|"repo
  const [panel,P]=useState("cross")
  const enabled=["swp","icp","ccp"].includes(config.parameters.mode)
  const props={config,report,set}
- if(enabled&&["O2","He","H2"].some(g=>g in config.parameters.gas))
-   return <SpeciesInventory config={config}/>
+ // O₂/He/H₂ (GeneralPlasma) compile their own mechanism: species inventory and the physics database only.
+ const general=enabled&&["O2","He","H2"].some(g=>g in config.parameters.gas)
+ const tabs=general?[["species","反応種"],["db","データベース"]]:
+  [["cross","断面積"],["species","反応種"],["gas","気相反応"],["surface","表面反応"],["swarm","電子群"],["db","データベース"]]
+ const view=tabs.some(([id])=>id===panel)?panel:tabs[0][0]
  return <>
   {enabled&&<div className="subnav" role="group" aria-label="反応設定">
-   {[["cross","断面積"],["species","反応種"],["gas","気相反応"],["surface","表面反応"],["swarm","電子群"]].map(([id,title])=>
-    <button className={panel===id?"active":""} onClick={()=>P(id)} key={id}>{title}</button>)}
+   {tabs.map(([id,title])=>
+    <button className={view===id?"active":""} onClick={()=>P(id)} key={id}>{title}</button>)}
   </div>}
-  {!enabled||panel==="cross"?<Reactions {...props}/>:panel==="species"?<SpeciesInventory config={config}/>:panel==="swarm"?<SwarmForm config={config} study={study}/>:panel==="gas"?<ReactionEditor {...props}/>:<SurfaceEditor {...props}/>}
+  {!enabled||view==="cross"?<Reactions {...props}/>:view==="species"?<SpeciesInventory config={config}/>:view==="db"?<PhysicsDatabase {...props}/>:view==="swarm"?<SwarmForm config={config} study={study}/>:view==="gas"?<ReactionEditor {...props}/>:<SurfaceEditor {...props}/>}
  </>
 }
 

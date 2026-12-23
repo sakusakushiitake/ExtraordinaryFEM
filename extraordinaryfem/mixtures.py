@@ -21,6 +21,7 @@ from pydantic import Field, model_validator
 from .chemistry import DIGEST, EV, KB, ME
 from .collision_data import MASS_U, CollisionSet, builtin, parse
 from .config import Strict
+from .physics_db import PhysicsSelection, selected, resolve, provenance_report
 from .ammonia import AmmoniaExposure
 
 
@@ -89,7 +90,10 @@ def _read(directory, filename):
 
 
 def _rotations(directory, gas, first):
-    text = _read(directory,gas+"_rot_LXCat.txt")
+    yield from rotation_blocks(_read(directory,gas+"_rot_LXCat.txt"),gas,first)
+
+
+def rotation_blocks(text,gas,first):
     if gas=="H2":
         # The source gives J->J+2 and the threshold in each PARAM. line.
         def header(m):
@@ -124,8 +128,7 @@ def _rotations(directory, gas, first):
                       label=f"{gas}(J={a} -> {b})")
 
 
-def _external(directory, gas):
-    raw = _read(directory,gas+"_LXCat.txt")
+def parse_external(raw, gas):
     if gas=="NH3":
         # This version marks both ionization and attachment as DISSOCIATIVE.
         # Recover the electron yield from the product side of the pinned file.
@@ -135,7 +138,11 @@ def _external(directory, gas):
             return kind+"\n"+m[1]+"\n"+m[2]+"\nEth="+m[2].strip()+" eV\n"
         raw = re.sub(r"(?m)^DISSOCIATIVE\r?\n([^\n]+)\n([^\n]+)\n",reaction,raw)
         raw = re.sub(r"(?m)^NH3\{X\}", "NH3", raw)
-    blocks = parse(raw,[gas])
+    return parse(raw,[gas])
+
+
+def _external(directory, gas):
+    blocks = parse_external(_read(directory,gas+"_LXCat.txt"),gas)
     expected = {"He":44,"H2":22,"NH3":21}
     if len(blocks)!=expected[gas]:
         raise ValueError(f"Unexpected {gas} block count")
@@ -175,6 +182,7 @@ def _external(directory, gas):
 
 class ElectronMixture(Strict):
     """Two-term homogeneous electron transport with optional local data."""
+    physics: PhysicsSelection | None = Field(default=None,exclude_if=lambda x:x is None)
     gas: dict[Gas,float] = Field(min_length=1)
     pressure: float = Field(default=30., gt=0., le=1e6)
     temperature: float = Field(default=400., ge=100., le=5000.)
@@ -208,11 +216,19 @@ class PreparedMixture:
         self.spec = spec.model_copy(deep=True)
         self.directory = directory
         self.sources = {}
+        self.sums = {}
+        policies={}
         blocks = []
         for gas,x in sorted(spec.gas.items()):
             if x==0.:
                 continue
-            if gas in PROVENANCE:
+            if selected(spec.physics,gas):
+                rows,sums,revision=resolve(spec.physics,gas,directory=directory)
+                blocks.extend(rows)
+                self.sums.update(sums)
+                if not revision.readonly:policies[gas]=revision.effective_policy
+                self.sources[gas]=dict(dataset=revision.key,sha256=revision.normalized_sha256)
+            elif gas in PROVENANCE:
                 blocks.extend(_external(directory,gas))
                 self.sources[gas] = dict(source=PROVENANCE[gas],database=DATABASES[gas],
                     files={k:v for k,v in PINS.items() if k.startswith(gas+"_")})
@@ -229,7 +245,8 @@ class PreparedMixture:
         rotational=("H2","NH3","N2","O2") if spec.energy_grid=="refined" else ("H2","NH3")
         self.kernel = CollisionSet(spec.gas,temperature=spec.temperature,bins=spec.bins,
             max_ev=spec.max_ev,frequency=spec.frequency,density=spec.density,
-            masses=MASS,blocks=self.blocks,reversible=True,energy_grid=spec.energy_grid,effective_policy=spec.effective_policy,
+            masses=MASS,blocks=self.blocks,reversible=True,energy_grid=spec.energy_grid,
+            effective_policy=spec.effective_policy,target_policies=policies,
             thermal_rotation=tuple(name for name in rotational if spec.gas.get(name,0.)>0))
 
     def swarm(self, field_td, *, distribution=False):
@@ -341,7 +358,7 @@ class PreparedMixture:
             nonlocal evaluations
             ne,td = np.exp(x)
             s = distribution(td)
-            chemistry = _helium(self.spec,s,ne,geometry.radius,geometry.gap,penning_m3_s,momentum_m2)
+            chemistry = _helium(self.spec,s,ne,geometry.radius,geometry.gap,penning_m3_s,momentum_m2,self.sums)
             field = self._field(case,mesh,self._load(s,ne))
             evaluations += 1
             demand = chemistry["loss_W_m3"]*volume
@@ -373,7 +390,7 @@ class PreparedMixture:
             experimentally_validated=False,recommendation_eligible=False)
 
 
-def _helium(spec,s,ne,radius,gap,kp,sigma):
+def _helium(spec,s,ne,radius,gap,kp,sigma,sums=None):
     """Steady volume balances. Kinetic constants and limits in docs/mixtures.md."""
     n,tg,te = spec.density,spec.temperature,s["temperature"]
     he,n2 = n*spec.gas["He"],n*spec.gas.get("N2",0.)
@@ -393,21 +410,33 @@ def _helium(spec,s,ne,radius,gap,kp,sigma):
     dimer_wall = wall(2*MASS["He"],True)
     n_wall = wall(MASS["N2"],True)
     excited_wall = wall(MASS["He"],False)
-    rates = s["rates"]
+    rates = s["rates"].copy()
+    for dest,extra in (sums or {}).items():
+        rates[dest]+=sum(rates[k] for k in extra)
+    if not {"He/43","He/1","He/2","He/4"}<=rates.keys():
+        raise ValueError("Missing mandatory helium balance bindings")
     # The two spin systems remain separate. Only triplets enter the
     # measured Penning channel; stepwise rates and resonance trapping
     # are uncalibrated in this reduced model.
     primary = he*ne*rates["He/43"]
     n_direct = n2*ne*rates.get("N2/1",0.)
-    association = 1.1e-43*he**2
+    constants=dict(association=1.1e-43,quench=2.9e-15,pool_dimer=1.5e-15,penning_mol=kp)
+    for change in spec.physics.reaction_overrides if spec.physics else ():
+        name=change.reaction_id
+        if name not in constants or change.op=="add" or any(x is not None for x in
+                (change.reactants,change.products,change.temperature,change.exponent,change.activation_ev,change.reference)):
+            raise ValueError("Unsupported helium balance reaction "+name)
+        constants[name]=change.prefactor if change.op=="replace" else constants[name]*(change.scale or 0.)
+    kp=constants["penning_mol"]
+    association = constants["association"]*he**2
     he_plus = primary/(he_wall+association)
     dr = 8.9e-15*(KB*tg/(EV*te))**1.5*ne
     transfer = 1.1e-15*n2
     loss = dimer_wall+dr+transfer
     metastable_source = he*ne*rates["He/1"]
     dimer_exc = 2.e-46*he**2
-    quench = 2.9e-15*ne
-    pool = 1.5e-15
+    quench = constants["quench"]*ne
+    pool = constants["pool_dimer"]
     # Eliminate He2+ before solving the positive quadratic root.
     a = pool*(2.-dr/loss)
     b = kp*n2+excited_wall+dimer_exc+quench
@@ -455,6 +484,13 @@ class MixtureStudy(ElectronMixture):
         return self
 
     def run(self, project=None, *, data_dir=None):
+        if self.physics and self.physics.reaction_overrides and self.mode not in ("ammonia","helium_balance"):
+            raise ValueError("Reaction overrides require ammonia or helium balance kinetics")
+        result=self._run(project,data_dir)
+        result["physics_provenance"]=provenance_report(self)
+        return result
+
+    def _run(self,project,data_dir):
         params = {k:getattr(self,k) for k in ElectronMixture.model_fields}
         mix = ElectronMixture(**params).prepare(data_dir if data_dir is not None else data_directory())
         if self.mode=="swarm":

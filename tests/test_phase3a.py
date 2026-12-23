@@ -286,7 +286,8 @@ def test_mcp_lists_tools_and_resources(mcp):
     assert set(tools)=={"efem_capabilities","efem_validate_model","efem_estimate_cost","efem_solve",
                         "efem_sweep","efem_optimize","efem_inspect_result","efem_wave_sensitivity",
                         "efem_nonlinear_layer","efem_arn_screen","efem_axis_harmonics","efem_vibration_tail",
-                        "efem_pulse","efem_mixture"}
+                        "efem_pulse","efem_mixture","efem_physics_db_list","efem_physics_provenance",
+                        "efem_export_citations"}
     for tool in tools.values():
         schema=tool["inputSchema"]
         assert schema["type"]=="object" and schema["additionalProperties"] is False and tool["description"]

@@ -2,7 +2,11 @@ export type Point=[number,number]
 export type Region={name:string,material:number,points:Point[],operation:string}
 export type Edge={kind:string,start:Point,end:Point}
 export type Material={name:string,epsilon_r:number,loss_tangent:number,conductivity:number,mu_r:number,source:number}
-export type Config={schema_version:1,name:string,parameters:Record<string,any>,geometry:Record<string,any>&{regions:Region[],boundaries:Edge[]},mesh:{generator:string,wafer_spacing:number,interface_spacing:number,size:number,wall_factor:number,max_nodes:number,refine:number[][],radial_bands?:number[][],axial_bands?:number[][]},materials:Material[],chemistry:string,mechanism:Record<string,any>}
+// Portable physics pins and overrides (extraordinaryfem/physics_db.py PhysicsSelection).
+// Omitted from a model when every list and map is empty.
+export type PhysicsOverride=Record<string,any>&{op:"disable"|"scale"|"replace"|"add",scale?:number|null,source:string,rationale:string}
+export type PhysicsSelection={datasets?:Record<string,string>,channel_overrides?:PhysicsOverride[],reaction_overrides?:PhysicsOverride[]}
+export type Config={schema_version:1,name:string,parameters:Record<string,any>,geometry:Record<string,any>&{regions:Region[],boundaries:Edge[]},mesh:{generator:string,wafer_spacing:number,interface_spacing:number,size:number,wall_factor:number,max_nodes:number,refine:number[][],radial_bands?:number[][],axial_bands?:number[][]},materials:Material[],chemistry:string,mechanism:Record<string,any>,physics?:PhysicsSelection|null}
 type Numbers=Record<string,number>
 type Data=Record<string,number[]>
 type Labels=Record<string,string>
@@ -163,16 +167,16 @@ export const finalStates=["completed","cancelled","failed","memory_limit","timeo
 export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}
 const token=new URLSearchParams(location.hash.slice(1)).get("token")||sessionStorage.getItem("efem-local")||""
 if(token){sessionStorage.setItem("efem-local",token);history.replaceState({},document.title,location.pathname)}
-export async function request(path:string,body?:unknown){
+export async function request(path:string,body?:unknown,method?:"DELETE"){
  const binary=body instanceof ArrayBuffer
- const response=await fetch("/v1/"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,"Content-Type":binary?"application/octet-stream":"application/json"},body:body===undefined?undefined:binary?body:JSON.stringify(body)})
+ const response=await fetch("/v1/"+path,{method:method??(body===undefined?"GET":"POST"),headers:{Authorization:"Bearer "+token,"Content-Type":binary?"application/octet-stream":"application/json"},body:body===undefined?undefined:binary?body:JSON.stringify(body)})
  if(!response.ok){
   const d=await response.json().catch(()=>({detail:response.statusText}));const why=d.detail
   throw new Error(response.status===401?"ローカル認証が必要です。アプリの起動用リンクを使ってください。":Array.isArray(why)?why.map((x:any)=>x.loc.join(".")+" "+x.msg).join(" / "):String(why??"API error"))
  }
  return response
 }
-export async function api<T>(path:string,body?:unknown):Promise<T>{return (await request(path,body)).json()}
+export async function api<T>(path:string,body?:unknown,method?:"DELETE"):Promise<T>{return (await request(path,body,method)).json()}
 export function save(name:string,blob:Blob){
  const url=URL.createObjectURL(blob);const a=document.createElement("a")
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)

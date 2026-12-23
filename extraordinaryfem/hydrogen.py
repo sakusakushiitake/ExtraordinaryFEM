@@ -124,7 +124,7 @@ def collision_blocks(p):
     return (*base,*atom_blocks(p.h2_energy_max_ev),*_external(data_directory(),"H2"),ground_attachment())
 
 
-def trace_weights(gas,blocks):
+def trace_weights(gas,blocks,sums=None):
     # For trace states, detailed balance on the actual homogeneous
     # distribution. Both vibrational states have unit statistical weight.
     u=gas.u
@@ -132,15 +132,18 @@ def trace_weights(gas,blocks):
     for v,threshold in ((1,3.21),(2,2.72)):
         kernels.append(attachment_average(u,gas.du,threshold,lambda x:attachment(x,v)))
     for i in (1,2):
-        b=next(b for b in blocks if b.target=="H2" and b.index==i)
-        shifted=u+b.threshold
-        kernels.append(shifted/u*np.interp(shifted,b.energy,b.sigma,left=0.,right=0.))
+        extra=(sums or {}).get(f"H2/{i}",())
+        def inverse(b):
+            shifted=u+b.threshold
+            return shifted/u*np.interp(shifted,b.energy,b.sigma,left=0.,right=0.)
+        kernels.append(sum(inverse(b) for b in blocks if b.target=="H2" and
+                           (b.index==i or f"H2/{b.index}" in extra)))
     return np.asarray(kernels)*u*(GAMMA*gas.du)
 
 
-def trace_moments(gas,F,blocks):
+def trace_moments(gas,F,blocks,sums=None):
     if not hasattr(gas,"trace_kernels"):
-        gas.trace_kernels=trace_weights(gas,blocks)
+        gas.trace_kernels=trace_weights(gas,blocks,sums)
     rates=gas.trace_kernels@F
     values=dict(zip(TRACE_KEYS[:5],map(float,rates)))
     # Attachment removes the incident electron's kinetic energy.

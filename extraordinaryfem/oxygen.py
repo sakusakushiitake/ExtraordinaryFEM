@@ -452,13 +452,37 @@ class OxygenCache(AdaptiveMomentCache):
     Two unit intervals parameterize reactive fraction and X/(X+X2).
     Only reachable vertices of the Kuhn partition are built.
     """
-    def __init__(self,p,network):
+    def __init__(self,p,network,physics=None,physics_digest=None):
         from .local_rates import _digest
         self.p=p
         fields=np.geomspace(12.,610.,125)
         kwargs={}
         self.hydrogen="H2" in p.gas
-        if self.hydrogen:
+        self.sums={}
+        if physics and (physics.datasets or physics.channel_overrides):
+            from .mixtures import MASS
+            from .physics_db import resolve,selected,_builtin_rows
+            rows=[]
+            hashes=[]
+            self.target_policies={}
+            start=7 if self.hydrogen else 5
+            noble,molecule,atom=network.names[start:start+3]
+            for gas in (noble,atom,molecule):
+                if selected(physics,gas):
+                    blocks,sums,revision=resolve(physics,gas,coupled=True)
+                    self.sums.update(sums)
+                    hashes.append(revision.normalized_sha256)
+                    self.target_policies[gas]=revision.effective_policy
+                elif gas=="H":
+                    from .hydrogen import atom_blocks
+                    blocks=atom_blocks(p.h2_energy_max_ev)
+                else:blocks=_builtin_rows(gas)
+                rows.extend(blocks)
+            kwargs=dict(blocks=rows,source_hash=physics_digest or _digest([hashes,physics.model_dump()]),masses=MASS)
+            if self.hydrogen:
+                self.thermal_rotation=("H2",)
+                kwargs.update(reversible=True,max_ev=p.h2_energy_max_ev)
+        elif self.hydrogen:
             from . import hydrogen
             from .mixtures import MASS
             self.thermal_rotation=("H2",)
@@ -481,6 +505,7 @@ class OxygenCache(AdaptiveMomentCache):
                              "impact_"+k[2:].replace("/","_") in network.reactions))
         self.linear=[3,4]
         if self.hydrogen:
+            from . import hydrogen
             self.keys+=hydrogen.TRACE_KEYS
             self.linear.extend(self.keys.index(k) for k in ("loss/v1","loss/v2"))
         self.model_key=_digest([self.model_key,p.pressure,p.microwave_frequency,self.keys])
@@ -500,9 +525,13 @@ class OxygenCache(AdaptiveMomentCache):
 
     def _record(self,gas,td,opts,retain=False,*,sample=None):
         values,raw=super()._record(gas,td,opts,retain or self.hydrogen,sample=sample)
+        for dest,extra in self.sums.items():
+            for prefix,group in (("k/","rates"),("loss/","costs")):
+                raw[group][dest]+=sum(raw[group].pop(k) for k in extra)
+                values[prefix+dest]=raw[group][dest]
         if self.hydrogen:
             from .hydrogen import trace_moments
-            values.update(trace_moments(gas,raw["F"],self.blocks))
+            values.update(trace_moments(gas,raw["F"],self.blocks,self.sums))
             if not retain:raw.pop("F",None)
         return values,raw
 
@@ -689,13 +718,17 @@ def _helium_network(p):
     return he
 
 
-def _chemistry(p):
+def _chemistry(p,physics=None):
+    from .physics_db import apply_reaction_overrides
+    def compile_network(network):
+        if physics:network=apply_reaction_overrides(network,physics.reaction_overrides)
+        return network.compile()
     if "H2" in p.gas:
         from . import hydrogen
-        return hydrogen.mechanism(p).compile()
+        return compile_network(hydrogen.mechanism(p))
     if "He" in p.gas:
-        return _helium_network(p).mechanism(p).compile()
-    return mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile()
+        return compile_network(_helium_network(p).mechanism(p))
+    return compile_network(mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation))
 
 
 def icp(model,mesh,initial,progress,*,coupled=False):
@@ -703,7 +736,7 @@ def icp(model,mesh,initial,progress,*,coupled=False):
     p=model.parameters
     if coupled and p.mode!="icp":
         raise ValueError("CoupledDriver supports ICP only")
-    network=_chemistry(p)
+    network=_chemistry(p,model.physics)
     native=model.native()
     hydro="H2" in p.gas
     ground=7 if hydro else 5
@@ -743,7 +776,9 @@ def icp(model,mesh,initial,progress,*,coupled=False):
         for label,event in dict(att="impact_O2_52",det="associative",mutual="mutual_molecular",
                                 mutual2="mutual_atomic",mutual3="mutual_helium" if helium else "mutual_argon").items():
             native[label+"_index"]=network.reactions.index(event)
-    provider=OxygenCache(p,network)
+    from .physics_db import provenance_report
+    digest=provenance_report(model)["physics_digest"] if model.physics else None
+    provider=OxygenCache(p,network,model.physics,digest)
     provider.gas_nodes=len(mesh.kernel.gas_nodes)
     init={"K0":(1.e-4*coefficients).ravel()}
     if initial is not None:
@@ -907,7 +942,7 @@ def local_eedf(result,r,z):
     values=result.sample([[r,z]],names,material=0)
     if values["cell"][0]<0:raise ValueError("Specify a point in the plasma")
     te,ne,tg,ar,o,o2,z2=(float(values[k][0]) for k in names)
-    cache=OxygenCache(p,_chemistry(p))
+    cache=OxygenCache(p,_chemistry(p,result.model.physics),result.model.physics)
     point=[(o+o2)/(ar+o+o2),o/(o+o2) if o+o2 else 0.,tg]
     if p.coulomb!="off":
         point.extend((ne*KB*tg/p.pressure,z2*KB*tg/p.pressure))

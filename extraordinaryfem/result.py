@@ -597,6 +597,14 @@ class Wafer:
         return {k:self.uniformity(k,edge_exclusion=edge_exclusion) for k in self.data if k.endswith("_flux") or k=="N_recombined"}
 
 class Result:
+    def provenance(self,db=None):
+        from .physics_db import provenance_report
+        return provenance_report(self,db=db)
+
+    def export_citations(self,fmt="markdown",db=None):
+        from .physics_db import export_citations
+        return export_citations(self,fmt,db=db)
+
     def __init__(self,model,mesh,raw,metadata=None):
         self.model=model;self.mesh=mesh
         self.nodes=raw["nodes"];self.cells=raw["cells"];self.series=raw["series"];self.stats=raw["stats"]
@@ -891,7 +899,8 @@ class Result:
         T,Tg,ne=(float(data[k][0]) for k in ("Te","Tg","ne"))
         neutral=p.pressure/(KB*Tg)
         Tv=float(data["Tv"][0]) if vibr else None
-        xs=CrossSections(self.model.chemistry,Tg,n=p.energy_cells,vibrational_temperature=Tv,
+        from .physics_db import rate_key
+        xs=CrossSections(rate_key(self.model),Tg,n=p.energy_cells,vibrational_temperature=Tv,
                          n2_predissociation=p.n2_predissociation,**excited_options(p))
         mixture={k:float(data[k][0]) for k in ("Ar","N2","N") if data[k][0]>0.}
         total=sum(mixture.values())

@@ -474,6 +474,25 @@ class Server:
                                          "certification check and the decision is reported from that recomputed certificate "
                                          "(full_certificate_recomputed)."}}),
              "annotations":ro},
+            {"name":"efem_physics_db_list","title":"Physics database",
+             "description":"Read-only list of physics dataset revisions (bundled literature, pinned external and user-registered): key (dataset_id@version, the value to pin in model.physics.datasets[gas]), category, targets, storage, archived, incomplete, raw/normalized SHA-256, block count, semantic bindings and sources. Never local paths. Registration is not offered over MCP.",
+             "inputSchema":obj({"category":{"type":"string","maxLength":64,"enum":["electron_collisions","heavy_reactions","surface_reactions","transport_thermo","swarms_tables","experimental_reference"]},
+                                "target":{"type":"string","maxLength":16,"description":"Gas, e.g. Ar, N2, He, H2, O2."},
+                                "include_archived":{"type":"boolean"}}),
+             "annotations":ro},
+            {"name":"efem_physics_provenance","title":"Physics provenance",
+             "description":"Physics provenance report (schema physics-provenance-v1) of a model (template+parameters or full model), an existing result (result_path inside the workspace or job_id) or, with no target, of the whole catalog: driver, effective datasets with hashes, pins, sources, overrides, assumptions_and_omissions, data_fidelity, physics_digest and bibliographic_digest. recommendation_eligible is always false here.",
+             "inputSchema":obj(model|{"result_path":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
+                                      "job_id":{"type":"string","pattern":JOB_ID.pattern},
+                                      "case":{"type":"integer","minimum":0,"maximum":127}}),
+             "annotations":ro},
+            {"name":"efem_export_citations","title":"Export citations",
+             "description":"Deduplicated citations of the physics data used by a model, a result or the catalog as JSON, Markdown or BibTeX text. Returns {format, content, sources, physics_digest, bibliographic_digest}.",
+             "inputSchema":obj(model|{"result_path":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
+                                      "job_id":{"type":"string","pattern":JOB_ID.pattern},
+                                      "case":{"type":"integer","minimum":0,"maximum":127},
+                                      "format":{"type":"string","enum":["json","markdown","bibtex"]}}),
+             "annotations":ro},
         ]
 
     # Static data ---------------------------------------------------------
@@ -1072,6 +1091,34 @@ class Server:
     def same_uniformity(stored,general):
         """See mcp_results.same_uniformity: stored metrics equal recomputed ones (rel 1e-12)."""
         return mcp_results.same_uniformity(stored,general)
+
+    # Physics database (read-only) ----------------------------------------------
+    def provenance_target(self,args):
+        if args.get("result_path") or args.get("job_id"):
+            if any(args.get(k) is not None for k in ("model","template","parameters")):
+                raise ToolError("Give either a model or a result, not both")
+            from .result import Result
+            return Result.load(self.resolve_result({"file":args.get("result_path"),"job_id":args.get("job_id"),
+                                                    "case":args.get("case")}))
+        if any(args.get(k) is not None for k in ("model","template","parameters")):return self.project(args)
+        return None
+
+    def tool_physics_db_list(self,args,state,token):
+        from .physics_tools import listing
+        rows=listing(category=args.get("category"),target=args.get("target"),
+                     include_archived=bool(args.get("include_archived")))
+        return {"count":len(rows),"datasets":rows}
+
+    def tool_physics_provenance(self,args,state,token):
+        from .physics_db import provenance_report
+        return provenance_report(self.provenance_target(args))
+
+    def tool_export_citations(self,args,state,token):
+        from .physics_tools import citations
+        out=citations(self.provenance_target(args),args.get("format","json"))
+        report=out.pop("provenance")
+        return out|dict(sources=len(report["sources"]),physics_digest=report["physics_digest"],
+                        bibliographic_digest=report["bibliographic_digest"])
 
     def tool_inspect_result(self,args,state,token):
         from .config import Model
