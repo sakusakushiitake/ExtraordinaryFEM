@@ -190,9 +190,10 @@ Wave::Wave(const Mesh &mesh,const Pattern& pat,bool tm_mode,bool improved):m(mes
 
 void Wave::assemble_tm(const Values &p,const Media &mat,const CVec &sigma,
                        const std::array<C,2>& amp,CVec& eps,CVec& gas_sigma,
-                       std::array<CVec,2>& rhs,bool closed){
+                       std::array<CVec,2>& rhs,bool closed,const CVec* cell_sigma){
     const double w=2*pi*get(p,"frequency"),k0=w/c0;
-    require(w>0 && mat.size()>=(size_t)m.nm && sigma.size()==m.node.size(),"Invalid TM input");
+    require(w>0 && mat.size()>=(size_t)m.nm &&
+            (cell_sigma?cell_sigma->size()==m.tri.size():sigma.size()==m.node.size()),"Invalid TM input");
     omega=w;
     if(thermal() && !screening.empty() && get(p,"pressure_poles") && get(p,"pressure_schur")){
         poles=&kinetic_poles(int(get(p,"pressure_poles")));
@@ -214,9 +215,9 @@ void Wave::assemble_tm(const Values &p,const Media &mat,const CVec &sigma,
     a.clear();
     for(size_t e=0;e<nt;++e){
         auto &t=m.tri[e];auto &d=mat[t.mat];
-        if(!t.mat)gas_sigma[e]=conductivity(m,t,sigma);
+        if(!t.mat)gas_sigma[e]=cell_sigma?(*cell_sigma)[e]:conductivity(m,t,sigma);
         eps[e]=d.er*C(1,-d.tanD)+(d.sigma+gas_sigma[e])/(I*(w*eps0));
-        if(!t.mat && subcell && std::abs(gas_sigma[e])>0){
+        if(!t.mat && !cell_sigma && subcell && std::abs(gas_sigma[e])>0){
             C bg=d.er*C(1,-d.tanD)+d.sigma/(I*(w*eps0));
             auto local=[&](int k){return bg+sigma[m.gas[t.v[k]]]/(I*(w*eps0));};
             C x=local(0),y=local(1),z=local(2);
@@ -255,7 +256,7 @@ void Wave::assemble_tm(const Values &p,const Media &mat,const CVec &sigma,
     }
     for(int i=0;i<m.n;++i)if(fixed[i])a(i,i)=1.;
 }
-Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full){
+Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full,const Vec* heat_shape){
     // Test curl H = (sigma + i omega epsilon) E with azimuthal H.
     // The weak form has no 1/epsilon derivatives even at material jumps.
     double w=2*pi*get(p,"frequency"), power=get(p,"power",1.);
@@ -441,7 +442,15 @@ Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full){
         }
     }
     if(report["port_non_tem"]>0.005*power)o.warnings.push_back(s.modal?"mode_conversion":"port_non_tem");
-    Vec load(m.node.size()),electric(nt);
+    Vec load(m.node.size()),electric(nt),modified,modified_cell;
+    const bool pointwise=heat_shape && heat_shape->size()==nt*quadrature.size();
+    if(heat_shape){
+        require((pointwise || heat_shape->size()==size_t(nt)) && thermal() && !poles &&
+                get(p,"power_reference")==2. && !get(p,"forms_only"),
+                "Nonlinear heat feedback requires an absorbed-power fluid carrier");
+        modified.assign(m.node.size(),0.);
+        if(pointwise && full)modified_cell.assign(nt,0.);
+    }
     CVec er[2],ez[2];
     for(int h=0;h<2;++h)if(full) {er[h].resize(nt);ez[h].resize(nt);}
     const bool warm=thermal() && !screening.empty();
@@ -519,6 +528,16 @@ Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full){
                 double local=weight*gas_sigma[e].real()*field;
                 joule+=local;
                 for(int j=0;j<3;++j)load[m.gas[v[j]]]+=local*x[j];
+                if(pointwise){
+                    // Preserve the same shape-function projection for the
+                    // nonlinear velocity moments as for the linear carrier.
+                    size_t index=e*quadrature.size()+size_t(&x-quadrature.data());
+                    const double watts=local*(*heat_shape)[index];
+                    for(int j=0;j<3;++j)modified[m.gas[v[j]]]+=watts*x[j];
+                    if(full)modified_cell[e]+=watts;
+                }else if(heat_shape){
+                    for(int j=0;j<3;++j)modified[m.gas[v[j]]]+=local*x[j]*(*heat_shape)[e];
+                }
                 if(forms){
                     cell_form.add(rE[0],rE[1],.5*weight);
                     cell_form.add(zE[0],zE[1],.5*weight);
@@ -701,6 +720,29 @@ Output Wave::tm(const Values &p,const Media &mat,const CVec &sigma,bool full){
         o.cells.clear();
         check_balance(o);
         return o;
+    }
+    if(heat_shape){
+        // Only the spatial heating profile is fed back at prescribed
+        // absorbed power. The two-port response remains the TM carrier's.
+        const double original=std::accumulate(load.begin(),load.end(),0.);
+        const double updated=std::accumulate(modified.begin(),modified.end(),0.);
+        require(original>0. && updated>0. && std::isfinite(updated),"Invalid corrected heating integral");
+        const double factor=original/updated;
+        for(size_t i=0;i<load.size();++i){
+            // modified is assembled before the absorbed-power rescaling.
+            load[i]=modified[i]*factor;
+        }
+        if(full){
+            o.cells["q_tm_carrier"]=qcell;
+            double integral=0.;
+            for(size_t e=0;e<qcell.size();++e){
+                if(pointwise)qcell[e]=modified_cell[e]/m.tri[e].vol;
+                else qcell[e]*=(*heat_shape)[e];
+                integral+=qcell[e]*m.tri[e].vol;
+            }
+            require(integral>0. && std::isfinite(integral),"No nonlinear heating on the gas mesh");
+            for(double& a:qcell)a*=original/integral;
+        }
     }
     for(size_t i=0;i<load.size();++i)load[i]/=m.volumes[i];
     o.nodes["q_mw"]=m.extend(load);

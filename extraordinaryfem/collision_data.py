@@ -92,6 +92,7 @@ class Block:
     products: tuple[str,...]
     # (target, manifold, level), energy in eV, statistical weight
     levels: tuple = ()
+    integrate_attachment: bool = False
 
     def attachment(self, coefficient):
         from .chem_model import Reaction
@@ -201,9 +202,25 @@ def populations(blocks, temperature):
 MASS_U = {"Ar":39.948,"N2":28.0134,"N":14.0067,"O2":31.9988,"O":15.9994,"NO":30.0061}
 
 
-def _bands(mask,du):
+def _bands(mask,du,boundaries=None):
     edges = np.flatnonzero(np.diff(np.r_[False,mask,False]))
+    if boundaries is not None:return boundaries[edges].reshape(-1,2).tolist()
     return [[float(i*du),float(j*du)] for i,j in edges.reshape(-1,2)]
+
+
+def attachment_average(u,du,threshold,cross_section):
+    """Average E sigma over the part of each energy bin above threshold.
+
+    The native removal frequency uses E_i sigma_i, so divide the integral
+    by E_i times the full bin width, including the inactive part.
+    """
+    right=u+.5*du
+    left=np.minimum(right,np.maximum(u-.5*du,threshold))
+    mid=(left+right)*.5
+    span=(right-left)*.5
+    delta=span/np.sqrt(3.)
+    a,b=mid-delta,mid+delta
+    return span*(a*cross_section(a)+b*cross_section(b))/(du*u)
 
 
 class CollisionSet:
@@ -214,7 +231,8 @@ class CollisionSet:
     sensitivity policy raises the momentum total to the inelastic sum.
     """
     def __init__(self,gas,temperature=300.,bins=4800,max_ev=120.,*,frequency=0.,density=1.e21,
-                 reversible=False,effective_policy="reject",blocks=None,masses=None,include_zero=False,vibration_temperature=None):
+                 reversible=False,effective_policy="reject",blocks=None,masses=None,include_zero=False,
+                 vibration_temperature=None,thermal_rotation=(),energy_grid="uniform"):
         from . import _core
         if (not 16<=bins<=12000 or not math.isfinite(temperature+max_ev+frequency+density)
                 or min(temperature,max_ev,density)<=0 or frequency<0):
@@ -229,7 +247,19 @@ class CollisionSet:
         self.mass = [masses[k]*1.6605390666e-27 for k in self.targets]
         self.density,self.temperature = density,temperature
         self.du = max_ev/bins
-        self.u = u = (np.arange(bins)+.5)*self.du
+        if energy_grid not in ("uniform","refined"):
+            raise ValueError("Unknown swarm energy grid")
+        self.refined=energy_grid=="refined"
+        if self.refined:
+            from .kinetic_grid import swarm_edges
+            if vibration_temperature is not None:
+                raise ValueError("Use the molecular vibration solver for a refined vibrational ladder")
+            self.edges=swarm_edges(bins,max_ev)
+            self.widths=np.diff(self.edges)
+            self.u=u=.5*(self.edges[1:]+self.edges[:-1])
+        else:
+            self.u=u=(np.arange(bins)+.5)*self.du
+            self.widths=np.full(bins,self.du)
         self.omega_N = 2*math.pi*frequency/density
         data = builtin(self.targets) if blocks is None else blocks
         weights = populations(data,temperature)
@@ -239,9 +269,30 @@ class CollisionSet:
         self.mt = np.zeros(bins)
         self.recoil = np.zeros(bins)
         self.mcc = []
+        self.rotation_moments={}
+        rotation=np.zeros(bins-1)
+        pairs=[]
         self.kernel = None
         for target,(name,x) in enumerate(zip(self.targets,self.fractions)):
             rows = [b for b in data if b.target==name]
+            if name in thermal_rotation:
+                from .kinetic_grid import thermal_rotation_weights, rotation_moment, low_rotation_pairs
+                rotational=[b for b in rows if b.kind=="ROTATION"]
+                if not rotational or not reversible:
+                    raise ValueError("Thermal rotation requires reversible level data")
+                limit=0.
+                if self.refined and name in ("H2","NH3"):
+                    # Large changes in energy compared with kT invalidate
+                    # pure drift-diffusion in the cold part of the EEDF.
+                    # Use a shared face as the boundary to avoid a double
+                    # count or an uncovered interval in the quadrature.
+                    limit=self.edges[np.searchsorted(self.edges,2.)]
+                    rows_low,work=low_rotation_pairs(rotational,weights,u,self.widths,limit,temperature)
+                    pairs.extend((i,j,x*down,x*up) for i,j,down,up in rows_low)
+                rot=thermal_rotation_weights(rotational,weights,u,max_ev,temperature,minimum=limit)
+                rotation+=x*rot
+                self.rotation_moments[name]=rotation_moment(u,rot,temperature)
+                if limit:self.rotation_moments[name]+=work
             elastic = [b for b in rows if b.kind in ("EFFECTIVE","ELASTIC")]
             if len(elastic)!=1:raise ValueError(f"Expected one momentum channel for {name}")
             mt = np.interp(u,elastic[0].energy,elastic[0].sigma)
@@ -254,8 +305,14 @@ class CollisionSet:
             for b in rows:
                 if b is elastic[0]:continue
                 if b.process=="unclassified":raise ValueError("Unclassified collision")
-                sig = np.interp(u,b.energy,b.sigma,left=0.,right=0.)
-                sig[u<b.threshold]=0.
+                if b.integrate_attachment:
+                    if b.multiplicity!=0:
+                        raise ValueError("Only electron-removal events allow a partially active bin")
+                    sig=attachment_average(u,self.widths,b.threshold,
+                        lambda x:np.interp(x,b.energy,b.sigma,left=0.,right=0.))
+                else:
+                    sig = np.interp(u,b.energy,b.sigma,left=0.,right=0.)
+                    sig[u<b.threshold]=0.
                 if b.levels:sig*=weights[b.levels[0][0]]
                 down+=sig
                 if ladder and b.process=="vibration":
@@ -263,9 +320,23 @@ class CollisionSet:
                     continue
                 if b.multiplicity==0:attachment+=sig
                 key=f"{name}/{b.index}"
-                if 0<b.threshold<self.du:small.append(b.index)
-                self.events.append((key,b.threshold,b.multiplicity,sig,target))
+                on_face=b.kind=="ROTATION" and name in thermal_rotation
+                if 0<b.threshold<self.widths[0]:small.append(b.index)
+                # The threshold has already been integrated for removal
+                # events. A second centre test would drop a partial bin.
+                threshold=0. if b.integrate_attachment else b.threshold
+                if not on_face:self.events.append((key,threshold,b.multiplicity,sig,target))
                 if reversible and b.levels:
+                    if self.refined:
+                        if not on_face:
+                            raise ValueError("Use thermal rotational exchange on a refined swarm grid")
+                        # The energy transfer is already integrated on faces.
+                        # For the angular term evaluate the continuous inverse
+                        # cross section on the actual energy centres.
+                        shifted=u+b.threshold
+                        up+=(weights[b.levels[0][0]]*np.exp(-b.threshold*EV/(KB*temperature))*
+                             shifted/u*np.interp(shifted,b.energy,b.sigma,left=0.,right=0.))
+                        continue
                     # Detailed balance for the specified initial-state population.
                     # Transpose the actual energy redistribution, including
                     # sub-bin jumps. A zero-bin jump contributes no energy.
@@ -278,7 +349,7 @@ class CollisionSet:
                         rev[:-d] = transfer*sig[d:]*u[d:]/u[:-d]*math.exp(-d*self.du*EV/(KB*temperature))
                         if rev.any():
                             up+=rev
-                            self.events.append((f"{key}/reverse/{d}",-d*self.du,1,rev,target))
+                            if not on_face:self.events.append((f"{key}/reverse/{d}",-d*self.du,1,rev,target))
             if ladder:
                 from .vibration import pairs
                 # Keep the original elastic reconstruction. Replace the
@@ -296,14 +367,17 @@ class CollisionSet:
                 nonzero_below_threshold={str(b.index):int(np.count_nonzero((b.energy<b.threshold)&(b.sigma>0)))
                     for b in rows if b.kind=="ATTACHMENT"},
                 attachment_included=included and bool(attachment.any()),policy=effective_policy,
-                blocks=len(rows),negative_bins=int(negative.sum()),negative_bands_ev=_bands(negative,self.du),
+                blocks=len(rows),negative_bins=int(negative.sum()),
+                negative_bands_ev=_bands(negative,self.du,self.edges if self.refined else None),
                 minimum_elastic_m2=float(raw.min()),minimum_without_attachment_m2=float((raw+attachment).min()),
                 maximum_deficit_fraction=float(np.max(np.divide(-raw,mt,out=np.zeros(bins),where=mt>0),initial=0.)),
                 subgrid_blocks=small,reverse_max_m2=float(up.max()))
             if small:self.flags.append(f"{name}:subgrid")
             if negative.any():
                 self.flags.append(f"{name}:inconsistent_effective")
-                if effective_policy=="reject":raise ValueError(f"{name}: negative elastic reconstruction; inspect audit")
+                if effective_policy=="reject":
+                    lo,hi=self.audit[name]["negative_bands_ev"][0]
+                    raise ValueError(f"{name}: negative elastic reconstruction in {lo:g}–{hi:g} eV; inspect audit")
                 if effective_policy=="raise_total":raw=raw.copy();raw[negative]=0.
             self.mt+=x*(raw+down+up)
             self.recoil+=x*raw*9.1093837139e-31/self.mass[target]
@@ -316,10 +390,18 @@ class CollisionSet:
         self.cross = np.array([s for _,_,_,s,_ in self.events])
         self.quadrature = _core.MomentChannels(self.cross,self.thresholds,self.multiplicity)
         mixed = [self.fractions[t]*s for _,_,_,s,t in self.events]
+        self.discrete_rotation=bool(pairs)
+        thermal=()
+        if self.refined or self.rotation_moments:
+            thermal=(self.edges if self.refined else [],rotation if self.rotation_moments else [],pairs)
         self.kernel = _core.Swarm(self.du,temperature,self.omega_N,self.mt,self.recoil,
-                                  self.thresholds,self.multiplicity,mixed)
+                                   self.thresholds,self.multiplicity,mixed,*thermal)
 
     def table(self):
+        if self.refined:
+            raise ValueError("The trajectory sampler requires a uniform energy grid")
+        if self.rotation_moments:
+            raise ValueError("Energy-face rotational exchange has no trajectory sampler")
         from . import _core
         if self.kernel is None:raise ValueError("Audit only")
         return _core.GasTable(self.du,self.mass,self.fractions,*zip(*self.mcc))
@@ -332,13 +414,23 @@ class CollisionSet:
         ne = 0. if coulomb=="off" else electron_density
         nz2 = (ne if ion_z2_density is None else ion_z2_density) if coulomb=="ee_ei" else 0.
         if coulomb!="off" and not ne>0:raise ValueError("Coulomb screening requires electron density")
-        rec = (self.kernel.moments(self.quadrature,td,self.density,ne,nz2,retain,coupled) if channels
-               else self.kernel.direct(td,self.density,ne,nz2,retain,coupled=coupled))
+        need_f=retain or bool(self.rotation_moments)
+        rec = (self.kernel.moments(self.quadrature,td,self.density,ne,nz2,need_f,coupled) if channels
+                else self.kernel.direct(td,self.density,ne,nz2,retain or self.discrete_rotation,coupled=coupled))
         out = dict(status=rec.status,field_td=float(td),branch_id=None,flags=self.flags.copy(),
                    electron_density=ne,ion_z2_density=nz2,**rec.stats)
         if channels and rec.rates:
             out["rates"]=dict(zip(self.channels,rec.rates))
             out["costs"]=dict(zip(self.channels,rec.costs))
+        if self.rotation_moments and len(rec.F) and ("costs" in out or self.discrete_rotation):
+            from .chemistry import GAMMA
+            work={name:float(GAMMA*(weights@np.asarray(rec.F))) for name,weights in self.rotation_moments.items()}
+            if "costs" in out:
+                out["costs"].update({name+"/rotation":v for name,v in work.items()})
+            if self.discrete_rotation:
+                # Native physical_loss_N already includes the discrete pairs.
+                # Only its rotational subtotal needs the full moment.
+                out["rotation_N"]=sum(x*work.get(k,0.) for k,x in zip(self.targets,self.fractions))
         if retain:out["F"]=np.asarray(rec.F)
         return out
 

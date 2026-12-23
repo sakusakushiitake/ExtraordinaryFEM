@@ -186,7 +186,7 @@ template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::
     CVec sigma(n);
     volume(sigma);
     report["seconds_lookup"]+=timer.lap();
-    field=wave.te(p,media,sigma,true);
+    field=microwave?discharge_tm(wave,p,media,sigma,state,temp,scale):wave.te(p,media,sigma,true);
     Q=m.localize(field.nodes.at("q_mw"));
     if(ramp<1.){
         double density=dot(g.vol,Q)/std::accumulate(g.vol.begin(),g.vol.end(),0.);
@@ -224,7 +224,17 @@ template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::v
     };
     double reference=evaluate(inv,ramp,next,false,false);
     auto proposal=std::move(pending);pending.clear();
-    if(reference<get(p,"driver_tol",5.e-7))return reference;
+    if(reference<get(p,"driver_tol",5.e-7)){
+        // The caller may still require a strict linear step or a local
+        // element check. Never pass the residual-only zero vectors as
+        // the next neutral iterate in that case.
+        if constexpr(silane){
+            Stopwatch timer;
+            next=gas->advance(cells,charged_flux,heating,report,true,false);
+            report["seconds_neutrals"]+=timer.lap();
+        }
+        return reference;
+    }
     restore();
     unpack_all(proposal);
     try{

@@ -41,7 +41,8 @@ def work(path):
             if not re.fullmatch(r"[a-f0-9]{32}",parent):raise ValueError("Invalid initial result ID")
             case=spec["initial"].get("case")
             initial=Result.load(path.parent/parent/("result.h5" if case is None else f"case-{int(case)}.h5"))
-        r=m.solve(progress=lambda i,v:event(0,1,i,v),checkpoint=path/"checkpoint.npz",
+        checkpoint=None if m.model.parameters.wave_response=="nonlinear" else path/"checkpoint.npz"
+        r=m.solve(progress=lambda i,v:event(0,1,i,v),checkpoint=checkpoint,
                   resume=spec.get("resume",False),initial=initial)
         if initial:r.metadata["initial_job"]=spec["initial"]
         r.export(path/"result.h5")
@@ -56,6 +57,22 @@ def work(path):
     elif kind=="swarm":
         from .swarm import SwarmStudy
         write_json(path/"summary.json",SwarmStudy.model_validate(spec["study"]).report())
+    elif kind=="mixture":
+        from .mixtures import MixtureStudy
+        options=MixtureStudy.model_validate(spec["study"])
+        origin=spec.get("source")
+        case=spec.get("case")
+        if origin is None:
+            model=Project(spec["model"])
+        else:
+            import re
+            from .result import Result
+            if not re.fullmatch(r"[a-f0-9]{32}",origin):raise ValueError("Invalid result ID")
+            source=path.parent/origin/("result.h5" if case is None else f"case-{int(case)}.h5")
+            model=Project(Result.load(source).model)
+        report=options.run(model)
+        write_json(path/"summary.json",dict(kind=kind,source=origin,case=case,report=report,
+                                            settings=options.model_dump(mode="json")))
     elif kind=="wave_sensitivity":
         from .wave_study import WaveSensitivity
         options=WaveSensitivity.model_validate(spec["study"])
@@ -74,7 +91,8 @@ def work(path):
         report=project.wave_sensitivity(progress=lambda row:event(next(steps),total,0,{"levels":row["levels"]}),
                                        **options.model_dump())
         write_json(path/"summary.json",dict(kind=kind,source=origin,case=case,report=report))
-    elif kind in ("spectrum","edge","launchers","wave"):
+    elif kind in ("spectrum","edge","launchers","wave","nonlinear_layer","arn_screen","pulse",
+                  "axis_harmonics","vibration_tail"):
         import re
         from .result import Result
         from .spectra import Spectrum,scan
@@ -83,6 +101,41 @@ def work(path):
         case=spec.get("case")
         source=path.parent/origin/("result.h5" if case is None else f"case-{int(case)}.h5")
         r=Result.load(source)
+        if kind=="pulse":
+            from .pulse import Pulse
+            from .config import changed
+            options=Pulse.model_validate(spec["study"])
+            limit=spec.get("node_limit",500000)
+            if len(r.mesh.points)>limit:
+                raise ValueError("Source mesh exceeds node limit")
+            # A zero-power final time slice uses a dormant linear carrier.
+            # Restore the driven model when continuing that pulse.
+            settings=dict(max_nodes=min(limit,r.model.mesh.max_nodes))
+            previous=r.metadata.get("pulse",{})
+            if previous.get("wave_response")=="nonlinear":
+                settings.update(wave_response="nonlinear",wave_harmonics=previous["wave_harmonics"],
+                                microwave_power=options.power_on)
+            model=changed(r.model,settings)
+            total=options.nominal_steps()
+            out=Project(model).solve_pulsed(initial=r,progress=lambda i,v:event(0,1,i,dict(v,pulse_steps=total)),
+                                            **options.model_dump())
+            out.metadata["initial_job"]=origin
+            out.export(path/"result.h5")
+            write_json(path/"summary.json",out.summary())
+            return
+        if kind in ("nonlinear_layer","arn_screen","axis_harmonics","vibration_tail"):
+            if len(r.mesh.points)>spec.get("node_limit",500000):
+                raise ValueError("Source mesh exceeds node limit")
+            if kind=="axis_harmonics":
+                report=r.nonlinear_swp(**spec["study"])
+            elif kind=="vibration_tail":
+                report=r.vibration_tail(**spec["study"])
+            elif kind=="arn_screen":
+                report=r.screen_arn(spec["study"])
+            else:
+                report=r.nonlinear_response(**spec["study"])
+            write_json(path/"summary.json",dict(kind=kind,source=origin,case=case,report=report))
+            return
         if kind=="wave":
             from .spectra import WaveStudy
             options=WaveStudy.model_validate(spec["study"])

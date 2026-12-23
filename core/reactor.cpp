@@ -11,6 +11,7 @@ Fields reactor(const Network& net,const Values& p,const Fields& input){
     double pressure=get(p,"pressure"),Tin=get(p,"inlet_temperature",T);
     require(pressure>=0 && std::isfinite(pressure+V+A+dt+T+Te+Tin),"Nonfinite reactor settings");
     bool open=pressure>0.,thermal=get(p,"adiabatic")!=0;
+    const bool trace=get(p,"trace_convergence")!=0.;
     require(dt>0 && V>0 && A>=0 && T>0 && Tin>0 && Te>0 && p.at("steps")>=1 &&
             p.at("steps")<=100000 && !(thermal && open),"Invalid reactor settings");
     int size=n+int(open || thermal);
@@ -67,7 +68,13 @@ Fields reactor(const Network& net,const Values& p,const Fields& input){
                     E+=q*A*net.formation[j]*dt*(j<n+net.surf?wall.at("surface_storage")[j-n]:wall.at("solid")[j-n-net.surf]);
                 r[n]=E/(V*scale*kb*T);
             }
-            return norm_inf(r);
+            double worst=norm_inf(r);
+            // Do not drop a small, newly produced species when the bath
+            // dominates the total density. Scale only the merit function,
+            // preserving the exact physical residual and Jacobian.
+            if(trace)for(int i=0;i<n;++i)
+                worst=std::max(worst,std::abs(r[i])/std::max({1.e-12,c[i]/scale,y[i]}));
+            return worst;
         };
         for(int it=0;;++it){
             double error=residual(x,true);

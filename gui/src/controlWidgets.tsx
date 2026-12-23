@@ -4,17 +4,17 @@ import {api,errText} from "./types"
 
 type SelectProps={label:string,options:Record<string,string>,value:string,onChange:(x:string)=>void,disabled?:boolean,title?:string}
 
-// Gas mixture helpers. The model allows Ar with one molecular partner (N2, O2
+// Gas mixture helpers. The model allows a noble gas with one molecular partner (N2, O2
 // or SiH4; "O2" selects the electronegative GeneralPlasma solver, "SiH4" the
 // self-consistent PECVD CoupledDriver). Editing the mixture must keep the
 // partner that is present, even at a zero fraction.
-export const gasNames:Record<string,string>={Ar:"Ar",N2:"N₂",O2:"O₂",SiH4:"SiH₄"}
+export const gasNames:Record<string,string>={Ar:"Ar",He:"He",N2:"N₂",O2:"O₂",H2:"H₂",SiH4:"SiH₄"}
 export function partnerGas(gas:Record<string,number>){
- return "SiH4" in gas?"SiH4":"O2" in gas?"O2":"N2" in gas?"N2":Object.keys(gas).find(k=>k!=="Ar")??"N2"
+ return "SiH4" in gas?"SiH4":"O2" in gas?"O2":"H2" in gas?"H2":"N2" in gas?"N2":Object.keys(gas).find(k=>k!=="Ar")??"N2"
 }
-export function mixGas(gas:Record<string,number>,ar:number){
+export function mixGas(gas:Record<string,number>,fraction:number){
  const partner=partnerGas(gas)
- return {Ar:ar,[partner]:+(1-ar).toFixed(8)}
+ return {["He" in gas?"He":"Ar"]:fraction,[partner]:+(1-fraction).toFixed(8)}
 }
 
 export function Select({label,options,value,onChange,disabled,title}:SelectProps){

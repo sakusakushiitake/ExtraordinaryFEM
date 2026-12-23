@@ -13,6 +13,13 @@ KEY_STATS=(
     "residual","s11_re","s11_im","device_s11_re","device_s11_im","terminal_power","supply_power",
     "vibration_escape_s","vibration_N_source_s","vibration_N2_loss_s","vibration_N_share","vibration_diss_W",
     "vibration_pump_lo_W","vibration_pump_hi_W","vibration_lo_error","vibration_hi_error",
+    "nonlinear_heat_residual","nonlinear_peak_modulation","nonlinear_passes","nonlinear_discarded",
+    "nonlinear_heat_shift","nonlinear_coarse_fraction","nonlinear_absorbed_W",
+    "nonlinear_harmonic_outgoing_W","fundamental_outgoing_W","harmonic_coarse_fraction",
+    "nonlinear_absorbed_residual","harmonic_work_error","argon_evaluations","argon_map_calls","argon_newton_steps",
+    "arn_balance_error","ArN_plus_wafer_flux_fraction","ArN2_plus_wafer_flux_fraction","Ar2_plus_wafer_flux_fraction",
+    "penning_s","penning_electron_source_fraction","omitted_dimer_ratio","tm_fraction",
+    "H2_excited_fraction","negative_balance_error","R_att_s","R_det_s","R_mutual_s",
     "wave_modulation_max","pressure_coarse_fraction","phase_mixing_W","pressure_redistribution_W",
 )
 # GeneralPlasma (electronegative Ar/O2 ICP) and C2 EEDF moment cache metrics,

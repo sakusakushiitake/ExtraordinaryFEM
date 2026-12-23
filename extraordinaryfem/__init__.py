@@ -9,8 +9,16 @@ if "OMP_NUM_THREADS" not in os.environ:
     os.environ["OMP_NUM_THREADS"] = str(max(4, min(32, _cores)))
 from .project import AutoContinuationError, Project, VERSION as __version__, capabilities
 from .result import Result
-from .config import Model, ar_n2_physics
+from .config import ArNIonRates, Model, ar_n2_physics
 
 from .edge import EdgeResult, EdgeStudy
 from .swarm import SwarmStudy
-__all__=["AutoContinuationError","SwarmStudy","EdgeResult","EdgeStudy","Model","Project","Result","ar_n2_physics","capabilities","__version__"]
+from .nonlinear import Layer, LayerStudy
+from .arn import ArNRates, ArNState
+from .pulse import Pulse, PulseStepError
+from .mixtures import ElectronMixture, MixtureStudy
+from .ammonia import AmmoniaExposure
+
+__all__ = ["AutoContinuationError", "SwarmStudy", "EdgeResult", "EdgeStudy", "Model", "Project", "Result",
+           "ar_n2_physics", "capabilities", "Layer", "LayerStudy", "ArNRates", "ArNIonRates", "ArNState", "Pulse",
+           "PulseStepError", "ElectronMixture", "MixtureStudy", "AmmoniaExposure", "__version__"]

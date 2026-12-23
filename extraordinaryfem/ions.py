@@ -8,6 +8,7 @@ from .chemistry import EV,EPS0
 FLOW_IONS=("Ar_plus","N2_plus","N_plus")
 CLUSTER_IONS=("N4_plus","N3_plus")
 IONS=FLOW_IONS+CLUSTER_IONS
+ARN_IONS=("ArN_plus","ArN2_plus","Ar2_plus")
 _CLUSTER_MODEL=("Constant isotropic elastic scattering on Ar and N2 only, "
                 "no in-sheath dissociation or asymmetric charge transfer")
 ION_SPECS={
@@ -16,6 +17,9 @@ ION_SPECS={
     "N_plus":dict(index=2,mass_amu=14.0067,collision_model="Constant isotropic elastic on Ar and N2 only"),
     "N4_plus":dict(index=3,mass_amu=56.0268,collision_model=_CLUSTER_MODEL),
     "N3_plus":dict(index=4,mass_amu=42.0201,collision_model=_CLUSTER_MODEL),
+    "ArN_plus":dict(index=5,mass_amu=53.9547,collision_model=_CLUSTER_MODEL),
+    "ArN2_plus":dict(index=6,mass_amu=67.9614,collision_model=_CLUSTER_MODEL),
+    "Ar2_plus":dict(index=7,mass_amu=79.896,collision_model=_CLUSTER_MODEL),
 }
 _OTHER_FLUXES={"ion_flux","ne_flux","ion_heat_flux","N_flux","Ar_meta_flux","N2_A_flux",
                "N2_B_flux","N2_C_flux","O_flux","SiH3_flux","SiH2_flux","SiH_flux","H_flux",
@@ -124,7 +128,8 @@ def impacts(result,*,samples=4096,seed=237,phase_steps=48,segments=256,
               max_steps=max_steps,
               compute_gpu=1. if p.compute_device=="gpu" else (-1. if p.compute_device=="cpu" else 0.))
     traces={}
-    for idx,ion in enumerate(IONS):
+    for ion in IONS+ARN_IONS:
+        idx=ION_SPECS[ion]["index"]
         if ion+"_flux" not in result.series:continue
         rate=result.series["area"]@result.series[ion+"_flux"]
         if rate<=0:continue
@@ -183,7 +188,7 @@ def append(result):
         for key in ("iedf","iadf","iedf_energy","iedf_width","iadf_angle","ion_impact_phase",
                     "iead_probability","ion_phase_probability","ion_phase_energy","ion_heat_flux"):
             series.pop(key,None)
-        for species in IONS:
+        for species in IONS+ARN_IONS:
             series.pop(species+"_iedf",None)
             series.pop(species+"_iadf",None)
         for key in ("ion_mean_ev","ion_se_ev","ion_mean_angle_deg","ion_impact_power"):

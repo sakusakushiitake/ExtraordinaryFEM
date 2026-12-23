@@ -14,7 +14,7 @@ export type Edge={kind:"edge",id:string,source:string,case:number|null,study:Set
  collection:Record<string,Record<string,number>>,profiles:Record<string,Fields>,preview:Preview}
 type Props={edge:Edge|null,id:string,which?:number,result:Result,busy:boolean,submit:(path:string,body:unknown)=>void}
 const BASE_IONS=["Ar_plus","N2_plus","N_plus"]
-const EDGE_IONS=[...BASE_IONS,"N4_plus","N3_plus"]
+const EDGE_IONS=[...BASE_IONS,"N4_plus","N3_plus","ArN_plus","ArN2_plus","Ar2_plus"]
 // Base ions always; N₄⁺/N₃⁺ only when the parent result has their wafer flux
 // (cluster ions on) or a stored study already selected them.
 function edgeIons(result:Result,chosen:string[]=[]){
@@ -59,7 +59,8 @@ function EdgeMap({e,phase,ion,zoom}:{e:Edge,phase:number,ion:string,zoom:boolean
   const paths=Object.entries(p.tracks).filter(([k])=>ion==="all"||ion===k)
   g.lineWidth=1.8
   for(const [name,lines] of paths){
-   g.strokeStyle=({Ar_plus:"#fff3d8b8",N2_plus:"#c3fbfcbf",N_plus:"#ffb6dca8",N4_plus:"#ffd166b8",N3_plus:"#b8f2a6b8"} as Record<string,string>)[name]
+   g.strokeStyle=({Ar_plus:"#fff3d8b8",N2_plus:"#c3fbfcbf",N_plus:"#ffb6dca8",N4_plus:"#ffd166b8",N3_plus:"#b8f2a6b8",
+    ArN_plus:"#c6bfffbd",ArN2_plus:"#ffa990cc",Ar2_plus:"#92d6ffbc"} as Record<string,string>)[name]
    for(const line of lines){
     g.beginPath()
     for(const [x,z] of line)g.lineTo(project(x)*W,(1-z/height)*B)

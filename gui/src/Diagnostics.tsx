@@ -8,6 +8,9 @@ import {LauncherPanel,type LauncherUI} from "./LauncherPanel"
 import {EdgePanel,type Edge} from "./EdgePanel"
 import {SpectrumPanel,type SweepUI} from "./SpectrumPanel"
 import {WaveComparison,type WaveComparisonResult} from "./WaveComparison"
+import {LocalPhysics,type LocalStudy} from "./LocalPhysics"
+import {PulsePanel} from "./PulsePanel"
+import {MixturePanel,type MixtureResult} from "./MixturePanel"
 import {FeedMap} from "./FeedMap"
 import {TwoPort} from "./TwoPort"
 import {SwarmResults,type Swarm} from "./Swarm"
@@ -38,9 +41,15 @@ function PlasmaDiagnostics({s,meta}:{s:Record<string,number>,meta:Record<string,
  const ladder=new Set(stages.map(x=>x.Tminus_K)).size>1
  const row=(k:string,title:string,value:string,hint?:string)=>s[k]!=null&&<div className="row" key={k} title={hint||k}>{title}<b>{value}</b></div>
  return <section className="rightSection plasmaDiagnostics" aria-label="電気陰性プラズマの診断">
-  <h4><Atom/>電気陰性度・放電状態</h4>
+  <h4><Atom/>{negative?"電気陰性度・放電状態":"放電状態・反応"}</h4>
   <div className="values">
    {meta.discharge_state&&<div className="row" title="discharge_state">放電状態<b>{dischargeNames[meta.discharge_state]??meta.discharge_state}</b></div>}
+    {row("penning_electron_source_fraction","電子生成のうち Penning 電離",pc(s.penning_electron_source_fraction))}
+    {row("He2_plus_avg","He₂⁺ 平均密度",fmt(s.He2_plus_avg,4)+" m⁻³")}
+    {row("He_meta_avg","He 準安定種の平均密度",fmt(s.He_meta_avg,4)+" m⁻³")}
+    {row("H2_excited_fraction","H₂(v=1,2) の割合",pc(s.H2_excited_fraction))}
+    {row("H_minus_avg","H⁻ 平均密度",fmt(s.H_minus_avg,4)+" m⁻³")}
+    {row("negative_balance_error","負イオン収支差",pc(s.negative_balance_error))}
    {stages.length>0&&<div className="row" title={"continuation_stages: "+stages.map(x=>"T₋ "+fmt(x.Tminus_K)+" K · "+x.iterations+" 反復"+(x.converged?"":" (未収束)")).join(" / ")}>継続段数<b>{stages.length} 段{ladder?" · 温度ラダー使用":""}</b></div>}
    {negative&&<>
     {row("alpha_0","α 中心",fmt(s.alpha_0,4),"alpha_0 · 中心軸の n₋/nₑ")}
@@ -152,6 +161,7 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const excess=(x:number|undefined,basis:string,key:string)=>x!=null&&x>1?<div className="row pecvdAlertRow" data-overdraw={key} title={key+" − 1 · ウェハ Si が"+basis+"を超えた割合"}>{basis}の超過（overdraw）<b>+{((x-1)*100).toExponential(3)} %</b></div>:null
  return <section className="rightSection pecvdPanel" aria-label="PECVD 成膜・Si 元素収支">
   <h4><Layers/>PECVD 成膜・Si 元素収支</h4>
+   {meta.deposition_prediction===false&&<p className="pecvdResearchText">SiH₄ の SWP 数値試験です。以下の堆積速度と表面量を実機の膜厚予測には使えません。</p>}
   <div className={"pecvdDecision "+(valid?"pecvdValid":research?"pecvdResearch":"pecvdInvalid")} role="status" aria-label="運転点の判定"
    title="operating_point_valid · ソルバーの判定（silane.decisions）。数値収束とは独立です">
    <div className="row"><span>運転点</span><b data-operating={valid?"valid":research?"research":"invalid"}>{!decided?"判定情報なし（通常運転対象外）":research?"研究・感度設定（通常運転対象外）":valid?"通常運転有効":"通常運転対象外"}</b></div>
@@ -287,7 +297,43 @@ export function Diagnostics({r,job,flux,setFlux,open,showField,compareRotation}:
    {warn.length>0&&<button className="alert" onClick={()=>open("warnings")}><TriangleAlert/><span>適用範囲・注意事項 {warn.length} 件</span><ChevronRight/></button>}
    </>}
   </section>
-  {r&&<RotationDiagnostics r={r} show={showField} compare={compareRotation}/>}
+    {s?.argon_evaluations!=null&&<section className="rightSection">
+      <h4>純 Ar 大域 Newton</h4>
+      <div className="values">
+       <div className="row">受理した Newton ステップ<b>{s.argon_newton_steps}</b></div>
+       <div className="row">数値微分と試行を含む評価数<b>{s.argon_map_calls}</b></div>
+       <div className="row">初期化・最終反復を含む総評価数<b>{s.argon_evaluations}</b></div>
+      </div>
+    </section>}
+    {s?.nonlinear_heat_shift!=null&&<section className="rightSection">
+      <h4>非線形加熱</h4>
+      <div className="values">
+       <div className="row">同一負荷での再配分率<b>{pc(s.nonlinear_heat_shift)}</b></div>
+       <div className="row">解像不足・基本波<b>{pc(s.pressure_coarse_fraction)}</b></div>
+       <div className="row">解像不足・再配分後<b>{pc(s.nonlinear_coarse_fraction)}</b></div>
+       <div className="row">最大密度変調<b>{pc(s.nonlinear_peak_modulation)}</b></div>
+       <div className="row">熱源の連成残差<b>{pc(s.nonlinear_heat_residual)}</b></div>
+        {s.nonlinear_harmonic_outgoing_W!=null&&<>
+          <div className="row">基本波のポート流出<b>{fmt(s.fundamental_outgoing_W,5)} W</b></div>
+          <div className="row">高調波のポート流出<b>{fmt(s.nonlinear_harmonic_outgoing_W,5)} W</b></div>
+          <div className="row">吸収電力の連成残差<b>{pc(s.nonlinear_absorbed_residual)}</b></div>
+          <div className="row">各次数の損失で見た解像不足<b>{pc(s.harmonic_coarse_fraction)}</b></div>
+        </>}
+      </div>
+       <p className="note">解像不足は基本波の縦波を 1 波長に 10 分割できない領域での吸収割合です。
+        {s.harmonic_coarse_fraction==null?"高調波の空間解像度は未確認です。":"各次数の評価は衝突損失の絶対値で重み付けしています。"}</p>
+    </section>}
+    {r?.metadata.pulse&&s&&<section className="rightSection">
+    <h4><Clock3/>パルス最終周期</h4>
+    <div className="values">
+     <div className="row">周期平均吸収<b>{fmt(s.pulse_mean_absorbed_W,5)} W</b></div>
+     <div className="row">周期平均密度<b>{fmt(s.pulse_mean_ne,5)} m⁻³</b></div>
+     <div className="row">周期定常<b>{r.metadata.pulse.periodic?"合格":"未確認"}</b></div>
+     <div className="row">時間刻み<b>{r.metadata.pulse.timestep_verified?"合格":r.metadata.pulse.time_grid_change?"未合格":"未確認"}</b></div>
+    </div>
+    <p className="note">空間分布と電源設定は最終時刻の値です。最終区間の電力設定は {fmt(s.power_setpoint??s.incident)} W です。</p>
+   </section>}
+   {r&&<RotationDiagnostics r={r} show={showField} compare={compareRotation}/>}
   {s&&s.incident>0&&<section className="rightSection">
    <h4><Zap/>主電源の電力収支</h4>
    <div className="metrics">
@@ -333,7 +379,7 @@ export function Diagnostics({r,job,flux,setFlux,open,showField,compareRotation}:
  </aside>
 }
 
-type TabsProps=SweepUI&LauncherUI&{waveStudy:WaveComparisonResult|null,swarm:Swarm|null,edge:Edge|null,applyFeed:(settings:Record<string,any>)=>void,probe:ProbeProps,res:Result|null,other:Result|null,flux:string,setFlux:(k:string)=>void,tab:string,change:(k:string)=>void,
+type TabsProps=SweepUI&LauncherUI&{gasStudy:MixtureResult|null,localStudy:LocalStudy|null,waveStudy:WaveComparisonResult|null,swarm:Swarm|null,edge:Edge|null,applyFeed:(settings:Record<string,any>)=>void,probe:ProbeProps,res:Result|null,other:Result|null,flux:string,setFlux:(k:string)=>void,tab:string,change:(k:string)=>void,
  jobs:Job[],choose:(id:string,compare?:boolean,which?:number)=>void,resume:(id:string)=>void,
  study:Study|null,studyKey:string,busy:boolean,clearCompare:()=>void}
 // Deposition rates are stored in m/s and plotted in Å/min (60 s × 10¹⁰ Å/m).
@@ -379,14 +425,18 @@ function RefinementTable({r,open}:{r:Result,open:(level:number)=>void}){
   </table>
  </div>
 }
-export function LowerPanel({waveStudy,swarm,launchers,applyLauncher,edge,spectrum:waveSpectrum,submit,applyFeed,probe,res,other,flux,setFlux,tab,change,jobs,choose,resume,study,studyKey,busy,clearCompare}:TabsProps){
+export function LowerPanel({gasStudy,localStudy,waveStudy,swarm,launchers,applyLauncher,edge,spectrum:waveSpectrum,submit,applyFeed,probe,res,other,flux,setFlux,tab,change,jobs,choose,resume,study,studyKey,busy,clearCompare}:TabsProps){
  const d=res?.series||{}
  const [historyKey,H]=useState("residual")
  const [spectrum,U]=useState("iedf"),[rfType,Y]=useState("drop")
  const [levels,L]=useState(0)
  const [closure,CW]=useState("keep")
+ const [priority,setPriority]=useState(0)
+ const focusEnabled=levels>0&&(closure==="keep"?res?.project.parameters.wave_pressure>0:closure!=="cold")
+ const levelsData:Record<string,number[]>=res?.metadata.frozen_wave?.history?.wave_level_nodes?
+  res.metadata.frozen_wave.history:d
  const [picField,PF]=useState("ni")
- const tabs=[["swarm","電子群",!!swarm],["slab","電極間分布",!!(d.pic_ni||d.rf_ni)],["phase","位相分布",!!(d.pic_ni||d.rf_ni)],["wafer","ウェハ分布",!!d.r],["power","電力収支",!!res?.power_ledger?.modeled_total],["ports","給電",res?.stats.device_s11_re!=null],["feed","給電探索",!!d.mw_form_absorbed&&!!res?.stats.port_impedance_outer&&!!res?.stats.port_impedance_inner],["launchers","給電形状",res?.mode==="swp"&&res.project.geometry.template==="swp_300mm"&&!res.project.geometry.regions.length&&!res.project.geometry.boundaries.length&&res.project.mesh.generator!=="gmsh"],["spectrum","周波数応答",!!d.mw_form_absorbed],["rf","RF 波形",!!d.phase_deg],["edge","端部軌道",!!d.sheath_wafer_ni&&!!d.sheath_ground_ni],["front","シース端",!!res?.metadata.sheath_domain],["convergence","収束履歴",!!d.history_residual],["eedf","EEDF",!!(d.eedf||d.eedf_density)],["impact","入射イオン",!!d.iedf],["resonance","共鳴層",!!d.resonance_r],["waves","電磁場格子",hasNode(res,"Hphi_inner_re")],["grid","格子収束",!!res?.metadata.refinement],["probe","測定線",!!res],["study","設計探索",!!study],["jobs","ジョブ履歴",true]] as const
+ const tabs=[["swarm","電子群",!!swarm],["slab","電極間分布",!!(d.pic_ni||d.rf_ni)],["phase","位相分布",!!(d.pic_ni||d.rf_ni)],["wafer","ウェハ分布",!!d.r],["power","電力収支",!!res?.power_ledger?.modeled_total],["ports","給電",res?.stats.device_s11_re!=null],["feed","給電探索",!!d.mw_form_absorbed&&!!res?.stats.port_impedance_outer&&!!res?.stats.port_impedance_inner],["launchers","給電形状",res?.mode==="swp"&&res.project.geometry.template==="swp_300mm"&&!res.project.geometry.regions.length&&!res.project.geometry.boundaries.length&&res.project.mesh.generator!=="gmsh"],["spectrum","周波数応答",!!d.mw_form_absorbed],["rf","RF 波形",!!d.phase_deg],["edge","端部軌道",!!d.sheath_wafer_ni&&!!d.sheath_ground_ni],["front","シース端",!!res?.metadata.sheath_domain],["convergence","収束履歴",!!d.history_residual],["eedf","EEDF",!!(d.eedf||d.eedf_density)],["impact","入射イオン",!!d.iedf],["resonance","共鳴層",!!d.resonance_r],["mixture","混合ガス",!!res&&["swp","microwave"].includes(res.mode)&&!("SiH4" in res.project.parameters.gas)],["pulse","パルス",res?.mode==="swp"&&!["O2","He","H2","SiH4"].some(g=>g in res.project.parameters.gas)],["localPhysics","局所診断",!!res&&((!!d.resonance_r&&["swp","microwave"].includes(res.mode))||(["swp","icp","ccp"].includes(res.mode)&&!!d.N_flux&&!("He" in res.project.parameters.gas)))],["waves","電磁場格子",hasNode(res,"Hphi_inner_re")],["grid","格子収束",!!res?.metadata.refinement],["probe","測定線",!!res],["study","設計探索",!!study],["jobs","ジョブ履歴",true]] as const
  const active=tabs.find(t=>t[0]===tab&&t[2])?.[0]||tabs.find(t=>t[2])?.[0]||"jobs"
  const tabList=useRef<HTMLDivElement>(null)
  useEffect(()=>{
@@ -480,25 +530,32 @@ export function LowerPanel({waveStudy,swarm,launchers,applyLauncher,edge,spectru
   {active==="ports"&&res&&<TwoPort s={res.stats} d={res.series}/>}
   {active==="front"&&res&&<SheathTable r={res}/>}
   {active==="resonance"&&res&&<Resonance r={res}/>}
+  {active==="mixture"&&res&&<MixturePanel result={res} study={gasStudy} busy={busy} submit={submit} key={probe.id+"-"+probe.which+JSON.stringify(gasStudy?.settings)}/>}
+  {active==="pulse"&&res&&<PulsePanel result={res} busy={busy} submit={submit} key={probe.id+"-"+probe.which}/>}
+  {active==="localPhysics"&&res&&<LocalPhysics result={res} study={localStudy} busy={busy} submit={submit} key={probe.id+"-"+probe.which+"-"+localStudy?.kind}/>}
   {active==="waves"&&res&&<div className="ledger waveLevels">
     {res.mode==="swp"&&<WaveComparison study={waveStudy} id={probe.id} which={probe.which} result={res} busy={busy} submit={submit} key={probe.id+"-"+probe.which}/>}
     <div className="flex waveActions">
-    <label>追加の分割段数 <select aria-label="追加の分割段数" value={levels} onChange={e=>L(+e.target.value)}>{Array.from({length:9},(_,j)=><option key={j}>{j}</option>)}</select></label>
+    <label>追加の分割段数 <select aria-label="追加の分割段数" value={levels} onChange={e=>{L(+e.target.value);setPriority(Math.min(priority,+e.target.value))}}>{Array.from({length:9},(_,j)=><option key={j}>{j}</option>)}</select></label>
     <label>電子応答 <select aria-label="固定負荷の応答" value={closure} onChange={e=>CW(e.target.value)}>{Object.entries({keep:"元の設定",cold:"局所",thermal:"圧力 γ = 3",p4:"運動論 4 極",p8:"運動論 8 極",p10:"運動論 10 極"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    {focusEnabled&&<label>終盤の縦波優先 <select aria-label="固定負荷で縦波を優先する段数" value={priority} onChange={e=>setPriority(+e.target.value)}>
+     {Array.from({length:levels+1},(_,j)=><option value={j} key={j}>{j===0?"なし":j+" 段"}</option>)}</select></label>}
     <button disabled={busy} className="border" onClick={()=>submit("results/"+probe.id+"/wave"+(probe.which==null?"":"?case="+probe.which),{
+      wave_pressure_levels:focusEnabled?priority:0,
       additional_levels:levels,...(closure==="keep"?{}:{wave_pressure:closure==="cold"?0:3,pressure_poles:closure.startsWith("p")?+closure.slice(1):0})
     })}>固定負荷で電磁場を開く</button>
     </div>
     <p>プラズマ分布を固定し、指定した電磁場格子で解きます。分割段数が 0 の場合も、元の電磁場の細分化履歴を再現します。</p>
     {res.metadata.frozen_wave&&<p>固定負荷の計算です。電子輸送、シース、反応系は元の状態を使用しています。</p>}
-    {d.wave_level_nodes&&<>
-    <p>電磁場の格子だけを分割しました。{res.mode==="swp"?"電子・イオン輸送は各段階で再計算しています。":"プラズマ負荷は固定です。"} 節点場は輸送格子上で表示し、吸収電力は体積積分を保って戻します。</p>
-    <table><thead><tr><th>段</th><th>節点</th><th>吸収 W</th><th>変化</th><th>反射 W</th>{d.wave_level_phase_mixing_W&&<th>位相混合 W</th>}
-     {d.wave_level_pressure_coarse_fraction&&<><th title="縦波の1波長あたり10要素未満の吸収割合">解像不足</th><th>最大変調</th></>}
+    {levelsData.wave_level_nodes&&<>
+    <p>電磁場の格子だけを分割しました。{res.mode==="swp"?"電子・イオン輸送は各段階で再計算しています。":"プラズマ負荷は固定です。"}
+     {res.metadata.frozen_wave?"最終段の電磁場格子上で表示します。":"節点場は輸送格子上で表示し、吸収電力は体積積分を保って戻します。"}</p>
+    <table><thead><tr><th>段</th>{levelsData.wave_level_pressure_focus&&<th>分割方法</th>}<th>節点</th><th>吸収 W</th><th>変化</th><th>反射 W</th>{levelsData.wave_level_phase_mixing_W&&<th>位相混合 W</th>}
+     {levelsData.wave_level_pressure_coarse_fraction&&<><th title="縦波の1波長あたり10要素未満の吸収割合">解像不足</th><th>最大変調</th></>}
      <th>線形残差</th></tr></thead>
-    <tbody>{d.wave_level_nodes.map((n,i)=>{
-     const a=d.wave_level_absorbed[i],b=d.wave_level_absorbed[i-1]
-     return <tr key={i}><td>{i}</td><td>{n.toLocaleString()}</td><td>{fmt(a,6)}</td>
+    <tbody>{levelsData.wave_level_nodes.map((n,i)=>{
+     const d=levelsData,a=d.wave_level_absorbed[i],b=d.wave_level_absorbed[i-1]
+     return <tr key={i}><td>{i}</td>{d.wave_level_pressure_focus&&<td>{!i?"初期":d.wave_level_pressure_focus[i-1]?"縦波優先":"通常"}</td>}<td>{n.toLocaleString()}</td><td>{fmt(a,6)}</td>
       <td>{i&&a?pc(Math.abs(1-b/a)):"—"}</td><td>{fmt(d.wave_level_reflected[i],6)}</td>{d.wave_level_phase_mixing_W&&<td>{fmt(d.wave_level_phase_mixing_W[i],5)}</td>}
       {d.wave_level_pressure_coarse_fraction&&<><td>{pc(d.wave_level_pressure_coarse_fraction[i])}</td>
         <td>{pc(d.wave_level_wave_modulation_max[i])}</td></>}

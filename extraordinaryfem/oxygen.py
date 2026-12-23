@@ -1,4 +1,4 @@
-"""Ar/O2 half-slab with reservoirs and self-consistent axisymmetric ICP.
+"""Ar/O2 half-slab with reservoirs and the axisymmetric GeneralPlasma driver.
 All concentrations are in particles/m3, fluxes in particles/m2/s, energies in eV.
 No unassigned electronic excitation creates a chemical product.
 """
@@ -322,7 +322,7 @@ RATE_FLOOR=1.e-21  # m3/s; below one collision/s at 1e21 m^-3
 MAJOR_SHARE=.01   # relative to all target-weighted chemical events
 
 
-def certification(stats,nodes,gas_heat):
+def certification(stats,nodes,gas_heat,*,densities=DENSITIES):
     """Strict bounds, inclusive accuracy limits and exact switches."""
     def valid(k):
         return isinstance(stats.get(k),(float,int,np.number)) and math.isfinite(stats[k])
@@ -334,7 +334,8 @@ def certification(stats,nodes,gas_heat):
         checks[k]=bool(valid(k) and stats[k]==value)
     checks["witness_checks"]=bool(valid("witness_checks") and stats["witness_checks"]>0
                                   and stats["witness_checks"]==stats.get("witness_regions"))
-    for k in DENSITIES:
+    for key in densities:
+        k=key.replace("Ar","He") if "He" in nodes else key
         a=np.asarray(nodes.get(k,[]))
         checks[k]=bool(a.size and a.shape==np.shape(nodes.get("ne")) and np.isfinite(a).all() and (a>=0).all())
     return checks
@@ -342,7 +343,29 @@ def certification(stats,nodes,gas_heat):
 
 def certify(result):
     s=result.stats
-    checks=certification(s,result.nodes,result.model.parameters.gas_heat)
+    gas=result.model.parameters.gas
+    densities=DENSITIES
+    if "N2" in gas and "He" in gas:
+        from .helium_nitrogen import DENSITIES as NITROGEN
+        densities=(*NITROGEN,"ion_z2_density")
+    if "H2" in gas:
+        from .hydrogen import names
+        densities=(*names(result.model.parameters),"ion_z2_density")
+    checks=certification(s,result.nodes,result.model.parameters.gas_heat,densities=densities)
+    if result.model.parameters.mode=="swp":
+        checks["tm_fraction"]=s.get("tm_fraction")==1.
+        ids=result.mesh.kernel.gas_nodes
+        for name in ("nu_ac","ac_inertia"):
+            field=result.nodes.get(name)
+            checks[name]=bool(field is not None and np.all(np.isfinite(field[ids])) and np.all(field[ids]>0.))
+        if "He" in gas and "H2" not in gas:
+            checks["helium_source"]=bool("He" in result.nodes and "Ar" not in result.nodes and
+                                         0.<=s.get("penning_electron_source_fraction",-1.)<=1.+1.e-10)
+        if "H2" in gas:
+            checks["hydrogen_sources"]=all(0.<=s.get(k,-1.) for k in ("R_att_s","R_det_s","R_mutual_s"))
+            if checks["hydrogen_sources"]:
+                s["negative_balance_error"]=(s["R_att_s"]-s["R_det_s"]-s["R_mutual_s"]-s["negative_wall_s"])/max(1.,s["R_att_s"])
+                checks["negative_balance_error"]=abs(s["negative_balance_error"])<1.e-5
     if s.get("converged")!=1 or not all(checks.values()):
         for k,passed in checks.items():
             if not passed:s["post_finish_failed_"+k]=1.
@@ -358,26 +381,34 @@ def certify(result):
 
 def initial_hash(mesh,p,start):
     digest=hashlib.sha256(mesh.digest.encode())
+    noble="He" if "He" in p.gas else "Ar"
+    if noble=="He":digest.update(b"He")
     if "ne" not in start:
-        digest.update(repr((p.ne_initial,p.te_initial,p.gas["O2"],p.gas_temperature,p.pressure)).encode())
+        digest.update(repr((p.ne_initial,p.te_initial,p.gas.get("O2",p.gas.get("N2",p.gas.get("H2"))),p.gas_temperature,p.pressure)).encode())
     else:
-        for k in ("ne",*CHARGED[1:],"potential","Te","Tg","O","O_D","Ar_meta","O2_a","O2_equivalent"):
+        names=("ne",noble+"_plus",*CHARGED[2:],"potential","Te","Tg","O","O_D",noble+"_meta","O2_a","O2_equivalent")
+        if "N2" in p.gas:
+            names=("ne","He_plus","N2_plus","N_plus","He2_plus","potential","Te","Tg","N","N2_B","He_meta","N2_A","N2_equivalent")
+        if "H2" in p.gas:
+            from .hydrogen import names as hydro
+            names=(*hydro(p)[:7],"potential","Te","Tg",*hydro(p)[9:],"H2_equivalent")
+        for k in names:
             values=start[k]
             if k=="Tg" and not p.gas_heat:values=np.full_like(values,p.gas_temperature)
             digest.update(np.ascontiguousarray(values,dtype="<f8").tobytes())
     return digest.hexdigest()
 
 
-def aggregate_losses(record,raw):
-    # O2/52 is carried separately as the kinetic energy of the removed electron.
-    for species in GASES:
+def aggregate_losses(record,raw,targets=GASES):
+    # Attachment is carried separately as the kinetic energy of the removed electron.
+    for species in targets:
         record["loss/"+species]=math.fsum(v for k,v in raw["costs"].items()
-            if k.startswith(species+"/") and k!="O2/52")
+            if k.startswith(species+"/") and k not in ("O2/52","H2/26"))
 
 
-def witness_errors(used,ref,state):
+def witness_errors(used,ref,state,targets=GASES):
     """Yield (category, channel, normalized error, used, reference)."""
-    fractions=dict(zip(GASES,state.x))
+    fractions=dict(zip(targets,state.x))
     def compare(group,key,a,b,scale=None):
         if not np.isfinite([a,b]).all():raise ValueError("closure_invalid: nonfinite witness")
         return group,key,abs(a-b)/(max(abs(b),RATE_FLOOR) if scale is None else scale),a,b
@@ -385,9 +416,13 @@ def witness_errors(used,ref,state):
         yield compare(k,k+"_N",used[k+"_N"],ref[k+"_N"])
     def ac(r):return complex(r["mobility_ac_real_N"],r["mobility_ac_imag_N"])
     yield compare("conductivity","mobility_ac_N",ac(used),ac(ref))
-    contributions={k:fractions[k.split("/")[1]]*ref[k] for k in used if k.startswith("k/")}
+    contributions={k:fractions[k.split("/")[1]]*ref[k] for k in used
+                   if k.startswith("k/") and k.split("/")[1] in fractions}
     total=math.fsum(contributions.values())
     for k in used:
+        if k.startswith("k/") and k.split("/")[1] not in fractions:
+            yield compare("trace",k,used[k],ref[k])
+            continue
         if k.startswith("k/") and not fractions[k.split("/")[1]]:continue
         if k.startswith("loss/") or k=="recoil_energy_N":
             yield compare("loss",k,used[k],ref[k])
@@ -399,8 +434,13 @@ def witness_errors(used,ref,state):
         yield compare("major",k,used[k],ref[k])
     # The charge equations use target-weighted individual interpolants.
     # Audit these independently of interpolation of the grouped coefficients.
-    iz=sum(fractions[k.split("/")[1]]*used[k] for k in ("k/Ar/31","k/O2/1","k/O/17"))
-    att=fractions["O2"]*used["k/O2/52"]
+    noble="k/He/43" if "He" in targets else "k/Ar/31"
+    channels=(noble,"k/N2/1","k/N/11") if "N2" in targets else (noble,"k/O2/1","k/O/17")
+    if "H2" in targets:
+        channels=(noble,"k/H2/20","k/H2/21","k/H/5")
+    iz=sum(fractions[k.split("/")[1]]*used[k] for k in channels)
+    att=fractions["O2"]*used["k/O2/52"] if "O2" in targets else 0.
+    if "H2" in targets:att=fractions["H2"]*used["k/H2/26"]
     yield compare("major","ionization_used",iz,ki)
     yield compare("major","attachment_used",att,ka)
     yield compare("growth","net_used",iz-att,ki-ka,ki+ka+RATE_FLOOR)
@@ -409,23 +449,44 @@ def witness_errors(used,ref,state):
 
 class OxygenCache(AdaptiveMomentCache):
     """Hot, rising arc. Fixed pressure and frequency determine N and omega/N.
-    Two unit intervals parameterize oxygen-bearing fraction and O/(O+O2).
+    Two unit intervals parameterize reactive fraction and X/(X+X2).
     Only reachable vertices of the Kuhn partition are built.
     """
     def __init__(self,p,network):
         from .local_rates import _digest
         self.p=p
         fields=np.geomspace(12.,610.,125)
-        super().__init__(GASES,fields,bins=600,coulomb=p.coulomb,recoil=True,mechanism_hash=network.digest)
+        kwargs={}
+        self.hydrogen="H2" in p.gas
+        if self.hydrogen:
+            from . import hydrogen
+            from .mixtures import MASS
+            self.thermal_rotation=("H2",)
+            kwargs=dict(blocks=hydrogen.collision_blocks(p),source_hash=_digest(hydrogen.sources(p)),
+                        masses=MASS,reversible=True,max_ev=p.h2_energy_max_ev)
+        elif "He" in p.gas:
+            he=_helium_network(p)
+            from .mixtures import MASS
+            kwargs=dict(blocks=he.collision_blocks(),source_hash=_digest(he.SOURCES),masses=MASS)
+        ground=7 if self.hydrogen else 5
+        self.noble,self.molecule,self.atom=network.names[ground:ground+3]
+        self.ions=network.names[1:ground]
+        super().__init__((self.noble,self.atom,self.molecule),fields,bins=p.energy_cells if p.mode=="swp" else 600,coulomb=p.coulomb,recoil=True,
+                         mechanism_hash=network.digest,**kwargs)
         self.keys=("field_td","mobility_N","diffusion_N","mobility_ac_real_N","mobility_ac_imag_N",
-                   "recoil_energy_N","ionization_N","attachment_N","loss/Ar","loss/O2","loss/O",
-                   "loss/O2/52",*(k for k in self.keys if k.startswith("k/") and
+                   "recoil_energy_N","ionization_N","attachment_N","loss/"+self.noble,
+                   "loss/"+self.molecule,"loss/"+self.atom,
+                   "loss/O2/52" if self.molecule=="O2" else "loss/H2/26" if self.hydrogen else "attachment_energy_N",
+                   *(k for k in self.keys if k.startswith("k/") and
                              "impact_"+k[2:].replace("/","_") in network.reactions))
         self.linear=[3,4]
+        if self.hydrogen:
+            self.keys+=hydrogen.TRACE_KEYS
+            self.linear.extend(self.keys.index(k) for k in ("loss/v1","loss/v2"))
         self.model_key=_digest([self.model_key,p.pressure,p.microwave_frequency,self.keys])
         self.axes=[np.unique(np.r_[0,.001,.005,.01,.02,np.linspace(.05,1.,20)]),
                    np.linspace(0.,1.,17),[100.,200.,250.,300.,350.,425.,550.,750.,1000.,1500.,2500.,5000.]]
-        if p.gas["O2"]<.05:
+        if p.gas[self.molecule]<.05:
             self.axes[0]=np.unique(np.r_[self.axes[0],np.arange(.0025,.05,.0025)])
             self.axes[2]=np.unique(np.r_[self.axes[2],np.arange(300.,350.,20.)])
         if self.coulomb!="off":
@@ -434,7 +495,16 @@ class OxygenCache(AdaptiveMomentCache):
     def state(self,point,te):
         x,d,t,*ions=point
         N=self.p.pressure/(KB*t)
-        return RateState((1-x,x*d,x*(1-d)),t,N,2*math.pi*self.p.microwave_frequency/N,te,*ions)
+        fractions={self.noble:1-x,self.atom:x*d,self.molecule:x*(1-d)}
+        return RateState(tuple(fractions[k] for k in self.targets),t,N,2*math.pi*self.p.microwave_frequency/N,te,*ions)
+
+    def _record(self,gas,td,opts,retain=False,*,sample=None):
+        values,raw=super()._record(gas,td,opts,retain or self.hydrogen,sample=sample)
+        if self.hydrogen:
+            from .hydrogen import trace_moments
+            values.update(trace_moments(gas,raw["F"],self.blocks))
+            if not retain:raw.pop("F",None)
+        return values,raw
 
     def build(self,key,lo,hi,current):
         from .local_rates import _curve
@@ -447,18 +517,33 @@ class OxygenCache(AdaptiveMomentCache):
         # Expand the continuation range as omega/N increases at low
         # pressure. Never extrapolate beyond a valid forward solution.
         maximum=math.hypot(430.,2.35e15*state.omega_N)
+        # N2-rich SWP after strong vibrational cooling can fall below the
+        # historical oxygen-table endpoint. Follow the computed branch
+        # to lower temperatures, stopping at any nonmonotonicity.
+        minimum_temperature=.55
+        if self.molecule in ("N2","H2"):
+            maximum*=1.3
+            minimum_temperature=max(.12,1.5*self.max_ev/self.n)
+        if self.hydrogen:
+            maximum*=self.max_ev/120.
         for td in np.geomspace(maximum,2.,max(185,int(34*math.log(maximum/2.)))):
             try:r,a=self._record(gas,td,opts)
             except ValueError as exc:
+                # Locate the highest resolved starting point. The tail
+                # test is never relaxed, including at the hot endpoint.
+                if not rows and self.molecule in ("N2","H2") and "Insufficient energy cutoff" in str(exc):
+                    continue
                 # A failed cold Landau solve terminates the arc. Use only
                 # the contiguous valid interval; never bridge the gap.
                 if "closure_invalid" not in str(exc) or len(rows)<2 or min(rows)>lo:raise
                 break
             t=a["temperature"]
             if rows and t>=min(rows):break
-            aggregate_losses(r,a)
+            aggregate_losses(r,a,self.targets)
             rows[t]=r
-            if t<.55:break
+            if t<minimum_temperature:break
+        if not rows:
+            raise ValueError("closure_invalid: no energy-resolved operating point")
         if not min(rows)<=lo<=hi<=max(rows):
             raise ValueError(f"closure_invalid: hot branch {min(rows)}..{max(rows)} eV")
         # Topology is measured from the common high-field end: no
@@ -507,11 +592,11 @@ class OxygenCache(AdaptiveMomentCache):
         knots={}
         regions={}
         for i,node in enumerate(ids):
-            ar,o2,o,tg,te=(float(fields[k][node]) for k in ("Ar","O2","O","Tg","Te"))
+            ar,o2,o,tg,te=(float(fields[k][node]) for k in (self.noble,self.molecule,self.atom,"Tg","Te"))
             point=[(o2+o)/(ar+o2+o),o/(o2+o) if o2+o else 0.,tg]
             if self.coulomb!="off":
                 N=self.p.pressure/(KB*tg)
-                point.extend((ne[i]/N,sum(fields[k][node] for k in CHARGED[1:])/N))
+                point.extend((ne[i]/N,sum(fields[k][node] for k in self.ions)/N))
             support=self.active.weights(point,te)
             region=(tuple(dict.fromkeys(tuple(q) for q,_,_ in support)),math.floor(8*math.log(te)))
             regions.setdefault(region,(node,point,te))
@@ -537,7 +622,7 @@ class OxygenCache(AdaptiveMomentCache):
                 if abs(a["temperature"]-te)<1.e-7*te:break
                 td+=derivative*(te-a["temperature"])
             else:raise ValueError("closure_invalid: ICP energy witness")
-            aggregate_losses(direct,a)
+            aggregate_losses(direct,a,self.targets)
             return node,point,te,approx,state,direct,solves
         items=list(regions.values())
         w_workers=min(self.workers,len(items))
@@ -549,12 +634,12 @@ class OxygenCache(AdaptiveMomentCache):
             evaluated=[_eval_oxygen_witness(it) for it in items]
         for node,point,te,approx,state,direct,solves in evaluated:
             self.stats["direct_solves"]+=solves
-            for group,key,error,used,ref in witness_errors(approx,direct,state):
+            for group,key,error,used,ref in witness_errors(approx,direct,state,self.targets):
                 peaks[group]=max(error,peaks[group])
                 if error>WITNESS_LIMITS[group]:self.failed_points.append(point)
                 if not self.worst or error>self.worst["error"]:
                     self.worst=dict(category=group,channel=key,error=error,node=int(node),
-                        rz_m=mesh.points[node].tolist(),composition=dict(zip(GASES,state.x)),
+                        rz_m=mesh.points[node].tolist(),composition=dict(zip(self.targets,state.x)),
                         Te=te,Tg=state.Tg,N=state.N,omega_N=state.omega_N,ne_N=state.ne_N,nz2_N=state.nz2_N,
                         direct=[ref.real,ref.imag] if isinstance(ref,complex) else ref,
                         interpolated=[used.real,used.imag] if isinstance(used,complex) else used)
@@ -596,49 +681,123 @@ class ClosureInvalid(ValueError):
         super().__init__(f"closure_invalid ({self.warning}): {reason}")
 
 
+def _helium_network(p):
+    if "N2" in p.gas:
+        from . import helium_nitrogen as he
+    else:
+        from . import helium_oxygen as he
+    return he
+
+
+def _chemistry(p):
+    if "H2" in p.gas:
+        from . import hydrogen
+        return hydrogen.mechanism(p).compile()
+    if "He" in p.gas:
+        return _helium_network(p).mechanism(p).compile()
+    return mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile()
+
+
 def icp(model,mesh,initial,progress,*,coupled=False):
+    """GeneralPlasma discharge. The historical name is retained for ICP callers."""
     p=model.parameters
-    network=mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile()
+    if coupled and p.mode!="icp":
+        raise ValueError("CoupledDriver supports ICP only")
+    network=_chemistry(p)
     native=model.native()
-    native.update(oxygen_carrier=1.,warm=float(initial is not None),radius=model.geometry.radius,stage=model.geometry.stage_height,
-                  fraction_n2=p.gas["O2"],reactive_mixture=1.,gamma_O=p.gamma_O,
+    hydro="H2" in p.gas
+    ground=7 if hydro else 5
+    noble=network.names[ground]
+    helium=noble=="He"
+    molecule=network.names[ground+1]
+    nitrogen=molecule=="N2"
+    if hydro:
+        from . import hydrogen
+        sources=hydrogen.sources(p)
+        mobility,coefficients=hydrogen.mobility(p)
+        excluded=hydrogen.OMISSIONS
+        native.update(helium_carrier=float(helium),hydrogen_carrier=1.,tri_dr=network.reactions.index("tri_dr"),
+                      hydride_dr=network.reactions.index("hydride_dr"))
+        for key,events in (("att",("impact_H2_26","impact_v1_attach","impact_v2_attach")),
+                           ("det",("impact_Hminus_detach","associative")),
+                           ("mutual",tuple(k for k in network.reactions if k.startswith("mutual_")))):
+            native[key+"_count"]=len(events)
+            for i,event in enumerate(events):native[key+"_index"+str(i)]=network.reactions.index(event)
+    elif helium:
+        he=_helium_network(p)
+        sources=he.SOURCES
+        mobility,coefficients=he.MOBILITY,he.mobility()
+        excluded=he.OMISSIONS if nitrogen else EXCLUDED+he.OMISSIONS
+        native.update(helium_carrier=1.,penning_mol=network.reactions.index("penning_mol"),
+                      penning_atom=network.reactions.index("penning_atom"))
+    else:
+        sources=dict(origin="bundled_literature",dataset_id="iaa-2023-ar-o2",source=IAA,sha256=DIGEST)
+        mobility,coefficients,excluded=MOBILITY_SOURCES,reduced_mobility(),EXCLUDED
+    wall=p.wall_n_recombination if nitrogen else p.wall_h_recombination if hydro else p.gamma_O
+    native.update(oxygen_carrier=float(molecule=="O2"),warm=float(initial is not None),radius=model.geometry.radius,stage=model.geometry.stage_height,
+                  fraction_n2=p.gas[molecule],reactive_mixture=1.,gamma_O=wall,
                   recomb_index=network.reactions.index("dissociative_recombination"))
-    for label,event in dict(att="impact_O2_52",det="associative",mutual="mutual_molecular",
-                            mutual2="mutual_atomic",mutual3="mutual_argon").items():
-        native[label+"_index"]=network.reactions.index(event)
+    if nitrogen:
+        native.update(helium_nitrogen=1.,dimer_dr=network.reactions.index("dimer_recombination"))
+    elif not hydro:
+        for label,event in dict(att="impact_O2_52",det="associative",mutual="mutual_molecular",
+                                mutual2="mutual_atomic",mutual3="mutual_helium" if helium else "mutual_argon").items():
+            native[label+"_index"]=network.reactions.index(event)
     provider=OxygenCache(p,network)
     provider.gas_nodes=len(mesh.kernel.gas_nodes)
-    init={"K0":(1.e-4*reduced_mobility()).ravel()}
+    init={"K0":(1.e-4*coefficients).ravel()}
     if initial is not None:
-        if "O2" not in initial.model.parameters.gas or not initial.convergence["converged"]:
+        if (molecule not in initial.model.parameters.gas or not initial.convergence["converged"]
+                or ("He" in initial.model.parameters.gas)!=helium
+                or initial.model.parameters.mode!=p.mode):
             raise ValueError("Continuation requires a converged GeneralPlasma solution")
         values=initial.initial_state(mesh)
         init.update(values)
         old=initial.model.parameters
         # Change only the initialization. Activate new populations in the
         # charge-neutral subspace, leaving absent carriers exactly zero.
-        x,x0=p.gas["O2"],old.gas["O2"]
-        if x!=x0:
+        x,x0=p.gas[molecule],old.gas[molecule]
+        if x!=x0 and hydro:
+            init["H2_equivalent"]=np.full_like(init["ne"],x)
+            for k in ("H","H2_v1","H2_v2","H_minus"):
+                init[k]=values[k]*(x/x0 if x0 else 0.)
+            init[noble+"_meta"]=values[noble+"_meta"]*((1.-x)/(1.-x0) if x0!=1 else 0.)
+            hydride=.05*x*(1.-x)
+            for k,ratio in zip(provider.ions[:-1],(1.-x-hydride,.15*x,.05*x,.8*x,hydride)):
+                init[k]=(values["ne"]+init["H_minus"])*ratio
+        elif x!=x0 and nitrogen:
+            init["N2_equivalent"]=np.full_like(init["ne"],x)
+            for k in ("N","N2_A","N2_B"):
+                init[k]=values[k]*(x/x0 if x0 else 0.)
+            init["He_meta"]=values["He_meta"]*((1.-x)/(1.-x0) if x0!=1 else 0.)
+            for k,ratio in zip(provider.ions,(.99*(1-x),.95*x,.05*x,.01*(1-x))):
+                init[k]=values["ne"]*ratio
+        elif x!=x0:
             ar=(1-x)/(1-x0) if x0!=1 else 0.
             oxy=x/x0 if x0 else 0.
             init["O2_equivalent"]=np.full_like(init["ne"],x)
-            init["Ar_meta"]=values["Ar_meta"]*ar
+            init[noble+"_meta"]=values[noble+"_meta"]*ar
             for k in ("O","O_D","O2_a"):init[k]=values[k]*oxy
             if x0==0:init["O"]=.04*x*p.pressure/(KB*values["Tg"])
             init["O_minus"]=values["O_minus"]*oxy
             if x0==0:init["O_minus"]=x*.01*values["ne"]
             pos=init["O_minus"]+init["ne"]
-            ion_ar=values["Ar_plus"]*ar
+            ion_ar=values[noble+"_plus"]*ar
             ion_o=values["O_plus"]*oxy
             ion_o2=values["O2_plus"]*oxy
             if x0==0:ion_o,ion_o2=.05*x*pos,.95*x*pos
             if x0==1:ion_ar=(1-x)*pos
             ratio=pos/(ion_ar+ion_o+ion_o2)
-            init.update(Ar_plus=ion_ar*ratio,O_plus=ion_o*ratio,O2_plus=ion_o2*ratio)
-        for k in ("ne",*CHARGED[1:]):init[k]=init[k]*(p.microwave_power/old.microwave_power)
+            init[noble+"_plus"]=ion_ar*ratio
+            init.update(O_plus=ion_o*ratio,O2_plus=ion_o2*ratio)
+        # An absorbed-power seed and an incident setpoint are at different
+        # reference planes. Preserve the charge-neutral seed on a change of
+        # plane, including when it already solves the requested condition.
+        if old.microwave_reference==p.microwave_reference:
+            for k in ("ne",*provider.ions):init[k]=init[k]*(p.microwave_power/old.microwave_power)
     # A failed cold-ion branch can have several sonic transitions. Only
     # transfer fields from auxiliary warm-ion solves. Retest the requested
-    # closure with zero pseudo time, actual ICP source and full attachment.
+    # closure with zero pseudo time, the actual field and full attachment.
     stages=[]
     used=0
     def solve(start,temperature,warm,limit,*,unaccelerated=False):
@@ -669,7 +828,7 @@ def icp(model,mesh,initial,progress,*,coupled=False):
     start_hash=initial_hash(mesh,p,init)
     target=p.negative_ion_temperature
     limit=p.max_iterations
-    retry=not target and p.gas["O2"]>0 and limit>=260
+    retry=p.mode=="icp" and not target and p.gas[molecule]>0 and limit>=260
     raw=solve(init,target,initial is not None,72 if retry else limit)
     # If a warm solve stalls inside the Anderson activation region,
     # retry from the same parent before changing any continuation parameter.
@@ -699,9 +858,11 @@ def icp(model,mesh,initial,progress,*,coupled=False):
         provider.refine_failed()
         warm={"K0":init["K0"]}
         warm.update({k:raw["nodes"][k][mesh.kernel.gas_nodes] for k in
-                     ("ne",*network.names[1:],"Te","Tg","potential","O2_equivalent")})
+                     ("ne",*network.names[1:],"Te","Tg","potential",molecule+"_equivalent")})
         raw=solve(warm,target,True,limit-used)
     s=raw["stats"]
+    if p.mode=="swp" and "tm_fraction" not in s:
+        raise RuntimeError("Rebuild the native module for GeneralPlasma SWP")
     s["iterations"]=used
     for k in list(s):
         if k.startswith("seconds_"):s[k]=sum(stage["timing"].get(k,0.) for stage in stages)
@@ -710,30 +871,43 @@ def icp(model,mesh,initial,progress,*,coupled=False):
     s.update(provider.stats)
     s["c2_peak_bytes"]=sum(s[k] for k in ("moment_cache_peak_bytes","index_peak_bytes",
                                 "transport_scratch_peak_bytes","reconstruction_peak_bytes","temporary_peak_bytes"))
-    if s["c2_peak_bytes"]>320*2**20:raise MemoryError("ICP moment subsystem exceeded 320 MiB")
-    status=classify(s["ne_avg"],sum(s[k+"_avg"] for k in CHARGED[1:4]),s["O_minus_avg"],s["converged"])
+    if s["c2_peak_bytes"]>320*2**20:raise MemoryError("Oxygen moment subsystem exceeded 320 MiB")
+    positive=provider.ions if nitrogen else provider.ions[:-1]
+    status=classify(s["ne_avg"],sum(s[k+"_avg"] for k in positive),s.get(provider.atom+"_minus_avg",0.),s["converged"])
     s["extinct"]=float(status=="extinct")
     if not s["converged"]:raw["warnings"].append("not_converged")
-    if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
-    raw["warnings"].append("oxygen_transport")
+    if p.mode=="swp" and s.get("step_failed"):
+        ids=mesh.kernel.gas_nodes
+        fields=raw["nodes"]
+        if np.min(fields["potential"][ids])<1.e-7:
+            raw["warnings"].append("potential_limit")
+    if nitrogen:
+        raw["warnings"].append("helium_nitrogen")
+    else:
+        if s["alpha_s_max"]>=1.:raw["warnings"].append("electronegative_edge")
+        raw["warnings"].append("hydrogen_transport" if hydro else "oxygen_transport")
+        if hydro and s["H2_excited_fraction"]>.05:raw["warnings"].append("hydrogen_excitation")
+        if helium and not hydro:raw["warnings"].append("helium_oxygen")
     discarded=initial is not None and effective=="temperature_ladder_restart"
     return raw,dict(plasma_model="CoupledDriver" if coupled else "GeneralPlasma",chemistry_digest=network.digest,
-        chemistry=dict(origin="bundled_literature",dataset_id="iaa-2023-ar-o2",source=IAA,sha256=DIGEST),
+        general_drive="tm" if p.mode=="swp" else "inductive",
+        chemistry=sources,
         requested_initial=requested,effective_initial=effective,parent_discarded=discarded,
         effective_initial_hash=start_hash,branch_independent=effective!="temperature_ladder_restart",
         moment_witness_worst=getattr(provider,"worst",None),
-        rate_model_key=provider.model_key,continuation_stages=stages,discharge_state=status,mobility=MOBILITY_SOURCES,
-        K0_cm2_Vs=reduced_mobility().tolist(),excluded_reactions=EXCLUDED,
-        rates_validity=HEAVY_RANGE,temperature_closure="T+ = Tg, T- = negative_ion_temperature or Tg")
+        rate_model_key=provider.model_key,continuation_stages=stages,discharge_state=status,mobility=mobility,
+        K0_cm2_Vs=coefficients.tolist(),excluded_reactions=excluded,
+        rates_validity=HEAVY_RANGE,temperature_closure="T+ = Tg" if nitrogen else "T+ = Tg, T- = negative_ion_temperature or Tg")
 
 def local_eedf(result,r,z):
     """Re-evaluate the same high-field branch at a gas point."""
     p=result.model.parameters
-    names=["Te","ne","Tg","Ar","O","O2","ion_z2_density"]
+    atom="N" if "N2" in p.gas else "H" if "H2" in p.gas else "O"
+    names=["Te","ne","Tg","He" if "He" in p.gas else "Ar",atom,atom+"2","ion_z2_density"]
     values=result.sample([[r,z]],names,material=0)
     if values["cell"][0]<0:raise ValueError("Specify a point in the plasma")
     te,ne,tg,ar,o,o2,z2=(float(values[k][0]) for k in names)
-    cache=OxygenCache(p,mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation).compile())
+    cache=OxygenCache(p,_chemistry(p))
     point=[(o+o2)/(ar+o+o2),o/(o+o2) if o+o2 else 0.,tg]
     if p.coulomb!="off":
         point.extend((ne*KB*tg/p.pressure,z2*KB*tg/p.pressure))
@@ -751,6 +925,6 @@ def local_eedf(result,r,z):
         else:lo=td
     y=np.sqrt(gas.u)*a["F"]
     return dict(r_m=r,z_m=z,Te_eV=te,Tg_K=tg,Tv_K=None,cold_extension=False,ne_m3=ne,
-                targets=dict(zip(GASES,state.x)),closure=p.eedf,coulomb=p.coulomb,reduced_field_Td=td,
+                targets=dict(zip(cache.targets,state.x)),closure=p.eedf,coulomb=p.coulomb,reduced_field_Td=td,
                 energy_ev=gas.u,eedf=y,integral=float(y.sum()*gas.du),mean_energy_ev=float(y@gas.u*gas.du),
                 rates_m3_s=a["rates"],losses_ev_m3_s=a["costs"])

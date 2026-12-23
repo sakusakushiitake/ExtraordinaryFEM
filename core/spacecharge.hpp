@@ -1,11 +1,12 @@
 #pragma once
 #include "transport.hpp"
+#include "positive_ions.hpp"
 
 namespace ef {
 // Positive-ion densities or face fluxes, one vector per ion. Slots 0..2 are
-// always Ar+, N2+, N+; optional slot 3 is N4+ and slot 4 is N3+.
+// always Ar+, N2+, N+; slots 3..4 are N4+, N3+. The sensitivity
+// extension adds ArN+, ArN2+ and Ar2+ on the five-ion background.
 using IonVecs=std::vector<Vec>;
-constexpr int max_ions=5;
 inline IonVecs ion_vecs(int ions,size_t n=0){return IonVecs(ions,Vec(n));}
 struct BulkState {
     Vec potential,electrons;
@@ -23,6 +24,9 @@ struct TransferEdge {
 // (recombination) and every ion-to-ion conversion is one TransferEdge.
 struct Continuity {
     IonVecs source,loss,chemical;
+    // Backward Euler charge storage. Empty for the stationary equations.
+    Vec previous_charge;
+    double inv_step=0.;
     Vec electron_mu,electron_diffusion,temperature,gas_temperature,neutral;
     Vec transfer_10,transfer_12;
     std::vector<TransferEdge> transfers;
@@ -31,23 +35,39 @@ struct Continuity {
     int ions()const{return (int)source.size();}
 };
 // Per-ion transport data. Reduced mobility mu_ref in m^2/(V s) at STP.
-struct IonMeta {double mass,mu_ref;};
-constexpr std::array<double,3> masses={39.948*amu,28.0134*amu,14.0067*amu};
+struct IonMeta {
+    double mass,mu_ref,transport_area=0.;
+    double reduced(double Tg)const{
+        return transport_area>0.?mu_ref*std::sqrt(300./Tg):mu_ref;
+    }
+};
+constexpr std::array<double,3> masses={ion_mass_amu[0]*amu,ion_mass_amu[1]*amu,ion_mass_amu[2]*amu};
 constexpr std::array<double,3> mu_ref={1.55e-4,1.9e-4,2.1e-4};
 constexpr double nstp=101325./(kb*273.15);
 // Ar+, N2+, N+ plus optional N4+ (pure-N2 measured reduced mobility,
 // McKnight/Varney Phys. Rev. 139 A352) and N3+.
 inline std::vector<IonMeta> ion_metadata(int ions,double mu_n4=2.34e-4,double mu_n3=1.90e-4){
     std::vector<IonMeta> meta{{masses[0],mu_ref[0]},{masses[1],mu_ref[1]},{masses[2],mu_ref[2]}};
-    if(ions>3)meta.push_back({56.0268*amu,mu_n4});
-    if(ions>4)meta.push_back({42.0201*amu,mu_n3});
+    if(ions>3)meta.push_back({ion_mass_amu[3]*amu,mu_n4});
+    if(ions>4)meta.push_back({ion_mass_amu[4]*amu,mu_n3});
     meta.resize(ions);
     return meta;
 }
 inline std::vector<IonMeta> ion_metadata(const Values& p){
     int cluster=(int)get(p,"cluster_ions");
     require(cluster>=0 && cluster<=2,"Unknown cluster ion model");
-    return ion_metadata(3+cluster,get(p,"mu_ref_n4",2.34e-4),get(p,"mu_ref_n3",1.90e-4));
+    auto meta=ion_metadata(3+cluster,get(p,"mu_ref_n4",2.34e-4),get(p,"mu_ref_n3",1.90e-4));
+    if(get(p,"arn_ions")){
+        require(cluster==2,"Ar-N sensitivity requires the full cluster background");
+        double area=get(p,"arn_momentum_m2");
+        require(area>0. && std::isfinite(area),"Missing candidate-ion momentum transfer area");
+        for(int s=5;s<max_ions;++s){
+            double m=ion_mass_amu[s]*amu;
+            double thermal=std::sqrt(8.*kb*300./(pi*m));
+            meta.push_back({m,q/(m*nstp*thermal*area),area});
+        }
+    }
+    return meta;
 }
 struct ChargeSolve {
     const Gas& g;

@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import Field,field_validator,model_validator
 from . import _core
 from .config import Strict,quantity
-from .ions import CLUSTER_IONS,IONS,ION_SPECS,EPS0,EV,_conditions,_flux_coverage
+from .ions import ARN_IONS,CLUSTER_IONS,IONS,ION_SPECS,EPS0,EV,_conditions,_flux_coverage
 
 
 class EdgeStudy(Strict):
@@ -40,8 +40,8 @@ class EdgeStudy(Strict):
     phase_steps:int=Field(default=48,ge=8,le=2048)
     cell_step:float=Field(default=.6,ge=.02,le=1.)
     max_steps:int=Field(default=100000,ge=8,le=1000000)
-    ions:list[Literal["Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"]]=Field(
-        default_factory=lambda:list(IONS),min_length=1,max_length=5)
+    ions:list[Literal["Ar_plus","N2_plus","N_plus","N4_plus","N3_plus","ArN_plus","ArN2_plus","Ar2_plus"]]=Field(
+        default_factory=lambda:list(IONS),min_length=1,max_length=len(ION_SPECS))
     collisions:Literal["off","constant","phelps"]="phelps"
     thermal:bool=True
 
@@ -311,6 +311,10 @@ class EdgeResult:
 def solve(result,study:EdgeStudy,notify=None):
     start=time.perf_counter()
     o=study
+    if "ions" not in study.model_fields_set and result.model.parameters.cluster_ions=="ar2":
+        o=study.model_copy(update={"ions":["Ar_plus","Ar2_plus"]})
+    elif "ions" not in study.model_fields_set and result.model.parameters.arn_ions is not None:
+        o=study.model_copy(update={"ions":list(IONS+ARN_IONS)})
     g=result.model.geometry
     p,f=_prepare(result,o)
     N=1+(len(o.ions) if o.samples else 0)

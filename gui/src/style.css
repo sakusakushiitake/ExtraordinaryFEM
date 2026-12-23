@@ -286,6 +286,19 @@ footer svg{height:13px;width:13px}
 .waveCompare{padding:6px 0 12px;margin-bottom:10px;border-bottom:1px solid var(--border)}
 .waveCompare th,.waveCompare td{white-space:nowrap;padding:5px 8px}
 .waveCompare strong{margin-right:12px}
+.localResults{padding-top:6px}
+.localResults table{margin:6px 0 12px}
+.tracerSettings{margin:7px 0}
+.tracerSettings summary{cursor:pointer;color:var(--accent)}
+.tracerSettings>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 15px}
+.tracerSettings label{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px}
+.tracerSettings input{width:88px;padding:4px;border:1px solid var(--border);border-radius:4px}
+.tracerSettings input[aria-invalid=true]{border-color:#c34539}
+.localResults td,.localResults th{white-space:nowrap;padding:5px 9px}
+.layerPlot{height:210px;display:flex;flex-direction:column}
+.pulsePanel{padding-top:6px}
+.pulsePanel input[type=number]{width:75px;padding:3px 5px}
+.pulsePanel .waveActions{gap:6px 12px}
 .waveCompare .waveActions{display:inline-flex;margin-right:12px}
 .waveCompare td:last-child{white-space:normal;min-width:13em;max-width:32em;text-align:left}
 
@@ -392,3 +405,11 @@ button.assessWarnings:hover{filter:brightness(.97)}
 .r1Research{margin-top:4px}
 .r1Research>summary{font-size:12px;cursor:pointer}
 .researchNote{display:block}
+.speciesCatalog{padding:12px;overflow-wrap:anywhere;font-size:12px}
+.speciesCatalog h4{font-size:14px;margin:5px 0 10px}
+.speciesCatalog table{width:100%;border-collapse:collapse;margin:12px 0;font-variant-numeric:tabular-nums}
+.speciesCatalog td,.speciesCatalog th{padding:5px 3px;text-align:right;border-bottom:1px solid var(--border)}
+.speciesCatalog th:first-child,.speciesCatalog td:first-child{text-align:left}
+.speciesCatalog details{padding:7px 2px;border-bottom:1px solid var(--border)}
+.speciesCatalog summary{cursor:pointer}
+.speciesCatalog details p{margin:5px 0}

@@ -12,6 +12,7 @@ execute_process(COMMAND "${Python_EXECUTABLE}" -c "import sysconfig;print(syscon
 execute_process(COMMAND "${Python_EXECUTABLE}" -c "import pybind11;print(pybind11.get_include())" OUTPUT_VARIABLE BIND_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(TOOLS "${CMAKE_CURRENT_SOURCE_DIR}/.tools")
 add_library(_core MODULE core/bind.cpp core/plasma_1d.cpp core/general_plasma.cpp core/coupled_charge.cpp core/coupled_driver.cpp core/coupled_flow.cpp core/surface_kinetics.cpp core/reacting_flow_2d.cpp core/reactor.cpp core/reacting_flow.cpp core/electromagnetics.cpp core/hydrodynamic.cpp core/submesh.cpp core/reduced.cpp core/guide.cpp core/window.cpp core/numerics.cpp core/front.cpp core/amg.cpp core/plasma.cpp core/transport.cpp core/spacecharge.cpp core/cavity.cpp core/glow.cpp core/ions.cpp core/edge_sheath.cpp core/electron.cpp core/swarm.cpp core/recovery.cpp core/flight.cpp core/pic.cpp core/rf_fluid.cpp)
+target_sources(_core PRIVATE core/longitudinal_kinetic.cpp core/harmonic_tm.cpp)
 target_include_directories(_core SYSTEM PRIVATE "${PY_INCLUDE}" "${BIND_INCLUDE}" "${TOOLS}/eigen-3.4.0" "${TOOLS}/amgcl-1.4.4")
 if(MINGW)
   target_link_libraries(_core PRIVATE "${TOOLS}/mingw64/lib/libgomp.a" dl)

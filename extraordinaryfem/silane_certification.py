@@ -46,7 +46,7 @@ def decisions(r,checks):
     if not resolved and p.gas["SiH4"]>0:reasons.append("utilization_bound_unresolved")
     if not stationary:reasons.append("stationary_residual")
     if not element:reasons.append("element_balance")
-    research=bool(p.h2_plus_rate_scale!=1 or p.r1_signed_potential or p.silyl_non_growth_branch!="coverage_split"
+    research=bool(p.mode=="swp" or p.h2_plus_rate_scale!=1 or p.r1_signed_potential or p.silyl_non_growth_branch!="coverage_split"
                   or p.electron_heat_fraction or p.slip_length_mfp or p.temperature_jump_mfp or p.film_hydrogen_fraction)
     boundary=bool(p.inlet_bc=="total_species_flux" and p.outlet_backflow_policy=="reject" and
                   all(checks.get(k) for k in ("feed","raw_feed","ports","port_directions","surface","reverse_policy")) and

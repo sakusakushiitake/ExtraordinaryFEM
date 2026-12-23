@@ -37,10 +37,26 @@ UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q
              Tv_high="K",vibration_energy_hi="eV",ev_hi="eV",ev_lo="eV",q_vv="W/m³",p14_24="1",
              q_ev_hi="W/m³",q_vibration_diss="W/m³",vibration_diss_rate="m⁻³ s⁻¹",
              k_Ar_charge="m³/s",eedf_extrapolation="1")
-UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a")})
+UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a","He","He_plus","He_meta")})
+UNITS["He2_plus"]="m⁻³"
+UNITS.update({name:"m⁻³" for name in ("H","H2","H_plus","H_minus","H3_plus","H2_v1","H2_v2","ArH_plus","HeH_plus")})
+UNITS["H2_equivalent"]="1"
 UNITS.update(window_drop="V",ground_drop="V",alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
 UNITS.update(drude_physical_Te="eV",drude_effective_Te="eV",wave_power_W="W")
+UNITS.update(q_tm_carrier="W/m³",wave_density_dc="1",wave_density_h1="1",wave_density_h2="1",wave_density_h3="1")
+UNITS.update(nonlinear_density_peak="1",nonlinear_drag_W="W",nonlinear_outgoing_W="W",
+             nonlinear_field_work_W="W",wave_potential_dc="V")
+UNITS.update(ArN_plus="m⁻³",ArN2_plus="m⁻³",Ar2_plus="m⁻³")
 WARNINGS={
+    "pulse_timestep":"時間刻みを半減したときの主要な周期平均量または残留密度の変化が2%を超えました。",
+    "pulse_envelope":"マイクロ波包絡線の過渡計算です。空間分布は最終時刻、周期平均は最後の完了周期の値です。点火破壊や高周波位相を直接解くモデルは含みません。",
+    "pulse_not_periodic":"連続3周期で状態変化が1%未満という基準を満たしていません。周期定常解として扱えません。",
+    "nonlinear_swp":"吸収電力を固定し、流体の非線形応答による加熱分布を連成しました。反射・給電特性は基本波の線形計算です。高調波の放射、電子捕捉、波の破壊は含みません。",
+    "maxwell_harmonics":"入射電力を固定し、高調波の放射と加熱をポテンシャル流近似で解きます。各次数での衝突周波数の変化、磁気力、電子捕捉、波の破壊は含みません。",
+    "nonlinear_incomplete":"非線形応答または輸送との反復が未収束です。表示値は最後の中間解です。",
+    "arn_sensitivity":"ArN⁺・ArN₂⁺・Ar₂⁺を連成する感度計算です。未指定の生成・解離経路、反応熱、シース内の分解は含みません。仮定した係数・移動度での結果です。",
+    "argon_dimer":"純 Ar で Ar₂⁺ の生成と解離性再結合を輸送に連成します。移動度と準安定種への分岐は仮定値です。三体電子再結合、反応熱、シース内解離は未考慮です。",
+    "silane_swp":"Ar/SiH₄ のマイクロ波連成を検査する研究モデルです。独立な表面反応データと実機照合が不足しています。堆積量と被覆率は数値試験専用です。",
     "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
     "mixture_limited":"混合気体の成分比に範囲制限が適用されました。",
     "thermal_limited":"ガス温度に範囲制限が適用されました。",
@@ -50,6 +66,11 @@ WARNINGS={
     "inverse_sheath":"逆シースのため電子減速障壁条件が成立しません。",
     "electronegative_edge":"シース端の負イオン比が1以上です。複数の音速遷移を局所Bohm条件では判別できません。",
     "oxygen_transport":"低電界分極移動度と縮約酸素反応系による推定です。高電界輸送・準安定種反応の適用性を要確認。",
+    "helium_oxygen":"He 準安定三重項の Penning 電離を含みます。He₂⁺、準安定種からの段階電離、生成電子の初期エネルギーは省略しています。",
+    "helium_nitrogen":"He⁺、He₂⁺、He 準安定三重項と窒素種の縮約反応系です。共鳴放射輸送、振動輸送、生成電子の初期エネルギーは省略しています。",
+    "hydrogen_transport":"H₂(v=1,2) と H⁻ を含む感度モデルです。高振動準位、表面での H⁻ 生成、反応分岐、輸送係数と壁損失は未検証です。",
+    "hydrogen_excitation":"H₂(v=1,2) の体積積分数が全 H₂ の5%を超えました。励起種を希薄とした電子エネルギー分布への影響を確認してください。",
+    "potential_limit":"電位がゼロ近傍で反復が止まりました。電子反発シースを前提とする境界条件の適用範囲を確認してください。",
     "power_ledger":"電力収支に1%を超える残差があります。制御領域ごとの入出力と反復残差を確認してください。",
     "vibration_thermal":"N₂(X)の振動準位分布をボルツマン分布で近似しました。高準位の断面積、電荷移行および壁面緩和への感度を確認してください。",
     "vibration_tail":"最高振動準位の割合が1%を超えました。振動準位の打ち切りと解離率への影響に注意してください。",
@@ -93,6 +114,7 @@ WARNINGS={
     "sheath_collapse":"RF周期中にシース崩壊が発生しました。低電圧で線形化したモデルを使用しています。",
     "rf_time_resolution":"RF回路の収支誤差が1%を超えています。RF位相分割を増やしてください。",
     "reservoir_limited":"中性基底種の枯渇で密度制限が働きました。希薄近似の適用範囲外です。",
+    "ar_newton_fallback":"純 Ar の大域 Newton 法で目標残差に到達せず、最後に受理した状態から通常反復に戻りました。",
     "not_converged":"反復上限に到達しました。残差履歴を確認し、緩和係数や初期密度を調整してください。",
     "dc_lfa":"DC局所電界近似です。電子エネルギー分布は局所電界で決め、陽イオンを1種に集約します。中性ガスは等温です。",
     "weak_ionization":"弱電離近似が破綻したため解析を停止しました。結果は無効です。",
@@ -116,7 +138,7 @@ WARNINGS={
     "wave_pressure":"波動に電子圧力の線形応答を含めました。プラズマ境界で高周波電子電流の法線成分をゼロとする流体近似です。",
     "kinetic_pressure":"一様なMaxwell分布の縦応答を有理関数で近似しています。位相混合は線形近似で、壁での電子反射や非線形捕捉は含みません。",
     "wave_budget":"電磁場の局所細分化が節点上限に達しました。max_nodes を増やして格子依存性を確認してください。",
-    "longitudinal_resolution":"縦波の波長を10分割できないセルで全吸収の1%以上を計算しています。臨界密度層の両側を細分化してください。",
+    "longitudinal_resolution":"縦波の波長を10分割できないセルが全吸収の1%超を占めます。非線形連成時は基本波と再配分後の両方を確認し、臨界密度層の両側を細分化してください。",
     "broadening":"指定した実効衝突周波数の増分をマイクロ波吸収に使用しました。",
     "sealed":"入口または出口がないため流量を適用できません。",
     "mesh_transmissibility":"負の拡散係数が生じる辺を除外しました。メッシュを改善してください。",
@@ -166,14 +188,14 @@ WARNING_GROUPS = {
         wave_nonlinear wave_budget sheath_iteration eigen_convergence dc_range dc_step
         pic_periodic pic_resolution pic_energy_balance rf_conservation rf_eedf_clipped
         mcc_empty mcc_truncation mcc_dc_step mcc_timestep rf_profile
-        ion_species_omitted continuation_incomplete electron_floor_residual
+        ion_species_omitted continuation_incomplete electron_floor_residual nonlinear_incomplete pulse_timestep potential_limit
     """.split()),
     "model_applicability": frozenset("""
         r1_extrapolation higher_silane_outflow h2_plus_transport
         knudsen_transition knudsen_invalid knudsen_slip
-        nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick
-        synthetic_plasma electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
-        underresolved vibration_thermal vibration_tail vibration_reconstruction hybrid_clipped mcc_power mcc_noise
+        nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick helium_oxygen helium_nitrogen hydrogen_transport hydrogen_excitation
+        synthetic_plasma silane_swp electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
+        underresolved vibration_thermal vibration_tail vibration_reconstruction hybrid_clipped mcc_power mcc_noise nonlinear_swp maxwell_harmonics pulse_envelope pulse_not_periodic arn_sensitivity argon_dimer
         mcc_recovery mcc_sparse mcc_transient ion_sampling ion_return ion_mix port_non_tem
         sheath_collapse dc_floor rf_ion_time rf_harmonics broadening sealed outside_range
         thin_window rf_regularization rf_background high_incident_power rotation_uniform_grid
@@ -181,7 +203,7 @@ WARNING_GROUPS = {
     "advisory": frozenset("""
         geometry_approximation scalar_amg_fallback pic_planar rf_planar lossless_cavity
         mcc_frozen mode_conversion dc_lfa unpowered open_load extinction wave_pressure
-        kinetic_pressure rf_becker rf_time_refined rotation_restart coupling_restart
+        kinetic_pressure rf_becker rf_time_refined rotation_restart coupling_restart ar_newton_fallback
     """.split()),
 }
 WARNING_CATEGORY = {code: group for group, codes in WARNING_GROUPS.items() for code in codes}
@@ -197,7 +219,7 @@ def warning_category(code):
 BALANCE_LIMITS = dict(em_error=.005, rf_charge_error=1.e-5, worst_power_error=.01,
     energy_error=.01, gas_energy_error=.01, rf_balance_error=.01, particle_error=.01,
     N_balance_error=.01, element_error=.01, element_local_error=.01, vibration_error=.01,
-    poisson_error=.01, current_divergence=.01, ion_local_error=.01)
+    poisson_error=.01, current_divergence=.01, ion_local_error=.01, arn_balance_error=.01)
 BALANCE_WARNINGS = {"em_balance","charge_residual","power_ledger","rf_time_resolution",
                     "rf_conservation","pic_energy_balance"}
 
@@ -234,6 +256,10 @@ def assessment(convergence, warnings, stats, metadata):
         if not out["operating_point_valid"]:out["design_eligible"]=False
         if out["element_balance_passed"] is False or out["strict_utilization_passed"] is False:
             out["conservation_passed"]=False
+    if ("pulse" in metadata or "nonlinear_swp" in metadata or "arn_ions" in metadata or "silane_swp" in codes or
+        metadata.get("frozen_wave",{}).get("research_only") or
+        metadata.get("general_drive")=="tm" or metadata.get("oxygen_drive")=="tm"):
+        out.update(research_only=True,design_eligible=False,experimentally_validated=False)
     out["recommendation_eligible"] = recommendation_eligible(out)
     return out
 
@@ -253,6 +279,7 @@ NON_DISCHARGE_MODES = frozenset(("electrostatic", "conduction", "magnetic", "mic
                                  "cavity_tm", "cavity_te", "surface_mode"))
 # chemistry["origin"] -> provenance data_source
 DATA_ORIGINS = {"bundled_literature": "verified_literature", "user_registered": "user_supplied",
+                "mixed_literature": "external_pinned",
                 "synthetic": "synthetic_demo", "not_applicable": "not_applicable"}
 # Sources of the bundled literature tables (IAA 2023, Phelps/Becker PIC, Becker 2017).
 BUNDLED_SOURCES = ("zenodo.8192503", "doi.org/10.1088/0963-0252/8/3/201", "10.1088/1361-6595/aa5cce")
@@ -356,6 +383,19 @@ def update_metadata(path, updates, study=None):
     return summary
 
 def units(name):
+    if name.startswith("reactor_"):
+        return "s" if name=="reactor_time_s" else "m⁻³"
+    if name.startswith("pulse_"):
+        key=name[6:]
+        if key.endswith("_flux_mean") or key.endswith("_flux"):return "m⁻² s⁻¹"
+        if key in ("reference_ne","ne"):return "m⁻³"
+        if key in ("time_s","dt_s"):return "s"
+        if key.endswith("_s"):return "s⁻¹"
+        if key.endswith("_W") or key in ("incident","absorbed","reflected","bias_power"):return "W"
+        if key=="electron_energy_J":return "J"
+        if key=="Te_mean":return "eV"
+        if key in ("cycle","electron_count") or key.endswith("_error"):return "1"
+        return units(key)
     if name=="a_Si_H_rate":return "m/s"
     if name=="H_film_atoms_m2_s":return "m⁻² s⁻¹"
     if name.startswith("element_residual_"):return "atoms/s"
@@ -403,6 +443,10 @@ def units(name):
     if name=="mass_flux":return "kg m⁻² s⁻¹"
     if name.endswith("_flux"):return "m⁻² s⁻¹"
     base=name.removesuffix("_re").removesuffix("_im")
+    if base.startswith("Hphi_h"):return "A/m"
+    if base.startswith(("Er_h","Ez_h")):return "V/m"
+    if base.startswith("wave_density_h"):return "1"
+    if base.endswith("_mode_power"):return "W"
     if base in ("chi_inner","chi_outer"):return "V/√W"
     if name=="longitudinal_step":return "rad"
     if name=="wave_modulation":return "1"
@@ -673,10 +717,18 @@ class Result:
             layout=SpeciesLayout(self.model.parameters)
             cols={k:k for k in (*layout.fields,"potential","Te","Tg",*(f"Y{i}" for i in layout.neutral))}
         if "O2" in self.model.parameters.gas:
-            cols={k:k for k in ("ne","potential","Te","Tg","Ar_plus","O2_plus","O_plus","O_minus",
-                                 "O","Ar_meta","O2_a","O_D","O2_equivalent")}
+            noble="He" if "He" in self.model.parameters.gas else "Ar"
+            cols={k:k for k in ("ne","potential","Te","Tg",noble+"_plus","O2_plus","O_plus","O_minus",
+                                 "O",noble+"_meta","O2_a","O_D","O2_equivalent")}
+        elif "H2" in self.model.parameters.gas:
+            from .hydrogen import names
+            gas=names(self.model.parameters)
+            cols={k:k for k in (*gas[:7],*gas[9:],"potential","Te","Tg","H2_equivalent")}
+        elif "He" in self.model.parameters.gas:
+            cols={k:k for k in ("ne","potential","Te","Tg","He_plus","N2_plus","N_plus","He2_plus",
+                                 "N","He_meta","N2_A","N2_B","N2_equivalent")}
         if "vibration_energy" in self.nodes:cols["vibration_energy"]="vibration_energy"
-        cols.update({k:k for k in ("N4_plus","N3_plus") if k in self.nodes and "SiH4" not in self.model.parameters.gas
+        cols.update({k:k for k in ("N4_plus","N3_plus","ArN_plus","ArN2_plus","Ar2_plus") if k in self.nodes and "SiH4" not in self.model.parameters.gas
                      and "O2" not in self.model.parameters.gas})
         if "vibration_energy_hi" in self.nodes:cols["vibration_energy_hi"]="vibration_energy_hi"
         if "N2_equivalent" in self.nodes:cols["N2_equivalent"]="N2_equivalent"
@@ -771,6 +823,31 @@ class Result:
         out["distance"]=np.linalg.norm(points-points[0],axis=1)
         return out
 
+    def vibration_tail(self, node=None, *, radius_m=.05):
+        """Compare the two-moment reconstruction to conditional upper-level kinetics."""
+        from .vibration_tail import diagnose
+        return diagnose(self, node, radius_m=radius_m)
+
+    def screen_arn(self, rates=None, *, fields=False):
+        """Screen additional Ar-N carrier flux on this fixed gas mesh."""
+        from .arn import screen
+        return screen(self, rates, fields=fields)
+
+    def pulse_kinetics(self, *, cycle=None, substeps=1):
+        """Closed 0D comparison forced by the 2D temperatures and ion wall frequency."""
+        from .pulse_kinetics import compare
+        return compare(self,cycle=cycle,substeps=substeps)
+
+    def nonlinear_swp(self, *, fields=False, **settings):
+        """Solve longitudinal harmonics with a fixed drive or with radiating Maxwell ports."""
+        from .axis_harmonics import AxisStudy, analyze
+        return analyze(self, AxisStudy(**settings), fields=fields)
+
+    def nonlinear_response(self, **settings):
+        """Local nonlinear layer at an existing resonance, without changing the source."""
+        from .nonlinear import LayerStudy, from_result
+        return from_result(self, LayerStudy(**settings))
+
     def wave_solution(self,*,additional_levels=0,**overrides):
         """Reconstruct the actual TM mesh and re-solve its frozen effective load.
 
@@ -805,7 +882,7 @@ class Result:
             raise ValueError("A sustained microwave or RF fluid discharge is required")
         if "SiH4" in p.gas:
             raise ValueError("Use the stored EEDF averages; local evaluation requires the original collision manifest")
-        if "O2" in p.gas:
+        if {"O2","He","H2"} & p.gas.keys():
             from .oxygen import local_eedf
             return local_eedf(self,r,z)
         vibr="Tv" in self.nodes
@@ -914,15 +991,15 @@ class Result:
             controls=data.get("metadata",{}).get("ar_n2_kinetics",{})
             for name,default in (("cold_rates","legacy"),("n2_rotation","forward_only"),
                                  ("kinetic_grid","uniform"),("triplet_solver","scalar")):
-                if params.get("mode")=="swp" or controls.get(name,default)!=default:
+                if (params.get("mode")=="swp" and "SiH4" not in params.get("gas",{})) or controls.get(name,default)!=default:
                     params.setdefault(name,controls.get(name,default))
             result=cls(Model.model_validate(saved),Mesh(**read("mesh")),
                        dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),surface=read("surface") if "surface" in h else {},stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
-            if "SiH4" in result.model.parameters.gas:
+            if "SiH4" in result.model.parameters.gas and result.model.discharge:
                 from .silane import certify
                 certify(result,loading=True)
-            if "O2" in result.model.parameters.gas:
+            if ({"O2","He","H2"} & result.model.parameters.gas.keys()) and result.model.discharge:
                 from .oxygen import certify
                 certify(result)
             return result

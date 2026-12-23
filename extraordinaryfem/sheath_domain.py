@@ -55,7 +55,7 @@ def solve(project,*,progress=None,checkpoint=None,resume=False,initial=None,fiel
     for size in levels:
         # Nested Maxwell marks are local to the destination mesh. Never
         # prolongate them or charge a coarse level for fine-grid refinement.
-        opts=dict(size=size,refine=[],wave_refinements=0,tolerance=max(.005,p.tolerance),
+        opts=dict(size=size,refine=[],wave_refinements=0,wave_pressure_levels=0,tolerance=max(.005,p.tolerance),
                   sheath_tolerance=max(.10,p.sheath_tolerance))
         for key in ("wafer_spacing","interface_spacing"):
             if getattr(model.mesh,key):opts[key]=getattr(model.mesh,key)*size/model.mesh.size

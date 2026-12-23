@@ -8,6 +8,16 @@
 
 915 MHz SWP の加熱分布を調べるには [縦波の比較と高圧 Ar/N₂ の検証](docs/phase5.md) を参照してください。固定負荷と再連成、入射電力一定と吸収電力一定を分けて比較できます。
 
+| 追加の研究機能 | 使い方 |
+|---|---|
+| [非線形加熱・共鳴層・Ar–N 候補種](docs/phase6.md) | `wave_response="nonlinear"` で吸収電力を固定して連成。`wave_pressure_levels` は縦波優先の格子分割、`arn_ions` は 8 イオン反応輸送の感度計算 |
+| [マイクロ波のパルス](docs/phase7.md) | `Project.solve_pulsed(...)` または「パルス」で波形、過渡応答、周期平均、同じ平均電力の連続波を比較 |
+| [He・酸素・水素の SWP と混合電子分布](docs/mixtures.md) | 新規の `swp_he`、`swp_he_n2`、`swp_ar_o2`、`swp_he_o2`、`swp_ar_h2`、`swp_he_h2` を選択。He・H₂ は外部の断面積表を使用 |
+| [NH₃ の時間変化とシラン系 SWP](docs/phase9.md) | `MixtureStudy(mode="ammonia", ...)` で 0D の気相・壁反応を積分。`swp_sih4_ar` で Ar/SiH₄ の 2D 加熱と元素収支を検査 |
+| [純 Ar ICP の大域 Newton 法と要素次数の比較](docs/phase10.md) | `kang_2011_ar` で Newton–GMRES を使用。`ar_newton=false` で通常反復を比較 |
+
+[保存記録から比較画面を再生成](validation/README.md#phase-610)できます。新規の非線形連成、過渡解、混合ガスの研究モデルは設計推奨の対象外です。非線形のポート応答、真空からの点火、NH₃ の空間輸送、実機での成膜予測は対象に含みません。
+
 SWPの3組成・5圧力・5電力をまとめて計算するには、GUIの「探索」→「Ar/N₂ 一括（可逆回転）」または [rotation-sweep](docs/rotation_sweep.md) を使います。最初から全点を可逆回転で独立に解きます。
 
 N₂を含むSWPで未収束となる場合は [電子温度下限の診断と可逆回転の比較](docs/convergence_915.md) を参照してください。GUIまたは `rotation-compare` で、元の入力を維持したまま回転の順方向のみと可逆の結果を比較できます。
@@ -47,6 +57,9 @@ Python またはコマンドを実行できれば、GUI・サーバーを起動�
 .\efem.cmd capabilities                                   # テンプレート・単位・警告分類
 .\efem.cmd new swp_300mm model.json                       # テンプレートからプロジェクト作成
 .\efem.cmd validate model.json --set pressure=10          # 検証のみ
+.\efem.cmd species swp_he_n2                             # 輸送種・反応・外部データの状態
+.\efem.cmd mixture examples\mixture_load.json -o load.json
+.\efem.cmd pulse swp_50ohm --settings examples\pulse.json --set size=0.008 --set inner_power_fraction=1 --set tm_basis=radial -o pulse.h5
 .\efem.cmd mesh swp_300mm --set size=0.004 -o mesh.json   # メッシュのみ（品質を出力）
 .\efem.cmd solve swp_300mm --set pressure=10 --set microwave_power=600 -o result.h5 --progress
 .\efem.cmd export result.h5 result.vtu                    # .h5 / .xdmf / .vtu / .vtk / .csv / .json
@@ -69,6 +82,9 @@ Python またはコマンドを実行できれば、GUI・サーバーを起動�
 |---|---|
 | `GET /v1/capabilities` | テンプレート、スキーマ、警告分類、変数分類、上限 |
 | `POST /v1/projects` / `validate` / `mesh` | テンプレート生成・検証・メッシュ |
+| `POST /v1/species` | モデルから種・気相反応・壁面反応・断面積の版を取得 |
+| `POST /v1/results/{id}/nonlinear-layer` / `axis-harmonics` / `arn-screen` / `vibration-tail` | 保存した解を初期状態とする局所解析ジョブ。掃引の各解は `?case=n` で指定 |
+| `POST /v1/results/{id}/pulse` / `mixture` | 包絡線の実時間積分、指定組成での電子輸送と電磁場の評価 |
 | `POST /v1/jobs` / `sweeps` / `optimizations` / `refinements` | 隔離ワーカーで実行（時間・メモリ上限付き） |
 | `GET /v1/results/{id}[?case=n]` | 従来形式の全データ JSON（後方互換） |
 | `GET /v1/results/{id}?summary=true` | 要約のみ（診断・電力収支・警告・`assessment`） |
@@ -105,11 +121,15 @@ MCP クライアントの設定例（`.cmd` を直接起動できないクライ
 | ツール | 用途 |
 |---|---|
 | `efem_capabilities` | テンプレート、単位、`warning_categories`、`variable_classes`、バックエンド、上限 |
-| `efem_validate_model` | 検証と事前見積り（節点数・メモリ／時間の目安）。求解しない |
+| `efem_validate_model` | 検証と事前見積り（節点数・メモリ／時間の目安）。`include_species=true` で反応種と外部ファイルの状態を取得 |
 | `efem_estimate_cost` | メッシュ生成のみで節点数・メモリ・時間区分を見積もる |
 | `efem_solve` | 節点数・時間・メモリ上限付きで求解し、`convergence`・`assessment`・`execution_profile`・電力収支・ウェハ均一性・警告・主要指標を返す（節点配列は返さない）。`output` は `<root>/runs` 以下の `.h5` のみ |
 | `efem_sweep` | 有界の掃引。`paths` で複数初期値・往復掃引による分岐確認 |
 | `efem_wave_sensitivity` | SWP の縦波比較。固定負荷と再連成の差、格子差、警告、判定保留の理由を取得 |
+| `efem_nonlinear_layer` / `efem_axis_harmonics` | 共鳴層の 1 次元流体・運動論と、固定した基本波に対する 2 次元高調波を評価 |
+| `efem_arn_screen` / `efem_vibration_tail` | Ar–N の反応感度と N₂ 高振動準位を後処理 |
+| `efem_pulse` | `job_id` と `study` を指定してパルスを積分。両時間格子の合計試行数を制限 |
+| `efem_mixture` | 指定した組成の電子分布、固定負荷、He/N₂ 体積平均を評価 |
 | `efem_optimize` | 設計・運転変数のみの最適化（`edge_exclusion`・`size`・`tolerance`・`mechanism.*` などは既定で拒否）。`best`・`pareto` を返す |
 | `efem_inspect_result` | 既存 `.h5` の要約・均一性・電力収支・点サンプル・線上分布（件数上限あり）。`include=["deposition"]` で PECVD の堆積速度（Å/min）、Si/H/Ar 元素収支、データ品質、衝突データのハッシュ、ウェハ・側壁・窓ごとの境界ガウス点の要約を返す（配列・ローカルパス・断面積表は返さない） |
 

@@ -1,4 +1,15 @@
-# ExtraordinaryFEM セッション引き継ぎ書（Phase S1–S4 & Ar/N₂ Phase 0–4 完了）
+# ExtraordinaryFEM セッション引き継ぎ書
+
+## 2026年12月24日　次のセッションはここから
+
+**[開発引き継ぎ書の全文](docs/handoff_2026-12-24.md)** に承認済み計画、M1〜M8 の進行状況、結果・限界、変更箇所、未解決の問題、再開と試験の手順をまとめました。[最新の計算記録](validation/handoff_2026-12-24.json) と [20画面の比較レポート](runs/phase6/report/index.html) も参照してください。
+
+- `main` の HEAD は `2efa912`。Phase 6〜10 の実装は未コミットです。新規ソースが多いため未追跡も保全してください。
+- 3.375 mm のパルス計算 `s240` が引き継ぎ時点で進行中です。二重起動を避け、全文の第2節で回収方法を確認してください。
+- 純 Ar の `cluster_ions="ar2"` は反応種一覧・GUI が未接続です。第5節の再現例から修正できます。全件試験 1,152 件合格は途中版です。
+- 放射を含む `wave_response="maxwell"` は入射電力固定で試作済みです。高振幅の格子検証は未完了です。旧版の「未実装」表記より今回の引き継ぎを優先してください。
+
+## 2026年12月23日までの履歴
 
 - **更新日**: 2026-12-23（Phase S1–S4-5 および Ar/N₂ キネティクス高度化 Phase 0–4 / Waves 1–7 完了・全テスト通過）
 - **作業ルート**: `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（ブランチ: `main`）
@@ -6,7 +17,14 @@
 - **Python 実行環境**: `.\.runtime\Scripts\python.exe`（`PYTHONUTF8=1` 推奨、一時ファイルは `runs\` へ逃がして最後に削除）
 - **GUI / ビルド**: `.\Build.cmd`（全ビルド） / `cd gui; npm.cmd run build` / デスクトップ起動 `.\ExtraordinaryFEM.cmd` / ブラウザ GUI `.\efem.cmd serve --browser`
 
-## 最新ステータス（2026-12-23 更新）
+### 既存機能と開発メモ
+
+- **Phase 6** は [非線形応答と候補種](docs/phase6.md) を参照。1D 時間領域、調和バランス、Vlasov–Poisson、2D 吸収電力固定の加熱再配分、次数別衝突損失を実装。`wave_pressure_levels` で縦波優先の電磁場細分化を選択できる。非線形解の空間格子依存は大きい。`arn_ions` で ArN⁺・ArN₂⁺・Ar₂⁺ を含む 8 イオン連成の感度計算。未確定係数に注意。中性候補種・励起状態と振動上限の局所再計算は後処理。
+- **Phase 7** は [パルスの実時間積分](docs/phase7.md) を参照。固定シース・入口組成を維持する Ar/N₂ SWP で使用可能。パルスの HDF5 は最終時刻の場と時系列、周期平均を保存。過渡解を定常設計の順位付けから除外。
+- **Phase 8** は [追加ガスの準備と計算例](docs/mixtures.md) を参照。既存の GeneralPlasma に TM 加熱を接続。純 He、He/N₂、Ar/O₂、He/O₂、Ar/H₂、He/H₂ をバイアスなしの SWP で計算。外部の LXCat 入力は `.cache/phase8` または `EFEM_MIXTURE_DIR` に置く。H₂ は Alves の試験表。He 系の高い必要入射電力、O₂ の負イオン比、H₂ の壁反応感度に注意。実機照合と成膜予測は未完了。
+- **Phase 9** は [NH₃ と Ar/SiH₄ の計算](docs/phase9.md) を参照。`mixture` で固定電子分布の 0D 反応系を積分。`swp_sih4_ar` は R1 に TM 加熱を連成する。合成データでの数値試験で、成膜予測には使用しない。NH₃ は H₂ と NH₃ の外部ファイルを両方使う。
+- **Phase 10** は [純 Ar ICP の反復と電磁場の比較](docs/phase10.md) を参照。`kang_2011_ar` に限り大域 Newton 法が既定。通常の終了検査は全経路で共通。TE の P2 は独立検査のみ。
+- [検証スクリプトと比較画面の再生成](validation/README.md#phase-610) に入力条件と出力先を記載。C++ の変更を含むためローカルでは `Build.cmd` で更新する。
 
 - **Phase 5（M1・M2）** は [実行手順](docs/phase5.md) と [検証記録](docs/phase5_results.md) を参照。固定負荷への切替、縦波の対比較、開放上限解離の生成物と46準位の励起配分を追加。旧設定の再現のため `vibration_products` は既定で無効、`vibration_pumping` は `low`。高圧検証では生成物を明示的に有効化した。
 
@@ -17,7 +35,7 @@
   - C. 1 次元スラブ（PIC: `2 × (pic_cells + 1)`、RF 流体: `2 × (rf_cells + 1)`）の出力節点数を `max_nodes` で入力検証時に拒否（Project / agent / MCP 共通）。
   - D. 出典を `metadata["chemistry"]["origin"]` / `dataset_id` で明示し、`trust_summary.provenance.data_source` に `not_applicable` / `unknown` を追加（旧 HDF5 は出典 URL で判定）。
   - 静的検査の解消（`ruff F401/F811/F841` 0 件、`tsc --noUnusedLocals --noUnusedParameters` 0 件。`mcp_server.py` / `silane.py` の互換再エクスポートは `__all__` で明示）。
-- **検証範囲**　レビュー E の21条件は保存則付き v2 に更新。高圧6条件は別に評価した。F の過去入力は [復元手順](validation/README.md) を参照。N₃⁺・N₄⁺ は質量別の弾性軌道と親イオンの消失感度を評価可能。娘イオンの輸送、励起断面積の実測検証、強電界の非線形応答、純 Ar の大域 Newton 法は未実装。
+- **検証範囲**　レビュー E の21条件は保存則付き v2 に更新。高圧6条件は別に評価した。F の過去入力は [復元手順](validation/README.md) を参照。N₃⁺・N₄⁺ は質量別の弾性軌道と親イオンの消失感度を評価可能。娘イオンの輸送、励起断面積の実測検証が未完了。放射付きポート連成は上記の新しい引き継ぎを参照。
 
 ---
 

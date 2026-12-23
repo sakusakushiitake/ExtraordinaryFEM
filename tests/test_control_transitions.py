@@ -143,6 +143,26 @@ def test_mode_changes_across_templates(runner, bases):
     assert accepted == 60
 
 
+def test_global_argon_and_maxwell_resets(runner):
+    argon=Project.from_template("kang_2011_ar").model.model_dump(mode="json")
+    drive=Project.from_template("swp_50ohm").set_parameters(
+        inner_power_fraction=1.,coherent=True,wave_response="maxwell",wave_pressure=3.,
+        wave_harmonics=5,tm_basis="radial").model.model_dump(mode="json")
+    schedules={
+        "argon":[{"pressure":15.},{"gas_heat":True}],
+        "power":[{"microwave_power":100.},{"microwave_reference":"absorbed"}],
+        "tuner":[{"matching":"automatic"}],
+        "ports":[{"inner_power_fraction":.5},{"coherent":False}],
+    }
+    result=runner({k:dict(start=(argon if k=="argon" else drive)["parameters"],
+            steps=[dict(op="update",v=x) for x in values]) for k,values in schedules.items()})["results"]
+    assert [model(argon,v).parameters.ar_newton for v in result["argon"]]==[True,False]
+    for k in ("power","ports","tuner"):
+        records=[model(drive,v).parameters for v in result[k]]
+        assert all(p.wave_response=="maxwell" and p.wave_harmonics==5 for p in records[:-1])
+        assert records[-1].wave_response=="linear" and records[-1].wave_harmonics==3
+
+
 def test_partner_gas_mixes(runner, bases):
     scenarios = {}
     for t, ar in (("icp_300mm", .6), ("icp_300mm", 1.), ("icp_ar_o2", .3), ("icp_sih4_ar", .2), ("dc_glow", .7)):
@@ -183,6 +203,61 @@ def test_rotation_settings_survive_active_edits_and_clear_when_incompatible(runn
         assert p["triplet_solver"] == p["cold_rates"] == "auto"
         assert p["n2_rotation_restart"] is True
         model(base, p)
+
+
+def test_pressure_focus_follows_mesh_and_pressure(runner):
+    base=Project.from_template("swp_50ohm").model.model_dump(mode="json")
+    steps=[dict(op="update",v=v) for v in (dict(wave_pressure=3.,wave_refinements=3,wave_pressure_levels=2),
+           dict(wave_refinements=1),dict(wave_pressure=0.),dict(wave_pressure=3.))]
+    states=runner({"levels":dict(start=base["parameters"],steps=steps)})["results"]["levels"]
+    assert [model(base,p).parameters.wave_pressure_levels for p in states]==[2,1,0,0]
+
+
+def test_candidate_ions_are_off_when_parent_species_change(runner):
+    base=Project.from_template("swp_50ohm").set_parameters(
+        cluster_ions="n3_n4",arn_ions={"arn2_assoc_m6_s":1.e-43}).model.model_dump(mode="json")
+    edits=[{"cluster_ions":"n4"},{"gas":{"Ar":1.,"N2":0.}},{"gas":{"Ar":0.,"N2":1.}}]
+    out=runner({str(i):{"start":base["parameters"],"steps":[{"op":"update","v":v}]}
+                for i,v in enumerate(edits)})
+    for key in out["results"]:
+        p=model(base,out["results"][key][0]).parameters
+        assert p.arn_ions is None
+        assert p.cluster_ions==("n4","off","n3_n4")[int(key)]
+
+
+def test_pure_argon_dimer_transitions(runner):
+    pure = Project.from_template("swp_50ohm").set_parameters(gas={"Ar": 1.}).model.model_dump(mode="json")
+    dimer = pure["parameters"] | {"cluster_ions": "ar2"}
+    mixed = Project.from_template("swp_50ohm").set_parameters(
+        cluster_ions="n3_n4", arn_ions={"arn2_assoc_m6_s": 1.e-43}).model.model_dump(mode="json")
+    argon = Project.from_template("kang_2011_ar").model.model_dump(mode="json")
+    assert argon["parameters"]["ar_newton"] is True
+    update = lambda v: {"op": "update", "v": v}
+    out = runner({
+        "enable": {"start": pure["parameters"], "steps": [update({"cluster_ions": "ar2"})]},
+        "nitrogen": {"start": dimer, "steps": [update({"gas": {"Ar": .5, "N2": .5}})]},
+        "from_arn": {"start": mixed["parameters"], "steps": [update({"gas": {"Ar": 1.}})]},
+        "newton_on": {"start": argon["parameters"] | {"ar_newton": False, "cluster_ions": "ar2"},
+                      "steps": [update({"ar_newton": True})]},
+        "dimer_on": {"start": argon["parameters"], "steps": [update({"cluster_ions": "ar2"})]},
+        "mode": {"start": dimer, "steps": [{"op": "mode", "mode": "electrostatic"}]},
+        "hybrid": {"start": dimer, "steps": [update({"electron_samples": 256, "hybrid_iterations": 1})]},
+        "edit": {"start": dimer, "steps": [update({"pressure": 30.})]},
+    })["results"]
+    model(pure, dimer)
+    base = {"enable": pure, "nitrogen": pure, "from_arn": mixed, "newton_on": argon, "dimer_on": argon,
+            "mode": pure, "hybrid": pure, "edit": pure}
+    states = {k: model(base[k], v[-1]).parameters for k, v in out.items()}
+    assert states["enable"].cluster_ions == "ar2" and states["enable"].arn_ions is None
+    assert states["edit"].cluster_ions == "ar2" and states["edit"].pressure == 30.
+    for k in ("nitrogen", "from_arn", "newton_on", "mode", "hybrid"):
+        p = states[k]
+        assert p.cluster_ions == "off" and p.arn_ions is None, k
+        assert (p.n4_ar_efficiency, p.n4_breakup_law, p.n4_b4) == (.3, "guerra_c51", .5), k
+    assert states["from_arn"].gas == {"Ar": 1.}
+    assert states["newton_on"].ar_newton is True
+    assert states["dimer_on"].cluster_ions == "ar2" and states["dimer_on"].ar_newton is False
+    assert states["mode"].mode == "electrostatic" and states["hybrid"].hybrid_iterations == 1
 
 
 def test_gas_heat_off_clears_heat_settings(runner, bases):

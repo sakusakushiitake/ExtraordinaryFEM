@@ -195,8 +195,49 @@ def test_swarm_and_frozen_job(app):
     wait(app,fine)
     v=app.get("/v1/results/"+fine).json()
     assert v["metadata"]["frozen_wave"]["job_id"]==base
+    for overrides in (dict(additional_levels=1,wave_pressure_levels=2,wave_pressure=3.),
+                      dict(additional_levels=1,wave_pressure_levels=1,wave_pressure=0.)):
+        assert app.post("/v1/results/"+base+"/wave",json=overrides).status_code==422
     assert v["mesh"]["quality"]["nodes"]>app.get("/v1/results/"+base).json()["stats"]["wave_nodes"]
     assert v["stats"]["em_error"]<1.e-8
+
+
+def test_local_physics_workers(app):
+    helium=Project.from_template("swp_he_n2")
+    catalog=app.post("/v1/species",json=helium.model.model_dump())
+    assert catalog.status_code==200 and catalog.json()==helium.species_catalog()
+    project=Project.from_template("swp_50ohm").set_parameters(tm_basis="radial",inner_power_fraction=1.,
+        coherent=True,max_iterations=700,compute_device="cpu")
+    key=submit(app,"jobs",dict(model=project.model.model_dump()))
+    wait(app,key)
+    endpoint=f"results/{key}/"
+    gas=submit(app,endpoint+"mixture",dict(gas={"Ar":.5,"O2":.5},field_td=2000.,bins=1600))
+    wait(app,gas)
+    mix=app.get("/v1/results/"+gas).json()
+    assert mix["kind"]=="mixture" and mix["report"]["solution"]["temperature"]>0.
+    assert app.post("/v1/"+endpoint+"nonlinear-layer",json={"cells":0}).status_code==422
+    assert app.post("/v1/"+endpoint+"arn-screen",json={"arn2_assoc_m6_s":-1.}).status_code==422
+    for action,settings in (("nonlinear-layer",dict(cells=24,time_reference=False,field_scale=.01)),
+                            ("axis-harmonics",dict(field_scale=.01)),
+                            ("arn-screen",dict(arn2_assoc_m6_s=1.e-43))):
+        child=submit(app,endpoint+action,settings)
+        wait(app,child)
+        data=app.get("/v1/results/"+child).json()
+        assert data["source"]==key and data["kind"]==action.replace("-","_")
+        assert not data["report"]["recommendation_eligible"]
+        if action=="nonlinear-layer":
+            assert data["report"]["solutions"]["balance"]["converged"]
+        elif action=="axis-harmonics":
+            assert data["report"]["nonlinear"]["converged"]
+        else:
+            assert data["report"]["transport_verified"]
+            assert data["report"]["wafer_ion_ratio"]["ArN2_plus"]>0
+    child=submit(app,endpoint+"pulse",dict(frequency=1.e5,duty=.5,power_on=500.,steps_per_cycle=4))
+    wait(app,child)
+    record=app.get(f"/v1/results/{child}?summary=true").json()
+    assert not record["metadata"]["pulse"]["periodic"]
+    assert record["stats"]["pulse_steps"]==4
+    assert not record["assessment"]["recommendation_eligible"]
 
 
 def test_wave_sensitivity_worker(app):

@@ -1,6 +1,7 @@
 """Run local UI smoke tests using an isolated headless Edge profile."""
 from __future__ import annotations
 import argparse
+import csv
 import os
 import json
 import time
@@ -22,6 +23,10 @@ def main():
     arg.add_argument("--rotation-sweep",action="store_true",help="Run the three-gas reversible sweep workflow")
     arg.add_argument("--rotation-all",action="store_true",help="Run the 75-point reversible sweep in the GUI")
     arg.add_argument("--waves",action="store_true",help="Check V4 controls and a fixed-load comparison")
+    arg.add_argument("--phase6",action="store_true",help="Check local response and tracer transport")
+    arg.add_argument("--arn",action="store_true",help="Check the coupled ion kinetics and inventory")
+    arg.add_argument("--process",action="store_true",help="Check the ammonia wall study and the silane SWP template")
+    arg.add_argument("--newton",action="store_true",help="Check the pure Ar ICP corrector and work counters")
     opts=arg.parse_args()
     temp=ROOT/".cache"/"ui"
     temp.mkdir(exist_ok=True,parents=True)
@@ -56,7 +61,6 @@ def main():
                 page.set_viewport_size(dict(width=width,height=height));picture(f"width{width}")
             expect(page.locator(".green")).to_have_text("収束")
             if opts.rotation_sweep or opts.rotation_all:
-                import csv
                 from extraordinaryfem import Project
                 page.set_viewport_size(dict(width=1440,height=900))
                 swp=Project.from_template("swp_50ohm").set_parameters(
@@ -134,6 +138,194 @@ def main():
                 expect(page.locator(".green")).to_have_text("収束")
                 expect(compare).to_have_count(0)
                 picture("n2-contrast")
+            elif opts.newton:
+                page.set_viewport_size(dict(width=1500,height=970))
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="kang_2011_ar").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_text("数値設定",exact=True).click()
+                option=page.get_by_label("純 Ar 大域 Newton",exact=True)
+                expect(option).to_have_value("true")
+                expect(option).to_be_enabled()
+                option.select_option("false")
+                option.select_option("true")
+                page.get_by_role("button",name="解析実行").click()
+                expect(page.locator(".rightPanel")).to_contain_text("初期化・最終反復を含む総評価数",timeout=120000)
+                expect(page.locator(".green")).to_have_text("収束")
+                picture("phase10-argon")
+            elif opts.process:
+                page.set_viewport_size(dict(width=1580,height=1030))
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_50ohm").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="解析実行").click()
+                page.get_by_role("button",name="混合ガス",exact=True).click(timeout=120000)
+                panel=page.locator(".pulsePanel")
+                panel.get_by_label("混合ガスの評価方法").select_option("ammonia")
+                panel.get_by_label("混合ガスのエネルギー格子").select_option("refined")
+                for key,value in [("圧力 Pa",8),("ガス温度 K",350),("E/N Td",1500),("イオン壁損失 s⁻¹",10000),
+                                  ("活性壁面積 / 体積 m⁻¹",25),("H 初期被覆 %",10),("NH₂ 初期被覆 %",95)]:
+                    panel.get_by_label(key,exact=True).fill(str(value))
+                run=panel.get_by_role("button",name="混合ガスを評価")
+                expect(run).to_be_disabled()
+                panel.get_by_label("NH₂ 初期被覆 %",exact=True).fill("10")
+                expect(panel.get_by_label("サイト密度 m⁻²",exact=True)).to_have_value("1e+19")
+                expect(panel.get_by_label("反応時間 µs",exact=True)).to_have_value("0.1")
+                run.click()
+                expect(panel).to_contain_text("最終被覆率",timeout=120000)
+                expect(panel).to_contain_text("時間刻み 合格")
+                panel.get_by_label("アンモニアの履歴").select_option("NH2")
+                expect(panel.get_by_label("混合ガスの評価方法")).not_to_be_visible()
+                picture("phase9-reactor")
+                with page.expect_download() as download:
+                    panel.get_by_role("button",name="JSON 保存").click()
+                saved=json.loads(download.value.path().read_text(encoding="utf-8"))
+                assert saved["input"]["energy_grid"]=="refined" and saved["input"]["gas"]["NH3"]==.03
+                assert saved["converged"] and not saved["recommendation_eligible"] and saved["timestep_verified"]
+                assert saved["surface_NH3_m3"]>0. and saved["history"][-1]["density_m3"]["NH4_plus"]>0.
+                assert max(saved["inventory_errors"].values())<1.e-9 and saved["exposure"]["initial_coverage"]["H"]==.1
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_sih4_ar").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="解析実行").click()
+                warning=page.locator(".pecvdPanel p.pecvdResearchText")
+                expect(warning).to_contain_text("実機の膜厚予測には使えません",timeout=240000)
+                expect(page.get_by_role("button",name="パルス",exact=True)).to_have_count(0)
+                warning.scroll_into_view_if_needed()
+                picture("phase9-silane-swp")
+            elif opts.arn:
+                page.set_viewport_size(dict(width=1500,height=1000))
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_50ohm").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_text("クラスタと Ar–N イオン",exact=True).click()
+                page.get_by_label("正イオン反応系",exact=True).select_option("n3_n4")
+                page.get_by_label("Ar–N イオン連成",exact=True).select_option("true")
+                rate=page.get_by_label("ArN₂⁺ 三体会合（連成）",exact=True)
+                rate.fill("1e-43")
+                rate.press("Tab")
+                page.get_by_label("ArN₂⁺ 解離性再結合（連成）",exact=True).fill("1e-13")
+                page.get_by_label("ArN₂⁺ → ArN⁺（連成）",exact=True).fill("1000")
+                rate.focus()
+                picture("phase6-coupled-input")
+                page.get_by_role("button",name="解析実行").click()
+                page.get_by_role("button",name="局所診断",exact=True).click(timeout=120000)
+                expect(page.locator(".ionBalances")).to_contain_text("ArN₂⁺")
+                expect(page.locator(".ionBalances tbody tr")).to_have_count(3)
+                expect(page.get_by_role("button",name="局所診断を実行")).to_have_count(0)
+                page.locator(".ionBalances").scroll_into_view_if_needed()
+                picture("phase6-coupled-output")
+                page.get_by_role("button",name="反応",exact=True).click()
+                page.get_by_role("button",name="反応種",exact=True).click()
+                page.get_by_label("反応に含む種").select_option("ArN2_plus")
+                with page.expect_download() as download:
+                    page.locator(".speciesCatalog").get_by_text("JSON 保存").click()
+                table=json.loads(download.value.path().read_text(encoding="utf-8"))
+                assert table["sources"]["arn_ions"]["rates"]["arn2_assoc_m6_s"]==1.e-43
+                assert len([v for v in table["species"] if v["charge"]>0])==8
+                picture("phase6-coupled-network")
+            elif opts.phase6:
+                page.set_viewport_size(dict(width=1440,height=960))
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_50ohm").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_label("電力配分",exact=True).press("End")
+                page.get_by_label("位相制御",exact=True).select_option("true")
+                page.get_by_role("button",name="解析実行").click()
+                page.get_by_role("button",name="局所診断",exact=True).click(timeout=90000)
+                page.get_by_label("電場倍率").select_option("0.01")
+                page.get_by_label("時間積分",exact=True).uncheck()
+                page.get_by_role("button",name="局所診断を実行").click()
+                expect(page.locator(".localResults")).to_contain_text("調和バランス",timeout=90000)
+                expect(page.get_by_label("電場倍率")).to_have_value("0.01")
+                expect(page.get_by_label("時間積分",exact=True)).not_to_be_checked()
+                picture("phase6-layer")
+                page.get_by_label("局所診断の対象").select_option("arn_screen")
+                page.get_by_label("仮定する会合係数").select_option("1e-43")
+                page.locator(".tracerSettings summary").click()
+                page.get_by_label("ArN⁺ 解離性再結合",exact=True).fill("-1")
+                expect(page.get_by_role("button",name="局所診断を実行")).to_be_disabled()
+                page.get_by_label("ArN⁺ 解離性再結合",exact=True).fill("1e-13")
+                page.get_by_label("N₂⁺ と Ar の電荷移行",exact=True).fill("1e-21")
+                page.locator(".tracerSettings summary").click()
+                page.get_by_role("button",name="局所診断を実行").click()
+                expect(page.locator(".localResults")).to_contain_text("ArN₂⁺",timeout=90000)
+                expect(page.get_by_label("仮定する会合係数")).to_have_value("1e-43")
+                picture("phase6-arn")
+                with page.expect_download() as download:
+                    page.locator(".localResults").get_by_text("JSON 保存").click()
+                saved=json.loads(download.value.path().read_text(encoding="utf-8"))
+                assert saved["transport_verified"] and not saved["recommendation_eligible"]
+                assert saved["rates"]["arn_plus_dr_m3_s"]==1.e-13 and saved["volume_mean_m3"]["ArN_plus"]>0.
+                page.get_by_label("局所診断の対象").select_option("axis_harmonics")
+                page.get_by_label("電場倍率").select_option("0.01")
+                page.get_by_role("button",name="局所診断を実行").click()
+                expect(page.locator(".localResults")).to_contain_text("高調波残差",timeout=90000)
+                expect(page.locator(".localResults")).to_contain_text("衝突損失への寄与 W")
+                picture("phase6-axis")
+                page.get_by_label("ポートと高調波放射を再計算").check()
+                page.get_by_role("button",name="局所診断を実行").click()
+                expect(page.locator(".localResults")).to_contain_text("両ポートの流出",timeout=120000)
+                expect(page.locator(".localResults")).to_contain_text("各次数の衝突損失の絶対値")
+                picture("phase6-radiating")
+                page.get_by_role("button",name="混合ガス",exact=True).click()
+                page.get_by_label("希釈ガス",exact=True).select_option("Ar")
+                page.get_by_role("button",name="混合ガスを評価").click()
+                expect(page.locator(".pulsePanel")).to_contain_text("電離係数",timeout=90000)
+                picture("phase8-mixture")
+                page.get_by_role("button",name="パルス",exact=True).click()
+                page.locator(".pulsePanel").get_by_label("周期数",exact=True).fill("2")
+                page.locator(".pulsePanel").get_by_label("分割数 / 周期",exact=True).fill("4")
+                duty=page.locator(".pulsePanel").get_by_label("デューティ %",exact=True)
+                duty.fill("100")
+                expect(page.locator(".pulsePanel summary")).to_contain_text("500 W")
+                wave=page.locator(".pulsePanel details path[fill=none]").get_attribute("d")
+                assert wave.count("L")==1 and wave.split("L")[0].split(",")[1].strip()==wave.split(",")[-1],wave
+                duty.fill("50")
+                expect(page.locator(".pulsePanel summary")).to_contain_text("250 W")
+                page.get_by_label("0D 反応系と比較",exact=True).check()
+                page.get_by_role("button",name="パルス計算").click()
+                page.get_by_label("パルスの表示量").wait_for(timeout=90000)
+                page.get_by_label("パルスの表示量").select_option("ne")
+                expect(page.locator(".pulseHistory path[fill=none]")).to_have_count(2)
+                page.locator(".pulsePanel .pulseHistory").scroll_into_view_if_needed()
+                picture("phase7-pulse")
+                with page.expect_download() as download:
+                    page.get_by_role("button",name="時系列 CSV").click()
+                history=list(csv.DictReader(download.value.path().read_text(encoding="utf-8").splitlines()))
+                assert len(history)>=8 and not history[0]["reactor_ne"]
+                for row in history:
+                    if int(float(row["pulse_cycle"]))==2:
+                        assert row["pulse_time_s"]==row["reactor_time_s"] and float(row["reactor_ne"])>0.
+                    else:
+                        assert not row["reactor_time_s"] and not row["reactor_ne"]
+                expect(page.locator(".rightPanel")).to_contain_text("パルス最終周期")
+                expect(page.locator(".pulsePanel")).to_contain_text("元素・電荷収支 合格")
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_he_n2").click()
+                page.wait_for_selector(".rightPanel .empty")
+                page.get_by_role("button",name="反応",exact=True).click()
+                expect(page.locator(".speciesCatalog tbody tr")).to_have_count(11)
+                page.get_by_label("反応に含む種").select_option("He2_plus")
+                expect(page.locator(".speciesCatalog")).to_contain_text("He₂⁺")
+                picture("phase8-species")
+                with page.expect_download() as download:
+                    page.locator(".speciesCatalog").get_by_text("JSON 保存").click()
+                species=json.loads(download.value.path().read_text(encoding="utf-8"))
+                assert species["scope"]=="compiled" and "He2_plus" in {r["id"] for r in species["species"]}
+                if species["external"]["He_LXCat.txt"]["status"]=="verified":
+                    page.get_by_role("button",name="解析実行").click()
+                    expect(page.locator(".rightPanel")).to_contain_text("Penning 電離",timeout=180000)
+                    expect(page.locator(".rightPanel")).to_contain_text("He₂⁺ 平均密度")
+                    expect(page.get_by_role("button",name="パルス",exact=True)).to_have_count(0)
+                    picture("phase8-discharge")
+                page.get_by_label("新規モデル").click()
+                page.locator(".dialogItem").filter(has_text="swp_he_h2").click()
+                page.get_by_role("button",name="反応",exact=True).click()
+                expect(page.locator(".speciesCatalog tbody tr")).to_have_count(13)
+                page.get_by_label("反応に含む種").select_option("H_minus")
+                expect(page.locator(".speciesCatalog")).to_contain_text("H⁻")
+                picture("phase8-hydrogen")
             elif opts.waves:
                 page.set_viewport_size(dict(width=1440,height=900))
                 page.get_by_label("新規モデル").click()
@@ -159,6 +351,14 @@ def main():
                 with page.expect_download() as download:
                     page.locator(".waveCompare").get_by_text("JSON 保存").click()
                 assert len(json.loads(download.value.path().read_text(encoding="utf-8"))["rows"])==8
+                page.get_by_label("追加の分割段数").select_option("2")
+                page.get_by_label("固定負荷の応答").select_option("thermal")
+                page.get_by_label("固定負荷で縦波を優先する段数").select_option("1")
+                page.get_by_role("button",name="固定負荷で電磁場を開く").click()
+                expect(page.locator(".waveLevels")).to_contain_text("最終段の電磁場格子",timeout=90000)
+                expect(page.locator(".waveLevels tbody tr")).to_have_count(3)
+                expect(page.locator(".waveLevels tbody")).to_contain_text("縦波優先")
+                picture("phase6-focus")
             elif not opts.quick:
                 page.set_viewport_size(dict(width=1440,height=900))
                 page.get_by_label("表示する物理量").select_option("q_mw")

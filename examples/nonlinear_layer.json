@@ -1,0 +1,7 @@
+{
+  "field_scale": 0.01,
+  "cells": 64,
+  "harmonics": 3,
+  "time_reference": true,
+  "max_cycles": 400
+}

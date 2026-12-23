@@ -37,6 +37,12 @@ from .network import Mechanism
 from .microwave import FeedScan
 from .spectra import Spectrum, WaveStudy
 from .wave_study import WaveSensitivity
+from .nonlinear import LayerStudy
+from .arn import ArNRates
+from .axis_harmonics import AxisStudy
+from .vibration_tail import TailStudy
+from .pulse import Pulse
+from .mixtures import MixtureStudy
 from .swarm import SwarmStudy
 from .edge import EdgeStudy
 from .launcher import LauncherOptions
@@ -318,17 +324,22 @@ INTERNAL_DIFFUSIVITY=re.compile(r"D\d+")
 BOUNDARY_NODE_FIELDS=frozenset({"alpha_s","sheath_drop","window_drop","ground_drop"})
 # Quantities solved only in the plasma gas (material 0), besides species densities.
 GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev q_ev_hi q_vibration_diss vibration_diss_rate drude_effective_Te k_Ar_charge eedf_extrapolation nu_ac ac_inertia
+ wave_density_dc wave_density_h1 wave_density_h2 wave_density_h3 q_tm_carrier
  Tv_high vibration_energy_hi ev_hi ev_lo q_vv p14_24
  space_charge electron_divergence ion_divergence q_pressure ne Te Tg q_mw q_bias_bulk q_radiation N2_equivalent
- O2_equivalent ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
+ O2_equivalent H2_equivalent H2_v1 H2_v2 ground_N2_fraction element_divergence ionization_fraction nu_ei eedf_field_td nu_m mfp lambda_D q_rf
  q_loss q_gas q_energy_defect q_N2_rotation dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
  sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity
  Kn_inlet Kn_rho Kn_T Kn_SiH4 Kn_SiH3 Re_gap flow_inertia_ratio mass_residual mixture_total_density
  element_residual_Ar element_residual_Si element_residual_H H2_plus_qssa H2_plus_source""".split())
 # C4b-2.1 signed nodal element residuals (atoms/s per control volume): never log, never clipped at zero.
 SIGNED_FIELDS=frozenset({"element_residual_Ar","element_residual_Si","element_residual_H","mass_residual",
+                         "wave_density_dc",
                          "q_ev_hi","q_ev","q_vv","q_vt","q_energy_defect","q_N2_rotation","Tv_high"})
 _LABELS={
+    "wave_density_dc":"電子密度の平均変化率","wave_density_h1":"電子密度変調・基本波",
+    "wave_density_h2":"電子密度変調・第2高調波","wave_density_h3":"電子密度変調・第3高調波",
+    "q_tm_carrier":"線形基本波での吸収電力密度",
     "q_energy_defect":"電子エネルギーの局所不均衡（正は損失超過）",
     "q_N2_rotation":"N₂ 回転の正味電子損失（負は電子加熱）",
     "Tv_high":"高準位の振動温度","ev_lo":"低準位の振動エネルギー","ev_hi":"高準位の振動エネルギー",
@@ -649,6 +660,8 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     def default_reactions():return Mechanism().catalog()
     @app.post("/v1/reactions")
     def check_reactions(mechanism:Mechanism):return mechanism.catalog()
+    @app.post("/v1/species")
+    def species(model:Model):return Project(model).species_catalog()
     @app.post("/v1/chemistry/selection")
     def select_data(data:ChannelSelection):
         key=chemistry.select(data.key,data.omit)
@@ -798,6 +811,35 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         resultfile(key,case)
         return jobs.status(jobs.submit(dict(kind="wave_sensitivity",source=key,case=case,
                                             study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/mixture",status_code=202)
+    def mixture(key:str,body:MixtureStudy,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="mixture",source=key,case=case,study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/pulse",status_code=202)
+    def pulse(key:str,body:Pulse,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="pulse",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/axis-harmonics",status_code=202)
+    def axis_harmonics(key:str,body:AxisStudy,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="axis_harmonics",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/vibration-tail",status_code=202)
+    def vibration_tail(key:str,body:TailStudy,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="vibration_tail",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/nonlinear-layer",status_code=202)
+    def nonlinear_layer(key:str,body:LayerStudy,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="nonlinear_layer",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
+    @app.post("/v1/results/{key}/arn-screen",status_code=202)
+    def arn_screen(key:str,body:ArNRates,case:int|None=Query(None,ge=0,le=127)):
+        resultfile(key,case)
+        return jobs.status(jobs.submit(dict(kind="arn_screen",source=key,case=case,
+                                            study=body.model_dump(mode="json"))))
     @app.post("/v1/results/{key}/spectrum",status_code=202)
     def spectrum(key:str,body:Spectrum,case:int|None=Query(None,ge=0,le=127)):
         file=getfile(key,case)
@@ -812,7 +854,7 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     def edge(key:str,body:EdgeStudy,case:int|None=Query(None,ge=0,le=127)):
         file=getfile(key,case)
         if not file.is_file():raise HTTPException(404,"Choose a completed case")
-        return jobs.status(jobs.submit(dict(kind="edge",source=key,case=case,study=body.model_dump(mode="json"))))
+        return jobs.status(jobs.submit(dict(kind="edge",source=key,case=case,study=body.model_dump(mode="json",exclude_unset=True))))
     @app.get("/v1/results/{key}/iead")
     def iead(key:str,r_min:float=0.,r_max:float|None=None,ion:str="all",signed:bool=True,
              energy_bins:int=Query(80,ge=1,le=256),angle_bins:int=Query(90,ge=1,le=256)):

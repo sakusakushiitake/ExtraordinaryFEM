@@ -60,6 +60,7 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
     int gauge=-1;
     bool reuse,mixed,prepared=false;
     double scale,number,production;
+    std::array<double,3> candidate_supply{};
     ChargeImpl(const Gas& gas,const Values&p,std::vector<IonMeta> ions):g(gas),A(gas.pattern),meta(std::move(ions)),
            momentum(gas,p,meta),cross_section(get(p,"ion_cx_cross_section",5e-19)),x(g.n){
         reuse=get(p,"charge_reuse",1.)>0;
@@ -98,6 +99,23 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             }
         }
         production=std::max(production,number);
+        if constexpr(NI==8){
+            // A trace current can be far below the tolerance on the sum
+            // over ions. Use its own production (including storage and
+            // parent conversions) for the entire Newton line search.
+            for(int j=5;j<8;++j)candidate_supply[j-5]=dot(c.source[j],g.vol)/scale;
+            for(const auto& t:c.transfers)if(t.to>=5)
+                for(int i=0;i<g.n;++i)
+                    candidate_supply[t.to-5]+=x[i][ion+t.from]*g.vol[i]*t.freq[i];
+            // A newly enabled reaction can produce an intermediate and
+            // its daughter in the same Newton update. The daughter's
+            // initial supply is then zero. Use the parent scale only
+            // until the conversion has populated the first iterate.
+            const auto initial=candidate_supply;
+            for(const auto& t:c.transfers)if(t.to>=5 && t.from>=5 && initial[t.to-5]==0.)
+                candidate_supply[t.to-5]=std::max(candidate_supply[t.to-5],initial[t.from-5]);
+            for(double& value:candidate_supply)value=std::max(value,1./scale);
+        }
     }
     // Right-preconditioned generalized conjugate residual iteration. With
     // full orthogonalization this minimizes the same scaled residual as
@@ -301,8 +319,9 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
                     ti=c.gas_temperature[i]*kb/q;
                     tj=c.gas_temperature[j]*kb/q;
                     int s=h-ion;
-                    auto mobility_data=ion_mobility(meta[s].mu_ref*nstp/neutral,meta[s].mass,
-                             1/(cross_section*neutral),dv,length[edge]);
+                    double area=meta[s].transport_area>0.?meta[s].transport_area:cross_section;
+                    auto mobility_data=ion_mobility(meta[s].reduced(.5*(c.gas_temperature[i]+c.gas_temperature[j]))*nstp/neutral,meta[s].mass,
+                             1/(area*neutral),dv,length[edge]);
                     mobility=mobility_data.first;
                     deriv=mobility_data.second;
                 }
@@ -371,6 +390,18 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
                     }
                 }
             }
+            if(c.inv_step>0.){
+                // The electron row is div(sum Gamma_i - Gamma_e), not
+                // a second, independent ionization-source equation.
+                double change=-y[i][electron]-c.previous_charge[i]/scale;
+                double weight=volume*c.inv_step;
+                for(int s=0;s<NI;++s){
+                    change+=y[i][ion+s];
+                    if(jac)d(electron,ion+s)+=weight;
+                }
+                r[electron]+=weight*change;
+                if(jac)d(electron,electron)-=weight;
+            }
             // Incident edges are in the original order. The endpoint
             // owning this row writes its own off-diagonal block only.
             for(int pos=begin[i];pos<begin[i+1];++pos){
@@ -407,6 +438,11 @@ template<int NI> struct ChargeImpl final:ChargeSolve::Impl {
             norm.gauss+=std::abs(r[phi])/number;
             norm.charge+=std::abs(r[electron])/production;
             norm.ion_balance+=r.template tail<NI>().cwiseAbs().sum()/production;
+        }
+        if constexpr(NI==8)for(int j=5;j<8;++j){
+            double sum=0.;
+            for(const auto& row:A.b)sum+=std::abs(row[ion+j]);
+            norm.ion_balance=std::max(norm.ion_balance,sum/candidate_supply[j-5]);
         }
         // Anchor only the additive potential constant. All physical equations
         // participate in the convergence test, including the anchor node.
@@ -553,6 +589,7 @@ std::unique_ptr<ChargeSolve::Impl> charge_impl(const Gas& g,const Values& p){
         case 3:return std::make_unique<ChargeImpl<3>>(g,p,std::move(meta));
         case 4:return std::make_unique<ChargeImpl<4>>(g,p,std::move(meta));
         case 5:return std::make_unique<ChargeImpl<5>>(g,p,std::move(meta));
+        case 8:return std::make_unique<ChargeImpl<8>>(g,p,std::move(meta));
     }
     throw std::invalid_argument("Unsupported number of positive ions");
 }

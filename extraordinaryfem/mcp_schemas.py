@@ -99,7 +99,8 @@ def estimate(mode,nodes,parameters=None):
     about 5.4 / 30 / 100 s and 115 / 246 / 542 MiB (Phase 2B-3B host)."""
     p=parameters or {}
     general="O2" in (p.get("gas") or {}) and mode=="icp"
-    coupled="SiH4" in (p.get("gas") or {}) and mode=="icp"
+    general_tm=bool({"He","O2","H2"} & (p.get("gas") or {}).keys()) and mode=="swp"
+    coupled="SiH4" in (p.get("gas") or {}) and mode in ("icp","swp")
     if coupled:
         seconds=_interpolate(nodes,COUPLED_DRIVER_CALIBRATION,1,True)
         ram=_interpolate(nodes,COUPLED_DRIVER_CALIBRATION,2,False)
@@ -111,6 +112,8 @@ def estimate(mode,nodes,parameters=None):
         ram=64.+.01234*nodes
         if p.get("sheath_domain","fixed")!="fixed":seconds*=3
         if p.get("electron_samples"):seconds*=4
+    elif general_tm:
+        seconds,ram=9.+.009*nodes,140.+.03*nodes
     elif mode in ("swp","icp","ccp","dc_glow"):
         seconds,ram=1.5+8.e-4*nodes,80+.016*nodes
         if p.get("sheath_domain","fixed")!="fixed":seconds*=3
@@ -125,7 +128,10 @@ def estimate(mode,nodes,parameters=None):
     out=dict(time_s_range=[round(seconds*.5,1),round(seconds*3,1)],time_category=category,
              ram_mb_estimate=round(ram),ram_category=memory,
              basis="heuristic for 1 worker on an AVX2 CPU; expect ±3x across machines and operating points")
-    if coupled:
+    if coupled and mode=="swp":
+        out.update(model="CoupledDriver (SiH4/Ar SWP research)",data_fidelity="synthetic",
+                   basis="ICP mesh-cost proxy only. Microwave continuation and EEDF refinement can dominate.")
+    elif coupled:
         out.update(model="CoupledDriver (self-consistent SiH4/Ar ICP PECVD)",time_s_estimate=round(seconds,1),
                    time_s_range=[round(seconds/3,1),round(seconds*3,1)],data_fidelity="synthetic",
                    calibration=[dict(nodes=n,seconds=t,peak_rss_mib=m) for n,t,m in COUPLED_DRIVER_CALIBRATION],
@@ -134,6 +140,9 @@ def estimate(mode,nodes,parameters=None):
                          "Phase 2B-4A2 host, including the C2 witness continuation (promotion) stage; extra continuation "
                          "stages or a non-default collision manifest take longer. The R1 chemistry is synthetic "
                          "(data_fidelity=synthetic): results are never design recommendations")
+    elif general_tm:
+        out.update(model="GeneralPlasma (SWP)",time_s_estimate=round(seconds,1),
+                   basis="Rough TM estimate. Sensitive to composition, AC response and repeated rate checks.")
     elif general:
         out.update(model="GeneralPlasma (electronegative Ar/O2 ICP)",time_s_estimate=round(seconds,1),
                    calibration=[dict(nodes=n,seconds=t,peak_rss_mib=m) for n,t,m in GENERAL_PLASMA_CALIBRATION],

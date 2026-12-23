@@ -11,7 +11,7 @@ from .config import Model, changed, ar_n2_physics
 from .geometry import topology,partition
 from .mesh import build
 from .result import Result,WARNINGS
-TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","icp_ar_o2","icp_sih4_ar","kang_2011","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
+TEMPLATES=("swp_300mm","swp_nested","swp_50ohm","swp_he","swp_he_n2","swp_ar_o2","swp_he_o2","swp_he_h2","swp_ar_h2","swp_sih4_ar","swp_915_ring","swp_2ghz","yasaka_2013","nagatsu_1999","icp_300mm","icp_ar_o2","icp_sih4_ar","kang_2011","kang_2011_ar","shin_2022","ccp_300mm","dc_glow","magnetic","parallel_plate","coax","circular","cavity","rf_argon_1torr","rf_becker_20pa","rf_becker_40pa","rf_becker_80pa","pic_ar_20pa","pic_ar_40pa","pic_ar_80pa")
 VERSION="0.1.0"
 
 def capabilities():
@@ -23,7 +23,8 @@ def capabilities():
                 warnings=WARNINGS,
                 units="SI except eV, sccm, phase_deg", validated_hardware=False,
                 closures=["axisymmetric_m0","quasineutral_ambipolar","poisson_sg_bulk","periodic_current_sheath","shift_invert_cavity",
-                          "steady_stokes","trace_species","two_term_or_maxwellian"],
+                           "steady_stokes","trace_species","two_term_or_maxwellian",
+                           "nonlinear_longitudinal","pulse_envelope","helium_swp","electronegative_swp"],
                 data=chemistry.metadata(),benchmark={"speedup":None,"peak_memory_ratio":None})
 
 def record_execution(result):
@@ -99,11 +100,18 @@ class Project:
     def with_ar_n2_physics(self,level="validated",**overrides):
         """Apply config.ar_n2_physics(level, **overrides) (Ar/N2 physical preset)."""
         return self.set_parameters(**ar_n2_physics(level,**overrides))
+    def species_catalog(self):
+        """List species, reactions, electrode returns and local data availability."""
+        from .species_catalog import catalog
+        return catalog(self.model)
     def validate(self):
         model=Model.model_validate(self.model.model_dump())
         topology(model)
         p=model.parameters
         w=[]
+        if p.arn_ions is not None:w.append("arn_sensitivity")
+        if p.cluster_ions=="ar2":w.append("argon_dimer")
+        if "SiH4" in p.gas and p.mode in ("swp","microwave"):w.append("silane_swp")
         if p.pressure<2.7 and model.discharge:w.append("low_pressure")
         if (p.pressure<1 or p.pressure>1000 or p.microwave_power>1000 or
             (p.microwave_frequency>2e9 and p.mode in ("swp","microwave","edge"))):w.append("outside_range")
@@ -125,7 +133,13 @@ class Project:
             self._mesh=slab(self.model,grid(self.model) if self.model.parameters.mode=="rf_fluid" else None)
         else:self._mesh=build(self.model)
         return self._mesh
-    def solve(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,auto_continue=False):
+    def solve(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,auto_continue=False,
+              wave_response=None):
+        if wave_response is not None:
+            case=Project(self.model).set_parameters(wave_response=wave_response)
+            case._local_collisions=self._local_collisions
+            return case.solve(progress=progress,checkpoint=checkpoint,resume=resume,initial=initial,
+                              fields=fields,auto_continue=auto_continue)
         if resume and initial is not None:raise ValueError("Choose either a checkpoint or an initial state")
         mode=self.model.parameters.mode
         if isinstance(initial,Result) and mode not in ("swp","icp","ccp","rf_fluid"):
@@ -133,7 +147,13 @@ class Project:
         if auto_continue and initial is None and not resume and mode in ("swp","icp","ccp"):
             return self._solve_auto_continue(progress=progress,checkpoint=checkpoint,fields=fields)
         kw=dict(progress=progress,checkpoint=checkpoint,resume=resume,initial=initial,fields=fields)
-        if self.model.parameters.sheath_domain!="fixed":
+        if self.model.parameters.wave_response!="linear":
+            from .axis_harmonics import coupled
+            if resume or checkpoint is not None or fields is not None:
+                raise ValueError("Nonlinear SWP uses result continuation; checkpoint and prescribed fields are unavailable")
+            result=coupled(self,progress,initial)
+            record_execution(result)
+        elif self.model.parameters.sheath_domain!="fixed":
             from .sheath_domain import solve
             result=solve(self,**kw)
             record_execution(result)
@@ -198,6 +218,12 @@ class Project:
         plan=[(pr,coarse_size) for pr in pressures]
         if coarse_size>target_size:
             plan.append((target_p,target_size))
+        # Weakly coupled oxygen discharges can start on a highly
+        # reflecting branch. A fixed-absorption stage supplies an
+        # established plasma before restoring the requested drive.
+        pilot=p.mode=="swp" and bool({"O2","He","H2"} & p.gas.keys()) and p.microwave_reference!="absorbed"
+        if pilot:
+            plan.insert(0,plan[0])
 
         def record(result,reached,reason,target_reached):
             result.metadata["auto_continuation"]={"used":True,"completed":reason is None,"target_reached":target_reached,
@@ -214,7 +240,9 @@ class Project:
         parent=None
         for idx,(pr,sz) in enumerate(plan):
             is_final=idx==len(plan)-1
-            if pr==target_p and sz==target_size:
+            if pilot and idx==0:
+                stage_proj=Project(self.model).set_parameters(pressure=pr,size=sz,microwave_reference="absorbed")
+            elif pr==target_p and sz==target_size:
                 stage_proj=Project(self.model)
             else:
                 stage_proj=Project(self.model).set_parameters(pressure=pr,size=sz)
@@ -228,6 +256,7 @@ class Project:
                 error=f"{type(ex).__name__}: {ex}"
                 stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":sz,"converged":False,
                                "extinct":False,"iterations":0,"error":error})
+                if pilot:stages[-1]["microwave_reference"]=stage_proj.model.parameters.microwave_reference
                 reached={"pressure_Pa":float(parent.model.parameters.pressure) if parent is not None else None,
                          "mesh_size_m":float(parent.model.mesh.size) if parent is not None else None}
                 reason=f"stage_error: {error}"
@@ -241,6 +270,7 @@ class Project:
             extinct=bool(cur.convergence.get("extinct"))
             stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":sz,"converged":converged,
                            "extinct":extinct,"iterations":int(cur.convergence["iterations"]),"error":None})
+            if pilot:stages[-1]["microwave_reference"]=stage_proj.model.parameters.microwave_reference
             if not is_final and (not converged or extinct):
                 reason="stage_extinct" if extinct else "stage_not_converged"
                 reached={"pressure_Pa":pr,"mesh_size_m":sz}
@@ -258,13 +288,21 @@ class Project:
         record(parent,{"pressure_Pa":target_p,"mesh_size_m":target_size},reason,True)
         return parent
 
-    def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None,shared=None):
+    def solve_pulsed(self, *, initial=None, progress=None, store=None, **settings):
+        """Integrate a microwave power envelope using implicit physical time steps."""
+        from .pulse import Pulse, integrate
+        return integrate(self,Pulse(**settings),initial=initial,progress=progress,store=store)
+
+    def _single(self,*,progress=None,checkpoint=None,resume=False,initial=None,fields=None,mesh_override=None,shared=None,
+                heating=None,pulse=None):
         begin=time.perf_counter()
         warnings=[x["code"] for x in self.validate()["warnings"]]
         model=self.model.model_copy(deep=True)
         p=model.parameters
+        if p.wave_response!="linear":
+            raise ValueError("Use Project.solve for nonlinear SWP feedback")
         registered=None
-        if p.collision_dataset_id:
+        if p.collision_dataset_id and model.discharge:
             if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
             from .collision_registry import load_for_model
             registered=load_for_model(model)
@@ -278,28 +316,42 @@ class Project:
         if p.mode=="icp":
             meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
                         icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
-        if "SiH4" in p.gas:
+        if "SiH4" in p.gas and model.discharge:
             from . import silane,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
                 raise ValueError("Supply a certified silane Result for continuation")
             raw,details=silane.solve(model,mesh,initial,progress,self._local_collisions,registered=registered)
+            if p.mode=="swp":
+                if "ac_inertia" not in raw["nodes"] or "Hphi_inner_re" not in raw["nodes"]:
+                    raise RuntimeError("Rebuild the native module for the R1 TM drive")
+                details.update(general_drive="tm",deposition_prediction=False)
+                if raw["stats"].get("feed_forward",0.)>10*raw["stats"].get("incident",0.):
+                    warnings.append("strong_matching")
             raw["warnings"].extend(warnings)
             meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
             result=Result(model,mesh,raw,meta)
             power.audit(result)
             silane.certify(result)
+            if p.mode=="swp":
+                from .resonance import attach
+                attach(result)
             record_execution(result)
             return result
-        if "O2" in p.gas:
+        if ({"O2","He","H2"} & p.gas.keys()) and model.discharge:
             from . import oxygen,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
-                raise ValueError("Use an Ar/O2 result for continuation")
+                raise ValueError("Use a matching GeneralPlasma discharge for continuation")
             raw,details=oxygen.icp(model,mesh,initial,progress)
+            if p.mode=="swp" and raw["stats"].get("feed_forward",0.)>10*raw["stats"].get("incident",0.):
+                warnings.append("strong_matching")
             raw["warnings"].extend(warnings)
             meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
             result=Result(model,mesh,raw,meta)
             power.audit(result)
             oxygen.certify(result)
+            if p.mode=="swp":
+                from .resonance import attach
+                attach(result)
             record_execution(result)
             return result
         if model.discharge:
@@ -344,9 +396,18 @@ class Project:
                                 else "low_band_only"))
                 meta.update(vibration_model=p.vibration_model,bulk_ion_transport=p.ion_transport,gas_model=p.gas_model,rate_model=p.rate_model,
                             rate_axes={k:rates[k].tolist() for k in ("tg_grid","fraction_grid","dissociation_grid","vibration_energy_grid","ionization_grid") if k in rates})
-                if p.cluster_ions!="off":
+                if p.cluster_ions=="ar2":
+                    from .arn import ion_metadata
+                    from .config import ArNIonRates
+                    meta["cluster_ions"]=dict(model="ar2",ions=["Ar_plus","Ar2_plus"])
+                    meta["arn_ions"]=ion_metadata(ArNIonRates(),dimer=True)
+                elif p.cluster_ions!="off":
                     meta["cluster_ions"]=dict(model=p.cluster_ions,ions=["Ar_plus","N2_plus","N_plus","N4_plus"]+(["N3_plus"] if p.cluster_ions=="n3_n4" else []),
                                               n4_ar_efficiency=p.n4_ar_efficiency,n4_breakup_law=p.n4_breakup_law,n4_b4=p.n4_b4)
+                if p.arn_ions is not None:
+                    from .arn import ion_metadata
+                    meta["arn_ions"]=ion_metadata(p.arn_ions)
+                    meta["cluster_ions"]["ions"].extend(meta["arn_ions"]["ions"])
             if p.mode in ("swp","icp","ccp") or (p.mode=="dc_glow" and not native["glow_lfa"]):
                 meta["reaction_network"]=model.mechanism.catalog()
             if p.mode=="rf_fluid":
@@ -385,6 +446,13 @@ class Project:
                 else:init=initial.initial_state(mesh)
                 meta["continued_from_mesh"]=initial.mesh.digest
             else:init=initial or {}
+            if heating is not None:
+                native["nonlinear_heat_shape"]=1.
+                init=dict(init,nonlinear_heat_shape=heating)
+            if pulse is not None:
+                dt, prior = pulse
+                native["pulse_dt"]=dt
+                init=init | {"prior_"+k:v for k,v in prior.items()}
             if resume:
                 if not checkpoint:raise ValueError("Specify the saved checkpoint")
                 with np.load(checkpoint,allow_pickle=False) as h:
@@ -442,6 +510,9 @@ class Project:
                     meta["moment_spots"]=getattr(f,"diagnostics",[])
                     meta["moment_digest"]=f.fingerprint()
                     meta["moment_publications"]=f.publications.hexdigest()
+                elif p.ar_newton:
+                    from .argon_newton import discharge
+                    raw,meta["ar_newton"]=discharge(kernel,native,mt,rates,init,notify if checkpoint or progress else None)
                 else:raw=kernel.discharge(native,mt,rates,init,notify if checkpoint or progress else None,cache)
             if p.mode in ("swp","icp"):
                 raw["stats"]["critical_density"]=chemistry.ME*chemistry.EPS0*(2*np.pi*p.microwave_frequency/chemistry.EV)**2
@@ -473,6 +544,15 @@ class Project:
         end=time.perf_counter()
         meta.update(total_seconds=end-begin,coefficients_seconds=start-tmesh,solve_seconds=end-start)
         s=raw["stats"]
+        if p.arn_ions is not None and "ArN2_plus" not in raw["nodes"]:
+            raise RuntimeError("Rebuild the native module for Ar-N ion feedback")
+        if p.cluster_ions=="ar2":
+            if "Ar2_plus" not in raw["nodes"]:
+                raise RuntimeError("Rebuild the native module for Ar2+ transport")
+            if any(np.any(raw["nodes"][k]) for k in ("N2_plus","N_plus","N4_plus","N3_plus","ArN_plus","ArN2_plus")):
+                raise ValueError("Pure Ar dimer transport requires a nitrogen-free initial state")
+        if p.wave_pressure_levels and "wave_level_nodes" in raw["series"] and "wave_level_pressure_focus" not in raw["series"]:
+            raise RuntimeError("Rebuild the native module for pressure-focused refinement")
         if "ar_n2_kinetics" in meta:
             from .rotation import energy_diagnostics
             meta["ar_n2_kinetics"].update(triplet_active=bool(s.get("triplet_coupled")),

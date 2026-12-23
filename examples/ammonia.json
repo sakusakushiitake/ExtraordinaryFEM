@@ -1,0 +1,20 @@
+{
+  "mode": "ammonia",
+  "gas": {"Ar": 0.97, "NH3": 0.03},
+  "pressure": 8,
+  "temperature": 350,
+  "frequency": 915000000,
+  "field_td": 1500,
+  "ne": 5e16,
+  "energy_grid": "refined",
+  "bins": 3200,
+  "exposure": {
+    "duration_s": 1e-7,
+    "steps": 128,
+    "verify_timestep": true,
+    "ion_wall_s": 10000,
+    "area_per_volume": 25,
+    "sites_m2": 1e19,
+    "initial_coverage": {"H": 0.1, "NH2": 0.1}
+  }
+}

@@ -27,6 +27,141 @@ pressure/mesh comparisons, 46-level reference, cluster and optical diagnostics.
 All Phase 5 scripts write to caller-selected paths. Use a fresh directory.
 Look at each numerical gate and warning even if the campaign process succeeded.
 
+## Phase 6–10
+
+The offline report can be rebuilt from the tracked summary records without
+native modules, external collision files or a solver run. From the project root
+use the following command with Python 3.12.
+
+```text
+python -m validation.response_report validation runs/review --from-records --zip runs/review.zip
+```
+
+Open `runs/review/index.html`. Extract the ZIP before using the CSV links.
+The profiles retain the last physical cycle of each pulse. Summary values use
+eight significant digits. The full raw HDF5 files remain in the run tree.
+
+For a new campaign build the native module first, use the project Python and
+choose a fresh run directory. The examples below use `runs/repeat`. The
+longer kinetic, spatial and physical-time studies can take hours. All gas
+calculations use the [specified collision inputs](../docs/mixtures.md).
+Inspect every convergence, balance and applicability flag in the output.
+Failed cases remain in the records and are excluded from physical comparisons.
+
+### Nonlinear response and conditional reaction transport
+
+```text
+python -m validation.phase6_waves runs/repeat/phase6/waves
+python -m validation.phase6_harmonics runs/repeat/phase6/waves runs/repeat/phase6/harmonics.json
+python -m validation.phase6_kinetic runs/repeat/phase6/kinetic runs/repeat/phase6/waves/source.h5
+python -m validation.phase6_kinetic runs/repeat/phase6/kinetic-fine runs/repeat/phase6/waves/source.h5 --extended
+python -m validation.phase6_kinetic runs/repeat/phase6/wider runs/repeat/phase6/waves/source.h5 --extended --scale .5 --vmax 16
+python -m validation.phase6_axis runs/repeat/phase6/axis --source runs/repeat/phase6/waves/source.h5
+python -m validation.phase6_axis runs/repeat/phase6/updated
+python -m validation.phase6_controls runs/repeat/phase6/updated
+python -m validation.phase6_spatial runs/repeat/phase6/spatial runs/repeat/phase6/updated --direct
+python -m validation.phase6_spatial runs/repeat/phase6/continued runs/repeat/phase6/updated
+python -m validation.phase6_spectra runs/repeat/phase6
+python -m validation.phase6_resolution runs/repeat/phase6
+python -m validation.phase6_resolution runs/repeat/phase6 --focus --levels 15
+python -m validation.phase6_arn runs/repeat/phase6/arn
+python -m validation.phase6_tail runs/repeat/phase6/tail-native.json runs/repeat/phase6/arn
+python -m validation.phase6_feedback runs/repeat/phase6/arn
+python -m validation.phase6_ion_grids runs/repeat/phase6/arn
+```
+
+The spatial control compares the direct amplitude iteration with the same
+calculation allowing drive continuation. Each grid starts from the last accepted
+solution on its path. No negative densities are clipped to continue a sweep.
+The resolution study freezes the nonlinear load and tests the fundamental
+on nested meshes. The pressure-priority sequence needs a further general
+refinement to verify the heating profile. The ion campaign records all
+conditional association, conversion and loss coefficients.
+See the [interpretation of the local and chamber results](../docs/phase6.md).
+
+### Pulse envelopes
+
+```text
+python -m validation.phase7_pulse runs/repeat/phase7 --cases constant unbiased vibrational nonlinear
+python -m validation.phase7_pulse runs/repeat/phase7/refined --cases fast ramps shallow slow
+python -m validation.phase7_continue runs/repeat/phase7/continued runs/repeat/phase7/refined/slow.h5
+python -m validation.phase7_periods runs/repeat/phase7
+python -m validation.phase7_verify runs/repeat/phase7
+python -m validation.phase7_spatial runs/repeat/phase7/spatial6 runs/repeat/phase7/continued/fine.h5
+python -m validation.phase7_replay runs/repeat/phase7
+python -m validation.phase7_spatial runs/repeat/phase7/spatial45 runs/repeat/phase7/spatial6/fine.h5 --size .0045 --reuse
+python -m validation.phase7_spatial runs/repeat/phase7/spatial3375 runs/repeat/phase7/spatial45/fine.h5 --size .003375 --reuse
+```
+
+The checks include the energy recovered from integrating storage, edge-aligned
+time intervals, observed time steps versus requested cycles, the pulse duty
+limit and the same average-power CW reference. `--verify-only` on
+`phase7_periods` checks a saved settling trajectory against its source before
+resuming it. `phase7_verify` and `phase7_spatial` support `--resume`
+from verified HDF5 and JSON pairs. See [the time-integration guide](../docs/phase7.md).
+
+### Gas transport and collision inputs
+
+```text
+python -m validation.phase8_mixtures .cache/phase8 runs/repeat/phase8/mixtures.json --incident runs/repeat/phase8/incident.json
+python -m validation.phase8_nitrogen runs/repeat/phase8/helium-nitrogen
+python -m validation.phase8_oxygen runs/repeat/phase8/oxygen
+python -m validation.phase8_oxygen runs/repeat/phase8/helium-oxygen --template swp_he_o2
+python -m validation.phase8_hydrogen runs/repeat/phase8/argon-hydrogen-averaged --template swp_ar_h2
+python -m validation.phase8_hydrogen runs/repeat/phase8/helium-hydrogen-averaged --template swp_he_h2
+python -m validation.phase8_drive runs/repeat/phase8
+python -m validation.phase8_limits runs/repeat/phase8
+python -m validation.phase8_hot runs/repeat/phase8
+python -m validation.phase8_rich runs/repeat/phase8
+python -m validation.phase8_swarm runs/repeat/phase8/swarm-uniform.json --energy-grid uniform
+python -m validation.phase8_swarm runs/repeat/phase8/swarm-refined-pairs.json
+```
+
+`phase8_oxygen` keeps the original 600-bin control and orders the comparisons
+as 600, 1,200, 2,400 and 4,800 bins. The 2,400-bin template has a separate
+cold-start row. `phase8_hydrogen` checks time-independent rate moments
+against explicit rotational transitions and reports negative-ion balances.
+`phase8_nitrogen` compares the molecular Penning source at three coefficients
+and includes pure He and pure N₂. The 0D and prescribed-load survey in
+`phase8_mixtures` has a separate scope from the coupled discharge runs.
+`phase8_hot` checks the upper energy limit separately from energy resolution
+and spatial refinement. `phase8_rich` restarts only from accepted states.
+`phase8_swarm` uses 219 measured points in the repository. To repeat the
+marker extraction, supply `--digitize paper.pdf --reference points.csv`
+with PyMuPDF and the exact PDF of [Baghel et al.](https://doi.org/10.1088/1361-6595/ae918a).
+The script verifies its digest before reading the marker locations.
+
+### Ammonia reactor and silane SWP
+
+```text
+python -m validation.phase9_ammonia runs/repeat/phase9/verified
+python -m validation.phase9_silane runs/repeat/phase9/r1/verified
+```
+
+The 0D ammonia reactor uses both H₂ and NH₃ collision files. It integrates
+gas and surface inventories at fixed temperatures. The R1 SWP cases use
+synthetic collision data. `phase9_silane --resume` checks model and solution
+identifiers before reusing previous results, including failed controls.
+Only certified states can seed later solves. Independent surface data
+and device measurements are still required for film predictions.
+See [model assumptions and numerical results](../docs/phase9.md).
+
+### Pure Ar and frozen TE elements
+
+```text
+python -m validation.phase10_argon runs/repeat/phase10/argon
+python -m validation.phase10_orders runs/repeat/phase10
+python -m validation.response_report runs/repeat runs/repeat/report --records runs/repeat/records --zip runs/repeat/report.zip
+```
+
+The pure Ar comparison uses the Kang ICP at 13.56 MHz. The EM-only
+replay builds a local executable with the same MinGW and Eigen locations
+as `phase4b_em_p2.py`. Keep the HDF5 files from the Newton runs. Each
+conductivity is held constant on its original triangle and all children.
+The test restricts both P1 and P2 integrated losses to the original plasma
+grid and checks the transfer against the independent coil power ledger.
+See [the solver and element comparison](../docs/phase10.md).
+
 ## Active scripts
 
 | Area | Scripts |

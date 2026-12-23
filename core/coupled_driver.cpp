@@ -1,6 +1,7 @@
 // Common charge/energy discretization for the binary verification path
 // and the open silane reactor. Binary closure follows the C3c equations.
 #include "coupled.hpp"
+#include "discharge_tm.hpp"
 #include <omp.h>
 
 namespace ef::coupled {
@@ -41,6 +42,7 @@ template<int Cn> struct CoupledDriver {
     int n;
     Mixture mixture;
     Operator op;
+    bool microwave;
     Pattern em;
     Wave wave;
     Layout layout;
@@ -80,7 +82,8 @@ template<int Cn> struct CoupledDriver {
     CoupledDriver(const Mesh& mesh,const Values& cfg,const Media& media_,const chem::Network& network,
                   const Fields& init,moment::Provider& cache)
       :m(mesh),p(cfg),media(media_),net(network),provider(cache),g(m,flow_options(p)),n(g.n),mixture(g,p),op(g),
-       em(m,false,0,p),wave(m,em,false),layout(Int(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+Cn)),solver(g,get(p,"charge_mixed")!=0),J(solver.J),charged_flux(g.links.size()),state(n),cells(n),events(net.events,Cn),failures(n),feed(p.at("fraction_n2")),
+       microwave(get(p,"discharge")==1.),em(m,microwave && get(p,"modal_port"),microwave?pressure_fields(p):0,p),
+       wave(m,em,microwave,microwave && get(p,"radial_basis")),layout(Int(net.invariants[net.nel].begin(),net.invariants[net.nel].begin()+Cn)),solver(g,get(p,"charge_mixed")!=0),J(solver.J),charged_flux(g.links.size()),state(n),cells(n),events(net.events,Cn),failures(n),feed(p.at("fraction_n2")),
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
        dr(int(p.at("recomb_index"))),plan(get(p,"plan_solve",1.)!=0.),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
        walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
@@ -575,6 +578,7 @@ template<int Cn> struct CoupledDriver {
             std::vector<Vec> next;
             err=guarded(inv,ramp,next);
             report["inductive_fraction"]=ramp;report["residual"]=err;report["iterations"]=it;
+            if(microwave)report["tm_fraction"]=ramp;
             report["ramp"]=ramp;report["eta"]=eta;report["pseudo_inverse_dt"]=inv;
             int motion=track_front(front,fraction,inventory);
             bool accelerate=!silane && inv==0 && ramp==1 && eta==1 && !motion && err<.05 && get(p,"anderson");

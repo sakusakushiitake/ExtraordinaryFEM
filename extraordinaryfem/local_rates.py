@@ -800,7 +800,8 @@ class AdaptiveMomentCache(_Store):
         if bool(state.Tv)!=self.vibration:raise ValueError("Tv must agree with the selected vibrational model")
         return CollisionSet(dict(zip(self.targets,state.x)),temperature=state.Tg,bins=self.n,max_ev=self.max_ev,
                     frequency=state.omega_N*state.N/(2*math.pi),density=state.N,reversible=self.reversible,
-                    blocks=self.blocks,include_zero=True,masses=self.mass,vibration_temperature=state.Tv or None)
+                    blocks=self.blocks,include_zero=True,masses=self.mass,vibration_temperature=state.Tv or None,
+                    thermal_rotation=getattr(self,"thermal_rotation",()))
 
     def state_key(self,state):
         state.point()

@@ -7,7 +7,8 @@ import {
  DEFAULT_HYDROGENATED_DENSITY,RegisteredCollisions,NumberBox,Group,ComputeDeviceControl
 } from "./controlWidgets"
 import {Networks,RefinementForm,StudyForm} from "./StudyAndChemistryForms"
-import {applyParameterUpdate,chemistryProfileUpdate,modeChangeUpdate,r1Value} from "./controlTransitions"
+import {applyParameterUpdate,chemistryProfileUpdate,modeChangeUpdate,r1Value,nonlinearAvailable,argonNewtonAvailable} from "./controlTransitions"
+import {IonOptions} from "./ArNIons"
 
 export {gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,DEFAULT_HYDROGENATED_DENSITY,NumberBox}
 
@@ -39,6 +40,8 @@ export function Controls(props:Props){
  const pic=p.mode==="pic",fluid=p.mode==="rf_fluid",planar=pic||fluid
  const gas=["swp","icp","ccp","dc_glow"].includes(p.mode),wave=["swp","microwave","edge"].includes(p.mode)
  const partner=partnerGas(p.gas),oxygen="O2" in p.gas,silane="SiH4" in p.gas
+ const diluent="He" in p.gas?"He":"Ar"
+ const hydrogen="H2" in p.gas,general=oxygen||hydrogen||diluent==="He"
  // R1 controls with their schema defaults (omitted from the JSON while unchanged).
  const r1=(k:string)=>r1Value(p,R1_DEFAULTS,k)
  const physical=silane&&r1("chemistry_profile")==="r1_physical"
@@ -175,12 +178,18 @@ export function Controls(props:Props){
    {gas&&<Group name="ガス条件" icon={<FlaskConical/>}>
     {number("pressure","圧力","Pa")}
     {number("flow_sccm","流量","sccm")}
-    {split("混合比","Ar",gasNames[partner]??partner,p.gas.Ar||0,t=>update({gas:mixGas(p.gas,t)}))}
+    {split("混合比",diluent,gasNames[partner]??partner,p.gas[diluent]||0,t=>update({gas:mixGas(p.gas,t)}))}
     {number("gas_temperature","入口温度","K")}
-    {["swp","icp","ccp"].includes(p.mode)&&!silane&&<>
+    {["swp","icp","ccp"].includes(p.mode)&&!silane&&!general&&<>
       {options("gas_model","元素輸送",{reservoir:"入口比率を保持",mixture:"混合・拡散"})}
-      {p.gas_model==="mixture"&&number("binary_diffusion","Ar・"+(gasNames[partner]??partner)+" 拡散係数","cm²/s",1e-4)}
+      {p.gas_model==="mixture"&&number("binary_diffusion",diluent+"・"+(gasNames[partner]??partner)+" 拡散係数","cm²/s",1e-4)}
       {options("rate_model","電子衝突係数",{inlet:"入口条件",local:"局所温度・組成"})}
+    </>}
+    {diluent==="He"&&!oxygen&&!hydrogen&&<>
+     <Fixed label="元素輸送" value="混合・拡散" why="窒素とヘリウムの原子数を保存します"/>
+     {number("binary_diffusion","He・N₂ 拡散係数","cm²/s",1e-4)}
+     <NumberBox label="He* と N₂ の Penning 電離係数" unit="10⁻¹⁷ m³/s" value={(p.he_penning??6.8e-17)*1e17} min={0} onChange={v=>update({he_penning:v*1e-17})}/>
+     <small>He の断面積データが必要です。He⁺、He₂⁺、He 準安定三重項を輸送します。</small>
     </>}
     {silane&&<>
       <Fixed label="元素輸送" value="混合・拡散" why="R1 は gas_model=mixture を要求します（変更すると検証で拒否されます）"/>
@@ -189,7 +198,20 @@ export function Controls(props:Props){
       <Fixed label="電子衝突係数" value="局所温度・組成" why="R1 は rate_model=local・適応 EEDF キャッシュを強制します"/>
     </>}
    </Group>}
+   {hydrogen&&<Group name="水素・負イオン" icon={<Atom/>}>
+     <NumberBox label="電子エネルギー上限" unit="eV" min={120} max={240} value={p.h2_energy_max_ev??120}
+      onChange={v=>update({h2_energy_max_ev:v})}/>
+     <small>上限の拡張時は分割数も増やし、電離や負イオン密度の変化を確認します。原子 H の弾性断面積は 100 eV 以上で端点値を使います。</small>
+     {number("binary_diffusion",diluent+"・H₂ 拡散係数","cm²/s",1e-4)}
+     <NumberBox label="H 原子の壁面再結合確率" value={p.wall_h_recombination??.1} min={0} max={1} onChange={v=>update({wall_h_recombination:v})}/>
+     {diluent==="He"&&<NumberBox label="He* 消光のうち電離する割合" value={p.he_h2_penning_fraction??0} min={0} max={1} onChange={v=>update({he_h2_penning_fraction:v})}/>}
+     <small>H₂(v=1,2) と H⁻ を含む研究用の計算です。H₂ と希釈ガスに応じた衝突データが必要です。</small>
+   </Group>}
    {oxygen&&<Group name="酸素・負イオン" icon={<Atom/>}>
+     {diluent==="He"&&<p className="note">He の断面積データが必要です。He 準安定三重項の Penning 電離を含みます。</p>}
+     <Fixed label="元素輸送" value="混合・拡散" why="酸素の原子数と希釈ガスの粒子数を保存します"/>
+     {number("binary_diffusion",diluent+"・O₂ 拡散係数","cm²/s",1e-4)}
+     <Fixed label="電子衝突係数" value="局所温度・組成" why="適応係数表で二項近似の結果を検証します"/>
     <NumberBox label="O 原子の壁面再結合確率 γ_O" value={p.gamma_O??.2} min={0} max={1} onChange={v=>update({gamma_O:v})}/>
     <NumberBox label="負イオン温度" unit="K" value={p.negative_ion_temperature??0} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
     <small>γ_O は 0〜1。負イオン温度 0 K は局所ガス温度に追従します。どちらも校正変数で、設計最適化の対象外です。</small>
@@ -252,8 +274,9 @@ export function Controls(props:Props){
      <small>すべり・温度跳躍は一次の感度評価で、遷移流・自由分子流での妥当性は未検証です。符号付き電位は浮遊窓のシース領域を追加で認証する研究用の設定です（既定は無効）。いずれも結果は research_only になります。</small>
     </details>
    </Group>}
-   {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!oxygen&&!silane&&<RotationOptions p={p} update={update}/>}
-   {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
+   {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!general&&!silane&&<RotationOptions p={p} update={update}/>}
+    {["swp","icp","ccp"].includes(p.mode)&&!general&&!silane&&(p.gas.N2>0||p.gas.Ar===1)&&<IonOptions p={p} update={update}/>}
+   {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!general&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
     {p.vibration_model==="transport"&&<>
      <Select label="振動準位分布" value={p.vibration_vdf??"boltzmann"}
@@ -278,7 +301,7 @@ export function Controls(props:Props){
      <small>高準位と壁面反応には仮定を含みます。電子 MCC は診断専用です。</small>
     </>}
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="RF バイアス" icon={<Zap/>}>
+   {gas&&p.mode!=="dc_glow"&&!silane&&!general&&<Group name="RF バイアス" icon={<Zap/>}>
     {options("bias_mode","駆動方式",{power:"電力指定",voltage:"電圧指定",off:"オフ"})}
     {p.bias_mode!=="off"&&<>{number("bias_frequency","周波数","MHz",1e6)}
      {p.bias_mode==="power"?number("bias_power","バイアス電力","W"):number("bias_voltage","基本波振幅","V")}
@@ -291,7 +314,7 @@ export function Controls(props:Props){
      {number("rf_series_resistance","直列抵抗","Ω")}
      <small>{p.rf_harmonics>1?"正弦波電源を仮定し、各次数の電流と自己バイアスを同時に求めます。":"正弦波電流を仮定します。正弦波電圧で駆動する場合は高調波次数を増やしてください。"}</small></>}
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="非局所電子・MCC" icon={<Waypoints/>} closed>
+   {gas&&p.mode!=="dc_glow"&&!silane&&!general&&<Group name="非局所電子・MCC" icon={<Waypoints/>} closed>
     {number("electron_samples","初期電子数","",1,0,2000000)}
     {p.electron_samples>0&&<>
      {number("electron_time","追跡期間","ns",1.e-9)}
@@ -301,7 +324,7 @@ export function Controls(props:Props){
      {number("electron_smoothing","平滑化長","mm",.001)}
      {p.mode==="swp"&&number("electron_wave_refinements","追跡用の追加細分化","段",1,0,8-p.wave_refinements)}
      {options("electron_field","電場補間",{cell:"要素ごと",continuous:"節点で連続",...(p.mode==="swp"?{edge:"接線連続・辺要素"}:{})})}
-     {p.vibration_model!=="transport"&&number("hybrid_iterations","係数反復上限")}
+     {p.vibration_model!=="transport"&&(p.cluster_ions??"off")==="off"&&number("hybrid_iterations","係数反復上限")}
      {p.hybrid_iterations>0&&<>
       {number("hybrid_weight","粒子係数の比率")}{number("hybrid_damping","緩和係数")}
       {number("hybrid_limit","係数補正上限")}{number("hybrid_tolerance","判定閾値")}
@@ -310,7 +333,7 @@ export function Controls(props:Props){
     </>}
     <small>初期電子数 0 で無効。係数反復 0 は軌道診断のみ。有効時は電子反応を流体に戻します。</small>
    </Group>}
-   {gas&&p.mode!=="dc_glow"&&!silane&&<Group name="入射イオン・MCC" icon={<Orbit/>} closed>
+   {gas&&p.mode!=="dc_glow"&&!silane&&!general&&<Group name="入射イオン・MCC" icon={<Orbit/>} closed>
     {number("ion_samples","粒子数 / 種","",1,0,500000)}
     {p.ion_samples>0&&<>
      {options("ion_collisions","散乱モデル",{phelps:"Ar⁺ Phelps",constant:"一定断面積",off:"無衝突"})}
@@ -323,18 +346,18 @@ export function Controls(props:Props){
    </Group>}
    {gas&&<Group name="熱・壁面反応" icon={<Atom/>} closed>
     {options("gas_heat","ガス熱連成",{"true":"有効","false":"等温"})}
-    {number("wall_temperature","壁温度","K")}{!oxygen&&!silane&&number("wall_n_recombination","N 再結合確率")}
+    {number("wall_temperature","壁温度","K")}{!oxygen&&!silane&&!hydrogen&&number("wall_n_recombination","N 再結合確率")}
     {silane?<Fixed label="二次電子放出率" value="0" why="R1 は二次電子放出のない遮蔽ポートを仮定します（0 以外は検証で拒否）"/>:number("secondary_emission","二次電子放出率")}
-    {silane?<Fixed label="シース" value="局所 Bohm 整合" why="R1 のシースは局所 Bohm/障壁整合で、sheath_model・sheath_domain は既定値に固定されます"/>:<>
+    {silane||general?<Fixed label="シース" value="局所 Bohm 整合" why="シースは局所 Bohm 条件と壁面電位で接続します"/>:<>
     {options("sheath_model","シース",{composite:"衝突補正あり",collisionless:"無衝突",periodic_ions:"周期平均イオン運動"})}
    {p.sheath_model==="periodic_ions"&&number("sheath_cells","シース電荷分割","",1,32,1024)}</>}
-   {!silane&&["swp","icp","ccp"].includes(p.mode)&&["swp_300mm","icp_300mm","ccp_300mm"].includes(g.template)&&<>
+   {!silane&&!general&&["swp","icp","ccp"].includes(p.mode)&&["swp_300mm","icp_300mm","ccp_300mm"].includes(g.template)&&<>
     {options("sheath_domain","シース端",{fixed:"指定位置",mean:"平均幅と一致",maximum:"最大幅と一致"})}
     {dim("sheath_height",p.sheath_domain==="fixed"?"端の位置":"端の初期位置")}
     {p.sheath_domain!=="fixed"&&<>{number("sheath_iterations","位置更新の上限","",1,2,40)}{number("sheath_tolerance","幅の相対許容値")}</>}
     <small>指定位置 0 mm ではシースを境界条件として扱います。自動更新時はウェハの上に電子欠乏層を設け、メッシュを作り直します。</small>
    </>}
-    {!silane&&<>{number("ion_cx_cross_section","イオン断面積","m²")}{number("stochastic_factor","確率加熱係数")}</>}
+    {!silane&&!general&&<>{number("ion_cx_cross_section","イオン断面積","m²")}{number("stochastic_factor","確率加熱係数")}</>}
    </Group>}
    {!planar&&<Group name="数値設定" icon={<Settings2/>} closed>
     <ComputeDeviceControl value={String(p.compute_device??"auto")} onChange={v=>update({compute_device:v})}/>
@@ -363,7 +386,16 @@ export function Controls(props:Props){
       <NumberBox label="R1 線形許容値" value={Number(r1("r1_linear_tolerance"))} min={1e-10} max={1e-5} onChange={v=>update({r1_linear_tolerance:v})}/>
       {number("edge_exclusion","端部除外","mm",.001)}
     </>}
-    {(gas||p.mode==="microwave")&&!silane&&<>
+    {general&&gas&&<>
+      <Fixed label="EEDF" value="二項近似・局所組成" why="電子輸送と高周波導電率を同じ電子エネルギー分布から計算します"/>
+      {p.mode==="swp"&&number("energy_cells","エネルギー分割","",1,600,6000)}
+      <Fixed label="荷電粒子輸送" value="Poisson 連成" why="全粒子の流束と空間電荷を連成します"/>
+      {options("charge_solver","連立方程式",{krylov:"Krylov ＋ 分解再利用",mixed:"混合精度 ＋ 倍精度残差検査"})}
+      {number("ne_initial","初期電子密度","m⁻³")}{number("te_initial","電子温度","eV")}
+      {number("max_iterations","反復上限")}{p.mode==="swp"&&number("relaxation","緩和係数")}
+      {number("edge_exclusion","端部除外","mm",.001)}
+    </>}
+    {(gas||p.mode==="microwave")&&!silane&&!general&&<>
       {options("eedf","EEDF",{two_term:"二項近似",maxwellian:"Maxwell 分布"})}
       {p.eedf==="two_term"&&number("energy_cells","エネルギー分割")}
     {p.eedf==="two_term"&&["swp","icp","ccp"].includes(p.mode)&&options("coulomb","クーロン衝突",{off:"無効",ee:"電子間",ee_ei:"電子間 ＋ イオン"})}
@@ -374,6 +406,12 @@ export function Controls(props:Props){
         {options("charge_solver","連立方程式",{krylov:"Krylov ＋ 分解再利用",mixed:"混合精度 ＋ 倍精度残差検査",direct:"直接法"})}{number("charge_iterations","Newton 上限")}<small>バルクの空間電荷を解き、壁はシース接続</small></>}
        {options("electron_transport","電子輸送",{einstein:"Einstein",eedf:"EEDF 積分"})}
        {options("conductivity_model","高周波導電率",{eedf:"EEDF 積分",drude:"Drude"})}
+       {p.ar_resonance_model==="two_state"&&p.mode==="icp"&&<>
+        <Select label="純 Ar 大域 Newton" value={String(!!p.ar_newton)}
+          options={{false:"通常反復",true:"Newton–GMRES"}} disabled={!argonNewtonAvailable(p)}
+          onChange={x=>update({ar_newton:x==="true"})}/>
+        <small>バイアスなしの等温・純 Ar、固定シース、Poisson ドリフト拡散で使用できます。反復上限は試行を含めて 42 以上です。</small>
+       </>}
       </>}
       {number("ne_initial",gas?"初期電子密度":"電子密度","m⁻³")}
       {number("te_initial","電子温度","eV")}
@@ -385,11 +423,28 @@ export function Controls(props:Props){
       onChange={v=>update(v==="fluid"?{pressure_poles:0}:{pressure_poles:Number(v),wave_pressure:3})}/>
       {!p.pressure_poles?<>{number("wave_pressure","縦波の圧力係数","",1,0,3)}<small>0 局所応答　1 等温　3 一次元断熱。正の値では法線電流ゼロの近似を使います。</small></>:
        <>{options("pressure_solver","圧力の解法",{schur:"補助場を消去",direct:"一括直接法"})}
-       <small>Maxwell 分布の縦応答の近似です。極数・格子に対する吸収電力と位相混合の変化、電子密度の最大変調率を確認してください。</small></>}{number("wave_refinements","電磁場の細分化回数","",1,0,8)}
+       <small>Maxwell 分布の縦応答の近似です。極数・格子に対する吸収電力と位相混合の変化、電子密度の最大変調率を確認してください。</small></>}{!general&&!silane&&number("wave_refinements","電磁場の細分化回数","",1,0,8)}
      {Number(p.wave_refinements)>0&&<>{number("wave_fraction","分割対象の重み","%",.01,.001,1)}
+      {p.wave_pressure>0&&<><Select label="縦波を優先する終盤の段数" value={String(p.wave_pressure_levels??0)}
+       options={Object.fromEntries(Array.from({length:p.wave_refinements+1},(_,i)=>[i,i===0?"なし":i+" 段"]))}
+       onChange={x=>update({wave_pressure_levels:Number(x)})}/>
+       <small>解像不足の吸収割合が 1% を超えている間、追加節点あたりの吸収が大きい領域を優先します。</small></>}
       <small>輸送格子は固定し、吸収・電場・共鳴層から分割範囲を自動選択します。各段で収束を確認するため、反復上限にも余裕を持たせてください。</small></>}
      {options("subcell","共鳴層積分",{"true":"解析積分","false":"セル平均"})}</>}
-    {gas&&!silane&&<>{number("max_iterations","反復上限")}{number("tolerance","収束許容値")}{number("relaxation","緩和係数")}{number("anderson","Anderson 履歴")}{number("rf_samples","RF 位相分割")}{number("edge_exclusion","端部除外","mm",.001)}{number("nonlocal_broadening","追加衝突 / ω")}</>}
+      {p.mode==="swp"&&!general&&!silane&&<>
+      <Select label="縦波の非線形応答" value={p.wave_response??"linear"}
+        options={p.microwave_reference==="incident"?{linear:"線形",maxwell:"高調波とポートを連成"}:
+          {linear:"線形",nonlinear:"加熱分布を連成（研究用）"}}
+        disabled={!nonlinearAvailable(p)&&!nonlinearAvailable(p,"maxwell")} onChange={x=>update({wave_response:x})}/>
+      {["maxwell","nonlinear"].includes(p.wave_response)?<>
+       <Select label="加熱計算の高調波上限" value={String(p.wave_harmonics??3)}
+        options={{1:"基本波",2:"2 次",3:"3 次",4:"4 次",5:"5 次",6:"6 次",7:"7 次"}}
+        onChange={x=>update({wave_harmonics:Number(x)})}/>
+       {p.wave_response==="maxwell"?<small>入射電力を保ち、各次数の放射と衝突損失を計算します。打切り残差が 1% を超えた場合は次数を上げて確認してください。</small>:
+        <small>吸収電力を一定に保ち、加熱分布を輸送へ戻します。反射と給電特性は基本波の線形解です。</small>}
+      </>:<small>単一または同期給電、固定シース、圧力係数1または3、追加分割と電子軌道なしで使えます。入射指定は整合なし・断面固有モード・半径二乗の補正、吸収指定は整合なしまたは固定整合に対応します。</small>}
+     </>}
+    {gas&&!silane&&!general&&<>{number("max_iterations","反復上限")}{number("tolerance","収束許容値")}{number("relaxation","緩和係数")}{number("anderson","Anderson 履歴")}{number("rf_samples","RF 位相分割")}{number("edge_exclusion","端部除外","mm",.001)}{number("nonlocal_broadening","追加衝突 / ω")}</>}
     {["electrostatic","conduction"].includes(p.mode)&&options("linear_solver","線形解法",{direct:"直接法",amg:"AMG + CG"})}
    </Group>}</>}
    {fluid&&["mesh","geometry","material","chemistry"].includes(panel)&&<div className="sectionPad"><h3>平行平板・Ar 流体</h3><p className="note">二次電子放出、放電条件と輸送モデルは物理条件で変更できます。径方向は一様と仮定します。</p>{dim("gap","電極間距離")}{number("rf_cells","電極間分割")}{number("rf_stretch","壁際の集中度","",1,0,.98)}<button className="primary full" onClick={rebuild} disabled={busy}>分割を反映</button></div>}

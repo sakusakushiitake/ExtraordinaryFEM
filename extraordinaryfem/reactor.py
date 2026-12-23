@@ -44,6 +44,7 @@ class Reactor(Strict):
     feed: dict[str,Nonnegative] = Field(default_factory=dict)  # particles/s
     inlet_temperature: Positive | None = None
     surface_mode: Literal["steady","transient"] = "steady"
+    trace_convergence: bool = Field(default=False,description="Normalize gas residuals by individual species inventories")
     thermal: Literal["isothermal","adiabatic"] = "isothermal"
     dt: Positive
     steps: int = Field(default=1,ge=1,le=100000)
@@ -71,7 +72,7 @@ class Reactor(Strict):
                                dt=self.dt,steps=self.steps,pressure=self.pressure or 0.,
                                inlet_temperature=self.inlet_temperature or self.Tg,
                                electron=m.gas.index("e") if "e" in m.gas else -1,
-                               surface_transient=int(self.surface_mode=="transient"),
+                                surface_transient=int(self.surface_mode=="transient"),trace_convergence=int(self.trace_convergence),
                                adiabatic=int(self.thermal=="adiabatic")),
                                dict(density=c,coverage=m.vector(self.coverage,m.surface),feed=feed))
         time,T,p,out,res,it = raw["state"]

@@ -354,6 +354,12 @@ class Server:
 
     def tools(self):
         from .wave_study import WaveSensitivity
+        from .nonlinear import LayerStudy
+        from .arn import ArNRates
+        from .axis_harmonics import AxisStudy
+        from .vibration_tail import TailStudy
+        from .pulse import Pulse
+        from .mixtures import MixtureStudy
         L=self.limits
         model={
             "template":{"type":"string","enum":list(self.template_names()),
@@ -372,6 +378,10 @@ class Server:
         # idempotent. efem_solve may replace an existing file (output+overwrite).
         solve={"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}
         study={"readOnlyHint":False,"destructiveHint":False,"idempotentHint":False,"openWorldHint":False}
+        def diagnostic(schema):
+            return obj(limits|{"job_id":{"type":"string","pattern":"^[a-f0-9]{32}$"},
+                               "case":{"type":"integer","minimum":0,"maximum":127},
+                               "study":schema.model_json_schema()},required=["job_id"])
         return [
             {"name":"efem_capabilities","title":"Capabilities",
              "description":"Templates, units, warning categories, optimization variable classes, solver backend and server limits. Call this first.",
@@ -381,7 +391,8 @@ class Server:
              "annotations":ro},
             {"name":"efem_validate_model","title":"Validate model",
              "description":"Validate a template+parameters (or full model) without solving. Returns validity, model warnings and a preflight cost estimate from the generated mesh.",
-             "inputSchema":obj(model|{"estimate":{"type":"boolean","description":"Mesh the domain for a node-count based estimate (default true)."}}),
+             "inputSchema":obj(model|{"estimate":{"type":"boolean","description":"Mesh the domain for a node-count based estimate (default true)."},
+                                      "include_species":{"type":"boolean","description":"Return the species inventory, driver, scope and external collision data status."}}),
              "annotations":ro},
             {"name":"efem_estimate_cost","title":"Estimate cost",
              "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) and SiH4/Ar PECVD (CoupledDriver, icp_sih4_ar) models use separate calibrations; all estimates are rough (±3x).",
@@ -394,6 +405,25 @@ class Server:
                  "overwrite":{"type":"boolean"},
                  "detail":{"type":"string","enum":["compact","full_stats"],"description":"full_stats returns every scalar statistic."}}),
              "annotations":solve},
+            {"name":"efem_mixture","title":"Mixture electron transport and reference reactors",
+             "description":"Homogeneous swarm, prescribed-density TM load, helium balance or 0D ammonia kinetics. He/H2/NH3 require pinned local data. Ammonia uses an isothermal reactor with a frozen EEDF. Output histories and reactions are in summary_file.",
+             "inputSchema":obj(model|limits|{"study":MixtureStudy.model_json_schema(ref_template="#/properties/study/$defs/{model}")},required=["study"]),
+             "annotations":study},
+            {"name":"efem_pulse","title":"Pulsed microwave transient",
+             "description":"Time integration from a converged SWP job. The power reference and bias follow the source. Set frequency (Hz), duty and power_on in study.",
+             "inputSchema":diagnostic(Pulse)|{"required":["job_id","study"]},"annotations":study},
+            {"name":"efem_axis_harmonics","title":"Axisymmetric longitudinal harmonics",
+             "description":"Fixed-plasma, 2D harmonic balance. Use solver=maxwell for modal port power at each frequency or electrostatic for a frozen carrier. No transport feedback.",
+             "inputSchema":diagnostic(AxisStudy),"annotations":study},
+            {"name":"efem_vibration_tail","title":"Upper vibrational levels",
+             "description":"Solve a constrained local 38-level upper block using a converged V4 job.",
+             "inputSchema":diagnostic(TailStudy),"annotations":study},
+            {"name":"efem_nonlinear_layer","title":"Nonlinear resonance layer",
+             "description":"Local harmonic and time-domain response from a converged single-feed or coherent SWP job. No feedback to the chamber.",
+             "inputSchema":diagnostic(LayerStudy),"annotations":study},
+            {"name":"efem_arn_screen","title":"Ar-N tracer screening",
+             "description":"Sensitivity of seven Ar/N2 candidate species on a frozen job. Unknown formation rates remain unknown. No design eligibility.",
+             "inputSchema":diagnostic(ArNRates),"annotations":study},
             {"name":"efem_wave_sensitivity","title":"Longitudinal wave sensitivity",
              "description":"Compare fixed-load and coupled SWP closures. Use incident power and off or fixed matching. Reports numerical sensitivity only. Unresolved rows are not design recommendations.",
              "inputSchema":obj(model|limits|{"study":WaveSensitivity.model_json_schema()}),"annotations":study},
@@ -635,6 +665,12 @@ class Server:
         except (ValueError,KeyError) as ex:
             return dict(valid=False,errors=[describe(ex)],warnings=[])
         out=dict(valid=True,warnings=check["warnings"],mode=p.model.parameters.mode,name=p.model.name)
+        if args.get("include_species"):
+            if p.model.parameters.mode in ("swp","icp","ccp"):
+                table=p.species_catalog()
+                out["inventory"]={k:table[k] for k in ("species","external","driver","scope","mechanism_digest")}
+            else:
+                out["inventory"]=None
         if args.get("estimate",True):
             limit=self.limits["max_nodes"]
             try:
@@ -751,6 +787,81 @@ class Server:
             total+=n*(1+starts)
             if (study.continuation or path.seed_mesh is not None) and not path.via:total+=n
         return total
+
+    def _local_diagnostic(self,kind,study,args,state,token):
+        from .jobs import read_json
+        self.resolve_result(args)
+        limit=self.node_limit(args)
+        if kind=="nonlinear_layer" and 2*study.cells+1>limit:
+            raise ToolError("Refined layer exceeds max_nodes")
+        key,info=self.run_job(dict(kind=kind,source=args["job_id"],case=args.get("case"),
+                                   node_limit=limit,study=study.model_dump(mode="json")),args,state,token)
+        path=self.jobs.directory(key)/"summary.json"
+        data=read_json(path)["report"]
+        for row in list(data.get("solutions",{}).values())+[data.get("kinetic",{})]:
+            row.pop("profile",None)
+            row.pop("continuation",None)
+        return dict(job_id=key,summary_file=self.relpath(path),elapsed_s=info["elapsed"],report=data)
+
+    def tool_nonlinear_layer(self,args,state,token):
+        from .nonlinear import LayerStudy
+        return self._local_diagnostic("nonlinear_layer",LayerStudy.model_validate(args.get("study",{})),
+                                      args,state,token)
+
+    def tool_arn_screen(self,args,state,token):
+        from .arn import ArNRates
+        return self._local_diagnostic("arn_screen",ArNRates.model_validate(args.get("study",{})),
+                                      args,state,token)
+
+    def tool_mixture(self,args,state,token):
+        from .jobs import read_json
+        from .mixtures import MixtureStudy
+        options=MixtureStudy.model_validate(args["study"])
+        limit=self.node_limit(args)
+        model=self.bounded(self.checked_project(args,limit).model,limit)
+        if options.mode in ("microwave","helium_balance"):self.mesh_check(model,limit)
+        if options.mode=="helium_balance" and 3*options.max_evaluations+1>self.limits["max_solves"]:
+            raise ToolError("Decrease max_evaluations for the server solve budget")
+        key,info=self.run_job(dict(kind="mixture",model=model.model_dump(mode="json"),
+                                   study=options.model_dump(mode="json")),args,state,token)
+        path=self.jobs.directory(key)/"summary.json"
+        data=read_json(path)["report"]
+        data.pop("channels",None)
+        data.pop("history",None)
+        data.pop("reactions",None)
+        for name in ("rates","costs"):data.get("solution",{}).pop(name,None)
+        return dict(job_id=key,summary_file=self.relpath(path),elapsed_s=info["elapsed"],report=data)
+
+    def tool_pulse(self,args,state,token):
+        from .pulse import Pulse
+        from .jobs import read_json
+        self.resolve_result(args)
+        options=Pulse.model_validate(args["study"])
+        remaining=self.limits["max_solves"]-int(options.compare_cw)
+        budget=min(remaining,options.max_steps)
+        if budget<4 or options.nominal_steps()>budget:
+            raise ToolError("Pulse steps exceed max_solves or max_steps")
+        key,info=self.run_job(dict(kind="pulse",source=args["job_id"],case=args.get("case"),
+                                   node_limit=self.node_limit(args),
+                                   study=options.model_dump(mode="json")|dict(max_steps=budget)),
+                              args,state,token)
+        folder=self.jobs.directory(key)
+        data=read_json(folder/"summary.json")
+        pulse=data["metadata"]["pulse"]
+        summary={k:pulse[k] for k in ("steps","reference","periodic","timestep_verified",
+                 "average_setpoint_W","last_cycle_mean","residual_ne_m3","rise90_s","fall10_s")}
+        return dict(job_id=key,result_file=self.relpath(folder/"result.h5"),elapsed_s=info["elapsed"],
+                    pulse=summary,assessment=data["assessment"],warnings=data["warnings"],recommendation_eligible=False)
+
+    def tool_axis_harmonics(self,args,state,token):
+        from .axis_harmonics import AxisStudy
+        return self._local_diagnostic("axis_harmonics",AxisStudy.model_validate(args.get("study",{})),
+                                      args,state,token)
+
+    def tool_vibration_tail(self,args,state,token):
+        from .vibration_tail import TailStudy
+        return self._local_diagnostic("vibration_tail",TailStudy.model_validate(args.get("study",{})),
+                                      args,state,token)
 
     def tool_wave_sensitivity(self,args,state,token):
         from .wave_study import WaveSensitivity

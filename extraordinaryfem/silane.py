@@ -189,6 +189,27 @@ def compile_catalogue(model,library):
     return model.compile()
 
 
+def _field_grid(p):
+    fields=np.geomspace(.85,720.,156)
+    ratio=math.log(fields[1]/fields[0])
+    if p.mode=="swp":
+        # At microwave frequencies the equivalent E/N at a given Te
+        # grows with omega/N. Extend the *forward* scan. The same
+        # branch, tail-probability and witness checks remain mandatory.
+        omega_n=2.*math.pi*p.microwave_frequency*KB*max(1000.,p.gas_temperature)/p.pressure
+        high=math.hypot(720.,3.5e15*omega_n)
+        count=math.ceil(math.log(high/fields[-1])/ratio)
+        fields=np.r_[fields,np.geomspace(fields[-1],high,count+1)[1:]]
+    if p.r1_min_field_td<fields[0]:
+        count=math.ceil(math.log(fields[0]/p.r1_min_field_td)/ratio)
+        fields=np.r_[np.geomspace(p.r1_min_field_td,fields[0],count+1)[:-1],fields]
+    return fields
+
+
+def _charge_step(p):
+    return min(.65,p.relaxation) if p.mode=="swp" else .65
+
+
 class SilaneCache(AdaptiveMomentCache):
     """Three active partners initially. After promotion, the identical
     spectator elastic curves need only sum(x) and sum(x/m), exactly,
@@ -198,11 +219,7 @@ class SilaneCache(AdaptiveMomentCache):
         self.p=p
         self.net=net
         self.masses={k:net.masses[net.gas.index(k)]/AMU for k in NEUTRALS}
-        fields=np.geomspace(.85,720.,156)
-        if p.r1_min_field_td<fields[0]:
-            # Extend by forward evaluations, retaining every baseline knot.
-            count=math.ceil(math.log(fields[0]/p.r1_min_field_td)/math.log(fields[1]/fields[0]))
-            fields=np.r_[np.geomspace(p.r1_min_field_td,fields[0],count+1)[:-1],fields]
+        fields=_field_grid(p)
         super().__init__(NEUTRALS,fields,bins=p.energy_cells,max_ev=120.,blocks=blocks,
             source_hash=source,mechanism_hash=net.digest,masses=self.masses,recoil=True)
         self.keys=("field_td","mobility_N","diffusion_N","mobility_ac_real_N","mobility_ac_imag_N",
@@ -640,7 +657,7 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
     weights=np.array(net.vector(feed.composition,net.gas))*net.masses[:len(net.gas)]
     cfg=model.native()
     cfg["solver_stage"]=_solver_stage.get()
-    cfg.update(radius=model.geometry.radius,stage=model.geometry.stage_height,charge_step=.65,
+    cfg.update(radius=model.geometry.radius,stage=model.geometry.stage_height,charge_step=_charge_step(p),
                attachment=1.,promoted=int(cache.promoted),inlet_kg_s=feed.particles_s*sum(weights),
                film_density=p.film_density,recomb_index=0,fraction_n2=x,reactive_mixture=0.,driver_tol=p.tolerance,neutral_step=p.relaxation)
     cfg.update(options or {})
@@ -867,7 +884,8 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
             elif not old.gas["SiH4"]:
                 init[layout.y("SiH4")]=x*init[layout.y("Ar")];init[layout.y("Ar")]*=1.-x
             init["ne"]=sum(init[k] for k in layout.positive)-init["SiH3_minus"]
-        for k in ("ne",*layout.ions):init[k]=init[k]*(p.microwave_power/old.microwave_power)
+        if old.mode==p.mode and old.microwave_reference==p.microwave_reference:
+            for k in ("ne",*layout.ions):init[k]=init[k]*(p.microwave_power/old.microwave_power)
         previous=initial.metadata.get("active_collision_partners",[])
         if len(previous)>3:
             if physical:cache.promote_next=[k for k in NEUTRALS if k in previous and k not in cache.active_partners]
@@ -1040,14 +1058,18 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
 
 def effective_parameters(model):
     p=model.parameters
-    from .config import R1_CONTROLS
-    values={k:getattr(p,k) for k in sorted(R1_CONTROLS)}
+    from .config import R1_CONTROLS,R1_TM_CONTROLS
+    fields=_field_grid(p)
+    controls=R1_CONTROLS|R1_TM_CONTROLS if p.mode=="swp" else R1_CONTROLS
+    values={k:getattr(p,k) for k in sorted(controls)}
+    if p.mode=="swp":
+        for key in ("icp_power_plane","coil_resistance","matching_resistance"):values.pop(key)
     if p.chemistry_profile!="r1_physical":
         for k in ("abstraction_rate","silyl_sticking","silyl_loss"):values[k]=None
     if p.neutral_transport!="common":values["binary_diffusion"]=None
     values["materials"]=[a.model_dump(mode="json") for a in model.materials]
-    return values|dict(anderson=min(8,p.anderson),neutral_step=p.relaxation,charge_step=.65,
-        driver_tol=p.tolerance,energy_max_eV=120.,field_scan_Td=[p.r1_min_field_td,720.,156+math.ceil(math.log(.85/p.r1_min_field_td)*155/math.log(720/.85))],c2_budget_MiB=320,
+    return values|dict(anderson=min(8,p.anderson),neutral_step=p.relaxation,charge_step=_charge_step(p),
+        driver_tol=p.tolerance,energy_max_eV=120.,field_scan_Td=[float(fields[0]),float(fields[-1]),len(fields)],c2_budget_MiB=320,
         internal_SG={"maxwell_stefan":"MS_with_SG_preconditioner","chapman_enskog":"correction_velocity","common":"common"}[p.neutral_transport],
         sheath_closure="local matched Bohm/barrier",inlet_height_m=model.geometry.inlet_height,
         positive_ion_temperature="Tg",negative_temperature_K=p.negative_ion_temperature or "Tg",

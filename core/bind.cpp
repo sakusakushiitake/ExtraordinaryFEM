@@ -3,6 +3,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/complex.h>
 #include "fields.hpp"
+#include "harmonic_tm.hpp"
 #include "reaction_network.hpp"
 #include "reacting_domain.hpp"
 #include "transport_properties.hpp"
@@ -15,6 +16,7 @@
 #include "harmonics.hpp"
 #include "transport.hpp"
 #include "kinetic.hpp"
+#include "vibration.hpp"
 #include "electron.hpp"
 #include "momentum.hpp"
 #include "gpu_opencl.hpp"
@@ -53,7 +55,18 @@ Media materials(const Mesh &mesh,const std::vector<std::array<double,5>>& table)
     }
     return m;
 }
+Fields longitudinal_kinetic(const Values&);
 PYBIND11_MODULE(_core, m){
+    m.def("v4_population",[](const Fields& data,double lo,double hi,double tg,double te,double atoms){
+        require(tg>0. && te>0. && atoms>=0. && std::isfinite(tg+te+atoms),"Invalid V4 bath");
+        Vibrations v(1,data,{{"vibration",1.},{"two_moment_vdf",1.},{"gas_temperature",tg}});
+        return v.reconstruct_v4(lo,hi,Vibrations::thermal_v4(tg,te,atoms));
+    });
+    m.def("longitudinal_kinetic",[](const Values& p){
+        Fields out;
+        {py::gil_scoped_release unlock;out=ef::longitudinal_kinetic(p);}
+        return dict(out);
+    });
     using ef::chem::Network;
     m.def("mixture_properties",[](const Vec& table,double T,double p,const Vec& x){
         properties::Mixture mix(table);
@@ -461,6 +474,23 @@ PYBIND11_MODULE(_core, m){
         .def_readonly("stats",&WindowMap::stats)
         .def("screen_shape",&WindowMap::screen_shape,py::call_guard<py::gil_scoped_release>())
         .def("screen",&WindowMap::screen,py::call_guard<py::gil_scoped_release>());
+    py::class_<HarmonicTM>(m,"HarmonicTM")
+        .def(py::init([](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
+                         const Fields& load,int orders){
+            py::gil_scoped_release unlock;
+            return std::make_unique<HarmonicTM>(mesh,p,materials(mesh,mt),load,orders);
+        }),py::keep_alive<1,2>())
+        .def_readonly("density",&HarmonicTM::density)
+        .def_readonly("collision",&HarmonicTM::collision)
+        .def_property_readonly("quadrature",[](const HarmonicTM&){return quadrature;})
+        .def("solve",[](const HarmonicTM& solver,int order,double incident,
+                        py::array_t<C,py::array::c_style|py::array::forcecast> drive,bool recover){
+            Output out;
+            const auto size=drive.size();
+            const auto values=drive.data();
+            {py::gil_scoped_release unlock;out=solver.solve(order,incident,values,size,recover);}
+            return result(out);
+        },py::arg("order"),py::arg("incident"),py::arg("drive"),py::arg("recover")=false);
     py::class_<Mesh>(m,"Mesh")
         .def(py::init<std::vector<Point>,const std::vector<Tags>&,const Int&,const std::vector<Tags>&>())
         .def("ordering",[](const Mesh& m,bool modal,int pressure){
@@ -514,6 +544,14 @@ PYBIND11_MODULE(_core, m){
             };
             {py::gil_scoped_release unlock;out=coupled::discharge(mesh,p,materials(mesh,mt),net,init,provider,progress);}
             return result(out);
+        })
+        .def("_argon_iteration",[](const Mesh& mesh,const Values& p,const std::vector<std::array<double,5>>& mt,
+                                   const Fields& rates,const Fields& state){
+            auto [image,stats]=[&](){
+                py::gil_scoped_release unlock;
+                return argon_iteration(mesh,p,materials(mesh,mt),rates,state);
+            }();
+            return py::make_tuple(dict(image),stats);
         })
         .def("discharge",[](const Mesh& mesh,const Values &p,const std::vector<std::array<double,5>>& mt,
                               const Fields& rates,const Fields& init,py::object callback,StageCache* cache,py::object prepare){

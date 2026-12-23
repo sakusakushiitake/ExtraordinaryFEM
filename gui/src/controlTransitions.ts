@@ -14,10 +14,44 @@ export function r1Value(p:Params,defaults:Defaults,k:string){
  return p[k]??defaults[k]
 }
 
+export function nonlinearAvailable(p:Params,solver="nonlinear"):boolean{
+ const drive=solver==="maxwell"?p.microwave_reference==="incident"&&p.matching==="off"&&
+  p.port_model==="modal"&&p.tm_basis!=="tem":p.microwave_reference==="absorbed"&&p.matching!=="automatic"
+ return p.mode==="swp"&&!["O2","He","H2","SiH4"].some(g=>g in (p.gas??{}))&&drive&&p.microwave_power>0&&
+  (p.coherent||p.inner_power_fraction===0||p.inner_power_fraction===1)&&
+  (p.wave_pressure===1||p.wave_pressure===3)&&!p.pressure_poles&&!p.wave_refinements&&
+  p.sheath_domain==="fixed"&&!p.electron_samples&&!p.hybrid_iterations
+}
+
+export function argonNewtonAvailable(p:Params){
+ return p.mode==="icp"&&p.gas?.Ar===1&&p.bias_mode==="off"&&p.ar_resonance_model==="two_state"&&
+  (p.n_excited_model??"off")==="off"&&p.transport_model==="poisson"&&p.ion_transport==="drift_diffusion"&&
+  p.rate_cache==="off"&&!p.gas_heat&&p.gas_model==="reservoir"&&p.vibration_model==="off"&&
+  (p.cluster_ions??"off")==="off"&&p.sheath_domain==="fixed"&&!p.hybrid_iterations&&p.max_iterations>=42
+}
+
 /** Merge a parameter change and reset the settings it invalidates. */
 export function applyParameterUpdate(p:Params,v:Params):Params{
  const uncoupled=!!v.mode&&!COUPLED_MODES.includes(v.mode)
+ const priority=v.wave_pressure_levels??p.wave_pressure_levels
+ const nextGas=v.gas??p.gas??{},nextCluster=v.cluster_ions??p.cluster_ions??"off"
+ // Ar2+ alone needs pure Ar; N4+ / N3+ need N2 in the feed. Neither runs with
+ // hybrid MCC feedback, outside the coupled modes or with the global Ar Newton solve.
+ const pureAr=nextGas.Ar===1&&!(nextGas.N2>0)&&!["O2","He","H2","SiH4"].some(g=>g in nextGas)
+ const ionsActive=(p.cluster_ions??"off")!=="off"||(v.cluster_ions??"off")!=="off"
+ const resetIons=ionsActive&&(nextCluster==="off"||!COUPLED_MODES.includes(v.mode??p.mode)||
+  (v.hybrid_iterations??p.hybrid_iterations)>0||(nextCluster==="ar2"?!pureAr:!(nextGas.N2>0))||v.ar_newton===true)
+ const nitrogenDefaults={n4_ar_efficiency:.3,n4_breakup_law:"guerra_c51",n4_b4:.5,arn_ions:null}
  return {...p,...v,
+  ...(p.ar_newton&&!argonNewtonAvailable({...p,...v})?{ar_newton:false}:{}),
+  ...(uncoupled&&p.ar_resonance_model==="two_state"?{ar_resonance_model:"off",ar_trapping_mode:"continuous"}:{}),
+  ...(resetIons?{cluster_ions:"off",...nitrogenDefaults}:nextCluster==="ar2"?nitrogenDefaults:{}),
+  ...(p.arn_ions&&(resetIons||v.cluster_ions&&v.cluster_ions!=="n3_n4"||v.gas&&!(v.gas.Ar>0))?{arn_ions:null}:{}),
+  ...(priority?{wave_pressure_levels:(v.wave_pressure??p.wave_pressure)>0?
+   Math.min(priority,v.wave_refinements??p.wave_refinements):0}:{}),
+  ...(v.wave_response==="linear"||["nonlinear","maxwell"].includes(p.wave_response)&&
+      !nonlinearAvailable({...p,...v},v.wave_response||p.wave_response)?
+     {wave_response:"linear",wave_harmonics:3}:{}),
   ...(v.gas_heat===false?{electron_heat_fraction:0,temperature_jump_mfp:0}:{}),
   ...(uncoupled?{rate_model:"inlet",gas_model:"reservoir"}:{}),
   ...(uncoupled||v.gas&&!(v.gas.N2>0)||v.hybrid_iterations>0?

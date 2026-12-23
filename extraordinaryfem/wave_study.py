@@ -12,11 +12,12 @@ from .refinement import integrals, profile_change
 
 CLOSURES = {"local": (0, 0), "isothermal": (1, 0), "adiabatic": (3, 0),
             "kinetic4": (3, 4), "kinetic8": (3, 8), "kinetic10": (3, 10)}
-FLUXES = ("ion_flux", "N_flux")
+FLUXES = ("ion_flux", "N_flux", "O_flux", "H_flux","SiH3_flux")
 PRIMARY = ("absorbed", "incident", "ne_avg", "Te_max", *FLUXES)
 DIAGNOSTICS = ("incident", "absorbed", "reflected", "phase_mixing_W", "collisional_mw_W",
                "pressure_redistribution_W", "pressure_coarse_fraction", "pressure_global_error",
                "wave_modulation_max", "em_error", "wave_transfer_error", "ne_avg", "Te_max",
+               "Te_volume_average", "alpha_inventory", "O_avg",
                "resonance_unresolved_fraction", "resonance_width", "resonance_segments")
 
 
@@ -142,6 +143,8 @@ def run(project, spec, progress=None, initial=None):
 
     model = project.model
     p = model.parameters
+    if p.wave_response!="linear":
+        raise ValueError("Start a paired linear wave study with wave_response='linear'")
     if p.mode != "swp" or p.microwave_reference != "incident" or p.microwave_power <= 0:
         raise ValueError("Start wave sensitivity from a positive incident-power SWP project")
     if p.matching == "automatic":
@@ -152,7 +155,7 @@ def run(project, spec, progress=None, initial=None):
     report = dict(schema="wave-sensitivity-v1", config=spec.model_dump(mode="json"),
                   input=model.model_dump(mode="json"), rows=rows, experimentally_validated=False,
                   recommendation_eligible=False)
-    base = Project(changed(model, dict(**settings("local"), wave_refinements=0))).solve(initial=initial)
+    base = Project(changed(model, dict(**settings("local"), wave_refinements=0,wave_pressure_levels=0))).solve(initial=initial)
     if initial is not None:
         report["initialization"] = base.metadata.get("initialization")
     report["source"] = describe(base)
@@ -187,9 +190,14 @@ def run(project, spec, progress=None, initial=None):
     # that depth then uses identical coordinates and the same effective Te.
     grids = []
     anchor = "kinetic4" if "kinetic4" in spec.closures else "adiabatic"
+    def focus(depth):
+        # Use the same marking sequence on every shared level, including
+        # the extra level used to measure spatial error.
+        return max(0,depth-(p.wave_refinements-p.wave_pressure_levels)) if p.wave_pressure_levels else 0
     for depth in levels:
         try:
-            grids.append(base.wave_solution(**settings(anchor), additional_levels=depth) if depth else base)
+            grids.append(base.wave_solution(**settings(anchor), additional_levels=depth,
+                                            wave_pressure_levels=focus(depth)) if depth else base)
         except (RuntimeError, ValueError, ArithmeticError) as exc:
             # Keep independent coupled comparisons even when a fixed-load
             # grid could not be constructed within the source mesh budget.
@@ -213,7 +221,15 @@ def run(project, spec, progress=None, initial=None):
                         elif closure == "local" and depth == 0 and reference == "incident":
                             r = base
                         else:
-                            q = Project(changed(model, dict(**opts, wave_refinements=depth)))
+                            if {"O2","He","H2","SiH4"} & p.gas.keys():
+                                # The gas-specific drivers assemble on the transport mesh. For a
+                                # coupled grid check refine the physical grid itself.
+                                overrides = dict(size=model.mesh.size*.75**depth,wave_refinements=0)
+                                label["grid_type"] = "transport"
+                            else:
+                                overrides = dict(wave_refinements=depth,
+                                                 wave_pressure_levels=0 if closure=="local" else focus(depth))
+                            q = Project(changed(model, opts | overrides))
                             r = q.solve(initial=base)
                         row = label | describe(r)
                         row["issues"] = sorted(set(row["issues"]) | source_issues)

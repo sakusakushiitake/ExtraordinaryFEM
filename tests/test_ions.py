@@ -12,7 +12,7 @@ def trace(pressure=0.,exponent=1.,samples=1000,species=0):
 
 
 @pytest.mark.parametrize("exponent",[1.,4/3,5/3])
-@pytest.mark.parametrize("species,mass",list(enumerate([39.948,28.0134,14.0067,56.0268,42.0201])))
+@pytest.mark.parametrize("species,mass",list(enumerate([39.948,28.0134,14.0067,56.0268,42.0201,53.9547,67.9614,79.896])))
 def test_cold_impact(exponent,species,mass):
     t=trace(0,exponent,species=species)
     assert np.all(t["status"]==1)

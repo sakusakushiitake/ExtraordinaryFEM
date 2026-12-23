@@ -1,0 +1,12 @@
+{
+  "frequency": 100000,
+  "duty": 0.5,
+  "power_on": 500,
+  "power_off": 400,
+  "cycles": 12,
+  "steps_per_cycle": 8,
+  "verify_timestep": true,
+  "compare_0d": true,
+  "stop_when_periodic": true,
+  "compare_cw": true
+}

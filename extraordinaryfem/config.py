@@ -145,12 +145,35 @@ R1_CONTROLS=frozenset("""
     abstraction_rate silyl_sticking silyl_loss h2_plus_model h2_plus_rate_scale
     collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
 """.split())
+R1_TM_CONTROLS=frozenset("""
+    microwave_reference inner_power_fraction coherent phase_deg port_model inner_mode outer_mode
+    matching matching_limit matching_inner matching_outer tm_basis subcell wave_pressure
+    pressure_poles pressure_solver
+""".split())
 # Phase 2A/2B excited-state controls. Deliberately absent from R1_CONTROLS.
 PHASE2_DEFAULTS={"ar_resonance_model":"off","ar_trapping_mode":"continuous","n_excited_model":"off"}
 PHASE2_TRACERS={"ar_resonance_model":("Ar_res4","Ar_res2"),"n_excited_model":("N_2D","N_2P","N2_ap")}
 # Phase 4 native cluster ions (N4+, N3+). Hidden at defaults; legacy digests unchanged.
-CLUSTER_DEFAULTS={"cluster_ions":"off","n4_ar_efficiency":.3,"n4_breakup_law":"guerra_c51","n4_b4":.5}
-CLUSTER_NATIVE={"off":0,"n4":1,"n3_n4":2}
+CLUSTER_DEFAULTS={"cluster_ions":"off","n4_ar_efficiency":.3,"n4_breakup_law":"guerra_c51","n4_b4":.5,"arn_ions":None}
+CLUSTER_NATIVE={"off":0,"n4":1,"n3_n4":2,"ar2":2}
+
+
+class ArNIonRates(Strict):
+    """Sensitivity assumptions shared by frozen and coupled Ar-N ion transport.
+
+    Missing channels are omitted. None means no supplied datum, not a
+    measurement of zero. The optional scale isolates the argon dimer.
+    """
+    arn_plus_cross_section_m2: float | None = Field(default=None,ge=0,le=1.e-16)
+    arn_plus_ct_m3_s: float | None = Field(default=None,ge=0,le=1.e-8)
+    arn2_assoc_m6_s: float | None = Field(default=None,ge=0,le=1.e-32)
+    arn2_break_m3_s: float | None = Field(default=None,ge=0,le=1.e-8)
+    arn2_to_arn_s: float | None = Field(default=None,ge=0,le=1.e30)
+    arn_to_arn2_m6_s: float | None = Field(default=None,ge=0,le=1.e-32)
+    arn_plus_dr_m3_s: float | None = Field(default=None,ge=0,le=1.e-8)
+    arn2_plus_dr_m3_s: float | None = Field(default=None,ge=0,le=1.e-8)
+    ar2_assoc_scale: float = Field(default=1.,ge=0.,le=1.e4)
+    momentum_m2: float = Field(default=1.e-18,gt=0.,le=1.e-15)
 
 
 class Controls(Strict):
@@ -182,6 +205,8 @@ class Controls(Strict):
     fast_rates: bool=True
     rate_cache: Literal["off","adaptive"]="off"
     anderson_qr: bool=True
+    ar_newton: bool=Field(default=False,exclude_if=lambda x:not x,
+        description="Global Newton–GMRES correction for the isothermal two-state pure Ar ICP")
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
     sheath_domain: Literal["fixed","mean","maximum"]="fixed"
     sheath_iterations:int=Field(default=10,ge=2,le=40)
@@ -318,14 +343,23 @@ class Controls(Strict):
     # Phase 4 (design 2026-12-22 Sec. 7): native positive cluster ions. "n4" adds N4+
     # (N2+ + N2 + M <-> N4+ + M, M = N2 + n4_ar_efficiency*Ar; N2(A)/N2(a') associative
     # ionization with N4+ branching n4_b4); "n3_n4" also adds N3+ (R23, R24, R52).
-    cluster_ions: Literal["off", "n4", "n3_n4"] = Field(default="off", exclude_if=lambda x: x == "off")
+    cluster_ions: Literal["off", "n4", "n3_n4", "ar2"] = Field(default="off", exclude_if=lambda x: x == "off")
+    arn_ions: ArNIonRates | None = Field(default=None,exclude_if=lambda v:v is None,
+        description="Couple ArN+, ArN2+ and Ar2+ to the five-ion Ar/N2 background for sensitivity studies")
     n4_ar_efficiency: Fraction = Field(default=0.3, exclude_if=lambda x: x == 0.3)
     n4_breakup_law: Literal["guerra_c51", "thorsteinsson_r29"] = Field(default="guerra_c51", exclude_if=lambda x: x == "guerra_c51")
     n4_b4: Fraction = Field(default=0.5, exclude_if=lambda x: x == 0.5)
     sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
-    gas: dict[Literal["Ar","N2","O2","SiH4"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
+    gas: dict[Literal["Ar","He","N2","O2","H2","SiH4"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
+    he_penning: float = Field(default=6.8e-17,ge=0.,le=1.e-10,exclude_if=lambda v:v==6.8e-17,
+                              description="He(2³S) + N2 Penning coefficient in m3/s")
+    wall_h_recombination: Fraction = Field(default=.1,exclude_if=lambda v:v==.1)
+    h2_energy_max_ev: float = Field(default=120.,ge=120.,le=240.,exclude_if=lambda v:v==120.,
+        description="Upper EEDF energy in eV for coupled H2 discharges. Check resolution and hot-tail coverage independently.")
+    he_h2_penning_fraction: Fraction = Field(default=0.,exclude_if=lambda v:v==0.,
+        description="Assumed ionizing fraction of total He(2³S) removal by H2")
     cold_rates: Literal["auto","legacy","extended"]=Field(default="auto",exclude_if=lambda x:x=="auto")
     kinetic_grid: Literal["uniform","refined"]=Field(default="uniform",exclude_if=lambda x:x=="uniform")
     n2_rotation: Literal["forward_only","reversible"]=Field(default="forward_only",exclude_if=lambda x:x=="forward_only")
@@ -373,10 +407,14 @@ class Controls(Strict):
     subcell: bool = True
     tm_basis: Literal["auto","tem","radial"]="auto"
     wave_refinements: int = Field(default=0,ge=0,le=8,description="Nested electromagnetic meshes per stationary plasma solve")
+    wave_pressure_levels: int = Field(default=0,ge=0,le=8,exclude_if=lambda v:v==0,
+        description="Final EM refinement levels prioritizing under-resolved pressure waves until their absorption is <=1%")
     wave_fraction: float = Field(default=.7,gt=0,le=1.,description="Fraction of the wave marking indicator to refine at each level")
     pressure_solver: Literal["direct","schur"]="schur"
     pressure_poles: Literal[0,4,6,8,10] = Field(default=0,description="Passive approximation to the Maxwellian longitudinal response. Requires wave_pressure=3.")
     wave_pressure: float = Field(default=0.,ge=0.,le=3.,description="Longitudinal electron pressure factor. 0 local, 1 isothermal, 3 one-dimensional adiabatic")
+    wave_response: Literal["linear","nonlinear","maxwell"] = Field(default="linear",exclude_if=lambda v:v=="linear")
+    wave_harmonics: int = Field(default=3,ge=1,le=7,exclude_if=lambda v:v==3)
     nonlocal_broadening: float = Field(default=0.,ge=0,le=1.)
     energy_cells: int = Field(default=1200,ge=480,le=6000)
     coulomb: Literal["off","ee","ee_ei"]="off"
@@ -389,9 +427,44 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if "H2" in self.gas:
+            if (set(self.gas)-{"H2","He","Ar"} or {"Ar","He"}<=self.gas.keys()
+                    or self.mode not in ("swp","microwave")):
+                raise ValueError("Hydrogen transport requires pure H2, Ar/H2 or He/H2 in SWP")
+        elif "He" in self.gas:
+            if set(self.gas)=={"He"}:self.gas={"He":self.gas["He"],"N2":0.}
+            if set(self.gas) not in ({"He","O2"},{"He","N2"}) or self.mode not in ("swp","microwave"):
+                raise ValueError("Helium transport requires a binary He/O2 or He/N2 SWP model")
+        if self.he_penning!=6.8e-17 and not ("He" in self.gas and "N2" in self.gas and self.mode=="swp"):
+            raise ValueError("he_penning requires a helium/nitrogen SWP discharge")
+        if self.wall_h_recombination!=.1 and not ("H2" in self.gas and self.mode=="swp"):
+            raise ValueError("wall_h_recombination requires a hydrogen SWP discharge")
+        if self.h2_energy_max_ev!=120. and not ("H2" in self.gas and self.mode=="swp"):
+            raise ValueError("h2_energy_max_ev requires a hydrogen SWP discharge")
+        if self.he_h2_penning_fraction and not ({"He","H2"}==set(self.gas) and self.mode=="swp"):
+            raise ValueError("he_h2_penning_fraction requires He/H2 SWP")
+        if self.wave_response=="maxwell":
+            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
+                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
+                    self.sheath_domain!="fixed" or self.microwave_reference!="incident" or
+                    self.microwave_power<=0. or self.matching!="off" or self.port_model!="modal" or
+                    self.tm_basis=="tem" or set(self.gas)-{"Ar","N2"} or
+                    (0.<self.inner_power_fraction<1. and not self.coherent)):
+                raise ValueError("Maxwell harmonics require a fixed incident-power Ar/N2 SWP, fixed sheath and mesh, "
+                                 "single or coherent modal drive, no tuner, radial fluid pressure 1 or 3 and no MCC")
+        elif self.wave_response=="nonlinear":
+            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
+                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
+                    self.sheath_domain!="fixed" or self.microwave_reference!="absorbed" or
+                    self.microwave_power<=0. or self.matching=="automatic" or
+                    (0.<self.inner_power_fraction<1. and not self.coherent)):
+                raise ValueError("Nonlinear SWP requires fixed absorbed power, fixed sheath and mesh, "
+                                 "single or coherent drive, off or fixed matching, fluid pressure 1 or 3, no MCC")
+        elif self.wave_harmonics!=3:
+            raise ValueError("wave_harmonics requires wave_response='nonlinear' or 'maxwell'")
         if (self.cold_rates=="extended" or self.kinetic_grid!="uniform" or
                 self.n2_rotation!="forward_only" or self.triplet_solver=="coupled"):
-            if {"SiH4","O2"} & self.gas.keys() or self.hybrid_iterations:
+            if {"SiH4","O2","He","H2"} & self.gas.keys() or self.hybrid_iterations:
                 raise ValueError("Ar/N2 convergence options require Ar/N2 fluid kinetics without hybrid MCC")
             if self.mode not in ("swp","icp","ccp","dc_glow","microwave"):
                 raise ValueError("Ar/N2 convergence options require a supported plasma mode")
@@ -434,7 +507,10 @@ class Controls(Strict):
         if (self.neutral_transport!="common" or self.collision_profile!="reference") and "SiH4" not in self.gas:raise ValueError("CE transport requires R1")
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")
-        if "SiH4" in self.gas:
+        if "SiH4" in self.gas and self.mode=="microwave":
+            if (set(self.gas)-{"Ar","SiH4"} or self.ne_initial or self.bias_mode!="off" or self.rate_cache!="off"):
+                raise ValueError("R1 requires a prescribed TM load with ne_initial=0 and no discharge")
+        elif "SiH4" in self.gas:
             if self.energy_cells!=480 and not (self.energy_cells in (960,1920) and
                     self.h2_plus_model=="explicit"):
                 raise ValueError("R1 uses 480 bins; explicit R1 also supports 960 or 1920")
@@ -444,49 +520,72 @@ class Controls(Strict):
                 collision_frequency=0.,charge_iterations=5,wave_pressure=0.,rate_tg_grid=[],
                 rate_fraction_grid=[],rate_dissociation_grid=[])
             if self.neutral_transport!="common":required["binary_diffusion"]=2.e-5
+            if self.mode=="swp":required.pop("wave_pressure")
+            controls=R1_CONTROLS|R1_TM_CONTROLS if self.mode=="swp" else R1_CONTROLS
             for key,value in required.items():
                 if getattr(self,key)!=value:raise ValueError(f"R1 requires {key}={value!r}")
             for key,field in type(self).model_fields.items():
-                if key not in R1_CONTROLS and getattr(self,key)!=field.get_default(call_default_factory=True):
+                if key not in controls and getattr(self,key)!=field.get_default(call_default_factory=True):
                     raise ValueError(f"R1 does not support changing {key}")
             if self.anderson>8:raise ValueError("R1 supports at most eight Anderson columns")
             if self.tolerance>4.e-7:raise ValueError("R1 tolerance must be <= 4e-7")
-            if (set(self.gas)-{"Ar","SiH4"} or self.mode!="icp" or self.bias_mode!="off" or
+            if (set(self.gas)-{"Ar","SiH4"} or self.mode not in ("icp","swp") or self.bias_mode!="off" or
                     self.sheath_domain!="fixed" or self.eedf!="two_term" or self.secondary_emission or
                     self.coulomb!="off" or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
                     or not self.flow_sccm or self.electron_samples or self.hybrid_iterations or self.microwave_power<=0):
-                raise ValueError("R1 requires unbiased two-term ICP with screened ports and no secondary emission")
+                raise ValueError("R1 requires unbiased two-term ICP or SWP with screened ports and no secondary emission")
             self.electron_transport="eedf"
             self.rate_cache="adaptive"
             self.gas_model="mixture"
             self.rate_model="local"
         if self.n2_plus_closure=="two_group" and self.mode not in ("swp","icp","ccp"):
             raise ValueError("Two-group N2+ closure requires swp, icp or ccp")
+        if self.arn_ions is not None and type(self.arn_ions) is not ArNIonRates:
+            raise ValueError("The coupled reaction model accepts ArNIonRates only. Use screen_arn for neutral tracers")
+        if self.arn_ions is not None and (self.cluster_ions!="n3_n4" or set(self.gas)!={"Ar","N2"}
+                                         or min(self.gas.values())<=0):
+            raise ValueError("arn_ions requires an Ar/N2 mixture with cluster_ions='n3_n4'")
         if self.cluster_ions=="off":
             for key,default in CLUSTER_DEFAULTS.items():
                 if getattr(self,key)!=default:raise ValueError(f"{key} requires cluster_ions='n4' or 'n3_n4'")
         else:
-            if "O2" in self.gas or "SiH4" in self.gas or self.gas.get("N2",0.)<=0:
+            if self.cluster_ions=="ar2":
+                if self.gas.get("Ar")!=1. or set(self.gas)-{"Ar","N2"} or any(
+                    getattr(self,k)!=v for k,v in CLUSTER_DEFAULTS.items() if k!="cluster_ions"):
+                    raise ValueError("cluster_ions='ar2' requires pure Ar without nitrogen reaction settings")
+            elif "O2" in self.gas or "SiH4" in self.gas or self.gas.get("N2",0.)<=0:
                 raise ValueError("cluster_ions requires an Ar/N2 or N2 plasma")
             if self.mode not in ("swp","icp","ccp"):
                 raise ValueError("cluster_ions requires a swp, icp or ccp discharge")
             if self.hybrid_iterations:
                 raise ValueError("Hybrid MCC feedback does not resolve cluster ions. Disable feedback for cluster_ions.")
-        if "O2" in self.gas:
-            if self.vv_heating:raise ValueError("O2 does not support changing vv_heating")
+        general=bool({"O2","He","H2"} & self.gas.keys())
+        system="O2" if "O2" in self.gas else "H2" if "H2" in self.gas else "He/N2"
+        if general and self.mode=="microwave":
+            if (self.ne_initial or ("O2" in self.gas and "N2" in self.gas) or self.bias_mode!="off" or self.rate_cache!="off"):
+                raise ValueError(f"{system} requires a prescribed TM load with ne_initial=0 for microwave mode")
+        elif general:
+            if "He" in self.gas and "N2" in self.gas and (
+                    self.vibration_model!="off" or self.cluster_ions!="off" or self.negative_ion_temperature):
+                raise ValueError("He/N2 uses reduced positive-ion chemistry without vibrational transport")
+            if self.vv_heating:raise ValueError(f"{system} does not support changing vv_heating")
             for key,field in type(self).model_fields.items():
                 if (key.startswith("n2_plus_") or key=="vib_ct_v4_rate") and getattr(self,key)!=field.default:
-                    raise ValueError(f"O2 does not support changing {key}")
+                    raise ValueError(f"{system} does not support changing {key}")
             if self.n2_predissociation!="legacy":
-                raise ValueError("O2 does not support changing n2_predissociation")
+                raise ValueError(f"{system} does not support changing n2_predissociation")
             for key,default in PHASE2_DEFAULTS.items():
-                if getattr(self,key)!=default:raise ValueError(f"O2 does not support changing {key}")
+                if getattr(self,key)!=default:raise ValueError(f"{system} does not support changing {key}")
             self.electron_transport="eedf"
-            if (self.mode!="icp" or "N2" in self.gas or self.bias_mode!="off" or self.sheath_domain!="fixed"
+            if (self.mode not in ("icp","swp") or ("N2" in self.gas and "He" not in self.gas) or self.bias_mode!="off" or self.sheath_domain!="fixed"
                     or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
                     or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
                     or self.ion_transport=="momentum" or self.microwave_power<=0):
-                raise ValueError("O2 requires an unbiased two-term Ar/O2 ICP with Poisson SG, mixed or krylov")
+                raise ValueError(f"{system} requires unbiased two-term ICP or SWP with Poisson SG, mixed or krylov")
+            if self.mode=="swp" and (self.wave_response!="linear" or self.wave_refinements
+                    or self.ion_samples or self.electron_wave_refinements or self.conductivity_model!="eedf"
+                    or self.nonlocal_broadening or self.collision_frequency or self.ne_initial<=0.):
+                raise ValueError(f"{system} requires linear single-mesh SWP with EEDF conductivity, positive seed and no trajectories")
             self.rate_cache="adaptive"
             self.rate_model="local"
             self.gas_model="mixture"
@@ -499,6 +598,8 @@ class Controls(Strict):
             raise ValueError("Use wave_pressure=3 for the kinetic pressure closure")
         if self.wave_refinements and self.mode not in ("swp","microwave"):
             raise ValueError("Separate electromagnetic meshes require SWP or microwave mode")
+        if self.wave_pressure_levels and (not self.wave_pressure or self.wave_pressure_levels>self.wave_refinements):
+            raise ValueError("wave_pressure_levels requires positive wave_pressure and may not exceed wave_refinements")
         if self.wave_pressure and self.mode not in ("swp","microwave"):
             raise ValueError("Longitudinal pressure is defined only for SWP and TM waves")
         if self.microwave_reference!="incident" and self.mode not in ("microwave","swp"):
@@ -509,6 +610,16 @@ class Controls(Strict):
             raise ValueError("Ion momentum requires coupled Poisson transport")
         if self.n2_predissociation!="legacy" and self.hybrid_iterations:
             raise ValueError("Hybrid MCC feedback uses residual dissociation only. Disable feedback for non-legacy n2_predissociation.")
+        if self.ar_newton and not (
+                self.mode=="icp" and self.gas.get("Ar")==1. and self.bias_mode=="off" and
+                self.ar_resonance_model=="two_state" and self.n_excited_model=="off" and
+                self.transport_model=="poisson" and self.ion_transport=="drift_diffusion" and
+                self.rate_cache=="off" and not self.gas_heat and self.gas_model=="reservoir" and
+                self.vibration_model=="off" and self.cluster_ions=="off" and
+                self.sheath_domain=="fixed" and not self.hybrid_iterations and self.max_iterations>=42):
+            raise ValueError("ar_newton requires an unbiased isothermal pure Ar ICP with two_state Ar, "
+                "fixed sheath, reservoir, tabulated rates, no vibration or clusters, Poisson drift-diffusion "
+                "and max_iterations >= 42")
         active=[k for k,d in PHASE2_DEFAULTS.items() if getattr(self,k)!=d]
         if active:
             if self.hybrid_iterations:
@@ -534,7 +645,7 @@ class Controls(Strict):
         if max(math.hypot(*self.matching_inner),math.hypot(*self.matching_outer))>=1:
             raise ValueError("Matching network must be passive")
         if abs(sum(self.gas.values())-1)>1e-9:
-            raise ValueError("Ar and N2 mole fractions must sum to 1")
+            raise ValueError("Gas mole fractions must sum to 1")
         if self.mode in ("swp","icp","ccp","dc_glow") and self.ne_initial==0:
             raise ValueError("A positive electron seed is required for a discharge")
         if self.bias_mode=="current" and self.mode!="rf_fluid":
@@ -596,9 +707,14 @@ class Model(Strict):
     @model_validator(mode="after")
     def consistent(self):
         g,p=self.geometry,self.parameters
-        if ("O2" in p.gas or "SiH4" in p.gas) and (g.template!="icp_300mm" or g.regions or g.boundaries or g.powered_ring_width
+        if {"O2","He","H2"} & p.gas.keys() and g.template!=("icp_300mm" if p.mode=="icp" else "swp_300mm"):
+            raise ValueError("O2 requires the matching built-in ICP or SWP geometry" if "O2" in p.gas else
+                             "Helium and hydrogen discharges require the built-in SWP geometry")
+        if "SiH4" in p.gas and g.template!=("icp_300mm" if p.mode=="icp" else "swp_300mm"):
+            raise ValueError("R1 requires the corresponding built-in ICP or SWP geometry")
+        if ({"O2","He","H2","SiH4"} & p.gas.keys()) and (g.regions or g.boundaries or g.powered_ring_width
                               or g.sheath_height or self.chemistry!="iaa-2023" or self.mechanism!=Mechanism()):
-            raise ValueError("GeneralPlasma requires the built-in ICP geometry and IAA oxygen mechanism")
+            raise ValueError("GeneralPlasma requires built-in geometry and the default mechanism")
         if g.template=="circular" and (p.port_model!="modal" or p.mode!="microwave"):
             raise ValueError("Circular waveguide needs the modal microwave solver")
         if p.mode in ("pic","rf_fluid") and (g.template!="parallel_plate" or g.regions or g.boundaries):
@@ -629,6 +745,9 @@ class Model(Strict):
             if missing:
                 raise ValueError(f"{key}={getattr(p,key)!r} requires tracers {sorted(missing)}; "
                                  "use network.ar_n2_mechanism(ar_resonance=True, n_excited=True)")
+        if p.ar_newton and (not self.mechanism.enabled or
+                {t.name for t in self.mechanism.tracers}-{"Ar_res4","Ar_res2","N2_B","N2_C"}):
+            raise ValueError("ar_newton supports the active pure Ar resonance mechanism only")
         if p.edge_exclusion>=g.wafer_radius:
             raise ValueError("Edge exclusion removes the entire wafer")
         if any(x.material>=len(self.materials) for x in g.regions):
@@ -675,7 +794,7 @@ class Model(Strict):
 
     def frozen_kinetics(self):
         """Pin effective settings in SWP checkpoints and saved results."""
-        if self.parameters.mode!="swp":return self
+        if self.parameters.mode!="swp" or "SiH4" in self.parameters.gas:return self
         return self.model_copy(update={"parameters":self.parameters.model_copy(update=self.kinetic_options())})
 
     def native(self):
@@ -732,6 +851,11 @@ class Model(Strict):
         if p.cluster_ions!="off":
             vals.update(cluster_ions=float(CLUSTER_NATIVE[p.cluster_ions]),n4_ar_efficiency=p.n4_ar_efficiency,
                         n4_b4=p.n4_b4,n4_breakup_law=float(p.n4_breakup_law=="thorsteinsson_r29"))
+        if p.arn_ions is not None or p.cluster_ions=="ar2":
+            # Same charge block and Ar2+ position throughout transport,
+            # restarts and trajectories. In pure Ar all N rows stay zero.
+            inputs=(p.arn_ions or ArNIonRates()).model_dump(exclude_none=True)
+            vals.update(arn_ions=1.,arn_momentum_m2=inputs.pop("momentum_m2"),**inputs)
         # Phase 2A/2B native switches only when active (legacy inputs unchanged).
         if p.ar_resonance_model=="two_state":
             vals.update(ar_res_two_state=1.,chamber_radius=self.geometry.radius,
@@ -786,7 +910,7 @@ def ar_n2_physics(level="validated", **overrides):
                   n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
     # Explicit resets: downgrading full -> validated never leaves stale flags.
     params.update(cold_rates="auto",kinetic_grid="uniform",n2_rotation="forward_only",triplet_solver="auto",n2_rotation_restart=True)
-    params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
+    params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",ar_newton=False,
                   vv_heating=False, vibration_vdf="boltzmann", vibration_pumping="low", vibration_products=False,
                   vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
     if level in ("full", "high_pressure"):
@@ -799,7 +923,7 @@ def ar_n2_physics(level="validated", **overrides):
     known = set(Controls.model_fields) | set(Shape.model_fields) | set(MeshControl.model_fields)
     for key in overrides:
         if key not in known and key not in ("mechanism", "chemistry", "materials") and not key.startswith(
-                ("gas.", "mechanism.", "rings.", "slot_radii.", "feed_radii.")):
+                ("gas.", "mechanism.", "arn_ions.", "rings.", "slot_radii.", "feed_radii.")):
             raise ValueError(f"Unknown parameter: {key}")
     params.update(overrides)
     return params
@@ -817,7 +941,7 @@ UNITS = {
     "temperature":{"K":1},
     "sccm":{"sccm":1,"slm":1000},
     "deg":{"deg":1,"°":1},
-    "te_initial":{"eV":1},"rf_secondary_energy":{"eV":1},"electron_max_ev":{"eV":1},
+    "te_initial":{"eV":1},"rf_secondary_energy":{"eV":1},"electron_max_ev":{"eV":1},"h2_energy_max_ev":{"eV":1},
     "time":{"s":1.,"ms":.001,"us":1e-6,"µs":1e-6,"ns":1e-9,"ps":1e-12},
     "rf_current_density":{"A/m^2":1,"A/m²":1,"mA/cm^2":10},
     "rf_background_energy":{"eV":1},
@@ -843,6 +967,15 @@ def quantity(key,value):
 
 def changed(model: Model, params):
     data=model.model_dump()
+    if "arn_ions" in params:
+        # Apply dotted CLI overrides to a local copy of a complete rate
+        # record, including the None reset supplied by a physical preset.
+        rates=params["arn_ions"]
+        if rates is not None:
+            rates=ArNIonRates.model_validate(rates).model_dump()
+        data["parameters"]["arn_ions"]=rates
+    if params.get("wave_response")=="linear":
+        data["parameters"].pop("wave_harmonics",None)
     # The adaptive ignition seed disables vibration transport. Drop the
     # inherited closure only when no explicit VDF was requested.
     if params.get("vibration_model")=="off" and "vibration_vdf" not in params:
@@ -859,15 +992,26 @@ def changed(model: Model, params):
         params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical"):
         raise ValueError("binary_diffusion is inactive under Chapman-Enskog")
     for key,value in params.items():
+        if key=="arn_ions":continue
+        if key.startswith("arn_ions."):
+            rate=key.partition(".")[2]
+            if rate not in ArNIonRates.model_fields:
+                raise ValueError("Unknown Ar-N ion rate: "+rate)
+            if data["parameters"].get("arn_ions") is None:data["parameters"]["arn_ions"]={}
+            data["parameters"]["arn_ions"][rate]=quantity(rate,value)
+            continue
         if key in ("collision_dataset_id","collision_dataset_version","collision_raw_sha256","collision_normalized_sha256","gamma_O","negative_ion_temperature","sr_dissociation"):
             data["parameters"][key]=value
             continue
-        if key in ("gas.N2","gas.Ar","gas.O2","gas.SiH4"):
+        if key in ("gas.N2","gas.Ar","gas.O2","gas.He","gas.H2","gas.SiH4"):
             species=key.split(".")[1]
             x=quantity("mole_fraction",value)
             if not isinstance(x,(float,int)):raise ValueError("Invalid mole fraction")
-            other="SiH4" if "SiH4" in data["parameters"]["gas"] else "O2" if "O2" in data["parameters"]["gas"] else "N2"
-            data["parameters"]["gas"]={species:x,other if species=="Ar" else "Ar":1.-x}
+            other=next((k for k in ("SiH4","O2","H2") if k in data["parameters"]["gas"]),"N2")
+            diluent="He" if "He" in data["parameters"]["gas"] else "Ar"
+            if species in ("Ar","He") and species!=diluent:
+                raise ValueError("Set the complete gas composition to change diluents")
+            data["parameters"]["gas"]={species:x,other if species==diluent else diluent:1.-x}
             continue
         if key.startswith("mechanism."):
             path=key.split(".")[1:]

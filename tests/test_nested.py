@@ -79,3 +79,42 @@ def test_stationary_heat_and_restart(tmp_path):
     assert len(v.mesh.points)>r.stats["wave_nodes"]
     assert v.stats["wave_modulation_max"]>0
     assert v.metadata["frozen_wave"]["source"]["solution_id"]==s.origin()["solution_id"]
+
+
+def test_pressure_priority_reconstructs_the_same_electromagnetic_mesh(tmp_path):
+    from extraordinaryfem.cli import main
+    from validation.phase6_resolution import compare
+    p=Project.from_template("swp_50ohm").set_parameters(
+        mode="microwave",size=.007,wave_pressure=3.,coherent=True,inner_power_fraction=1.)
+    r,z=p.mesh().points[p.mesh().kernel.gas_nodes].T
+    plasma=dict(ne=1.e16*(1.+.9*np.cos(z*30)),nu=2.e8+2.e8*r,Te=1.5+z*5.)
+    start=p.solve(fields=plasma)
+    assert start.stats["pressure_coarse_fraction"]>.01
+    nested=p.set_parameters(wave_refinements=1,wave_pressure_levels=1).solve(fields=plasma)
+    assert nested.series["wave_level_pressure_focus"].tolist()==[1.,0.]
+    fine=nested.wave_solution()
+    check(nested,fine)
+    assert not fine.model.parameters.wave_pressure_levels
+    assert compare(start,fine)["heat_l2"]>0.
+    assert nested.wave_solution(wave_pressure=0.).mesh.digest==fine.mesh.digest
+    assert nested.wave_solution().mesh.digest==fine.mesh.digest
+    file=tmp_path/"frozen.h5"
+    main(["wave",str(start.export(tmp_path/"source.h5")),"--levels","1","--pressure-levels","1","-o",str(file)])
+    replay=Result.load(file)
+    assert replay.mesh.digest==fine.mesh.digest
+    assert replay.metadata["frozen_wave"]["history"]["wave_level_pressure_focus"]==[1.,0.]
+    assert replay.stats["absorbed"]==pytest.approx(fine.stats["absorbed"],rel=1.e-9)
+    with pytest.raises(ValueError,match="wave_pressure_levels"):
+        start.wave_solution(wave_pressure_levels=1)
+    with pytest.raises(ValueError,match="wave_pressure_levels"):
+        p.set_parameters(wave_pressure=0.)
+
+
+def test_pressure_refinement_without_propagating_waves_uses_general_estimator():
+    p=Project.from_template("swp_50ohm").set_parameters(mode="microwave",size=.008,wave_pressure=3.,
+        wave_refinements=1,ne_initial=5.e17,collision_frequency=1.e9)
+    general=p.solve()
+    priority=p.set_parameters(wave_pressure_levels=1).solve()
+    assert general.stats["pressure_coarse_fraction"]==0.
+    assert priority.series["wave_level_pressure_focus"].tolist()==[0.,0.]
+    np.testing.assert_array_equal(general.series["wave_marks"],priority.series["wave_marks"])

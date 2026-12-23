@@ -15,6 +15,11 @@ def ledger(s):
     if "cost_error" not in s:return {}
     def q(k):return float(s.get(k,0.))
     def row(enter,leave):
+        # Released stored energy is an input during afterglow. Avoid
+        # normalizing a finite release on a zero external drive.
+        for key in list(leave):
+            if key.endswith("_storage_W") and leave[key]<0.:
+                enter[key]=-leave.pop(key)
         available=math.fsum(enter.values())
         used=math.fsum(leave.values())
         error=available-used
@@ -32,13 +37,13 @@ def ledger(s):
     network=group("bias_bulk","bias_external_loss","bias_stochastic")
     barrier=group("sheath_wafer_work_W","sheath_ground_work_W")
     direct=group("absorbed","bias_to_electrons","electron_pressure_work")
-    losses=costs|group("electron_wall_loss")
-    vibr=group("vibration_vt_W","vibration_chemical_W","vibration_wall_W","vibration_exhaust_W","vibration_diss_W")
-    thermal=group("gas_walls_W","gas_exhaust_W")
+    losses=costs|group("electron_wall_loss","electron_storage_W")
+    vibr=group("vibration_vt_W","vibration_chemical_W","vibration_wall_W","vibration_exhaust_W","vibration_diss_W","vibration_storage_W")
+    thermal=group("gas_walls_W","gas_exhaust_W","gas_storage_W")
     rows={}
     if em:rows["microwave_or_coil"]=row(em,outside|group("absorbed"))
     rows["bias"]=row(delivered,network|barrier)
-    rows["electrons"]=row(direct,losses)
+    rows["electrons"]=row(direct,losses.copy())
     if vibr:
         rows["vibration"]=row(group("vibration_input_W","vibration_inlet_W"),
                               vibr|group("superelastic_W"))
@@ -52,7 +57,7 @@ def ledger(s):
     # Cancel internal transfers. Treat defined chemical heat as a
     # withdrawal from the aggregate internal-state energy, without
     # claiming to track every electronic level or the solid products.
-    destinations=outside|group("bias_external_loss")|losses
+    destinations=outside|group("bias_external_loss","electric_storage_W")|losses
     destinations.update(barrier)
     destinations.update(group("sheath_current_work_W"))
     destinations["secondary_recovery_W"]=-q("bias_secondary")

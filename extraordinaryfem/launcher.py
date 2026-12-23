@@ -14,7 +14,7 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from .config import Strict,Model,changed
-from .spectra import drude
+from .spectra import drude,frozen_model
 
 
 class LauncherSpace(Strict):
@@ -151,10 +151,8 @@ def _loss(study,values):
 
 
 def _project(model):
-    return changed(model,dict(mode="microwave",matching="off",microwave_reference="incident",
-        microwave_power=1.,inner_power_fraction=.5,coherent=False,sheath_domain="fixed",
-        ion_transport="drift_diffusion",vibration_model="off",electron_samples=0,ion_samples=0,
-        hybrid_iterations=0,gas_model="reservoir",rate_model="inlet",coulomb="off"))
+    return frozen_model(model,matching="off",microwave_reference="incident",
+                        microwave_power=1.,inner_power_fraction=.5,coherent=False)
 
 
 class WindowResponse:

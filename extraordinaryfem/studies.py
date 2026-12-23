@@ -102,16 +102,16 @@ VARIABLE_GROUPS = {
     "operating": """
         microwave_frequency microwave_power inner_power_fraction coherent matching matching_limit
         matching_inner matching_outer rf_current_density phase_deg bias_frequency bias_mode bias_power
-        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.N2 gas.O2 gas.SiH4
+        bias_voltage voltage float_charge magnetic_frequency pressure flow_sccm gas gas.Ar gas.He gas.N2 gas.O2 gas.H2 gas.SiH4
         gas_temperature wall_temperature
     """,
     "uncertainty": """
         n2_plus_closure ar_resonance_model ar_trapping_mode n_excited_model
-        cluster_ions n4_breakup_law
+        cluster_ions n4_breakup_law arn_ions
         materials chemistry wall_conductivity coil_resistance matching_resistance contact_resistivity mode template rf_bulk_model
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
-        dielectric_charging rate_model n2_rotation vibration_model vibration_vdf vibration_pumping vibration_products vv_rate_model vv_heating gas_model transport_model electron_transport
+        dielectric_charging rate_model n2_rotation vibration_model vibration_vdf vibration_pumping vibration_products vv_rate_model vv_heating gas_model transport_model electron_transport wave_response
         h2_plus_model h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
         silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
         electron_heat_fraction slip_length_mfp temperature_jump_mfp
@@ -125,14 +125,14 @@ VARIABLE_GROUPS = {
         mechanism ion_cx_cross_section rf_background_pairs rf_background_energy rf_ground_emission
         rf_secondary_energy rf_ion_mobility rf_ion_diffusion pic_secondary_energy ion_elastic_cross_section
         stochastic_factor vibration_wafer vibration_wall vibration_window vibration_charge_transfer
-        vt_atoms vt_molecules binary_diffusion film_density gamma_O negative_ion_temperature wall_n_recombination secondary_emission collision_frequency
-        wave_pressure nonlocal_broadening
+        vt_atoms vt_molecules binary_diffusion film_density gamma_O negative_ion_temperature he_penning wall_n_recombination secondary_emission collision_frequency
+        wave_pressure nonlocal_broadening he_h2_penning_fraction wall_h_recombination
     """,
     "evaluation": "edge_exclusion microwave_reference icp_power_plane",
     "numerical": """
         generator size wafer_spacing interface_spacing wall_factor max_nodes refine radial_bands axial_bands
         sheath_height port_model inner_mode outer_mode rf_field_mode rf_field_tolerance energy_adaptive
-        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front compute_device fast_rates cold_rates kinetic_grid triplet_solver n2_rotation_restart swp_recovery rate_cache anderson_qr
+        transport_adaptive sheath_inexact fmg charge_stage_reuse ordering parallel_front compute_device fast_rates cold_rates kinetic_grid triplet_solver n2_rotation_restart swp_recovery rate_cache anderson_qr ar_newton
         sheath_iterations sheath_tolerance sheath_cells momentum_relaxation rf_cells rf_closure_density
         rf_closure_energy rf_energy_floor rf_absolute_tolerance rf_step_refinement rf_max_newton rf_seed
         rf_stretch rf_discretization rf_order pic_splitting pic_particles pic_limit pic_steps pic_cells
@@ -142,7 +142,7 @@ VARIABLE_GROUPS = {
         electron_burn_fraction electron_smoothing electron_branch_limit ion_samples random_seed ion_phase_steps
         ion_max_steps anderson rf_harmonics rf_samples dc_transport_floor_td rate_tg_grid rate_fraction_grid
         rate_dissociation_grid vibration_grid ne_initial te_initial charge_solver charge_iterations subcell
-        tm_basis wave_refinements wave_fraction pressure_solver pressure_poles energy_cells max_iterations
+        tm_basis wave_refinements wave_pressure_levels wave_fraction pressure_solver pressure_poles wave_harmonics energy_cells h2_energy_max_ev max_iterations
         tolerance relaxation linear_solver r1_linear_tolerance r1_min_field_td r1_signed_potential
     """,
 }
@@ -150,6 +150,9 @@ VARIABLE_CLASSES = {key: category for category, names in VARIABLE_GROUPS.items()
 
 
 def variable_class(key):
+    if key.startswith("arn_ions."):
+        from .config import ArNIonRates
+        if key.partition(".")[2] in ArNIonRates.model_fields:return "uncertainty"
     if key.startswith("mechanism."):
         return "calibration"
     if "." in key and key.split(".",1)[0] in ("rings","slot_radii","feed_radii"):
@@ -331,7 +334,9 @@ def compatible(a,b):
            ("h2_plus_model","collision_dataset_id","collision_dataset_version",
             "collision_raw_sha256","collision_normalized_sha256")):return False
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
-    if a.parameters.gas!=b.parameters.gas and not any(all(k in m.parameters.gas for m in (a,b)) for k in ("O2","SiH4")):return False
+    if ("He" in a.parameters.gas)!=("He" in b.parameters.gas):return False
+    if (a.parameters.gas!=b.parameters.gas and not any(all(k in m.parameters.gas for m in (a,b)) for k in ("O2","SiH4","H2"))
+            and not all({"He","N2"}==set(m.parameters.gas) for m in (a,b))):return False
     if a.parameters.sheath_domain!="fixed" and a.parameters.sheath_domain==b.parameters.sheath_domain:
         return a.geometry.model_copy(update={"sheath_height":b.geometry.sheath_height})==b.geometry
     return a.geometry==b.geometry

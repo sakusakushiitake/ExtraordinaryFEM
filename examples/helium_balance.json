@@ -1,0 +1,13 @@
+{
+  "mode": "helium_balance",
+  "gas": {
+    "He": 0.99,
+    "N2": 0.01
+  },
+  "temperature": 400,
+  "pressure": 30,
+  "frequency": 915000000,
+  "bins": 3200,
+  "ne": 50000000000000000,
+  "field_td": 500
+}

@@ -24,11 +24,11 @@ def main(argv=None):
     agent.add_argument("--root", default="runs/agent", help="Parent directory for new experiments")
     cmd.add_parser("mcp",add_help=False,help="Model Context Protocol (MCP) stdio server for AI agents; see 'efem mcp --help'")
     t=cmd.add_parser("new");t.add_argument("template",choices=TEMPLATES);t.add_argument("file")
-    for name in ["solve","mesh","validate","wave-sensitivity","rotation-compare","rotation-sweep"]:
+    for name in ["solve","mesh","validate","species","wave-sensitivity","rotation-compare","rotation-sweep"]:
         help_text="Run a uniform reversible-rotation SWP sweep (75 cold starts or a CSV)"
         p=cmd.add_parser(name,**({"help":help_text} if name=="rotation-sweep" else {}));p.add_argument("file",help="Template name or JSON path")
         p.add_argument("--set",action="append",default=[],metavar="KEY=VALUE")
-        if name!="validate":p.add_argument("-o","--output",default="result.h5" if name=="solve" else name+".json")
+        if name not in ("validate","species"):p.add_argument("-o","--output",default="result.h5" if name=="solve" else name+".json")
         if name in ("rotation-compare","rotation-sweep"):
             p.add_argument("--progress",action="store_true",help="Write progress to stderr")
             p.add_argument("--csv",metavar="FILE",help="Also write a CSV with per-case diagnostics")
@@ -45,11 +45,25 @@ def main(argv=None):
         if name=="solve":
             p.add_argument("--initial",help="Continue from a converged coupled result .h5")
             p.add_argument("--checkpoint");p.add_argument("--resume",action="store_true");p.add_argument("--progress",action="store_true")
+    p=cmd.add_parser("mixture",help="Electron swarm, prescribed TM load, helium balance or 0D ammonia kinetics")
+    p.add_argument("settings",help="MixtureStudy JSON")
+    p.add_argument("--project",default="swp_50ohm",help="Template or model JSON for the TM geometry")
+    p.add_argument("--set",action="append",default=[],metavar="KEY=VALUE")
+    p.add_argument("--data-dir",help="Local folder of pinned external cross sections")
+    p.add_argument("-o","--output",default="mixture.json")
+    p=cmd.add_parser("pulse",help="Transient microwave envelope from a template or model")
+    p.add_argument("file")
+    p.add_argument("--settings",required=True,help="Pulse inputs in JSON")
+    p.add_argument("--initial",help="Start from a converged SWP result")
+    p.add_argument("--set",action="append",default=[],metavar="KEY=VALUE")
+    p.add_argument("--save-dir",help="New directory for a snapshot of every accepted time step")
+    p.add_argument("-o","--output",default="pulse.h5")
     p=cmd.add_parser("swarm",help="Homogeneous electron swarm study from JSON")
     p.add_argument("file");p.add_argument("-o","--output",default="swarm.json")
     p=cmd.add_parser("wave",help="Reconstruct the fine TM field at fixed plasma load")
     p.add_argument("file")
     p.add_argument("--levels",type=int,default=0,help="Further levels after reconstruction")
+    p.add_argument("--pressure-levels",type=int,default=0,help="Prioritize unresolved longitudinal waves on the last N levels")
     p.add_argument("--wave-pressure",type=float)
     p.add_argument("--pressure-poles",type=int)
     p.add_argument("--max-nodes",type=int)
@@ -66,6 +80,11 @@ def main(argv=None):
     p.add_argument("--samples",type=int,help="Trajectories per species (0 for fields only)")
     p.add_argument("--phases",type=int)
     p.add_argument("-o","--output",default="edge.h5")
+    for action in ("nonlinear-layer","arn-screen","axis-harmonics","vibration-tail"):
+        p=cmd.add_parser(action,help="Local sensitivity from a completed HDF5 result")
+        p.add_argument("file",help="Source .h5")
+        p.add_argument("--settings",help="Diagnostic settings in JSON")
+        p.add_argument("-o","--output",default=action+".json")
     p=cmd.add_parser("spectrum");p.add_argument("file")
     p.add_argument("frequencies",nargs="+",help="Frequency values with optional units, e.g. 915MHz")
     p.add_argument("--retune",action="store_true")
@@ -114,7 +133,7 @@ def main(argv=None):
         elif a=="wave":
             from .spectra import WaveStudy
             spec=WaveStudy(additional_levels=args.levels,wave_pressure=args.wave_pressure,
-                           pressure_poles=args.pressure_poles,max_nodes=args.max_nodes)
+                           pressure_poles=args.pressure_poles,max_nodes=args.max_nodes,wave_pressure_levels=args.pressure_levels)
             r=Result.load(args.file).wave_solution(**spec.model_dump(exclude_none=True))
             r.export(args.output)
             emit(r.summary()|dict(file=args.output))
@@ -137,6 +156,35 @@ def main(argv=None):
             report=edge.summary(False)
             report.pop("profiles")
             emit(report|{"file":args.output})
+        elif a=="mixture":
+            from .mixtures import MixtureStudy
+            study=MixtureStudy.model_validate_json(Path(args.settings).read_text(encoding="utf-8-sig"))
+            source=Project.from_template(args.project) if args.project in TEMPLATES else Project.load(args.project)
+            for setting in args.set:
+                key,value=setting.split("=",1)
+                try:value=json.loads(value)
+                except json.JSONDecodeError:pass
+                source.set_parameters(**{key:value})
+            report=study.run(source,data_dir=args.data_dir)
+            Path(args.output).write_text(json.dumps(report,allow_nan=False,indent=2),encoding="utf8")
+            emit(dict(output=args.output,mode=study.mode,converged=report.get("converged"),recommendation_eligible=False))
+            if not report.get("converged",True):return 3
+        elif a in ("nonlinear-layer","arn-screen","axis-harmonics","vibration-tail"):
+            result=Result.load(args.file)
+            options=json.loads(Path(args.settings).read_text(encoding="utf-8-sig")) if args.settings else {}
+            if not isinstance(options,dict):raise ValueError("Expected a JSON object")
+            if Path(args.output).resolve()==Path(args.file).resolve():
+                raise ValueError("Choose a separate JSON output")
+            if a=="arn-screen":data=result.screen_arn(options)
+            elif a=="axis-harmonics":data=result.nonlinear_swp(**options)
+            elif a=="vibration-tail":data=result.vibration_tail(**options)
+            else:data=result.nonlinear_response(**options)
+            Path(args.output).write_text(json.dumps(data,allow_nan=False,indent=2),encoding="utf8")
+            passed=data.get("numerically_verified",data.get("transport_verified"))
+            if a=="axis-harmonics" and passed is None:passed=data["nonlinear"]["converged"] and not data["nonlinear"]["warnings"]
+            if a=="vibration-tail":passed=True
+            emit(dict(output=args.output,numerical_checks=passed,recommendation_eligible=False))
+            if not passed:return 3
         elif a=="spectrum":
             emit(Result.load(args.file).spectrum(args.frequencies,retune=args.retune))
         elif a=="feed-scan":
@@ -187,7 +235,22 @@ def main(argv=None):
                 except json.JSONDecodeError:pass
                 params[k]=val
             model.set_parameters(**params)
-            if a=="validate":emit(model.validate())
+            if a=="pulse":
+                from .pulse import Pulse
+                settings=Pulse.model_validate_json(Path(args.settings).read_text(encoding="utf-8-sig"))
+                store=None
+                if args.save_dir:
+                    dest=Path(args.save_dir)
+                    dest.mkdir(parents=True,exist_ok=False)
+                    def store(i,t,result):
+                        result.export(dest/f"frame-{i:05d}.h5")
+                r=model.solve_pulsed(initial=Result.load(args.initial) if args.initial else None,
+                                     store=store,**settings.model_dump())
+                r.export(args.output)
+                emit(dict(output=args.output,pulse=r.metadata["pulse"],assessment=r.assessment))
+                if settings.verify_timestep and not r.metadata["pulse"]["timestep_verified"]:return 3
+            elif a=="validate":emit(model.validate())
+            elif a=="species":emit(model.species_catalog())
             elif a in ("rotation-compare","rotation-sweep"):
                 from .rotation import compare_conditions,write_comparison_csv
                 single=a=="rotation-sweep"

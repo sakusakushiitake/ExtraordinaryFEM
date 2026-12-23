@@ -106,8 +106,12 @@ void Gas::flow(const Values&p){
     double aout=std::accumulate(exit.begin(),exit.end(),0.);
     if(!Qin || !ain || !aout)return;
     double f=get(p,"fraction_n2");
-    double mu=(2.23e-5*(1-f)+(get(p,"oxygen_carrier")?2.07e-5:1.78e-5)*f)*std::pow(get(p,"gas_temperature")/300.,.7);
-    double rho=get(p,"pressure")*(39.948*(1-f)+(get(p,"oxygen_carrier")?31.9988:28.014)*f)*amu/(kb*get(p,"gas_temperature"));
+    bool helium=get(p,"helium_carrier")!=0.;
+    bool hydrogen=get(p,"hydrogen_carrier")!=0.;
+    double mu2=hydrogen?8.96e-6:get(p,"oxygen_carrier")?2.07e-5:1.78e-5;
+    double mass2=hydrogen?2.01588:get(p,"oxygen_carrier")?31.9988:28.014;
+    double mu=((helium?1.9825e-5:2.23e-5)*(1-f)+mu2*f)*std::pow(get(p,"gas_temperature")/300.,.7);
+    double rho=get(p,"pressure")*((helium?4.002602:39.948)*(1-f)+mass2*f)*amu/(kb*get(p,"gas_temperature"));
     max_reynolds=Qin/ain*rho*get(p,"gap")/mu;
     Stopwatch stokes;
     Pattern pattern3=gas_matrix(m,p,3,adjacency(m,3));

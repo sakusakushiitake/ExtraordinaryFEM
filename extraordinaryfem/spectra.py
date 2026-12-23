@@ -5,15 +5,22 @@ import time
 import numpy as np
 from pydantic import Field,model_validator
 
-from .config import Strict,quantity
+from .config import Strict,quantity,changed
 
 
 class WaveStudy(Strict):
     additional_levels:int=Field(default=0,ge=0,le=8)
+    wave_pressure_levels:int=Field(default=0,ge=0,le=8)
     wave_pressure:float|None=Field(default=None,ge=0.,le=3.)
     pressure_poles:int|None=Field(default=None,ge=0,le=10)
     wave_fraction:float|None=Field(default=None,gt=0.,le=1.)
     max_nodes:int|None=Field(default=None,ge=100,le=500000)
+
+    @model_validator(mode="after")
+    def check_levels(self):
+        if self.wave_pressure_levels and (self.wave_pressure==0. or self.wave_pressure_levels>self.additional_levels):
+            raise ValueError("Choose a pressure response and enough additional levels for wave_pressure_levels")
+        return self
 
 
 class Spectrum(Strict):
@@ -91,24 +98,32 @@ def wave_grid(r,fields):
     return fine,values
 
 
+def frozen_model(model, **changes):
+    """Take the TM settings of a discharge. The load is supplied separately."""
+    from .config import CLUSTER_DEFAULTS, PHASE2_DEFAULTS
+    return changed(model,dict(mode="microwave",bias_mode="off",sheath_domain="fixed",wave_response="linear",ar_newton=False,
+        n2_plus_closure="off",vv_heating=False,rate_cache="off",he_penning=6.8e-17,**PHASE2_DEFAULTS,**CLUSTER_DEFAULTS,
+        wall_h_recombination=.1,he_h2_penning_fraction=0.,h2_energy_max_ev=120.,
+        ne_initial=0.,ion_transport="drift_diffusion",vibration_model="off",electron_samples=0,electron_wave_refinements=0,
+        ion_samples=0,hybrid_iterations=0,gas_model="reservoir",rate_model="inlet",coulomb="off",**changes))
+
+
 def resolve(r,additional_levels,changes):
     from .project import Project
-    from .config import changed, CLUSTER_DEFAULTS, PHASE2_DEFAULTS
     p=r.model.parameters
-    allowed={"wave_pressure","pressure_poles","pressure_solver","wave_fraction","tm_basis","max_nodes","phase_deg","coherent",
+    allowed={"wave_pressure","pressure_poles","pressure_solver","wave_fraction","wave_pressure_levels","tm_basis","max_nodes","phase_deg","coherent",
              "microwave_power","inner_power_fraction","matching","matching_inner","matching_outer",
              "microwave_frequency","microwave_reference","wall_conductivity","port_model"}
     if set(changes)-allowed:
         raise ValueError("Expected a TM wave override, got "+", ".join(sorted(set(changes)-allowed)))
     if changes.get("wave_pressure", 3) != 3:
         changes.setdefault("pressure_poles", 0)
+    # Pressure marks belong to the grid being reconstructed. Opt in
+    # separately for new levels, which can use a different pressure law.
+    changes.setdefault("wave_pressure_levels",0)
     # Keep the parent model intact. Frozen TM loads carry no discharge
     # equations, including the opt-in Ar/N2 tracers and cluster closure.
-    model=changed(r.model,dict(mode="microwave",bias_mode="off",sheath_domain="fixed",
-        n2_plus_closure="off",vv_heating=False,rate_cache="off",**PHASE2_DEFAULTS,**CLUSTER_DEFAULTS,
-        ne_initial=0.,ion_transport="drift_diffusion",vibration_model="off",electron_samples=0,electron_wave_refinements=0,
-        ion_samples=0,hybrid_iterations=0,gas_model="reservoir",rate_model="inlet",coulomb="off",
-        wave_refinements=additional_levels,**changes))
+    model=frozen_model(r.model,wave_refinements=additional_levels,**changes)
     fields=drude(r)
     if fields and "Te" not in fields:
         if p.mode=="swp":
@@ -129,7 +144,7 @@ def resolve(r,additional_levels,changes):
     transport_marks=np.r_[r.series.get("wave_marks",[]),result.series.get("wave_marks",[])]
     if "wave_marks" in result.series:
         mesh,fields=wave_grid(result,fields)
-        model=changed(model,dict(wave_refinements=0))
+        model=changed(model,dict(wave_refinements=0,wave_pressure_levels=0))
         limited=result.stats.get("wave_limited")
         result=solve_wave()
         if limited:result.warnings.append("wave_budget")
@@ -143,6 +158,10 @@ def resolve(r,additional_levels,changes):
     result.metadata["frozen_wave"]={"source":r.origin(),"source_converged":r.convergence["converged"],
         "source_mesh":r.mesh.digest,"source_wave_levels":r.stats.get("wave_levels",0),
         "additional_levels":additional_levels,"history":diagnostic}
+    if changes["wave_pressure_levels"]:
+        result.metadata["frozen_wave"]["wave_pressure_levels"]=changes["wave_pressure_levels"]
+    if r.assessment.get("research_only"):
+        result.metadata["frozen_wave"]["research_only"]=True
     return result
 
 

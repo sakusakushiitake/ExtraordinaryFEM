@@ -361,7 +361,10 @@ struct Network {
                     rhs[i]=(theta[i]-initial[i])*storage-v.source[s];
                     for(int l=0;l<surf;++l)
                         matrix[i*surf+l]=(l==i?storage:0.)-v.jac[s*n+gas+l];
-                    double scale=storage+v.production[s]+v.loss[s];
+                    // The total site density can be many orders of magnitude
+                    // above a newly adsorbed radical. Use its own inventory
+                    // in the transient residual, including an empty surface.
+                    double scale=storage*std::max(theta[i],initial[i])+v.production[s]+v.loss[s];
                     error=std::max(error,std::abs(rhs[i])/std::max(1.e-100,scale));
                 }
             }

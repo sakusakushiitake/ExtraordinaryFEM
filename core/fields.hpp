@@ -67,8 +67,9 @@ struct Wave {
     void zero_pressure();
     // convention e^(+i wt). Plasma conductivity in S/m at each gas node.
     void assemble_tm(const Values&,const Media&,const CVec&,const std::array<C,2>&,CVec&,CVec&,
-                     std::array<CVec,2>&,bool closed=false);
-    Output tm(const Values &p,const Media &mat,const CVec &sigma,bool full=true);
+                     std::array<CVec,2>&,bool closed=false,const CVec* cell_sigma=nullptr);
+    Output tm(const Values &p,const Media &mat,const CVec &sigma,bool full=true,
+              const Vec* heat_shape=nullptr);
     Output cavity(const Values&,const Media&,bool tm_mode);
     Output te(const Values &p,const Media &mat,const CVec &sigma,bool full=true);
 };

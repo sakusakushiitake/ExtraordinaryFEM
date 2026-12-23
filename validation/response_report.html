@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>915 MHz SWP とプラズマ応答の比較 | ExtraordinaryFEM</title>
+<style>
+:root{color:#163148;background:#f2f6f8;font:14px/1.62 system-ui,"Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0}main{max-width:1280px;margin:auto;padding:0 4vw 50px}header{background:#112c42;color:#fff;padding:24px max(4vw,calc(50vw - 590px)) 0}
+h1{font-size:clamp(22px,3vw,33px);margin:7px 0 15px;letter-spacing:.03em}h2{font-size:18px;margin:0 0 8px}
+small{letter-spacing:.16em;color:#85dace;font-weight:700}p{color:#50677b;margin:6px 0}nav{display:flex;gap:2px;flex-wrap:wrap}button,select{font:inherit;cursor:pointer}
+button{background:transparent;color:#bfd3e3;border:0;white-space:nowrap;padding:9px 13px;border-bottom:4px solid transparent}
+button:hover{background:#254d6c}nav button{flex:1 0 19%}
+button[aria-selected=true]{color:#fff;border-color:#54d8c3;background:#24465f}
+select{padding:7px 12px;background:white;color:#18344c;border:1px solid #bccdd6;border-radius:6px;max-width:100%}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:20px}a{color:#00695e;margin-left:auto}label{display:flex;align-items:center;gap:8px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.card,section{background:white;border:1px solid #d7e1e7;border-radius:11px;padding:16px 20px}
+.card{border-top:3px solid #1c877d;color:#50677b}.card b{display:block;font-size:clamp(18px,2vw,26px);font-weight:620;color:#122f4b}
+section{margin-top:14px}#chart{max-height:285px;display:block;width:100%;font:12px system-ui,sans-serif}
+.grid{overflow:auto;margin:12px -8px 0}table{width:100%;white-space:nowrap;text-align:right;border-collapse:collapse}
+th,td{padding:8px 10px;border-bottom:1px solid #e6edf0;font-size:13px}th{font-size:12px;color:#516d82;background:#f1f6fa}th:first-child,td:first-child{text-align:left}
+tr:hover{background:#f3f8fc}.tag{font-weight:600;font-size:12px;padding:3px 7px;border-radius:6px;background:#fff1d9;color:#825105}.pass{color:#006759;background:#e6f6f0}
+#note{border-left:4px solid #c78b2b;padding:8px 14px;margin-top:16px;background:#fffaf1;color:#624c26}
+footer{margin-top:25px;font-size:12px;color:#516b7f}
+@media(max-width:760px){.cards{grid-template-columns:1fr}.card,section{padding:12px}button{padding:8px}#chart{min-width:550px}}
+</style>
+<header><small>EXTRAORDINARYFEM　/　研究用計算記録</small>
+<h1>915 MHz SWP とプラズマ応答の比較</h1>
+<nav aria-label="解析の種類"></nav></header>
+<main>
+<div class="actions"><label id="selector">表示条件<select id="choice"></select></label>
+<label id="quantity">物理量<select id="metric"></select></label><a href="feedback.csv" id="file" download>数値を CSV で保存 ↓</a></div>
+<div id="cards" class="cards"></div>
+<section><h2 id="title"></h2><p id="sub"></p><div class="grid"><svg id="chart" role="img" viewBox="0 0 970 250"></svg></div><p id="note"></p></section>
+<section><h2 id="title2"></h2><div class="grid"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><p id="foot"></p></section>
+<footer>CPU・倍精度 ／ 装置実験との照合は未完了です。数値収束、格子依存性、物理モデルの適用範囲を個別に確認してください。</footer></main>
+<script>
+const data=/*DATA*/{}
+const $=id=>document.getElementById(id),set=(id,s)=>$(id).textContent=s
+const fmt=(v,n=4)=>v==null?"—":Math.abs(v)>=1e6||(v&&Math.abs(v)<.001)?v.toExponential(n-1):Number(v.toPrecision(n)).toString()
+const pc=v=>v==null?"—":v&&Math.abs(v)<.0005?(100*v).toExponential(2)+"%":(100*v).toFixed(2)+"%"
+const cases={slow:"1 kHz・12 周期",settling:"1 kHz・継続",fine:"1 kHz・細分化",fast:"100 kHz・ON/OFF",shallow:"100 kHz・400〜500 W",constant:"連続波",unbiased:"バイアスなし",vibrational:"振動輸送あり",nonlinear:"非線形加熱あり",ramps:"20 kHz・立上り／立下り"}
+const signals={ne:"電子密度 m⁻³",Te_mean:"平均電子温度 eV",power_W:"設定電力 W",absorbed:"吸収 W",N_flux_mean:"N 束 m⁻² s⁻¹",ion_flux_mean:"イオン束 m⁻² s⁻¹",Ar_meta:"Ar 準安定密度 m⁻³",N2_A:"N₂(A) 密度 m⁻³"}
+Object.assign(cases,{mesh6_settling:"1 kHz・6 mm 格子の継続",mesh6_fine:"1 kHz・6 mm 格子の細分化"})
+Object.assign(cases,{mesh3375_settling:"1 kHz・3.375 mm 格子の継続",mesh3375_fine:"1 kHz・3.375 mm 格子の細分化"})
+Object.assign(cases,{mesh45_settling:"1 kHz・4.5 mm 格子の継続",mesh45_fine:"1 kHz・4.5 mm 格子の細分化"})
+for(const key of ["fast","ramps","unbiased","vibrational","nonlinear"]){
+ cases[key+"-settling"]=cases[key]+"・継続"
+ cases[key+"-fine"]=cases[key]+"・刻み検証"
+ for(let n=1;n<=4;n++)cases[key+"-check"+n]=cases[key]+"・追加検証 "+n
+}
+const tabs=["2D 加熱","共鳴層","Ar–N 候補種","パルス","混合ガス","反応輸送","空間格子","高調波次数","給電整合","縦波の解像度","次数別の損失","8 イオン連成","電子群実験","周期平均束","He/H₂ 高温端","高 H₂ 比率","NH₃ 反応","SiH₄ SWP","純 Ar の収束","一次・二次要素"]
+const plasma={ne_avg:"電子密度 m⁻³",ion_flux:"イオン束 m⁻²s⁻¹",H_flux:"H 原子束 m⁻²s⁻¹"}
+const hotNames={pilot:"吸収 440 W",low:"上限 120 eV",extended:"上限 180 eV",higher:"上限 240 eV",fine:"刻み 0.04 eV",cold:"初期値から",warm:"吸収指定から",grid6:"6 mm",grid45:"4.5 mm"}
+const wallNames={gas:"気相のみ",return:"イオン中和",vacant:"空きサイト",loaded:"初期被覆あり",partial:"解離収率 50%"}
+const processNames={qssa:"H₂⁺ 定常近似",energy960:"960 分割",energy1920:"1920 分割",five:"SiH₄ 5%",twenty:"SiH₄ 20%",zero:"純 Ar",matched:"入射・自動整合",
+ zero6:"純 Ar",zero45:"純 Ar",zero45cold:"純 Ar・初期値から",trace45:"SiH₄ 0.01%",grid3375:"3.375 mm",zero3375:"純 Ar",grid4:"細分化 4",zero4:"純 Ar",grid5:"細分化 5",zero5:"純 Ar"}
+const richCases={argon90:"Ar 10% / H₂ 90%",helium90:"He 10% / H₂ 90%",argon100:"純 H₂・Ar 系",helium100:"純 H₂・He 系"}
+const richKey=r=>r.diluent+Math.round(r.H2*100)
+const maxChange=d=>d?Math.max(...Object.values(d).map(Math.abs)):null
+const metrics={3:signals,9:{pressure_coarse_fraction:"解像不足の吸収割合",heat_l2:"加熱分布の格子差",strong_heat_fraction:"強変調域の吸収割合",total_W:"半径別の吸収",strong_W:"半径別の強変調域の吸収",coarse_W:"半径別の解像不足域の吸収"},
+  11:{fraction:"ArN₂⁺ の到達数比",inventory:"ArN₂⁺ 数 / 電子数",ne:"電子密度の変化率",ion:"総イオン束の変化率"},
+  13:{ion_flux:"平均イオン束",N_flux:"平均 N 原子束"},
+  14:{absorbed:"吸収電力 W",feed_forward:"給電部の進行電力 W",peak_Te_eV:"最高電子温度 eV",...plasma},
+  15:{min_potential_V:"最低電位 V",...plasma,alpha_inventory:"負イオン数 / 電子数"},
+  16:{NH4_plus:"NH₄⁺",NH3_plus:"NH₃⁺",NH2:"NH₂",NH:"NH",NH3:"NH₃",H:"H",e:"電子"},
+  17:{incident:"入射電力 W",SiH3_flux:"SiH₃ 束 m⁻²s⁻¹",...plasma},
+  18:{residual:"連成残差",rms:"Newton 残差の RMS",ne_avg:"電子密度 m⁻³"},
+  19:{heat_L2:"加熱分布の相対 L² 差",solve_ms:"電磁場の計算時間 ms",coil_change:"コイル電流の相対差"}}
+const quantityNames={mobility_N:"換算移動度 m⁻¹V⁻¹s⁻¹",drift_m_s:"ドリフト速度 m/s",characteristic_eV:"特性エネルギー eV",ionization_m2:"換算電離係数 m²",attachment_m2:"換算付着係数 m²"}
+const geometry=k=>k==="swp_50ohm"?"SWP":"Kang ICP"
+const branch=k=>({up:"上昇",down:"下降",refined:"格子変更"})[k]
+const scenario={zero:"追加生成なし",reference:"Ar₂⁺ のみ","k1e-45":"会合 10⁻⁴⁵","k1e-43":"会合 10⁻⁴³","k1e-41":"会合 10⁻⁴¹",loss:"解離・再結合",mobility:"移行断面積半減",conversion:"相互変換あり"}
+const marking={initial:"初期",general:"通常",pressure:"縦波優先",control:"通常で再確認"}
+const gases={swp_he_n2:"He/N₂",swp_ar_o2:"Ar/O₂",swp_he_o2:"He/O₂",swp_ar_h2:"Ar/H₂",swp_he_h2:"He/H₂"}
+const labels={base:"基準",grid6:"6 mm",grid45:"4.5 mm",seed:"初期値変更",incident:"入射電力指定",continued:"入射指定へ継続",pressure:"断熱縦波",poles:"運動論 4 極",default:"標準設定",default_incident:"標準から入射指定",helium:"純 He",low_rate:"Penning 係数変更",no_molecular_penning:"分子 Penning なし",wall:"壁面再結合 2%",penning_upper:"電離分岐の上限",inert:"希釈ガスのみ",pure:"添加ガスのみ",nitrogen1_continued:"純 He から継続","30Pa-extended":"反復上限拡大","30Pa-continued":"10 Pa から継続"}
+const signature=gas=>Object.entries(gas).filter(([,f])=>f>0).map(([k,x])=>k.replace("2","₂").replace("3","₃").replace("4","₄")+" "+Math.round(100*x)+"%").join(" / ")
+let panel=0
+function node(tag,text){const q=document.createElement(tag);q.textContent=text;return q}
+function cards(rows){$("cards").replaceChildren(...rows.map(([a,b])=>{const t=node("div",a);t.className="card";t.append(node("b",b));return t}))}
+function table(head,rows){
+ const tr=node("tr","");tr.append(...head.map(k=>node("th",k)));$("head").replaceChildren(tr)
+ $("body").replaceChildren(...rows.map(values=>{
+  const tr=node("tr","")
+  for(const v of values){const cell=tr.insertCell()
+   if(Array.isArray(v)){const s=node("span",v[0]);s.className="tag"+(v[1]?" pass":"");cell.append(s)}
+   else cell.textContent=v
+  }return tr}))
+}
+function plot(x,y,label,xlabel,step=false,dots=false,reference=null){
+ const chart=$("chart");chart.replaceChildren();chart.setAttribute("aria-label",label)
+ function svg(tag,attrs,text=""){const q=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const k in attrs)q.setAttribute(k,attrs[k]);q.textContent=text;chart.append(q);return q}
+ if(y.some(v=>v==null)||!x.length)return
+  const log=panel===12,logY=panel===18&&!label.includes("m⁻³")||panel===19&&label.includes("L²")
+  const rawX=x,rawY=y,rawRef=reference
+  if(log){x=x.map(Math.log10);y=y.map(Math.log10);reference=reference.map(Math.log10)}
+  if(logY)y=y.map(Math.log10)
+  const values=reference?y.concat(reference):y
+  const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||Math.abs(hi)||1
+  const ymin=panel===8||lo===0&&!log&&!logY?0:lo-.08*span,ymax=hi+.08*span,xmin=panel===8?0.5:panel===3?0:Math.min(...x),xmax=panel===8?3.5:Math.max(...x)
+ const X=v=>98+838*(v-xmin)/Math.max(1e-30,xmax-xmin),Y=v=>204-166*(v-ymin)/(ymax-ymin)
+ svg("text",{x:98,y:16,fill:"#144b70","font-weight":600},label+(logY?"（対数）":""))
+  const yticks=[0,1,2,3,4].map(j=>ymin+(ymax-ymin)*j/4)
+  let digits=4
+  const tickLabel=v=>fmt(log||logY?10**v:v,digits)
+  while(digits<12&&new Set(yticks.map(tickLabel)).size<yticks.length)digits++
+  for(const v of yticks){
+  svg("line",{x1:98,y1:Y(v),x2:936,y2:Y(v),stroke:"#d9e4eb"})
+   svg("text",{x:90,y:Y(v)+4,fill:"#647989","text-anchor":"end","font-size":Math.min(12,134/tickLabel(v).length)},tickLabel(v))
+  }
+  const xticks=panel===8?[1,2,3]:panel===6?[2,2.5,3,4,5]:panel===18||panel===9&&xlabel==="細分化した段数"?x:panel===3||log||x.length>8?
+   [0,1,2,3,4].map(j=>xmin+(xmax-xmin)*j/4):x
+  xticks.forEach((tick,j)=>{
+   if(j>0&&X(tick)-X(xticks[j-1])<33)return
+   const text=panel===8?["整合なし","自動整合","自動整合と再連成"][j]:panel===19?"P"+(1+tick%2)+"・"+Math.floor(tick/2)+"段":fmt(log?10**tick:tick)
+   svg("text",{x:X(tick),y:223,fill:"#647989","text-anchor":"middle"},text)
+  })
+ svg("text",{x:517,y:244,fill:"#4d677a","text-anchor":"middle"},xlabel)
+ let path=step?"M98 "+Y(y[0]):"M"+X(x[0])+" "+Y(y[0])
+ for(let i=step?0:1;i<x.length;i++)path+=step?" V"+Y(y[i])+" H"+X(x[i]):" L"+X(x[i])+" "+Y(y[i])
+  svg("path",{d:path,fill:"none",stroke:dots?"none":"#0b8075","stroke-width":2.6,"stroke-linejoin":"round"})
+  if(log){
+    svg("text",{x:710,y:16,fill:"#0b8075"},"実線　計算")
+    svg("text",{x:825,y:16,fill:"#aa590c"},"●　実測")
+    reference.forEach((v,i)=>{
+     const c=svg("circle",{cx:X(x[i]),cy:Y(v),r:3.6,fill:"#cc6c11",stroke:"#fff","stroke-width":.7})
+     const t=document.createElementNS(c.namespaceURI,"title");t.textContent=fmt(rawX[i])+" Td　実測 "+fmt(rawRef[i])+"　計算 "+fmt(rawY[i]);c.append(t)
+    })
+    return
+  }
+  if(reference){
+    svg("polyline",{points:reference.map((v,i)=>X(x[i])+","+Y(v)).join(" "),fill:"none",stroke:"#aa590c","stroke-width":2.3,"stroke-dasharray":"7 4"})
+    svg("text",{x:690,y:16,fill:"#0b8075"},"実線　2D 輸送")
+    svg("text",{x:810,y:16,fill:"#aa590c"},"破線　0D 反応系")
+  }
+  x.forEach((v,i)=>{
+   const c=panel===8?svg("rect",{x:X(v)-48,y:Y(y[i]),width:96,height:204-Y(y[i]),rx:3,fill:["#9bb9c9","#2e82b0","#0b8075"][i]}):
+    svg("circle",{cx:X(v),cy:Y(y[i]),r:x.length<40?4:2,fill:"#126f68"})
+   const t=document.createElementNS(c.namespaceURI,"title");t.textContent=(panel===19?"P"+(1+v%2)+"・"+Math.floor(v/2)+"段":fmt(v,6))+" → "+fmt(rawY[i],6);c.append(t)
+   if(panel===8)svg("text",{x:X(v),y:Y(y[i])-5,fill:"#163148","text-anchor":"middle"},fmt(y[i])+" W")
+  })
+  if(panel===8&&x.length<3)svg("text",{x:X(3),y:126,"text-anchor":"middle",fill:"#93530c"},"未収束")
+}
+function status(pass){return pass?["数値検査 合格",true]:["判定保留",false]}
+function caption(title,sub,note,title2,foot,filename){
+ set("title",title);set("sub",sub);set("note",note);set("title2",title2);set("foot",foot);$("file").href=filename+".csv"
+}
+function draw(){
+ const s=$("choice").value,m=$("metric").value,w=data.waves
+ if(panel===0){
+  const rows=w.controls, high=rows.at(-1).linear_to_nonlinear
+   const shifts=w.spatial.filter(r=>r.power===400&&r.linear_to_nonlinear).map(r=>r.linear_to_nonlinear.heat_shift).concat(high.heat_shift)
+   cards([["吸収 400 W・5 mm の再配分率",pc(high.heat_shift)],["格子を変えたときの範囲",pc(Math.min(...shifts))+" 〜 "+pc(Math.max(...shifts))],["ウェハ平均イオン束の差・5 mm",pc(high.ion_flux)]])
+   caption("線形応答との差","10 Pa、Ar 90%・N₂ 10%、単一給電。5 mm 格子で吸収電力ごとに加熱分布と輸送を再計算。","昇降の8点で反復と収支は合格しました。加熱再配分率は格子による変化が大きく、影響度は判定保留です。「空間格子」で各条件を確認できます。","電力を上げた場合と下げた場合","再配分率は熱源密度差の絶対値を積分し、吸収電力の2倍で割った値です。","feedback")
+  plot(rows.map(r=>r.power),rows.map(r=>r.linear_to_nonlinear[s]*100),$("choice").selectedOptions[0].text+" %","吸収電力 W")
+  table(["経路","吸収 W","平均電子密度 m⁻³","N 束 m⁻²s⁻¹","イオン束 m⁻²s⁻¹","熱源残差","最大変調","解像不足"],w.feedback.map(r=>[r.branch==="up"?"上昇":"下降",r.power,fmt(r.ne_avg),fmt(r.N_flux),fmt(r.ion_flux),pc(r.nonlinear_heat_residual),pc(r.nonlinear_peak_modulation),pc(r.pressure_coarse_fraction)]))
+ }else if(panel===1){
+  const rows=w.kinetic.filter(r=>r.vmax===16||r.vmax===8),fine=rows.filter(r=>r.nx===128)
+  cards(fine.map(r=>["駆動電場 × "+r.case+"・運動論の入力",fmt(r.input_w_m2)+" W/m²"]))
+  caption("共鳴層の時間領域計算","速度方向を含む Vlasov–Poisson 計算。比較条件ごとに速度範囲も拡張しました。","面積当たりの局所量です。チャンバー全体の吸収電力には換算していません。","流体の調和バランスと独立時間積分","無次元の残差は採用した高調波より高い次数の寄与も含みます。入力電場の倍率は局所の値です。","kinetic")
+  const pts=rows.filter(r=>r.case===s)
+  plot(pts.map(r=>r.nx),pts.map(r=>r.input_w_m2),"局所入力 W/m²","空間分割数")
+  table(["条件","電場 V/m","調和バランス W/m²","時間積分 W/m²","残差","判定"],w.layer.map(r=>[r.name,fmt(r.drive_v_m),fmt(r.balance.absorbed_w_m2),fmt(r.time.absorbed_w_m2),pc(r.balance.full_residual),status(r.numerically_verified)]))
+ }else if(panel===2){
+  const rows=w.tracers.filter(r=>r.template===s)
+  cards([["5% に達する最小会合係数",fmt(Math.min(...rows.map(x=>x.critical)))+" m⁶/s"],["Ar₂⁺ 最大流束比",pc(Math.max(...rows.map(x=>x.ar2)))],["評価方法","固定背景の輸送"]])
+  caption("ArN₂⁺ の生成係数の感度","横軸は仮定した三体会合係数の常用対数です。破壊過程を追加すると境界値は変わります。","生成係数を測定値として扱わないでください。5%を超える条件では母体の密度・反応への影響も検証が必要です。","ArN₂⁺ の既存イオン束に対する比","会合係数の単位は m⁶/s。総イオン束は元の計算のウェハ積分値です。","tracers")
+  const q=rows.at(-1)
+  plot([-45,-43,-41],[-45,-43,-41].map(k=>100*q.assumed["k1e"+k]),"3 Torr、N₂ 50%・ArN₂⁺ 到達数比 %","log₁₀ k")
+  table(["圧力 Pa","N₂","5% の境界値","k = 10⁻⁴⁵","k = 10⁻⁴³","k = 10⁻⁴¹","Ar₂⁺"],rows.map(x=>[fmt(x.pressure_Pa),pc(x.N2),fmt(x.critical),pc(x.assumed["k1e-45"]),pc(x.assumed["k1e-43"]),pc(x.assumed["k1e-41"]),pc(x.ar2)]))
+ }else if(panel===3){
+  const series=data.series[s],r=data.pulses.rows.find(row=>row.case===s)
+  cards([["平均吸収電力",fmt(r.mean_absorbed_W)+" W"],["周期末の電子密度",fmt(r.residual_ne)+" m⁻³"],["平均イオン束",fmt(r.mean_ion_flux)+" m⁻²s⁻¹"]])
+   const comparison=r.cw_absorbed==null?"":"同じ平均電力の連続波は吸収 "+fmt(r.cw_absorbed)+" W、平均イオン束 "+fmt(r.cw_ion_flux)+" m⁻²s⁻¹ です。"
+   const decay=r.afterglow_efold_s==null?"":"消灯後の 1/e 到達は "+fmt(r.afterglow_efold_s*1e6)+" µs です。"
+   caption(cases[s]+"・最終周期",r.settings.frequency+" Hz / デューティ "+pc(r.settings.duty)+" / "+(r.power_reference==="absorbed"?"吸収":"入射")+" "+r.settings.power_on+" → "+(r.settings.power_off||0)+" W / "+r.cycles+" 周期 / バイアス "+(r.bias_mode==="off"?"なし":fmt(r.bias_power_W)+" W")+" / "+fmt(r.mesh_size_m*1e3)+" mm",comparison+decay+"周期定常と時間刻みの判定は独立です。実時間の初期値は既に放電している状態です。","時間刻みと周期末の変化","周期定常は連続3周期で各状態の変化が1%未満のときに合格です。連続波は定常解を使用します。","time-"+s)
+   plot(series.time_us,series[m],signals[m],"最終周期の経過時間 µs",m==="power_W",false,m==="ne"?series.reactor_ne:null)
+   if(r.reactor_mean_ne!=null&&m==="ne")set("note",$("note").textContent+"　温度・イオン壁損失頻度を与えた閉じた 0D 反応系の周期平均は "+fmt(r.reactor_mean_ne)+" m⁻³ です。")
+   const verification=data.pulses.rows.find(v=>v.case==="mesh6_fine")
+   if(verification?.mesh_change&&["mesh6_fine","fine"].includes(s))set("note",$("note").textContent+"　8 → 6 mm で平均イオン束が "+pc(verification.mesh_change.ion_flux)+" 変化し、空間格子の検査は未合格です。")
+   table(["条件","時間ステップ","平均吸収 W","最大刻み差","周期変化","時間刻み","周期定常"],data.pulses.rows.map(r=>[cases[r.case],r.steps,fmt(r.mean_absorbed_W),r.settings.verify_timestep?pc(Math.max(0,...Object.values(r.grid_change))):"—",pc(r.cycle_error),r.settings.verify_timestep?status(r.grid):"未実施",status(r.periodic)]))
+   if(data.pulses.failures.length)set("foot",$("foot").textContent+"　停止した継続計算　"+data.pulses.failures.map(x=>x.path).join("、"))
+ }else if(panel===4){
+  const rows=data.gas.global_He.filter(g=>g.input.bins===3200&&g.penning_m3_s===6.8e-17)
+  cards([["モデル","体積平均"],["指定吸収電力","500 W"],["温度","400 K"]])
+  caption("He/N₂ の体積平均モデル","915 MHz、30 Pa。電子分布と荷電粒子・励起種の体積収支を 2D 電力積分と連成。","壁損失と準安定種は縮約モデルです。He/H₂、He/O₂、He/NH₃ の下表には密度と E/N を指定した電磁場計算を使っています。","指定負荷の電子輸送と吸収","入射500 W、電子密度5×10¹⁶ m⁻³、E/N 2500 Td。subgrid は電子エネルギー刻みより小さい遷移を含む条件です。","mixtures")
+  plot(rows.map(r=>100*r.input.gas.N2),rows.map(r=>s==="ne"?r.ne_m3:100*r.chemistry.penning_fraction),s==="ne"?"電子密度 m⁻³":"Penning 電離の比率 %","N₂ %")
+  table(["組成","電子温度 eV","吸収 W","反射 W","注意点"],data.gas.swarm.filter(r=>r.bins===3200).map(r=>[Object.entries(r.gas).map(([k,v])=>k+" "+Math.round(100*v)+"%").join(" / "),fmt(r.temperature),fmt(r.power.absorbed),fmt(r.power.reflected),r.flags.join("、")||"—"]))
+ }else if(panel===5){
+   const rows=data.gas.discharges[s],r=rows.find(v=>v.case==="default")||rows[0],q=r.metrics
+   const nitrogen=s.endsWith("n2"),atom=nitrogen?"N":s.endsWith("h2")?"H":"O"
+   cards([["平均電子密度",fmt(q.ne_avg)+" m⁻³"],["平均 "+atom+" 束",fmt(q[atom+"_flux"])+" m⁻²s⁻¹"],nitrogen?["Penning 電離の比率",pc(q.penning_electron_source_fraction)]:["負イオン数 / 電子数",fmt(q.alpha_inventory)]])
+   const points=rows.filter(r=>r.metrics&&["base","grid6","grid45"].includes(r.case)).reverse()
+   caption(gases[s]+" の2次元放電","上段は "+signature(r.inputs.gas)+"、10 Pa、吸収500 W、バイアスなし、8 mm。反復と収支の判定は各行を参照。",
+    "グラフは基準条件の電子エネルギー分割数 "+rows[0].inputs.energy_cells+" で比較しています。"+(atom==="O"?"酸素系は標準設定の分割数を 2,400 に増やしました。":atom==="H"?"H₂ の振動準位は v=1、2 を輸送する縮約モデルです。":"He₂⁺ と窒素イオンを個別に輸送しています。")+"共鳴層の空間解像度には制約があります。",
+    "条件別の輸送解","電力の列は W、電子密度は m⁻³、束は m⁻²s⁻¹ です。未収束の行には予測値を表示しません。各行の警告と残差は CSV に収録しています。",s)
+   plot(points.map(v=>v.inputs.size_m*1000),points.map(v=>v.metrics.incident),"吸収 500 W に必要な入射電力 W","格子寸法 mm")
+   table(["条件","組成","Pa","分割数","入射","吸収","電子密度","イオン束",atom+" 束",nitrogen?"Penning":"負イオン比","反復・収支"],
+    rows.map(v=>{const a=v.metrics||{}
+     return [labels[v.case]||(v.case.startsWith("energy")?"エネルギー分割":"組成・圧力変更"),signature(v.inputs.gas),fmt(v.inputs.pressure),v.inputs.energy_cells,fmt(a.incident),fmt(a.absorbed),fmt(a.ne_avg),fmt(a.ion_flux),fmt(a[atom+"_flux"]),nitrogen?pc(a.penning_electron_source_fraction):fmt(a.alpha_inventory),v.converged?["合格",true]:["未収束",false]]}))
+ }else if(panel===6){
+   const rows=w.spatial.filter(v=>String(v.power)===s),base=w.controls.find(v=>String(v.power)===s)
+   const top=w.feedback.find(v=>v.branch==="up"&&String(v.power)===s)
+   const points=[{size_m:.005,linear_to_nonlinear:base.linear_to_nonlinear},...rows.filter(r=>r.linear_to_nonlinear)].reverse()
+   cards([["5 mm での再配分率",pc(base.linear_to_nonlinear.heat_shift)],["比較できた格子",points.length+" / 5"],["全基準を満たす格子",rows.filter(r=>r.grid_verified&&r.pressure_resolved&&!r.warnings.includes("wave_nonlinear")).length+" / 4"]])
+   caption("非線形加熱の格子依存性","吸収 "+s+" W、圧力係数 3、第 5 高調波まで。解が得られた格子を抜き出しています。",
+    "初回の反復で密度の正値を保てなかった場合は、駆動電場を段階的に増やして再計算しました。縦波の解像不足が 1% を超える条件があり、加熱分布の変化量は確定できません。",
+    "各格子での反復結果","変化率は各格子の線形基本波と再連成した非線形解との差です。未収束点は曲線の補間に使用しません。","spatial")
+   plot(points.map(r=>1000*r.size_m),points.map(r=>100*r.linear_to_nonlinear.heat_shift),"加熱再配分率 %","格子寸法 mm",false,true)
+   table(["格子 mm","参照 mm","節点","再配分率","電子密度差","イオン束差","不足・基本波","不足・再配分後","初回","再検証"],
+    [{...top,size_m:.005,linear_to_nonlinear:base.linear_to_nonlinear},...rows].map(v=>{
+     const a=v.linear_to_nonlinear||{}
+     const first=w.initial_grid.find(i=>i.power===v.power&&i.size_m===v.size_m)
+     return [fmt(v.size_m*1000),v.previous_size_m?fmt(1000*v.previous_size_m):"—",v.nodes||"—",pc(a.heat_shift),pc(a.ne),pc(a.ion_flux),pc(v.pressure_coarse_fraction),pc(v.nonlinear_coarse_fraction),!first||first.converged?"収束":"未収束",v.converged?["収束",true]:[v.reason==="density_limit"?"密度の正値限界":"未収束",false]]}))
+ }else if(panel===7){
+   const rows=w.harmonics.filter(r=>r.name===s),best=rows.find(r=>r.verified),last=rows.at(-1)
+   cards([["最初に合格した次数",best?"第 "+best.harmonics+" 高調波":"未確認"],["時間積分の吸収",fmt(last.time_w_m2)+" W/m²"],["最大次数の残差",pc(last.full_residual)]])
+   caption("調和バランスの打切り誤差","1 次元の流体計算と独立な時間積分を比較しています。縦軸は残差の常用対数です。",
+    "合格には基準格子だけでなく、倍の空間分割数と 2 次高い計算でも残差 1% 以下が必要です。運動論や実機との一致は未確認です。",
+    "次数別の比較","相対電力差は同一格子の時間積分と比較し、格子差は空間分割数を倍にして比較しています。","harmonics")
+   plot(rows.map(r=>r.harmonics),rows.map(r=>Math.log10(r.full_residual)),"log₁₀ 相対残差","最高次数")
+   table(["最高次数","位相分割","吸収 W/m²","相対電力差","電場 L² 差","格子の電力差","残差","判定"],rows.map(r=>[r.harmonics,r.phases,fmt(r.power_w_m2),pc(r.time_power),pc(r.time_field_L2),pc(r.grid?.relative_power),pc(r.full_residual),status(r.verified)]))
+ }else if(panel===8){
+   const rows=data.gas.retuned,r=rows.find(v=>v.template===s)
+   cards([["固定負荷・整合なし",fmt(r.off.absorbed)+" W"],["固定負荷・自動整合",fmt(r.automatic.absorbed)+" W"],["再連成・自動整合",r.retuned?.converged?fmt(r.retuned.metrics.absorbed)+" W":"未収束"]])
+   caption("入射 500 W での吸収電力","各組成で吸収 500 W の放電から負荷を取り出し、入射 500 W で比較しました。自動整合では反応と輸送も再計算しています。",
+    "理想的な無損失整合器を仮定しています。給電部の進行電力と電源の入射電力を区別してください。強整合の警告がある点はハードウェアの制約を要確認です。",
+    "ガス別の電力比較","全ての電力は W です。He/H₂ は電子エネルギー上限 120 eV で未収束でした。上限を広げた再計算は「He/H₂ 高温端」で確認できます。","matching")
+   const points=[r.off.absorbed,r.automatic.absorbed]
+   if(r.retuned?.converged)points.push(r.retuned.metrics.absorbed)
+   plot(points.map((_,i)=>i+1),points,"プラズマ吸収 W","給電と連成条件",false,true)
+   table(["組成","整合なし","自動整合","再連成の吸収","再連成の反射","給電部の進行電力","判定"],rows.map(v=>[signature(v.gas),fmt(v.off?.absorbed),fmt(v.automatic?.absorbed),fmt(v.retuned?.metrics?.absorbed),fmt(v.retuned?.metrics?.reflected),fmt(v.feed_forward),!v.retuned?.converged?["未収束",false]:v.retuned.warnings.includes("strong_matching")?["強整合",false]:["収束",true]]))
+ }else if(panel===9){
+   const study=w.resolution[+s],a=study.rows,r=a.at(-1),radial=m.endsWith("_W")
+   cards([["最終段の節点数",r.nodes.toLocaleString()],["解像不足域の吸収割合",pc(r.pressure_coarse_fraction)],["加熱分布の相対 L² 差",pc(r.heat_l2)]])
+   const verdict=r.grid_verified?"基本波は通常の追加細分化でも格子検査を通りました。":"基本波の格子依存性は未確認です。"
+   caption("縦波の解像度と加熱位置","吸収 400 W、10 Pa、単一給電。"+fmt(study.transport_size_m*1000)+" mm で収束した非線形解の負荷を固定し、線形基本波だけを再計算。",
+    verdict+"最大密度変調は "+pc(r.wave_modulation_max)+"、20% 超の節点に接する領域の吸収は "+pc(r.strong_heat_fraction)+" です。非線形解の格子収束と実験精度は未確認です。",
+    "細分化した段階ごとの値","縦波優先の段では合否を確定しません。通常分割で解像不足 1% 以内、電力差 2% 以内、加熱分布差 5% 以内を確認します。半径別の値は要素重心で 5 mm 幅に分けた積分電力です。",radial?"radial":"resolution")
+   if(radial)plot(study.profile.radius_mm,study.profile[m],metrics[9][m]+" W","軸からの距離 mm")
+   else{
+    const pts=a.filter(t=>t[m]!=null)
+    plot(pts.map(t=>t.level),pts.map(t=>100*t[m]),metrics[9][m]+" %","細分化した段数")
+   }
+   table(["段","分割方法","節点","入射 W","反射 W","解像不足","加熱分布差","強変調域","格子検査"],
+    a.map(t=>[t.level,marking[t.method],t.nodes.toLocaleString(),fmt(t.incident,5),fmt(t.reflected,5),pc(t.pressure_coarse_fraction),pc(t.heat_l2),
+    pc(t.strong_heat_fraction),t.warnings.includes("wave_budget")?["節点上限",false]:t.method==="pressure"?"再確認が必要":t.level?status(t.grid_verified):"—"]))
+ }else if(panel===10){
+   const r=w.spectra[+s],power=r.drag_W,high=power.slice(2).reduce((a,b)=>a+b,0)
+   cards([["基本波の寄与",fmt(power[1],5)+" W"],["第 2 高調波以上の合計",fmt(high,5)+" W"],["同じ負荷での加熱再配分率",pc(r.nonlinear_heat_shift)]])
+   caption("次数別の衝突損失","設定吸収 "+r.power+" W、"+fmt(r.size_m*1000)+" mm、"+branch(r.branch)+"。粒子束と速度の積を周波数ごとに積分。",
+    "密度変調による次数間の結合を含むため、各項は符号を持ちます。外部に放射される高調波電力は計算していません。","時間波形からの積分と照合",
+    "再配分率の比較相手は同じ電子分布での線形基本波です。「2D 加熱」では線形解で化学反応・輸送も解き直しています。","spectra")
+   plot([2,3,4,5],power.slice(2),"衝突損失への寄与 W","高調波の次数",false,true)
+   table(["次数","衝突損失 W","全損失に対する比"],[...power.map((v,n)=>[n||"直流",fmt(v,7),pc(v/r.nonlinear_absorbed_W)]),["時間積分",fmt(r.nonlinear_absorbed_W,7),"100%"]])
+ }else if(panel===11){
+   const rows=w.ions.rows.filter(v=>v.index===+s),r=rows.find(v=>v.case==="k1e-43"),loss=rows.find(v=>v.case==="loss")
+   const progress=w.ion_grids.filter(q=>q.index===+s)
+   const effect=v=>v?.relative?pc(v.relative.ne):"未確認"
+   cards([["仮定した会合のみ・電子密度差",effect(r)],["解離と再結合を追加",effect(loss)],["全条件の最大イオン収支差",pc(Math.max(...w.ions.rows.filter(t=>t.metrics).map(t=>t.balances.arn_balance_error)))]])
+   const extra=progress.map(q=>fmt(q.size_m*1000)+" mm では会合のみ "+effect(q.cases?.["k1e-43"])+"、損失あり "+effect(q.cases?.loss)+"。").join("")
+   caption("Ar–N イオンを輸送・反応に連成",geometry(r.template)+"、"+fmt(r.pressure_Pa)+" Pa、N₂ "+pc(r.N2)+"、6 mm。N₃⁺・N₄⁺ を含む元の 5 イオン解から継続。",
+    "上段は会合係数 10⁻⁴³ m⁶/s を仮定。電子密度差は同じ格子の 5 イオン解に対する値です。"+extra+"生成・消失係数は未確定で、計算値を実機の存在比には使えません。",
+    "生成経路と損失経路の感度","到達数比の分母は再計算した全イオン到達数です。生成係数の欠落は「—」で示します。移行断面積と反応係数は CSV に収録しています。","ions")
+   const pts=[-45,-43,-41].map(k=>[k,rows.find(t=>t.case==="k1e"+k)]).filter(([,v])=>v.metrics)
+   plot(pts.map(([k])=>k),pts.map(([,v])=>100*(v[m]?.ArN2_plus??v.relative[m])),metrics[11][m]+" %","log₁₀ 会合係数（m⁶/s）",false,true)
+   table(["反応条件","ArN⁺ 到達数比","ArN₂⁺ 到達数比","Ar₂⁺ 到達数比","電子密度差","総イオン束差","N 束差","収支差"],
+    rows.map(v=>[scenario[v.case],pc(v.fraction?.ArN_plus),pc(v.fraction?.ArN2_plus),pc(v.fraction?.Ar2_plus),effect(v),pc(v.relative?.ion),pc(v.relative?.N),v.metrics?pc(v.balances.arn_balance_error):["未確認",false]]))
+ }else if(panel===12){
+   const d=data.gas.measurements.panels.find(v=>v.panel===s),rows=d.points.filter(t=>t.prediction>0),name=quantityNames[d.quantity]
+   cards([["比較した測定点",d.solved+" / "+d.count],["絶対相対誤差の中央値",pc(d.median_abs_relative)],["分割数を倍にした最大変化",pc(d.max_grid_change)]])
+   const method=d.comparison==="PT_flux"?"時間成長モデルの輸送量です。電子群の重心移動と粒子束から得た速度が異なる場合があります。":
+    "参考比較です。時間成長モデルの反応係数をドリフト速度で割った値と、空間成長を伴う定常 Townsend 実験との比較です。"
+   caption((d.gas==="H2"?"H₂":"NH₃")+" の "+name,"300 K、直流。Baghel ほか（2026）の図 "+s+" から読み取った実測点。両軸とも対数表示。",
+    method+" 同じ分割数の等間隔格子での誤差中央値は "+pc(d.uniform.median_abs_relative)+" です。測定値を使って反応速度を調整していません。",
+    "測定と 12,000 分割の計算","図上で縦に 0.5 pt ずれた場合の読取差は約 "+pc(d.digitization_half_point.measurement)+" です。測定器の誤差は含みません。DOI 10.1088/1361-6595/ae918a。","measurements")
+   plot(rows.map(t=>t.field_Td),rows.map(t=>t.prediction),name,"換算電場 E/N（Td）",false,false,rows.map(t=>t.measurement))
+   table(["測定者","E/N（Td）","図からの読取値","等間隔","低エネルギー細分化","実測との差","刻み差"],
+    d.points.map(t=>[t.series,fmt(t.field_Td),fmt(t.measurement),fmt(t.uniform_prediction),fmt(t.prediction),pc(t.relative),pc(t.grid_change)]))
+ }else if(panel===13){
+   const r=data.pulses.rows.find(v=>v.case===s),wafer=data.pulses.wafer[s],all=data.pulses.rows.filter(v=>v.case in data.pulses.wafer)
+   cards([["周期平均吸収",fmt(r.mean_absorbed_W,5)+" W"],["周期平均の電子密度",fmt(r.mean_ne)+" m⁻³"],["周期平均イオン束",fmt(r.mean_ion_flux)+" m⁻²s⁻¹"]])
+   caption("1 kHz のウェハ入射束","入射 500 / 0 W、デューティ 50%、バイアス 50 W。格子ごとに ON の平衡状態から積分しました。",
+    "イオン束の格子差と分布差は一段粗い格子と比較しています。平均吸収や時間刻みが基準内でも、ウェハ上の束が格子に依存する場合があります。",
+    "格子変更と時間刻みの検査","空間の合格条件は主要量の差が 2% 以内、ウェハ分布の相対 L² 差が 5% 以内です。実験との比較は別に必要です。","pulse_wafer")
+   plot(wafer.radius_mm,wafer[m],metrics[13][m]+" m⁻²s⁻¹","ウェハ半径 mm")
+   table(["格子 mm","節点","吸収 W","平均イオン束","束の格子差","分布差","周期定常","時間刻み","空間格子"],
+    all.map(t=>[fmt(t.mesh_size_m*1000),t.nodes.toLocaleString(),fmt(t.mean_absorbed_W,5),fmt(t.mean_ion_flux),pc(t.mesh_change?.ion_flux),pc(t.profile_l2?.ion_flux),
+      status(t.periodic),status(t.grid),t.spatial_verified==null?"—":status(t.spatial_verified)]))
+ }else if(panel===14){
+   const rows=data.gas.hot,byName=k=>rows.find(t=>t.case===k),r=byName("extended"),q=byName("higher"),mesh=s==="size"
+   const points=(mesh?["grid45","grid6","extended"]:["extended","higher","fine"]).map(byName).filter(t=>t?.metrics)
+   cards([["180 eV での吸収",fmt(r.metrics?.absorbed,5)+" W"],["最高電子温度",fmt(r.tail?.peak_Te_eV)+" eV"],["180 → 240 eV の主要量の最大差",pc(maxChange(q.relative))]])
+   caption("He 90%・H₂ 10% の高エネルギー側の検査","10 Pa、入射 500 W、自動整合。吸収 440 W の準備計算から上限 120 eV と 180 eV の 2 通りを試しました。",
+    "給電部では反射波の再入射があるため進行電力が電源の入射電力を超えます。進行電力は格子の影響が大きく、主要量の合否に含めていません。",
+    "電子エネルギーの上限・刻みと空間格子","100 eV を超える電子の割合は最高電子温度の節点で求めました。主要量は吸収、平均電子密度・温度、イオン束、H 束、負イオン比・密度です。","hot")
+   plot(points.map(t=>mesh?t.size_m*1000:t.bins),points.map(t=>t.metrics[m]??t.tail[m]??t[m]),metrics[14][m],mesh?"格子寸法 mm":"分割数（3600 は上限 180 eV、4800 と 6000 は 240 eV）",false,!mesh)
+   table(["試験","上限 eV","分割数","格子 mm","吸収 W","進行 W","最高 Tₑ eV","100 eV 超","主要量の差","イオン束 L² 差","判定"],
+    rows.map(v=>[hotNames[v.case],v.energy_max_eV,v.bins,fmt(v.size_m*1000),fmt(v.metrics?.absorbed,5),fmt(v.feed_forward,5),fmt(v.tail?.peak_Te_eV),pc(v.tail?.probability_above_100_eV),pc(maxChange(v.relative)),pc(v.profile_l2?.ion_flux),
+    !v.converged?["未収束",false]:v.verified==null?["収支合格",true]:status(v.verified)]))
+ }else if(panel===15){
+   const all=data.gas.rich,rows=all.filter(r=>richKey(r)===s).sort((a,b)=>a.pressure_Pa-b.pressure_Pa),pts=rows.filter(v=>v.metrics)
+   const r=pts.at(-1),failed=rows.find(t=>!t.converged)
+   cards([["最高の収束圧力",fmt(r.pressure_Pa)+" Pa"],["そのときの最低電位",fmt(r.min_potential_V)+" V"],["未収束になった試行",failed?fmt(failed.pressure_Pa)+" Pa":"—"]])
+   caption("H₂ 比率が高いときの圧力依存性",richCases[s]+"、吸収 500 W、ガス加熱あり。5 Pa の等温解から開始し、収束解だけを次の初期値に使いました。",
+    "未収束点で電位が許容範囲を外れました。電子反発シースの仮定と空間分解能の検討が必要です。計算の成否から放電限界や逆シースの発生は判断できません。",
+    "圧力を変えた試行","図は反復と収支に合格した点です。純 H₂ は Ar 系と He 系で別々に初期化し、経路の影響も残しています。","rich")
+   plot(pts.map(t=>t.pressure_Pa),pts.map(t=>t[m]??t.metrics[m]),metrics[15][m],"圧力 Pa",false,true)
+   table(["圧力 Pa","継続元 Pa","最低電位 V","電子密度 m⁻³","負イオン比","イオン束 m⁻²s⁻¹","反復数","判定"],
+    rows.map(v=>[fmt(v.pressure_Pa),fmt(v.initial_pressure_Pa),fmt(v.min_potential_V),fmt(v.metrics?.ne_avg),pc(v.metrics?.alpha_inventory),fmt(v.metrics?.ion_flux),v.iterations,
+     v.converged?["収支合格",true]:v.warnings?.includes("potential_limit")?["電位制約",false]:["未収束",false]]))
+ }else if(panel===16){
+   const rows=data.process.ammonia.filter(v=>v.feed===s),r=rows.find(v=>v.case==="loaded"&&v.energy_grid==="refined"),points=r.history
+   cards([["100 ns 後の NH₄⁺ 密度",fmt(r.density_m3.NH4_plus)+" m⁻³"],["NH₃ 密度の増減",fmt(r.NH3_change_m3)+" m⁻³"],["壁で生成した NH₃ の体積換算",fmt(r.surface_NH3_m3)+" m⁻³"]])
+   caption("NHₓ 反応と壁面被覆の影響",signature(r.gas)+"、8 Pa、350 K、E/N = 1500 Td。初期被覆 H と NH₂ 各 10%、低エネルギー側を細分化した電子分布を使用。",
+    "閉じた 0D 反応系で電子エネルギー分布を固定した短時間試験です。壁面の反応確率、解離収率と初期被覆を仮定しています。装置内の分布や成膜速度を予測する計算には使えません。",
+    "電子エネルギー格子と反応条件を変えた結果","空きサイトは未被覆で開始したケースです。密度とその変化量の単位は m⁻³。時間刻みを半分にし、主要量の変化が 2% 以内かを検査しています。","ammonia")
+   plot(points.map(t=>t.time_s*1e9),points.map(t=>t.density_m3[m]),metrics[16][m]+" 密度 m⁻³","照射時間 ns")
+   table(["条件","電子格子","Tₑ eV","NH₄⁺","NH₂","NH₃ 増減","壁で生成","最大収支差","時間刻み差","判定"],
+    rows.map(v=>[wallNames[v.case],v.energy_grid==="refined"?"低域細分":"等間隔",fmt(v.temperature_eV),fmt(v.density_m3.NH4_plus),fmt(v.density_m3.NH2),fmt(v.NH3_change_m3),
+     fmt(v.surface_NH3_m3),fmt(maxChange(v.inventory_errors)),pc(maxChange(v.timestep_change)),status(v.converged&&v.timestep_verified)]))
+ }else if(panel===17){
+   const rows=data.process.silane,r=rows.find(v=>v.case==="base"),mesh=s==="size",order=mesh?["grid5","grid4","grid3375","grid45","grid6","base"]:["base","energy960","energy1920"]
+   const points=order.map(k=>rows.find(t=>t.case===k)).filter(v=>v?.metrics)
+   cards([["反復と収支の合格数",rows.filter(v=>v.metrics).length+" / "+rows.length],["基準解の入射電力",fmt(r.metrics.incident,5)+" W"],["保存解からの加熱分布の復元差",fmt(r.reconstruction)]])
+   caption("Ar/SiH₄ でのマイクロ波加熱","10 Pa、Ar 90%・SiH₄ 10%、吸収 100 W、H₂⁺ を輸送する基準解。表では組成、波動、電力指定、H₂⁺ の近似を個別に変更。",
+    "電子衝突と一部の重粒子反応に数値試験用データを使用しています。表の合格は数値検査に限ります。独立した表面反応データと装置実験による検証が必要です。",
+    "反復・保存則と格子依存性","比較欄は基準または一段粗い解に対する検査で、主要量 2% 以内、分布の相対 L² 差 5% 以内が条件です。未収束の数値は表示しません。","silane")
+   plot(points.map(t=>mesh?t.size_m*1000:t.parameters.energy_cells),points.map(t=>t.metrics[m]),metrics[17][m],mesh?"格子寸法 mm":"電子エネルギー分割数")
+   table(["試験","格子 mm","吸収 W","入射 W","平均電子密度 m⁻³","イオン束 m⁻²s⁻¹","SiH₃ 束 m⁻²s⁻¹","元素収支差","収束と収支","比較"],
+    rows.map(v=>[processNames[v.case]??labels[v.case],fmt(v.size_m*1000),fmt(v.metrics?.absorbed,5),fmt(v.metrics?.incident,5),fmt(v.metrics?.ne_avg),fmt(v.metrics?.ion_flux),fmt(v.metrics?.SiH3_flux),
+     v.metrics?pc(v.element_error):"—",v.converged?["合格",true]:["未収束",false],v.verified==null?"—":status(v.verified)]))
+ }else if(panel===18){
+   const rows=data.solvers.argon,r=rows.find(t=>t.case===s),trace=r.newton.trace
+   const methods={anderson:"Anderson",restart:"履歴をリセット",newton:"大域 Newton"}
+   const describe=v=>v.converged?fmt(v.total_evaluations)+" 回・"+fmt(v.elapsed_s,3)+" s":"未収束"
+   cards(Object.entries(methods).map(([k,title])=>[title+" の総評価回数と時間",describe(r[k])]))
+   caption("Kang ICP・純 Ar の収束",r.pressure_mTorr+" mTorr、"+fmt(r.size_m*1000)+" mm、13.56 MHz、160 W。40 回の通常反復後に Newton–GMRES を開始したときの推移です。",
+    "初期化、数値微分と試行、最終検査を含む総評価回数です。通常反復と Newton の 1 回当たりの費用は異なります。実行時間には他の計算による変動が含まれます。",
+    "3 種類の反復経路での総評価回数","通常反復の上限は各呼び出し 900 回。履歴リセットでは 40 回の初期化を別に実行しました。較差は同じ格子で収束した通常反復に対する主要量の最大絶対相対差です。","argon")
+   plot(trace.map(t=>t.iteration),trace.map(t=>t[m]),metrics[18][m],"受理した Newton ステップ")
+   const work=v=>v.converged?v.total_evaluations:["未収束",false]
+   table(["圧力 mTorr","格子 mm","Anderson","履歴リセット","Newton","Newton ステップ","平均電子密度 m⁻³","通常との差","格子差","イオン束分布差"],
+    rows.map(v=>[v.pressure_mTorr,fmt(v.size_m*1000),work(v.anderson),work(v.restart),work(v.newton),v.newton.trace.length-1,
+      fmt(v.newton.metrics.ne_avg),pc(maxChange(v.anderson_comparison?.relative)),pc(maxChange(v.grid?.relative)),pc(v.grid?.profile_L2?.ion_flux)]))
+ }else if(panel===19){
+   const r=data.solvers.fields.find(t=>t.case===s),a=r.rows,p=a[0],q=a[1],points=m==="heat_L2"?a.slice(0,-1):a
+   cards([["元格子の一次要素の加熱差",pc(p.heat_L2)],["元格子の二次要素の加熱差",pc(q.heat_L2)],["同じ格子での時間比 P2 / P1",fmt(q.solve_ms/p.solve_ms,3)+" 倍"]])
+   caption("一次・二次要素の固定負荷比較","Kang ICP、13.56 MHz、160 W、純 Ar、"+r.pressure_mTorr+" mTorr、"+fmt(r.size_m*1000)+" mm。導電率と電源入力を固定し、両方の加熱を元の輸送格子に戻しました。",
+    "最も細かい二次要素の解を参照します。同じ負荷の一次要素と現行ソルバーの加熱分布差は "+pc(r.native_heat_L2)+" です。ここでの評価は ICP の TE 波に限ります。",
+    "細分化段数と電磁場の要素次数","計算時間は同じ独立実装での組み立て・行列解析・分解・求解の合計です。読み書き、場の出力、粒子輸送を含みません。","orders")
+   plot(points.map(v=>2*v.level+v.order-1),points.map(v=>v[m]*(m==="solve_ms"?1:100)),metrics[19][m]+(m==="solve_ms"?"":" %"),"要素次数と元格子からの細分化段数",false,true)
+   table(["細分化","要素次数","自由度","加熱差 L²","コイル電流差","吸収 W","電力収支差","輸送への転送差","時間 ms"],
+    a.map(v=>[v.level,"P"+v.order,v.dofs.toLocaleString(),v===a.at(-1)?"参照":pc(v.heat_L2),v===a.at(-1)?"参照":pc(v.coil_change),
+     fmt(v.absorbed,8),fmt(v.balance,3),fmt(v.transfer,3),fmt(v.solve_ms)]))
+ }
+}
+function show(i){
+ panel=i;document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",String(i===+b.dataset.panel)))
+ const choices=[{heat_shift:"熱源再配分",ne:"電子密度差",N_flux:"N 束差",ion_flux:"イオン束差"},
+ {"0.1":"駆動 10%","0.5":"駆動 50%","1.0":"駆動 100%"},{swp_50ohm:"SWP 50 Ω",kang_2011:"Kang ICP"},
+  Object.fromEntries(data.pulses.rows.map(r=>[r.case,cases[r.case]])),{ne:"電子密度",penning:"Penning 電離"},gases,{"100":"100 W","300":"300 W","400":"400 W"},
+   {"swp-0.1":"駆動 10%","swp-0.25":"駆動 25%","bench-3000":"単独試験 3,000 V/m"},{swp_he:"純 He",...gases},
+   Object.fromEntries(data.waves.resolution.map((r,j)=>[j,fmt(r.transport_size_m*1000)+" mm・"+(r.focus?"縦波優先あり":"通常分割")])),
+   Object.fromEntries(data.waves.spectra.map((r,j)=>[j,r.power+" W・"+fmt(r.size_m*1000)+" mm・"+branch(r.branch)])),
+   Object.fromEntries(data.waves.tracers.map((r,j)=>[j,geometry(r.template)+"・"+fmt(r.pressure_Pa)+" Pa・N₂ "+pc(r.N2)])),
+   Object.fromEntries(data.gas.measurements.panels.map(r=>[r.panel,(r.gas==="H2"?"H₂":"NH₃")+"・"+quantityNames[r.quantity]])),
+    Object.fromEntries(data.pulses.rows.filter(r=>r.case in data.pulses.wafer).map(r=>[r.case,fmt(r.mesh_size_m*1000)+" mm"])),
+    {size:"空間格子",energy:"電子エネルギー上限と刻み"},richCases,
+    Object.fromEntries(data.process.ammonia.map(r=>[r.feed,signature(r.gas)])),{size:"空間格子",energy:"電子エネルギー分割数"},
+    ...["argon","fields"].map(k=>Object.fromEntries(data.solvers[k].map(r=>[r.case,r.pressure_mTorr+" mTorr・"+fmt(r.size_m*1000)+" mm"])))][i]
+ $("choice").replaceChildren(...Object.entries(choices).map(([k,v])=>new Option(v,k)))
+ if(i===3)$("choice").value=choices.fine?"fine":"fast"
+  if(i===6)$("choice").value="400"
+  if(i===9||i===13)$("choice").selectedIndex=$("choice").options.length-1
+  if(i===10||i===11)$("choice").value="3"
+  $("metric").replaceChildren(...Object.entries(metrics[i]||{}).map(([k,v])=>new Option(v,k)))
+  $("quantity").hidden=!metrics[i];$("quantity").style.display=metrics[i]?"flex":"none";draw()
+}
+for(const i of [0,1,6,9,7,10,2,11,3,13,4,12,5,8,14,15,16,17,18,19]){
+ const b=node("button",tabs[i]);b.dataset.panel=i;b.onclick=()=>show(i);document.querySelector("nav").append(b)
+}
+$("choice").onchange=draw;$("metric").onchange=draw;show(0)
+</script></html>

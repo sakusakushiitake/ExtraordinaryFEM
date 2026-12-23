@@ -1,4 +1,5 @@
 #include "kinetic.hpp"
+#include "positive_ions.hpp"
 #include "gpu_opencl.hpp"
 
 namespace ef::kinetic {
@@ -86,14 +87,13 @@ Fields ion_trace(const Values& p,const Fields& rf){
     int steps=(int)get(p,"phase_steps",64),max_steps=(int)get(p,"max_steps",50000);
     int species=(int)get(p,"species");
     require(count>0 && count<=500000 && segments>=16 && segments<=2048 && steps>=8 && steps<=1024 &&
-        max_steps>0 && max_steps<=1000000 && species>=0 && species<5,"Invalid ion trace controls");
+        max_steps>0 && max_steps<=1000000 && species>=0 && species<max_ions,"Invalid ion trace controls");
     Profile profile(V,width,exponent,segments,rf);
     double te=get(p,"Te"),tg=get(p,"Tg"),Ti=get(p,"Ti",tg);
     double frequency=get(p,"frequency"),pressure=get(p,"pressure");
     double fraction=get(p,"fraction_n2"),cx=get(p,"cx",5e-19),iso=get(p,"iso",1.e-19);
     require(te>0 && tg>0 && Ti>=0 && frequency>0 && pressure>=0 && fraction>=0 && fraction<=1 && cx>=0 && iso>=0,"Invalid ion parameters");
-    constexpr double mass_amu[]={39.948,28.0134,14.0067,56.0268,42.0201};
-    double mass=mass_amu[species]*amu;
+    double mass=ion_mass_amu[species]*amu;
     double qm=q/mass, thermal=std::sqrt(kb*Ti/mass);
     double vs=std::sqrt(qm*te),A=qm*profile.max_field;
     double period=1/frequency,L=profile.L;

@@ -3,6 +3,7 @@ import {Play,Undo2,Waypoints} from "lucide-react"
 import {api,Config,fmt,errText} from "./types"
 import {CrossSections} from "./CrossSections"
 import {RotationSweep} from "./RotationSweep"
+import {SpeciesInventory} from "./SpeciesInventory"
 import {gasNames,Group,NumberBox,Select} from "./controlWidgets"
 
 type FormProps={config:Config,set:(x:Config)=>void,report:(e:string)=>void,busy:boolean,study:(path:string,p:any)=>void}
@@ -51,12 +52,14 @@ export function Networks({config,report,set,study}:Pick<FormProps,"config"|"repo
  const [panel,P]=useState("cross")
  const enabled=["swp","icp","ccp"].includes(config.parameters.mode)
  const props={config,report,set}
+ if(enabled&&["O2","He","H2"].some(g=>g in config.parameters.gas))
+   return <SpeciesInventory config={config}/>
  return <>
   {enabled&&<div className="subnav" role="group" aria-label="反応設定">
-   {[["cross","断面積"],["gas","気相反応"],["surface","表面反応"],["swarm","電子群"]].map(([id,title])=>
+   {[["cross","断面積"],["species","反応種"],["gas","気相反応"],["surface","表面反応"],["swarm","電子群"]].map(([id,title])=>
     <button className={panel===id?"active":""} onClick={()=>P(id)} key={id}>{title}</button>)}
   </div>}
-  {!enabled||panel==="cross"?<Reactions {...props}/>:panel==="swarm"?<SwarmForm config={config} study={study}/>:panel==="gas"?<ReactionEditor {...props}/>:<SurfaceEditor {...props}/>}
+  {!enabled||panel==="cross"?<Reactions {...props}/>:panel==="species"?<SpeciesInventory config={config}/>:panel==="swarm"?<SwarmForm config={config} study={study}/>:panel==="gas"?<ReactionEditor {...props}/>:<SurfaceEditor {...props}/>}
  </>
 }
 
@@ -156,14 +159,14 @@ export function StudyForm({study,busy,report,config}:Pick<FormProps,"study"|"bus
  const [axis,A]=useState("inner_power_fraction"),[values,V]=useState("0.3, 0.5, 0.7"),[method,M]=useState("sweeps")
  const [objective,O]=useState("wafer.ion_flux.cv"),[budget,B]=useState(9),[limit,L]=useState(0)
  const oxygen="O2" in config.parameters.gas,silane="SiH4" in config.parameters.gas
- const axes:Record<string,[string,string]>={powered_ring_width:["外周電極幅 [m]","0.004, 0.008, 0.016"],...(silane?{"gas.SiH4":["SiH₄ モル分率","0.8, 0.9, 0.95"]}:oxygen?{"gas.O2":["O₂ モル分率","0.8, 0.9, 0.95"]}:{"gas.N2":["N₂ モル分率","0.05, 0.1, 0.15"]}),slot_width:["スロット幅 [m]","0.015, 0.018, 0.021"],"slot_radii.0":["内側スロット半径 [m]","0.05, 0.06, 0.07"],"slot_radii.1":["外側スロット半径 [m]","0.15, 0.16, 0.17"],wall_n_recombination:["窒素再結合確率","0.01, 0.02, 0.05"],inner_power_fraction:["内側比率","0.3, 0.5, 0.7"],pressure:["圧力 [Pa]","5, 10, 20"],microwave_power:["主電力 [W]","250, 500, 750"],microwave_frequency:["主周波数 [Hz]","915e6, 2e9"],bias_power:["RF 電力 [W]","10, 30, 50"],gap:["ギャップ [m]","0.10, 0.13, 0.16"],window:["窓厚 [m]","0.01, 0.02, 0.03"],phase_deg:["位相差 [°]","0, 90, 180"],size:["要素寸法 [m]","0.006, 0.004, 0.003"]}
+ const axes:Record<string,[string,string]>={powered_ring_width:["外周電極幅 [m]","0.004, 0.008, 0.016"],...(silane?{"gas.SiH4":["SiH₄ モル分率","0.8, 0.9, 0.95"]}:"H2" in config.parameters.gas?{"gas.H2":["H₂ モル分率","0.05, 0.1, 0.15"]}:oxygen?{"gas.O2":["O₂ モル分率","0.8, 0.9, 0.95"]}:{"gas.N2":["N₂ モル分率","0.05, 0.1, 0.15"]}),slot_width:["スロット幅 [m]","0.015, 0.018, 0.021"],"slot_radii.0":["内側スロット半径 [m]","0.05, 0.06, 0.07"],"slot_radii.1":["外側スロット半径 [m]","0.15, 0.16, 0.17"],wall_n_recombination:["窒素再結合確率","0.01, 0.02, 0.05"],inner_power_fraction:["内側比率","0.3, 0.5, 0.7"],pressure:["圧力 [Pa]","5, 10, 20"],microwave_power:["主電力 [W]","250, 500, 750"],microwave_frequency:["主周波数 [Hz]","915e6, 2e9"],bias_power:["RF 電力 [W]","10, 30, 50"],gap:["ギャップ [m]","0.10, 0.13, 0.16"],window:["窓厚 [m]","0.01, 0.02, 0.03"],phase_deg:["位相差 [°]","0, 90, 180"],size:["要素寸法 [m]","0.006, 0.004, 0.003"]}
  const [axis2,A2]=useState(""),[values2,V2]=useState("400, 650"),[search,Search]=useState("coordinate")
  const [nWeight,NW]=useState(1),[minIon,MI]=useState(0),[minN,MN]=useState(0)
  const [variation,W]=useState("single"),[band,BW]=useState(10),[pathPoints,PP]=useState("0.5, 0.425, 0.35")
  const cost=variation==="pressure"?3:variation==="path"?2+pathPoints.split(/[,、\s]+/).filter(Boolean).length:1
  const [continuation,C]=useState(false)
  const [pathMode,S]=useState("single"),[starts,D]=useState("1e16, 1e17, 3e17"),[gap,G]=useState(3)
- const canRotate=config.parameters.mode==="swp"&&!oxygen&&!silane&&!config.parameters.hybrid_iterations
+ const canRotate=config.parameters.mode==="swp"&&!oxygen&&!silane&&!["He","H2"].some(g=>g in config.parameters.gas)&&!config.parameters.hybrid_iterations
  const mode=method==="rotation"&&!canRotate?"sweeps":method
  const sweep=mode==="sweeps"
  const rf=["swp","icp","ccp"].includes(config.parameters.mode)

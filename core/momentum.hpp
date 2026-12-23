@@ -128,7 +128,9 @@ struct Momentum {
                 double gas=ur*l.r+uz*l.z;
                 double transverse=-(.5*(r[i]+r[j])-ur)*l.z+(.5*(z[i]+z[j])-uz)*l.r;
                 double speed=std::hypot(velocity_normal[e]-gas,transverse);
-                double collisions=drag_rate(mass,meta[s].mu_ref*nstp/nr,speed,1./(cx*nr));
+                double area=meta[s].transport_area>0.?meta[s].transport_area:cx;
+                double mu=meta[s].reduced(.5*(c.gas_temperature[i]+c.gas_temperature[j]));
+                double collisions=drag_rate(mass,mu*nstp/nr,speed,1./(area*nr));
                 double resistance=collisions+created+adv;
                 double bias=mass*l.length/q*(upstream+(collisions+created)*gas);
                 double driving=std::abs(phi[i]-phi[j])*q/(mass*l.length);
@@ -153,9 +155,8 @@ struct Momentum {
     }
     void record(Output& o)const{
         if(!active)return;
-        const char* names[max_ions]={"Ar_plus","N2_plus","N_plus","N4_plus","N3_plus"};
         for(int s=0;s<(int)meta.size();++s){
-            std::string name=names[s];
+            std::string name=ion_names[s];
             o.nodes[name+"_ur"]=g.m.extend(vr[s]);
             o.nodes[name+"_uz"]=g.m.extend(vz[s]);
         }

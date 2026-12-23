@@ -60,7 +60,7 @@ inline void certify_final(Output& out,const ActiveEquations* mask=nullptr){
     check("rf_charge_error",1.e-5);
     for(auto key:{"energy_error","gas_energy_error","rf_balance_error","particle_error",
                   "N_balance_error","element_error","element_local_error","vibration_error",
-                  "poisson_error","current_divergence","ion_local_error"})check(key,.01);
+                  "poisson_error","current_divergence","ion_local_error","arn_balance_error"})check(key,.01);
     check("thermal_limited",0.);
     for(auto key:{"energy_exact_at_exit","rf_exact_at_exit","bias_field_exact","transport_exact_at_exit"})
         if(get(s,key,mask?0.:1.)!=1.){

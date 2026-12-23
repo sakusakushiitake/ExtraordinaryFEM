@@ -1,0 +1,13 @@
+{
+  "mode": "microwave",
+  "gas": {
+    "Ar": 0.9,
+    "O2": 0.1
+  },
+  "temperature": 400,
+  "pressure": 30,
+  "frequency": 915000000,
+  "bins": 3200,
+  "ne": 50000000000000000,
+  "field_td": 2500
+}

@@ -202,6 +202,37 @@ void WaveGrid::project(Output& o)const{
 }
 
 namespace {
+// Rank cells by unresolved watts per estimated extra element. In 2D
+// reducing h by a factor s costs O(s^2) children. Use actual watts (not
+// the ranking score) for the stopping fraction. The ordinary estimator
+// remains necessary to test the heat profile and dielectric interfaces.
+Int pressure_targets(const Mesh& mesh,const Output& o){
+    if(!o.cells.contains("longitudinal_step") || get(o.stats,"pressure_coarse_fraction")<=.01)return {};
+    const auto& step=o.cells.at("longitudinal_step");
+    const auto& heat=o.cells.at("q_mw");
+    Int cells;
+    Vec score(step.size());
+    double total=0.;
+    for(size_t i=0;i<step.size();++i){
+        if(step[i]<=.2*pi || heat[i]<=0.)continue;
+        double watts=heat[i]*mesh.tri[i].vol;
+        total+=watts;
+        score[i]=watts/sq(step[i]/(.2*pi));
+        cells.push_back(int(i));
+    }
+    std::sort(cells.begin(),cells.end(),[&](int a,int b){
+        return score[a]==score[b]?a<b:score[a]>score[b];
+    });
+    double marked=0.;
+    size_t end=0;
+    while(end<cells.size() && marked<.9*total){
+        int e=cells[end++];
+        marked+=heat[e]*mesh.tri[e].vol;
+    }
+    cells.resize(end);
+    return cells;
+}
+
 // Mark by dissipated power, preferentially where a triangle spans a
 // rapid change of the dielectric function, or where a propagating
 // pressure mode has fewer than ten elements per wavelength. Keep an
@@ -261,6 +292,9 @@ NestedTM::NestedTM(const Mesh& m,const Values& p,const Media& d,bool drude,const
     int limit=int(get(p,"wave_max_nodes",120000));
     require(levels>0 && levels<=8 && limit>=m.n && limit<=500000,
             "Invalid number of electromagnetic refinements or node budget");
+    double focused=get(p,"wave_pressure_levels");
+    require(focused>=0. && focused<=levels && std::floor(focused)==focused &&
+            (!focused || get(p,"wave_pressure")>0.),"Invalid pressure-focused refinement levels");
     if(start.contains("wave_marks")){
         grid.replay(start.at("wave_marks"),limit);
         require(grid.level<=levels,"More refinements than requested");
@@ -329,11 +363,16 @@ Output NestedTM::solve(const Vec& ne,const Vec& nu,const Vec& temp,bool full,boo
         for(auto name:{"absorbed","reflected","linear_residual","pressure_coarse_fraction",
                        "pressure_redistribution_W","wave_modulation_max","phase_mixing_W"})
             if(o.stats.contains(name))track[std::string("wave_level_")+name].push_back(o.stats.at(name));
+        int focused=int(get(settings,"wave_pressure_levels"));
+        if(focused)track["wave_level_pressure_focus"].push_back(0.);
         if(advance){
             require(!complete(),"Refinement already complete");
             double fraction=get(settings,"wave_fraction",.70);
             require(fraction>0. && fraction<=1.,"Bad wave marking fraction");
-            auto targets=estimate(m,o,mat,sigma,w,fraction);
+            Int targets;
+            if(focused && grid.level>=levels-focused)targets=pressure_targets(m,o);
+            if(targets.empty())targets=estimate(m,o,mat,sigma,w,fraction);
+            else track["wave_level_pressure_focus"].back()=1.;
             o=Output{};
             wave.reset();pattern.reset();
             if(grid.refine(std::move(targets),int(get(settings,"wave_max_nodes",120000))))history.swap(track);

@@ -314,6 +314,22 @@ def pumping_tables(key=BUILTIN):
     T = np.geomspace(.025, 100., 321)
     rows = {name: np.zeros((len(T), 46)) for name in
             ("up_total", "up_high", "down_total", "down_high")}
+    for jump, i, gap, up, down in electron_jumps(key, T):
+        for name, delta in (("total", gap), ("high", high[i+jump]-high[i])):
+            rows["up_"+name][:, :46-jump] += up*delta
+            rows["down_"+name][:, jump:] += down*delta
+    tables = {}
+    for name, array in rows.items():
+        if not np.all(np.isfinite(array) & (array >= 0)):
+            raise ValueError("Invalid V4 pumping coefficients")
+        tables["rx_vib_"+name+"_axis"] = T
+        tables["rx_vib_"+name] = array.ravel()
+    return tables
+
+
+def electron_jumps(key, T):
+    """Maxwellian level-to-level rates for a vector of electron temperatures in eV."""
+    E = v4_tables()["rx_vib_E46"]
     prefactor = np.sqrt(8*EV/(np.pi*9.1093837e-31*T**3))
     for jump, ch in enumerate(transitions(key)[1][:45], 1):
         # Registered tables may extend far beyond the low-energy
@@ -334,16 +350,7 @@ def pumping_tables(key=BUILTIN):
         gap = E[i+jump]-E[i]
         down = (b[:, None]+a[:, None]*gap)/(1+.15*i)
         up = down*np.exp(-gap/T[:, None])
-        for name, delta in (("total", gap), ("high", high[i+jump]-high[i])):
-            rows["up_"+name][:, :46-jump] += up*delta
-            rows["down_"+name][:, jump:] += down*delta
-    tables = {}
-    for name, array in rows.items():
-        if not np.all(np.isfinite(array) & (array >= 0)):
-            raise ValueError("Invalid V4 pumping coefficients")
-        tables["rx_vib_"+name+"_axis"] = T
-        tables["rx_vib_"+name] = array.ravel()
-    return tables
+        yield jump, i, gap, up, down
 
 
 @lru_cache(maxsize=4)

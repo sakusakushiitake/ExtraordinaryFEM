@@ -248,7 +248,11 @@ All planned phases through **Phase 4** are implemented on `main`, independently 
   - `2 Torr (50% N₂)`: `N₄⁺ = 35.19%` vol / `72.48%` wafer (`C51` vs `R29`: `34.96%/72.47%`; `ξ_Ar=0..1`: `31.5–41.5%` vol), `N₃⁺ = 12.32%` vol, `Tg_max = 717.0 K`, `Q_VV = 7.638 W`, `|cost_error| ≤ 1.2e-15`.
 - **SWP 300 mm (30 Pa, Ar/20% N₂, `high_pressure`, `relaxation=0.12`)**: converged cleanly with `|cost_error| = 7.66e-16`, `|particle_error| = 5.44e-5`, `|vibration_error| = 2.07e-5`, `|gas_energy_error| = 1.02e-4`.
 
-### 10.3 Remaining Open Items (Future Work)
+### 10.3 Remaining Open Items as of 2026-12-22
+
+For subsequent implementation and verification of vibrational products,
+state-resolved pumping and cold rate tables see [Phase 5](phase5.md) and
+the [independent vibrational comparison](phase6.md#振動上限の再構成). The [pure Ar solver study](phase10.md) covers the subsequent global Newton correction.
 - **V4 ladder dissociation product coupling**: open upper-boundary escape tracks `vibration_diss_W` separately without yet injecting `2 N` into `heavy()`.
 - **Cold electron rate-table floor (`< 0.25 eV`)**: extending `extraordinaryfem/chemistry.py` below `0.25 eV` is required for strict certification of `2 Torr 90% N₂` and `3 Torr 50% N₂` (cold-wall nodes hit the `0.06 eV` floor).
 - **Outer global Newton for high-density pure Ar (100–200 mTorr)**: `pure_ar_kang 200mT_continuous` converges in 481 iterations (`ar_res_coupled` + stiff pseudo-time damping), but outer stepwise-ionization feedback remains sensitive to mesh/relaxation.

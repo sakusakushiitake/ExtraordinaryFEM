@@ -237,6 +237,38 @@ def mcp(tmp_path_factory):
     assert session.close()==0
 
 
+def test_mcp_local_physics(mcp):
+    fail,inventory=mcp.tool("efem_validate_model",dict(template="swp_he_h2",estimate=False,include_species=True))
+    assert not fail,inventory
+    assert inventory["valid"] and {s["id"] for s in inventory["inventory"]["species"]} >= {
+        "H_minus","H2_plus","H3_plus","HeH_plus","H_plus"}
+    assert "H2_LXCat.txt" in inventory["inventory"]["external"]
+    fail,mixture=mcp.tool("efem_mixture",dict(template="swp_50ohm",study=dict(
+        mode="swarm",gas={"Ar":.7,"N2":.3},field_td=1000.,bins=1600)))
+    assert not fail,mixture
+    assert mixture["report"]["solution"]["temperature"]>0.
+    fail,source=mcp.tool("efem_solve",dict(template="swp_50ohm",parameters=dict(tm_basis="radial",
+        inner_power_fraction=1.,coherent=True,max_iterations=700,compute_device="cpu")))
+    assert not fail,source
+    for name,study in (("efem_nonlinear_layer",dict(cells=24,time_reference=False,field_scale=.01)),
+                       ("efem_axis_harmonics",dict(field_scale=.01)),
+                       ("efem_arn_screen",dict(arn2_assoc_m6_s=1.e-43))):
+        args=dict(job_id=source["job_id"],study=study)
+        fail,reply=mcp.tool(name,args)
+        assert not fail,reply
+        assert not reply["report"]["recommendation_eligible"]
+        assert "profile" not in reply["report"].get("solutions",{}).get("balance",{})
+        fail,_=mcp.tool(name,args|dict(max_nodes=100))
+        assert fail
+    args=dict(job_id=source["job_id"],study=dict(frequency=1.e5,duty=.5,power_on=500.,steps_per_cycle=4))
+    failed,data=mcp.tool("efem_pulse",args)
+    assert not failed,data
+    assert not data["recommendation_eligible"] and data["pulse"]["steps"]==4
+    args["study"]["cycles"]=100
+    failed,_=mcp.tool("efem_pulse",args)
+    assert failed
+
+
 def test_mcp_paired_wave_study(mcp):
     args=dict(template="swp_50ohm",parameters=dict(size=.008,max_iterations=600),
               study=dict(closures=["local","isothermal"],references=["incident"],
@@ -252,7 +284,9 @@ def test_mcp_paired_wave_study(mcp):
 def test_mcp_lists_tools_and_resources(mcp):
     tools={t["name"]:t for t in mcp.request("tools/list")["result"]["tools"]}
     assert set(tools)=={"efem_capabilities","efem_validate_model","efem_estimate_cost","efem_solve",
-                        "efem_sweep","efem_optimize","efem_inspect_result","efem_wave_sensitivity"}
+                        "efem_sweep","efem_optimize","efem_inspect_result","efem_wave_sensitivity",
+                        "efem_nonlinear_layer","efem_arn_screen","efem_axis_harmonics","efem_vibration_tail",
+                        "efem_pulse","efem_mixture"}
     for tool in tools.values():
         schema=tool["inputSchema"]
         assert schema["type"]=="object" and schema["additionalProperties"] is False and tool["description"]

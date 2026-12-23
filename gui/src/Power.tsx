@@ -18,6 +18,8 @@ const terms:Record<string,string>={
  cost_mc_threshold_W:"MCC 反応閾値の補正",ion_kinetic_out_W:"イオンの運動エネルギー",
  vibration_inlet_W:"振動エネルギー流入",vibration_input_W:"電子による振動励起",superelastic_W:"電子に戻る電力",
  vibration_diss_W:"振動準位上限からの解離",
+ electron_storage_W:"電子エネルギーの蓄積・放出",vibration_storage_W:"振動エネルギーの蓄積・放出",
+ gas_storage_W:"ガス熱の蓄積・放出",electric_storage_W:"静電場の蓄積・放出",
  vibration_wall_W:"壁面で緩和",vibration_chemical_W:"分子反応で消失",vibration_vt_W:"振動から並進へ",vibration_exhaust_W:"排気に伴う振動損失",
  gas_exhaust_W:"排気の顕熱",gas_walls_W:"壁への熱伝達",reaction_heat_W:"反応発熱"
 }

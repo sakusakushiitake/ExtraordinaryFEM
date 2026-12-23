@@ -8,6 +8,49 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
     """Populate a freshly dumped default Model dict with the named preset."""
     g = obj["geometry"]
     p = obj["parameters"]
+    if name=="kang_2011_ar":
+        from .network import ar_n2_mechanism
+        build_template_dict(obj,"kang_2011")
+        p.update(pressure=200*.133322368421,gas={"Ar":1.},max_iterations=900,
+                 ar_resonance_model="two_state",ar_newton=True,fmg=False)
+        obj["mesh"].update(size=.006)
+        obj["mechanism"]=ar_n2_mechanism(fix_n_plus=False,ar_bc_split=False,pooling_heat="legacy",
+                                        ar_resonance=True).model_dump()
+        obj["name"]="Kang 2011 · pure Ar"
+        return obj
+    if name=="swp_sih4_ar":
+        build_template_dict(obj,"swp_50ohm")
+        p.update(microwave_power=100.,microwave_reference="absorbed",bias_mode="off",
+                 gas={"Ar":.9,"SiH4":.1},pressure=10.,tm_basis="radial",flow_sccm=30.,
+                 energy_cells=480,tolerance=4.e-7,relaxation=.2,rate_cache="adaptive",
+                 electron_transport="eedf",gas_model="mixture",rate_model="local",
+                 charge_solver="mixed",secondary_emission=0.,ne_initial=1.e16,te_initial=2.5,
+                 chemistry_profile="r1_physical",h2_plus_model="explicit",
+                 neutral_transport="chapman_enskog",collision_profile="distinct",
+                 gas_temperature=300.,wall_temperature=300.,fmg=False,rf_harmonics=1,
+                 sheath_model="composite",max_iterations=900)
+        obj["mesh"].update(size=.008,generator="mapped",interface_spacing=.001,wafer_spacing=.001)
+        obj["name"]="SWP SIH4 AR"
+        return obj
+    if name in ("swp_he","swp_he_n2","swp_ar_o2","swp_he_o2","swp_ar_h2","swp_he_h2"):
+        build_template_dict(obj,"swp_50ohm")
+        p.update(bias_mode="off",gas={"Ar":.9,"O2":.1},pressure=10.,gas_temperature=300.,
+                 wall_temperature=300.,tm_basis="radial",microwave_reference="absorbed",
+                 ne_initial=1.e16,te_initial=2.2,flow_sccm=100.,secondary_emission=0.,fmg=False,
+                 max_iterations=800,energy_cells=2400)
+        obj["mesh"].update(size=.008)
+        if name=="swp_he_o2":
+            p.update(gas={"He":.8,"O2":.2},binary_diffusion=7.29e-5)
+        if name in ("swp_he","swp_he_n2"):
+            x=0. if name=="swp_he" else .1
+            p.update(gas={"He":1.-x,"N2":x},binary_diffusion=6.87e-5,energy_cells=1200,
+                     te_initial=4. if not x else 2.5,ne_initial=5.e16 if not x else 2.e16)
+        if name in ("swp_he_h2","swp_ar_h2"):
+            helium=name=="swp_he_h2"
+            p.update(gas={"He" if helium else "Ar":.9,"H2":.1},
+                     binary_diffusion=1.5e-4 if helium else 8.3e-5,te_initial=3. if helium else 2.2)
+        obj["name"]=name.replace("_"," ").upper()
+        return obj
     if name in ("swp_300mm","swp_nested","swp_50ohm","swp_2ghz","swp_915_ring","ccp_300mm","icp_300mm"):
         p["rf_harmonics"] = 9
     if name in ("icp_300mm","kang_2011","shin_2022","icp_ar_o2","icp_sih4_ar"):
