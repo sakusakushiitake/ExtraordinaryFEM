@@ -297,8 +297,16 @@ def trust_summary(assess, metadata, mode=None):
     fidelity = metadata.get("data_fidelity")
     chem_meta = metadata.get("chemistry") if isinstance(metadata.get("chemistry"), dict) else {}
     chem_src = str(chem_meta.get("source") or "")
+    physics = metadata.get("physics_provenance")
+    effective = None
+    if isinstance(physics, dict):
+        # Effective PhysicsDB selection (datasets and overrides) of this solve.
+        from .physics_db import data_source as physics_source
+        effective = physics_source(physics)
     if fidelity in ("synthetic", "hybrid_unvalidated"):
         data_source = "synthetic_demo"
+    elif effective:
+        data_source = effective
     elif metadata.get("collision_dataset_id"):
         data_source = "user_supplied"
     elif chem_meta.get("origin"):

@@ -225,10 +225,12 @@ def channels_on_grid(key,energy,tg):
         labels=legacy_labels(load(BUILTIN),selection(key)[1])
     weights={x.level:x.degeneracy*np.exp(-x.start_ev*EV/(KB*tg)) for x in raw if x.level>=0}
     weight=sum(weights.values())
-    for c in raw:
+    # Pinned keys carry the rows that are genuinely the bundled IAA N2 ionization.
+    di_rows=getattr(key,"di_rows",None)
+    for i,c in enumerate(raw):
         s=c.interpolate(energy)
         if c.level>=0:s*=weights[c.level]/weight
-        if c.gas=="N2" and c.kind=="IONIZATION" and builtin:
+        if c.gas=="N2" and c.kind=="IONIZATION" and builtin and (di_rows is None or i in di_rows):
             split=dissociative_fraction(energy)
             yield ("N2","IONIZATION","di",24.23,s*split)
             s=s*(1-split)
@@ -283,6 +285,15 @@ class CrossSections:
             raise ValueError("Unknown excited-state model")
         if (ar_resonance_model!="off" or n_excited_model!="off") and not pinned and key.partition("~")[0]!=BUILTIN:
             raise ValueError("Excited-state product moments require iaa-2023")
+        if pinned:
+            # These moments read IAA target-local block positions.
+            iaa=getattr(key,"iaa",frozenset(TARGETS))
+            for active,gases,name in ((n2_predissociation!="legacy",{"N2"},"N2 predissociation"),
+                                      (ar_resonance_model!="off",{"Ar"},"Ar resonance moments"),
+                                      (n_excited_model!="off",{"N","N2"},"N excited-state moments")):
+                if active and not gases<=iaa:
+                    raise ValueError(f"{name} require the bundled {BUILTIN} data for "
+                                     +", ".join(sorted(gases-iaa))+"; a custom dataset replaces it")
         if ar_resonance_model!="off" and "excitation" in ar_replacements:
             raise ValueError("Resolved Ar(4s) moments are incompatible with replaced Ar excitation")
         self.du=max_ev/n

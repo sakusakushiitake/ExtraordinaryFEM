@@ -362,3 +362,160 @@ def test_solved_overrides(template, gas, event):
     for first, second in ((a, b), (b, c)):
         assert first.provenance()["physics_digest"] != second.provenance()["physics_digest"]
         assert not np.allclose(first.nodes["ne"], second.nodes["ne"], rtol=1e-8)
+
+
+def rotating(weight):
+    """Ar fixture plus two rotation blocks. Only the J=1 statistical weight varies."""
+    return fixture() + "".join(
+        f"ROTATION\nAr -> Ar(J={a}-{b})\n{lo}\n{hi}\n-----\n{thr} 0\n200 1e-21\n-----\n"
+        for a, b, lo, hi, thr in (
+            (0, 2, "0 1", "0.01 5", 0.01),
+            (1, 3, f"0.005 {weight}", "0.02 7", 0.015),
+        )
+    ).encode()
+
+
+def test_level_identity(store):
+    first, second = (add(store, rotating(w), str(w)) for w in (3, 9))
+    a, b = (
+        [x for x in r.blocks if x["process"] == "rotation"] for r in (first, second)
+    )
+    assert [x["curve_sha256"] for x in a] == [x["curve_sha256"] for x in b]
+    assert [x["threshold_ev"] for x in a] == [x["threshold_ev"] for x in b]
+    assert a[1]["levels"][0] == ["Ar", "unclassified", 1, 0.005, 3.0]
+    assert first.normalized_sha256 != second.normalized_sha256
+    projects = [Project.from_template().with_physics_dataset("Ar", r.key) for r in (first, second)]
+    digests = [p.provenance(store)["physics_digest"] for p in projects]
+    keys = [db.rate_key(p.model) for p in projects]
+    assert digests[0] != digests[1] and keys[0] != keys[1]
+    # The toy curves are too coarse for a Boltzmann sweep; a Maxwellian table
+    # exercises the same cache and population weighting.
+    misses = chemistry.rate_table.cache_info().misses
+    tables = [chemistry.rate_table(k, "maxwellian", 0.1, 300.0, 100.0, 0.0)[0] for k in keys]
+    assert chemistry.rate_table.cache_info().misses == misses + 2
+    assert tables[0] is not tables[1]
+    assert not np.allclose(tables[0]["Ar_rotation"], tables[1]["Ar_rotation"], rtol=1e-3, atol=0)
+    # Level-free bundled identities are unchanged.
+    assert "levels" not in store.get(db.IAA).blocks[0]
+    assert db.rate_key(Project.from_template().model) == chemistry.BUILTIN
+
+
+def nitrogen():
+    rows = [
+        ("ELASTIC", "N2", "0", [(0, 1e-19), (200, 1e-19)]),
+        ("IONIZATION", "N2 -> N2+", "15.6", [(15.6, 0), (200, 2e-20)]),
+        ("EXCITATION", "N2 -> N2(A3)", "6.2", [(6.2, 0), (200, 1e-21)]),
+        ("EXCITATION", "N2 -> N2(B3)", "7.4", [(7.4, 0), (200, 1e-21)]),
+        ("EXCITATION", "N2 -> N2(C3)", "11", [(11, 0), (200, 1e-21)]),
+        ("EXCITATION", "N2 -> N + N (diss)", "9.8", [(9.8, 0), (200, 1e-21)]),
+    ]
+    return "".join(
+        f"{k}\n{label}\n{thr}\n-----\n" + "".join(f"{e} {s}\n" for e, s in pts) + "-----\n"
+        for k, label, thr, pts in rows
+    ).encode()
+
+
+def test_iaa_backing(store):
+    raw = nitrogen()
+    draft = db.inspect_lxcat(raw, target="N2")
+    n2 = store.add(
+        draft, [raw], source="lab", dataset_id="n2", version="1",
+        confirm_bindings=draft["semantic_bindings"],
+    )
+    ar = add(store, fixture())
+    custom = db.rate_key(Project.from_template().with_physics_dataset("N2", n2.key).model)
+    pinned = db.rate_key(Project.from_template().with_physics_dataset("N2", db.IAA).model)
+    assert custom.iaa == {"Ar", "N"} and pinned.iaa == {"Ar", "N", "N2"}
+    u = np.linspace(0.1, 100, 400)
+    labels = [(r[0], r[2]) for r in chemistry.channels_on_grid(custom, u, 300.0)]
+    assert ("N2", "di") not in labels and ("N2", "ion") in labels
+    assert ("N2", "di") in [(r[0], r[2]) for r in chemistry.channels_on_grid(pinned, u, 300.0)]
+    for kw in ({"n2_predissociation": "iaa_full"}, {"n_excited_model": "state_resolved"}):
+        with pytest.raises(ValueError, match="custom dataset"):
+            chemistry.CrossSections(custom, **kw)
+        chemistry.CrossSections(pinned, **kw)
+    argon = db.rate_key(Project.from_template().with_physics_dataset("Ar", ar.key).model)
+    with pytest.raises(ValueError, match="custom dataset"):
+        chemistry.CrossSections(argon, ar_resonance_model="two_state")
+    chemistry.CrossSections(pinned, ar_resonance_model="two_state")
+
+
+def hydrogen_fixture():
+    rows = [
+        ("ELASTIC", "H2", "0", 0),
+        ("EXCITATION", "H2 -> H2(v=1)", "0.516", 0.516),
+        ("EXCITATION", "H2 -> H2(v=2)", "1.0", 1.0),
+        ("EXCITATION", "H2 -> H(1s)+H(1s)", "8.9", 8.9),
+        ("IONIZATION", "H2 -> H2+", "15.4", 15.4),
+        ("IONIZATION", "H2 -> H + H+", "18.1", 18.1),
+    ]
+    return "".join(
+        f"{k}\n{label}\n{thr}\n-----\n{e} {1e-19 if k == 'ELASTIC' else 0}\n200 1e-20\n-----\n"
+        for k, label, thr, e in rows
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "products,ok", [({"e": 2, "H_plus": 1, "H": 1}, False), ({"e": 2, "H2_plus": 1}, True)]
+)
+def test_coupled_products(store, products, ok):
+    raw = hydrogen_fixture()
+    draft = db.inspect_lxcat(raw, target="H2")
+    bindings = [
+        {"key": k, "blocks": v} | ({"products": products} if k == "H2:ionization" else {})
+        for k, v in draft["semantic_bindings"].items()
+    ]
+    rev = store.add(
+        draft, [raw], source="lab", dataset_id="h2", version=str(ok), confirm_bindings=bindings
+    )
+    selection = db.PhysicsSelection(datasets={"H2": rev.key})
+    db.resolve(selection, "H2")  # Separate quadrature keeps declared products.
+    if ok:
+        db.resolve(selection, "H2", coupled=True)
+    else:
+        with pytest.raises(ValueError, match="H2:ionization"):
+            db.resolve(selection, "H2", coupled=True)
+
+
+def test_trust_source(store):
+    from extraordinaryfem.result import trust_summary
+
+    p = Project.from_template()
+    legacy = p.solve()
+    assert "physics_provenance" not in legacy.metadata
+    assert legacy.trust["provenance"]["data_source"] == "verified_literature"
+    p.with_channel_override(op="scale", target="Ar", binding="ionization", scale=0.98, **ORIGIN)
+    r = p.solve()
+    assert r.trust["provenance"]["data_source"] == "user_supplied"
+    pinned = Project.from_template().with_physics_dataset("Ar", db.IAA)
+    meta = {"physics_provenance": pinned.provenance(), "chemistry": chemistry.metadata()}
+    assert trust_summary({}, meta)["provenance"]["data_source"] == "verified_literature"
+    custom = Project.from_template().with_physics_dataset("Ar", add(store, fixture()).key)
+    meta["physics_provenance"] = custom.provenance(store)
+    assert trust_summary({}, meta)["provenance"]["data_source"] == "user_supplied"
+
+
+def test_omitted_legacy_citations(tmp_path, monkeypatch):
+    monkeypatch.setenv("EFEM_HOME", str(tmp_path))
+    block = "{}\n{}\n{}\n-----\n{} 0\n200 1e-20\n-----\n"
+    raw = "".join(
+        [
+            block.format("ELASTIC", "Ar", 0, 0).replace(" 0\n", " 1e-19\n", 1),
+            block.format("EXCITATION", "Ar -> Ar*", 11.5, 11.5),
+            block.format("EXCITATION", "Ar -> Ar*", 11.5, 11.5),
+            block.format("IONIZATION", "Ar -> Ar+", 15.76, 15.76),
+            block.format("ELASTIC", "N2", 0, 0).replace(" 0\n", " 1e-19\n", 1),
+            block.format("IONIZATION", "N2 -> N2+", 15.6, 15.6),
+        ]
+    ).encode()
+    digest = chemistry.register_bytes(raw, source="Custom laboratory set", license_name="CC0", version="7")
+    key = chemistry.select(digest, [2])
+    p = Project(Project.from_template().model.model_dump() | {"chemistry": key})
+    report = db.provenance_report(p)
+    ids = [s["id"] for s in report["sources"]]
+    assert digest + "@7" in ids and "iaa-2023" not in ids
+    assert any("indices 2" in a for a in report["assumptions_and_omissions"])
+    bib = db.export_citations(p, "bibtex")
+    assert "Custom laboratory set" in bib and "zenodo.8192503" not in bib
+    whole = db.provenance_report(Project(p.model.model_dump() | {"chemistry": digest}))
+    assert whole["physics_digest"] != report["physics_digest"]

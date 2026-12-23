@@ -67,6 +67,24 @@ SLOTS = {
     },
     "SiH4": {"momentum": [0], "dissociation": [3, 4], "ionization": [1, 2], "attachment": [5]},
 }
+# Heavy products (electrons excluded) compiled by the coupled drivers for each
+# canonical slot. Declared block products must agree; the drivers ignore them.
+COUPLED_PRODUCTS = {
+    "Ar:ionization": ("Ar_plus",),
+    "He:ionization": ("He_plus",),
+    "N2:ionization": ("N2_plus",),
+    "N:ionization": ("N_plus",),
+    "O2:ionization": ("O2_plus",),
+    "O:ionization": ("O_plus",),
+    "H2:ionization": ("H2_plus",),
+    "H2:dissociative_ionization": ("H", "H_plus"),
+    "H:ionization": ("H_plus",),
+    "N2:dissociation": ("N", "N"),
+    "O2:dissociation": ("O", "O"),
+    "H2:dissociation": ("H", "H"),
+    "O2:attachment": ("O", "O_minus"),
+    "H2:attachment": ("H", "H_minus"),
+}
 
 
 def physics_db_root():
@@ -307,8 +325,13 @@ def _file(name, data, role="main", units="eV,m2"):
     }
 
 
-def _info(b):
-    return {
+def _levels(b):
+    """Level metadata as [target, manifold, level, energy_ev, statistical_weight]."""
+    return [[*key, float(energy), float(g)] for key, energy, g in b.levels]
+
+
+def _info(b, levels=True):
+    info = {
         "target": b.target,
         "index": b.index,
         "kind": b.kind,
@@ -320,6 +343,11 @@ def _info(b):
         "products": list(b.products),
         "curve_sha256": _hash(np.array([b.energy, b.sigma], dtype="<f8").tobytes()),
     }
+    # Populations depend on level energies and weights, not only on the curve.
+    # Omitted when empty so that level-free manifests keep their digests.
+    if levels and b.levels:
+        info["levels"] = _levels(b)
+    return info
 
 
 def _read(data, g, rot=None):
@@ -529,7 +557,9 @@ def _catalog():
                     **{k: w for k, w in kw.items() if k != "license"},
                 )
             )
-        blocks = list(map(_info, rows))
+        # Bundled identities already include the raw bytes (and with them all
+        # level weights). Keep their published digests unchanged.
+        blocks = [_info(b, levels=False) for b in rows]
         raw = _raw(files) if files else _hash(content or blocks or key)
         out[key] = DatasetRevision(
             dataset_id=name,
@@ -1193,6 +1223,12 @@ def resolve(physics, g, *, coupled=False, directory=None):
     for b in rows:
         old = original.get((b.label, b.threshold))
         index, name = assigned.get(b.index, (old.index if old else b.index, None))
+        want = COUPLED_PRODUCTS.get(f"{g}:{name}") if coupled and name else None
+        if want is not None and b.products and sorted(b.products) != sorted(want):
+            raise ValueError(
+                f"Declared products {sorted(b.products)} of {g}:{name} (block {b.label}) conflict "
+                f"with the coupled solver slot {g}/{index}, which produces {list(want)}"
+            )
         if not name and (index in reserved or index in used):
             index = 2000 + b.index
         used.add(index)
@@ -1281,10 +1317,19 @@ def mechanism(model):
 class RateKey(str):
     """Content identity plus the resolved channels retained by the LRU."""
 
-    def __new__(cls, digest, rows, policies):
+    def __new__(cls, digest, rows, policies, iaa=frozenset(("N2", "Ar", "N")), di_rows=None):
         obj = super().__new__(cls, digest)
         obj.rows = rows
         obj.policies = policies
+        # Targets backed by the bundled IAA revision, whose target-local block
+        # order the IAA-specific product moments read.
+        obj.iaa = frozenset(iaa)
+        # Row positions that receive the IAA N2 dissociative ionization split.
+        obj.di_rows = (
+            frozenset(i for i, b in enumerate(rows) if b.target == "N2" and b.kind == "IONIZATION")
+            if di_rows is None
+            else frozenset(di_rows)
+        )
         return obj
 
 
@@ -1304,6 +1349,7 @@ def rate_key(model):
     from .collision_data import builtin
 
     base = builtin(("N2", "Ar", "N"))
+    iaa = {g for g in ("N2", "Ar", "N") if p.datasets.get(g, DEFAULT[g]) == IAA}
     for g in ("N2", "Ar", "N"):
         if g in gases:
             blocks, _, r = resolve(p, g, coupled=True)
@@ -1313,7 +1359,69 @@ def rate_key(model):
             policies[g] = r.effective_policy
         else:
             rows.extend(b for b in base if b.target == g)
-    return RateKey(provenance_report(model)["physics_digest"], tuple(rows), policies)
+    # The bundled dissociative fraction belongs to the IAA N2 ionization block
+    # only: not to custom datasets, added channels or explicit product branches.
+    di_rows = [
+        i
+        for i, b in enumerate(rows)
+        if b.target == "N2"
+        and b.kind == "IONIZATION"
+        and "N2" in iaa
+        and b.index in SLOTS["N2"]["ionization"]
+        and not b.products
+    ]
+    levels = [[b.target, b.index, _levels(b)] for b in rows if b.levels]
+    digest = provenance_report(model)["physics_digest"]
+    return RateKey(
+        _hash([digest, levels, sorted(iaa), di_rows]), tuple(rows), policies, iaa, di_rows
+    )
+
+
+# Least verified first: a revision is as trustworthy as its weakest source.
+ORIGINS = (
+    "user_registered",
+    "externally_computed",
+    "proxy",
+    "synthetic",
+    "missing",
+    "assumed",
+    "external_pinned",
+    "bundled_literature",
+)
+
+
+def _origin(origins):
+    return min(origins, key=ORIGINS.index, default="missing")
+
+
+def data_source(report):
+    """Trust data_source of the effective electron collision data, or None."""
+    if any(report.get("overrides", {}).values()):
+        return "user_supplied"
+    origins = set()
+    for d in report.get("effective_datasets", []):
+        if d.get("category") == "electron_collisions":
+            if "origin" not in d:
+                # Reports from before the per-dataset origin field.
+                key = d.get("key", "")
+                found = [
+                    s.get("origin")
+                    for s in report.get("sources", [])
+                    if s.get("id") in (key, key.partition("@")[0])
+                ]
+                if not found:
+                    return None
+                d = {"origin": _origin(found)}
+            origins.add(d["origin"])
+    if origins & {"user_registered", "externally_computed", "proxy"}:
+        return "user_supplied"
+    if "synthetic" in origins:
+        return "synthetic_demo"
+    if origins - {"external_pinned", "bundled_literature"}:
+        return None
+    if "external_pinned" in origins:
+        return "external_pinned"
+    return "verified_literature" if origins else None
 
 
 def _sources(records):
@@ -1421,15 +1529,30 @@ def provenance_report(target=None, *, db=None):
             )
         if not mixture and model.chemistry != "iaa-2023":
             assumptions.append("Legacy chemistry selection may omit or replace IAA channels")
-            if "~" not in model.chemistry:
-                keys.discard(IAA)
-                from . import chemistry
+            from . import chemistry
 
+            base, _, drop = model.chemistry.partition("~")
+            if drop:
                 try:
-                    info = meta.get("chemistry") or chemistry.metadata(model.chemistry)
+                    base, omit = chemistry.selection(model.chemistry)
+                except (ValueError, OSError):
+                    omit = [int(i) for i in drop.split(",")]
+                assumptions.append(
+                    "Excluded duplicate collision indices " + ",".join(map(str, omit))
+                )
+            if base != chemistry.BUILTIN:
+                keys.discard(IAA)
+                try:
+                    info = dict(meta.get("chemistry") or chemistry.metadata(base))
                 except (ValueError, OSError):
                     info = {}
-                historical.append(("legacy", info, model.chemistry, model.chemistry))
+                if drop:
+                    # Cite the registered base dataset; the selection stays in the digest.
+                    info["dataset_id"] = base
+                    normalized = _hash([base, sorted(omit)])
+                else:
+                    normalized = model.chemistry
+                historical.append(("legacy", info, base, normalized))
         if driver == "CoupledDriver":
             assumptions.append("R1 includes synthetic rates and wall inputs")
             p = model.parameters
@@ -1491,6 +1614,11 @@ def provenance_report(target=None, *, db=None):
             "raw_sha256": r.raw_sha256,
             "normalized_sha256": r.normalized_sha256,
             "effective_policy": r.effective_policy,
+            # Local store revisions are user supplied whatever their cited origin.
+            "origin": _origin(
+                [s.origin for s in r.sources]
+                + ([] if r.readonly else ["user_registered"])
+            ),
         }
         for r in revisions
     ]
@@ -1504,12 +1632,16 @@ def provenance_report(target=None, *, db=None):
 
         version = safe("version", "local")
         key = safe("dataset_id", name) + "@" + version
+        origin = (
+            "synthetic" if str(info.get("origin", "")).startswith("synthetic") else "user_registered"
+        )
         effective.append(
             {
                 "key": key,
                 "category": "electron_collisions",
                 "raw_sha256": raw,
                 "normalized_sha256": normalized,
+                "origin": origin,
             }
         )
         sources.append(
@@ -1518,9 +1650,7 @@ def provenance_report(target=None, *, db=None):
                 title=safe("source", "Archived electron collisions"),
                 version=version,
                 doi=safe("doi"),
-                origin="synthetic"
-                if str(info.get("origin", "")).startswith("synthetic")
-                else "user_registered",
+                origin=origin,
                 license=safe("license", "unspecified"),
             ).model_dump(exclude_none=True)
         )
