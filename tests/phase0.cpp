@@ -83,7 +83,7 @@ void topology_test(){
     Values p{{"pressure",10},{"gas_temperature",300},{"charge_mixed",1.}},stats;
     Gas first(a,p,&cache);
     ChargeSolve charge(first,p);
-    auto& s=*charge.solver;
+    auto& s=dynamic_cast<ChargeImpl<3>&>(*charge.solver);
     s.gauge=0;
     for(auto& block:s.A.diagonal)block.setIdentity();
     s.A.factor(true);s.prepared=true;
@@ -92,10 +92,10 @@ void topology_test(){
     Gas same(a,p,&cache);
     ChargeSolve reused(same,p);
     reused.restore(cache,stats);
-    assert(same.reused_pattern && reused.solver->prepared);
-    assert(reused.solver->gauge==0 && reused.solver->A.tree);
+    auto& carried=dynamic_cast<ChargeImpl<3>&>(*reused.solver);
+    assert(same.reused_pattern && carried.prepared);
+    assert(carried.gauge==0 && carried.A.tree);
     // The old identity factor is only a preconditioner for the new operator.
-    auto& carried=*reused.solver;
     carried.number=carried.production=1.;
     for(auto& d:carried.A.diagonal){d.setIdentity();d*=2.;}
     for(auto& rhs:carried.A.b)rhs.setOnes();
@@ -107,8 +107,9 @@ void topology_test(){
     Gas other(b,p,&cache);
     ChargeSolve fresh(other,p);
     fresh.restore(cache,stats);
-    assert(!other.reused_pattern && !fresh.solver->prepared && !cache.factors);
-    assert(fresh.solver->A.reduced.L.empty());
+    auto& new_solver=dynamic_cast<ChargeImpl<3>&>(*fresh.solver);
+    assert(!other.reused_pattern && !new_solver.prepared && !cache.factors);
+    assert(new_solver.A.reduced.L.empty());
     assert(other.pattern.at(1,2)>=0);
 }
 
@@ -136,7 +137,7 @@ void mixed_fallback_test(const Gas& g){
     // A triangular system whose off-node entry exceeds FP32's range.
     // Its double solution and residual are both exactly representable.
     Values stats;
-    ChargeSolve::Impl solver(g,{{"charge_mixed",1.}});
+    ChargeImpl<3> solver(g,{{"charge_mixed",1.}},ion_metadata({}));
     auto& A=solver.A;
     for(auto& d:A.diagonal)d.setIdentity();
     for(auto& b:A.b)b.setZero();
@@ -285,7 +286,7 @@ void schur_test(const Gas& g){
     // second Newton RHS reuses the hierarchy without a hidden LDU.
     for(int fail:{0,1}){
         Values stats;
-        ChargeSolve::Impl s(g,{{"charge_mixed",1.},{"schur_amg",1.}});
+        ChargeImpl<3> s(g,{{"charge_mixed",1.},{"schur_amg",1.}},ion_metadata({}));
         s.number=s.production=1.;
         for(auto& d:s.A.diagonal){
             d.setIdentity();

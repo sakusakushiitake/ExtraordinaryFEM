@@ -33,7 +33,14 @@ def run(result,**changes):
     controls["electron_samples"]=p.electron_samples or 2048
     table=collision_table(m.chemistry,p.gas_temperature,p.electron_energy_bins,p.electron_max_ev)
     rates,energies,f=chemistry.for_model(m)
-    cdf=np.cumsum(f*np.sqrt(energies),axis=1)
+    from .local_rates import DistributionBlocks
+    if isinstance(f,DistributionBlocks):
+        raise ValueError("Electron MCC injection requires a resident EEDF table. Reduce rate axes or energy_cells.")
+    weight=np.sqrt(energies)
+    if p.kinetic_grid=="refined":
+        from .kinetic_grid import widths_from_centres
+        weight*=widths_from_centres(energies)
+    cdf=np.cumsum(f*weight,axis=1)
     cdf/=cdf[:,[-1]]
     def subset(arr,names):
         return {k:v for k,v in arr.items() if k in names or k.startswith(("Er_","Ez_","Hphi_","Aphi_","Br_","Bz_"))}

@@ -17,8 +17,9 @@ def test_mixed_fields_and_parallel_reproducibility(tmp_path):
     assert same_solution(serial, parallel)
     assert serial["metrics"]["neutral_workers"] == serial["metrics"]["bias_workers_max"] == 1
     metrics = parallel["metrics"]
-    assert 1 < metrics["neutral_workers"] <= 3
-    assert 1 < metrics["bias_workers_max"] <= 3
+    # Both pools now use all six requested threads on this mesh. Verify
+    # the requested team is actually exercised, as well as the byte limit.
+    assert metrics["neutral_workers"] == metrics["bias_workers_max"] == parallel["omp"] == 6
     assert metrics["parallel_workspace_estimate"] <= 64 * 2**20
     assert metrics["bias_field_reuse"] > 0
 

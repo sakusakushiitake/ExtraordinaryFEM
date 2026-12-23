@@ -46,7 +46,8 @@ def digest(r):
 @pytest.mark.parametrize("case", list(MAIN))
 def test_legacy_three_ion_bit_for_bit(case):
     params, expected, iterations = MAIN[case]
-    r = kang(**params).solve()
+    r = kang(cold_rates="legacy", kinetic_grid="uniform", n2_rotation="forward_only",
+             triplet_solver="scalar", **params).solve()
     assert r.convergence["converged"] and r.stats["iterations"] == iterations
     assert "N4_plus" not in r.nodes and "N4_plus_flux" not in r.wafer.data and "cluster_ions" not in r.stats
     assert digest(r) == expected

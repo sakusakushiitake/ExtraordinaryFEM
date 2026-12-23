@@ -283,8 +283,11 @@ def native_audit():
 def certification():
     failed = Project.from_template().set_parameters(size=.008,max_iterations=1,te_initial=20.,
                energy_adaptive=False,transport_adaptive=False).solve()
+    # The scalar iteration reaches a provisional state that fails its
+    # first frozen check. The coupled solution passes on its first try,
+    # which would leave the recovery path untested.
     retry = Project.from_template("swp_300mm").set_parameters(size=.006,tolerance=.02,
-               sheath_domain="fixed",max_iterations=160).solve()
+               sheath_domain="fixed",max_iterations=160,cold_rates="legacy",triplet_solver="scalar").solve()
     s = failed.stats
     t = retry.stats
     checks = dict(exhausted_iters=measure(s["energy_inner_iters"],28,0),

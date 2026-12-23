@@ -265,7 +265,8 @@ def angular_response(a,omega):
 
 class CrossSections:
     def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=(),
-                 n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
+                 n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
+                 kinetic_grid="uniform",n2_rotation="forward_only"):
         if n2_predissociation!="legacy" and key.partition("~")[0]!=BUILTIN:
             raise ValueError("N2 predissociation requires iaa-2023")
         if ar_resonance_model not in ("off","two_state") or n_excited_model not in ("off","state_resolved"):
@@ -275,7 +276,16 @@ class CrossSections:
         if ar_resonance_model!="off" and "excitation" in ar_replacements:
             raise ValueError("Resolved Ar(4s) moments are incompatible with replaced Ar excitation")
         self.du=max_ev/n
-        self.u=(np.arange(n)+.5)*self.du
+        from .kinetic_grid import grid, rotation_weights, rotation_moment
+        if kinetic_grid not in ("uniform","refined") or n2_rotation not in ("forward_only","reversible"):
+            raise ValueError("Unknown kinetic grid or rotation model")
+        self.refined=kinetic_grid=="refined"
+        self.u,self.widths=grid(n,max_ev,self.refined)
+        self.edges=np.r_[0.,self.u+.5*self.widths] if self.refined else None
+        self.rot=None
+        self.pairs=None
+        if n2_rotation=="reversible":
+            self.rot=rotation_weights(key,self.u,max_ev,tg)
         self.key=key;self.tg=tg
         self.mt={};self.elastic={}
         self.processes=[]
@@ -286,12 +296,23 @@ class CrossSections:
         data=list(swarm_channels(key,self.u,tg,ar_replacements))
         if vibrational_temperature is not None:
             from .vibration import pairs
-            replacement=list(pairs(key,self.u,self.du,vibrational_temperature))
+            if self.refined:
+                from .vibration import refined_pairs
+                self.pairs=refined_pairs(key,self.u,self.widths,vibrational_temperature)
+                i,j,down,up=self.pairs
+                # These two rows only update the effective momentum data
+                # and rate moments. The native solver gets sparse jumps.
+                replacement=[("N2",kind,label,0.,np.bincount(ids,weights=a,minlength=len(self.u)))
+                             for kind,label,ids,a in (("EXCITATION","vibration",i,down),
+                                                       ("SUPERELASTIC","superelastic",j,up))]
+            else:
+                replacement=list(pairs(key,self.u,self.du,vibrational_temperature))
             before=sum(sig for gas,_,label,_,sig in data if gas=="N2" and label=="vibration")
             data=[a for a in data if a[0]!="N2" or a[2]!="vibration"]+replacement
             # Effective N2 momentum data contain ground-target inelastic
             # channels. Preserve the elastic part when replacing the ladder.
             delta=sum(a[4] for a in replacement)-before
+        inelastic=[]
         for gas,kind,label,thr,sig in data:
             self.gases.add(gas)
             if kind in ("ELASTIC","EFFECTIVE"):
@@ -303,14 +324,29 @@ class CrossSections:
                         self.mt[gas]+=delta
                         self.elastic[gas]+=delta
             else:
-                self.processes.append((gas,thr,2 if kind=="IONIZATION" else 1,sig))
+                inelastic.append((gas,sig))
+                face=label=="rotation" and self.rot is not None
+                sparse=label in ("vibration","superelastic") and self.pairs is not None
+                if gas!="N2" or not (face or sparse):
+                    self.processes.append((gas,thr,2 if kind=="IONIZATION" else 1,sig))
                 self.channels[gas+"_"+label]=self.channels.get(gas+"_"+label,0)+sig
                 self.channels[gas+"_loss"]=self.channels.get(gas+"_loss",0)+sig*thr
                 cost=gas+"_"+label+"_loss"
                 self.channels[cost]=self.channels.get(cost,0)+sig*thr
-        for gas,thr,mul,sig in self.processes:
+        for gas,sig in inelastic:
             if gas in subtract:self.elastic[gas]-=sig
             else:self.mt[gas]+=sig
+        if self.rot is not None:
+            # Retain forward physical channels in momentum accounting only.
+            net=rotation_moment(self.u,self.rot,tg)/(self.u*self.widths)
+            self.channels["N2_loss"]+=net-self.channels["N2_rotation_loss"]
+            self.channels["N2_rotation_loss"]=net
+        if self.pairs is not None:
+            gap=self.u[i]-self.u[j]
+            for label,ids,a in (("vibration",i,down*gap),("superelastic",j,-up*gap)):
+                cost=np.bincount(ids,weights=a,minlength=len(self.u))
+                self.channels["N2_"+label+"_loss"]=cost
+                self.channels["N2_loss"]+=cost
         # Channel order fixes the column layout of the BLAS product below.
         # A hash-dependent layout changes rounding and the nonlinear trajectory.
         for gas in TARGETS:
@@ -386,12 +422,14 @@ class CrossSections:
         weights=self.u*np.asarray(list(self.channels.values()))
         # Sum contiguous energy rows pairwise. Avoid a rows x channels x energy
         # temporary, especially for extended or Coulomb grids.
+        if self.refined:weights=weights*(self.widths/self.du)
         rows=np.ascontiguousarray(f)
         table=np.stack([np.sum(rows*w,axis=-1) for w in weights],axis=-1)*(GAMMA*self.du)
         return dict(zip(self.channels,np.moveaxis(table,-1,0)))
 
     def maxwell(self,te):
         f=np.exp(-self.u/np.atleast_1d(te)[:,None])
+        if self.refined:return f/(f@(np.sqrt(self.u)*self.widths))[:,None]
         return f/((f@np.sqrt(self.u))*self.du)[:,None]
 
     def transport(self,mixture,f,omega_n,rates,ei=0.):
@@ -402,11 +440,13 @@ class CrossSections:
         growth=np.atleast_1d(growth)[:,None]
         # The first angular harmonic includes temporal growth of the swarm.
         # Evaluate the mobility derivative at faces and diffusion at centres.
-        uface=self.u[1:]-self.du*.5
+        uface=self.edges[1:-1] if self.refined else self.u[1:]-self.du*.5
         complex_rate=(growth+1j*omega_n)/GAMMA
         ei=np.atleast_1d(ei)[:,None]
         sf=.5*(mt[:-1]+mt[1:])+complex_rate/np.sqrt(uface)+ei/(uface*uface)
         sc=mt+complex_rate/np.sqrt(self.u)+ei/(self.u*self.u)
+        cells=f*self.widths if self.refined else f
+        h=1. if self.refined else self.du
         if any(k+"_attachment" in rates for k in mixture):
             for k,v in mixture.items():
                 if k+"_attachment" not in rates:continue
@@ -416,9 +456,9 @@ class CrossSections:
             if np.any(sf.real<=0) or np.any(sc.real<=0):
                 raise ValueError("closure_invalid: nonpositive angular relaxation")
             return (-GAMMA/3*np.sum(np.diff(f,axis=1)*uface*angular_response(sf.real,sf.imag),axis=1),
-                    GAMMA/3*np.sum(f*self.u*angular_response(sc.real,sc.imag),axis=1)*self.du)
+                    GAMMA/3*np.sum(cells*self.u*angular_response(sc.real,sc.imag),axis=1)*h)
         mobility=-GAMMA/3*np.sum(np.diff(f,axis=1)*uface/sf,axis=1)
-        diffusion=GAMMA/3*np.sum(f*self.u/sc,axis=1)*self.du
+        diffusion=GAMMA/3*np.sum(cells*self.u/sc,axis=1)*h
         return mobility,diffusion
 
     def _swarm_inputs(self,mixture,omega_n):
@@ -428,7 +468,14 @@ class CrossSections:
         recoil=sum(self.elastic[k]*(v*ME/(MASSES[k]*1.6605390666e-27)) for k,v in mixture.items())
         active=[(e,m,s*mixture[g]) for g,e,m,s in self.processes if mixture.get(g,0)>0]
         if not active:raise ValueError("No inelastic channels")
-        return self.du,self.tg,omega_n,mt,recoil,*zip(*active)
+        args=(self.du,self.tg,omega_n,mt,recoil,*zip(*active))
+        if not self.refined and self.rot is None:return args
+        y=mixture.get("N2",0.)
+        pairs=[]
+        if y and self.pairs is not None:
+            i,j,down,up=self.pairs
+            pairs=list(zip(i.tolist(),j.tolist(),(y*down).tolist(),(y*up).tolist()))
+        return (*args,self.edges if self.refined else [],self.rot*y if self.rot is not None else [],pairs)
 
     def _swarm(self,mixture,omega_n):
         from ._core import Swarm
@@ -439,7 +486,7 @@ class CrossSections:
         f=np.array(sw.table(np.atleast_1d(td)))
         return self._moments(mixture,f,omega_n)
 
-    def inverse(self,mixture,te,ionization,neutral_density,omega_n=0,electron_ion=True,*,cold_extension=False):
+    def inverse(self,mixture,te,ionization,neutral_density,omega_n=0,electron_ion=True,*,cold_extension=False,zero_anchor=False):
         """Constrained EEPF and required rms E/N at specified effective Te and ne/N."""
         te,x=[np.atleast_1d(a).ravel() for a in np.broadcast_arrays(te,ionization)]
         sw=self._swarm(mixture,omega_n)
@@ -447,7 +494,7 @@ class CrossSections:
         data=np.array(solve(te,x,neutral_density,electron_ion))
         if np.any(data[:,-1]<0):
             from .vibration import extend_cold
-            extend_cold(self,sw,te,x,neutral_density,electron_ion,data)
+            extend_cold(self,sw,te,x,neutral_density,electron_ion,data,zero_anchor=zero_anchor)
         f=data[:,:-3]
         logl=data[:,-2]
         eps0=EPS0
@@ -456,20 +503,36 @@ class CrossSections:
                     log_lambda=logl,ionization=x,iterations=data[:,-1],ei=ei)
 
     def _moments(self,mixture,f,omega_n,ei=0.):
-        energy=f@(self.u**1.5)*self.du
+        energy=f@(self.u**1.5*self.widths) if self.refined else f@(self.u**1.5)*self.du
         rates=self.coefficients(f)
         mobility,diffusion=self.transport(mixture,f,omega_n,rates,ei)
         return dict(energy_ev=energy,temperature=energy/1.5,F=f,mobility_N=mobility.real,
                     mobility_imag_N=mobility.imag,diffusion_N=diffusion.real,
                     diffusion_imag_N=diffusion.imag,rates=rates,u=self.u)
 
+def cold_limit(first_center):
+    """Minimum mean-energy temperature with margin for a nonnegative tail."""
+    return first_center/1.5*1.001
+
+
+def cold_knots(lo, first_center):
+    """Include the fluid floor and its derivative probes when representable."""
+    border=cold_limit(first_center)
+    points=np.r_[.058,.060,np.geomspace(.064,max(.064,lo),18,endpoint=False)]
+    # At a coarse resolution the first representable mean can exceed the
+    # fluid floor. Keep that limitation visible through rate_range.
+    return np.unique(points[(points>border)&(points<lo)])
+
+
 @lru_cache(maxsize=12)
 def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulomb="off",extended=False,
-               n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
+               n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
+               kinetic_grid="uniform",n2_rotation="forward_only",cold_rates="legacy"):
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
     xs=CrossSections(key,tg,n=energy_cells*(2 if extended else 1),max_ev=240. if extended else 120.,
                      n2_predissociation=n2_predissociation,ar_resonance_model=ar_resonance_model,
-                     n_excited_model=n_excited_model)
+                     n_excited_model=n_excited_model,kinetic_grid=kinetic_grid,n2_rotation=n2_rotation)
+    cold=cold_rates=="extended"
     for gas in mixture:
         if gas+"_ion" not in xs.channels:raise ValueError(f"Missing {gas} ionization")
     omega_n=2*np.pi*frequency*KB*tg/pressure
@@ -479,9 +542,11 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
         # x is ne/N at each spatial node. The representative gas temperature
         # in omega/N and the logarithm is the specified inlet temperature.
         temperatures=np.geomspace(max(.15 if fraction>=.5 else .55,1.5*KB*tg/EV),9.,104)
+        if cold:temperatures=np.r_[cold_knots(temperatures[0],xs.u[0]),temperatures]
         x=np.r_[0.,np.geomspace(1.e-6,.003,10)]
-        sol=xs.inverse(mixture,temperatures,x[:,None],pressure/(KB*tg),omega_n,coulomb=="ee_ei")
+        sol=xs.inverse(mixture,temperatures,x[:,None],pressure/(KB*tg),omega_n,coulomb=="ee_ei",cold_extension=cold)
         f=sol["F"];rates=sol["rates"];ei=sol["ei"]
+        if cold:rates["cold_extension"]=sol["cold_extension"].astype(float)
         rates["ionization_grid"]=x
         rates["field_td"]=sol["field_td"]
         # Momentum loss for a small drift of an isotropic F: integrate
@@ -490,6 +555,7 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
         rates["ei_momentum_N"]=(2./3.)*GAMMA*ei*f0
     elif method=="maxwellian":
         temperatures=np.geomspace(.12,25,200)
+        if cold:temperatures=np.r_[cold_knots(temperatures[0],xs.u[0]),temperatures]
         f=xs.maxwell(temperatures)
         rates=xs.coefficients(f)
     else:
@@ -506,7 +572,31 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
         idx=np.flatnonzero(np.r_[temperatures[:-1]<np.minimum.accumulate(temperatures[:0:-1])[::-1]-1e-8,True])
         temperatures=temperatures[idx];f=f[idx]
         rates={k:v[idx] for k,v in rates.items()}
+        if cold:
+            # Never insert an independently inverted solution into a
+            # covered interval. Keep the selected forward branch on folds.
+            extra=cold_knots(min(.15,temperatures[0]-1.e-8),xs.u[0])
+            if len(extra):
+                low=xs.inverse(mixture,extra,0.,pressure/(KB*tg),omega_n,False,cold_extension=True)
+                temp=np.r_[extra,temperatures]
+                order=temp.argsort()
+                f=np.vstack((low["F"],f))[order]
+                rates={k:np.r_[low["rates"][k],v][order] for k,v in rates.items()}
+                rates["cold_extension"]=np.r_[low["cold_extension"],np.zeros(len(temperatures))][order]
+                temperatures=temp[order]
         if not np.all(np.diff(temperatures)>0):raise ValueError("Non-monotone EEDF branch")
+        if cold:
+            # Explicit floor and probe knots inside the sweep use its
+            # original linear interpolation (including the EEPF).
+            for t in (.058,.060):
+                j=int(temperatures.searchsorted(t))
+                if j==0 or j==len(temperatures) or np.min(abs(temperatures-t))<1.e-8:continue
+                w=(t-temperatures[j-1])/(temperatures[j]-temperatures[j-1])
+                def insert(a):
+                    return np.insert(a,j,(1-w)*a[j-1]+w*a[j],axis=0)
+                temperatures=np.insert(temperatures,j,t)
+                f=insert(f)
+                rates={k:insert(v) for k,v in rates.items()}
     mobility,diffusion=xs.transport(mixture,f,0,rates,ei)
     rates["mobility_N"]=mobility.real
     rates["diffusion_N"]=diffusion.real
@@ -518,12 +608,13 @@ def rate_table(key,method,fraction,tg,pressure,frequency,energy_cells=1200,coulo
     return rates,xs.u,f
 
 @lru_cache(maxsize=6)
-def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
+def dc_swarm(key,fraction,tg,pressure,n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
+             kinetic_grid="uniform",n2_rotation="forward_only"):
     """Local-field transport. Keep a long tail for the cathode fall."""
     mixture={k:v for k,v in {"Ar":1-fraction,"N2":fraction}.items() if v>0}
     reduced=np.geomspace(.08,5000.,142)
     xs=CrossSections(key,tg,n=4000,max_ev=800.,n2_predissociation=n2_predissociation,
-                     ar_resonance_model=ar_resonance_model,n_excited_model=n_excited_model)
+                     ar_resonance_model=ar_resonance_model,n_excited_model=n_excited_model,kinetic_grid=kinetic_grid,n2_rotation=n2_rotation)
     swarm=xs.solve(mixture,reduced)
     ng=pressure/(KB*tg)
     field=reduced*1e-21*ng
@@ -538,6 +629,8 @@ def excited_options(p):
     out={}
     if getattr(p,"ar_resonance_model","off")!="off":out["ar_resonance_model"]=p.ar_resonance_model
     if getattr(p,"n_excited_model","off")!="off":out["n_excited_model"]=p.n_excited_model
+    if getattr(p,"kinetic_grid","uniform")!="uniform":out["kinetic_grid"]=p.kinetic_grid
+    if getattr(p,"n2_rotation","forward_only")!="forward_only":out["n2_rotation"]=p.n2_rotation
     return out
 
 def for_model(model):
@@ -546,6 +639,7 @@ def for_model(model):
     if p.mode=="dc_glow" and p.dc_model=="local_field":
         return dc_swarm(model.chemistry,p.gas.get("N2",0),p.gas_temperature,p.pressure,
                         n2_predissociation=p.n2_predissociation,**extra)
+    if model.kinetic_options()["cold_rates"]=="extended":extra["cold_rates"]="extended"
     freq=p.microwave_frequency if p.mode in ("icp","swp","microwave") else (
                           p.bias_frequency if p.mode in ("ccp","rf_fluid") else 0.)
     if p.rate_model=="local" or p.vibration_model=="transport":

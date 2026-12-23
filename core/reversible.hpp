@@ -92,6 +92,14 @@ struct Reversible {
         double flux=0.,fb=0.,fc=0.;
         y.back()=1.e-50;
         for(int i=n-1;i>K;--i){
+            // Above K there are no upward jumps. A closed thermal face
+            // therefore disconnects the unpopulated tail at zero field.
+            if constexpr(!sensitivity)if(L[i]==0. && R[i]==0.){
+                std::fill(y.begin()+i,y.end(),0.);
+                std::fill(src.begin(),src.end(),0.);
+                flux=0.;y[i-1]=1.e-50;
+                continue;
+            }
             if(y[i]>1.e70){
                 for(int j=i;j<n;++j){
                     y[j]*=1.e-125;
@@ -183,17 +191,17 @@ inline Vec Swarm::reversible_solve(double td)const{
     const double gamma=std::sqrt(2*q/me);
     double lambda=0,lo=0,hi=0,flo=0,fhi=0;
     for(int i=0;i<n;++i){
-        root[i]=std::sqrt((i+.5)*du);
+        root[i]=root_weight(i);
         hi=std::max(hi,ion[i]/root[i]);
     }
     for(int iter=0;iter<110;++iter){
         for(int i=1;i<n;++i){
-            double e=i*du,mt=.5*(momentum[i]+momentum[i-1])+lambda/std::sqrt(e);
+            double e=face(i),mt=.5*(momentum[i]+momentum[i-1])+lambda/std::sqrt(e);
             double drift=e*e*(elastic[i-1]+elastic[i]);
             double ac=1./(1+sq(omega_n/(gamma*std::sqrt(e)*mt)));
             double diff=drift*temperature+sq(td*1e-21)*e*ac/(3*mt);
-            L[i]=diff/sq(du)*bernoulli(du*drift/diff);
-            R[i]=L[i]+drift/du;
+            L[i]=diff/(span(i)*du)*bernoulli(span(i)*drift/diff)+rot_left[i]/du;
+            R[i]=L[i]+(drift+rot_drift[i])/du;
             require(L[i]>0 && std::isfinite(R[i]),"Invalid reversible diffusion");
         }
         block.apply<false>(lambda,root,L,R,empty,empty,y,empty,empty);

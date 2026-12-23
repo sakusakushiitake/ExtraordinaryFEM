@@ -44,7 +44,9 @@ def ledger(s):
                               vibr|group("superelastic_W"))
     if thermal:
         inlet=group("cost_elastic_W","reaction_heat_W","ion_pressure_work","electronic_to_gas_W")
-        if vibr:inlet.update(group("vibration_vt_W","cost_N2_rotation_W"))
+        if vibr:inlet.update(group("vibration_vt_W"))
+        if "gas_rotation_W" in s:inlet.update(group("gas_rotation_W"))
+        elif vibr:inlet.update(group("cost_N2_rotation_W"))
         rows["gas"]=row(inlet,thermal|group("ion_kinetic_out_W"))
 
     # Cancel internal transfers. Treat defined chemical heat as a
@@ -67,6 +69,11 @@ def ledger(s):
         if "electronic_to_gas_W" in s:destinations["electronic_heat_transfer_W"]=-s["electronic_to_gas_W"]
         if vibr:
             destinations.pop("vibration_vt_W",None)
+        if "gas_rotation_W" in s:
+            # Cancel only the actual heat source. Any discrepancy with the
+            # electron cost must survive in the combined control volume.
+            destinations["rotation_mismatch_W"]=destinations.pop("cost_N2_rotation_W",0.)-q("gas_rotation_W")
+        elif vibr:
             destinations.pop("cost_N2_rotation_W",None)
     else:
         destinations.update(group("ion_pressure_work"))

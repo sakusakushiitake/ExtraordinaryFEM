@@ -45,28 +45,59 @@ def axes(p):
     return tuple(tuple(custom or default) for custom,default in [
         (p.rate_tg_grid,temperatures),(p.rate_fraction_grid,fractions),(p.rate_dissociation_grid,diss)])
 
+EEPF_VALUES = 64_000_000
+
+
+class DistributionBlocks:
+    """Recompute only supported EEPF rows for a large, fixed moment table."""
+    def __init__(self, rows, block, cells, reconstruct):
+        self.shape=(rows,cells)
+        self.block=block
+        self.reconstruct=reconstruct
+
+    def __len__(self):
+        return self.shape[0]
+
+    def average(self, weights):
+        out=np.zeros((len(weights),self.shape[1]))
+        for start in range(0,len(self),self.block):
+            w=weights[:,start:start+self.block]
+            ids=np.flatnonzero(np.any(w,axis=0))
+            if ids.size:
+                rows=self.reconstruct(start//self.block,ids)
+                out+=w[:,ids]@rows
+        return tuple(out)
+
+
 @lru_cache(maxsize=2)
 def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_grid=(),local=True,fast=True,
-                n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off"):
+                n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
+                kinetic_grid="uniform",n2_rotation="forward_only",cold_rates="legacy"):
+    from .kinetic_grid import grid
     from .vibration import mean_energy
     tg_grid,f_grid,d_grid=gas_axes
     x=np.array([0.,1.e-5,1.e-4,5.e-4,.003] if coulomb!="off" else [0.])
     # Below the cold limit some mixtures require negative field heating.
     lo=max(.55 if min(f_grid)<.5 else .25,1.5*KB*max(tg_grid)/EV)
     te=np.geomspace(lo,9.,104)
+    native,_=grid(cells,120.,kinetic_grid=="refined")
+    cold=cold_rates=="extended"
+    if cold:te=np.r_[chemistry.cold_knots(lo,native[0]),te]
     block=len(x)*len(te)
     tv_grid=vibration_grid or (None,)
     rows=block*len(tg_grid)*len(f_grid)*len(d_grid)*len(tv_grid)
-    if rows*cells>64_000_000:
+    stream=rows*len(native)>EEPF_VALUES
+    if stream and ((not cold and kinetic_grid=="uniform") or rows*128>EEPF_VALUES or block*len(native)>EEPF_VALUES):
         raise ValueError("Reduce rate grid sizes or energy_cells. The EEDF alone would exceed 512 MB.")
-    f=np.empty((rows,cells))
+    f=None if stream else np.empty((rows,len(native)))
     tables={}
     from . import _core
     # Vibration tables use the reversible low-energy solver and its cold
     # continuation. Keep the established per-temperature parallelism there.
-    batch=fast and not vibration_grid and method!="maxwellian"
+    batch=(fast and not vibration_grid and method!="maxwellian" and
+           kinetic_grid=="uniform" and n2_rotation=="forward_only")
     targets,ratios=[a.ravel() for a in np.broadcast_arrays(te,x[:,None])]
-    def compute(job):
+    def compute(job,ids=None):
         i,xs,fraction,diss=job
         tg=xs.tg
         mixture=gas_mixture(fraction,diss)
@@ -76,12 +107,20 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
         omega_n=2*np.pi*frequency/N
         ei=0.
         if method=="maxwellian":
-            F=xs.maxwell(te)
+            F=xs.maxwell(te if ids is None else targets[ids])
+            if ids is not None:return F
             rates=xs.coefficients(F)
         else:
             if batch:
                 args=xs._swarm_inputs(mixture,omega_n)
-                F,field,logl=_core.local_inverse(*args[:-1],np.asarray(args[-1]),targets,ratios,N,coulomb=="ee_ei")
+                marked=np.zeros(block)
+                try:
+                    F,field,logl=_core.local_inverse(*args[:-1],np.asarray(args[-1]),targets,ratios,N,coulomb=="ee_ei")
+                except RuntimeError as exc:
+                    if not cold or "below accessible zero-field branch" not in str(exc):raise
+                    sol=xs.inverse(mixture,te,x[:,None],N,omega_n,coulomb=="ee_ei",cold_extension=True)
+                    F,field,logl,marked=sol["F"],sol["field_td"],sol["log_lambda"],sol["cold_extension"]
+                if ids is not None:return F[ids]
                 ei=np.pi*(EV/(4*np.pi*EPS0))**2*logl*ratios*(coulomb=="ee_ei")
                 names=list(xs.channels)
                 growth=[(v,names.index(k+"_ion"),names.index(k+"_di") if k+"_di" in names else -1)
@@ -90,13 +129,24 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
                     xs.u,xs.u[1:]-xs.du*.5,args[3],growth,ei,omega_n,GAMMA,xs.du)
                 rates=dict(zip(names,coeff.T))
                 rates["field_td"]=field
+                if cold:rates["cold_extension"]=marked
             else:
-                sol=xs.inverse(mixture,te,x[:,None],N,omega_n,coulomb=="ee_ei",cold_extension=bool(vibration_grid))
+                # A cold extension depends on its nearest warmer anchor.
+                # Reuse the complete block when any requested row needs it.
+                subset=ids is not None and (cold or "cold_extension" not in tables or
+                                            not np.any(tables["cold_extension"][i*block:(i+1)*block]))
+                try:
+                    sol=xs.inverse(mixture,targets[ids] if subset else te,ratios[ids] if subset else x[:,None],
+                                   N,omega_n,coulomb=="ee_ei",cold_extension=bool(vibration_grid) or cold,zero_anchor=cold)
+                except RuntimeError as exc:
+                    raise RuntimeError(f"Rate table Tg={tg}, N2={fraction}, dissociation={diss}, "
+                                       f"Tv={xs.vibrational_temperature}: {exc}") from exc
+                if ids is not None:return sol["F"] if subset else sol["F"][ids]
                 F=sol["F"]
                 rates=sol["rates"]
                 ei=sol["ei"]
                 rates["field_td"]=sol["field_td"]
-                if vibration_grid:rates["cold_extension"]=sol["cold_extension"]
+                if vibration_grid or cold:rates["cold_extension"]=sol["cold_extension"]
             rates["ei_momentum_N"]=(2./3.)*GAMMA*ei*np.maximum(0.,1.5*F[:,0]-.5*F[:,1])
         if batch:
             mu,dif=trans[:,0],trans[:,1]
@@ -108,20 +158,21 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
         rates["diffusion_N"]=dif.real
         z=EV/(ME*ac)
         rates["ac_collision_N"]=z.real
-        rates["ac_inertia"]=z.imag/omega_n
+        rates["ac_inertia"]=z.imag/omega_n if omega_n else np.ones_like(ac.real)
         sl=slice(i*block,(i+1)*block)
-        f[sl]=F
+        if not stream:f[sl]=F
         return sl,rates
 
+    def cross(tg,tv):
+        return CrossSections(key,tg,n=cells,vibrational_temperature=tv,n2_predissociation=n2_predissociation,
+                             ar_resonance_model=ar_resonance_model,n_excited_model=n_excited_model,
+                             kinetic_grid=kinetic_grid,n2_rotation=n2_rotation)
     def jobs():
-        nonlocal xs
         for i,(tg,fraction,diss,tv) in enumerate(product(tg_grid,f_grid,d_grid,tv_grid)):
             if not i%(len(f_grid)*len(d_grid)*len(tv_grid)):cache={}
             if tv not in cache:
-                cache[tv]=CrossSections(key,tg,n=cells,vibrational_temperature=tv,n2_predissociation=n2_predissociation,
-                                        ar_resonance_model=ar_resonance_model,n_excited_model=n_excited_model)
-            xs=cache[tv]
-            yield i,xs,fraction,diss
+                cache[tv]=cross(tg,tv)
+            yield i,cache[tv],fraction,diss
 
     def collect(results):
         for sl,rates in results:
@@ -129,8 +180,7 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
                 if k not in tables:tables[k]=np.empty(rows)
                 tables[k][sl]=data
 
-    xs=None
-    workers=min(32,_core.rate_threads(),rows//block)
+    workers=min(32,_core.rate_threads(),rows//block,max(1,EEPF_VALUES//(block*len(native))))
     if batch and workers>1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             collect(pool.map(compute,jobs()))
@@ -140,7 +190,13 @@ def build_local(key,method,pressure,frequency,cells,coulomb,gas_axes,vibration_g
     for k,axis in zip(GRID_KEYS,(*gas_axes,vv,x,te)):
         if axis is None or (not local and k in GRID_KEYS[:3]):continue
         tables[k]=np.asarray(axis,dtype=float)
-    return tables,xs.u,f
+    if stream:
+        points=tuple(product(tg_grid,f_grid,d_grid,tv_grid))
+        def reconstruct(i,ids):
+            tg,fraction,diss,tv=points[i]
+            return compute((i,cross(tg,tv),fraction,diss),ids)
+        f=DistributionBlocks(rows,block,len(native),reconstruct)
+    return tables,native,f
 
 def weights(table,values):
     """Yield (flat row indices, interpolation weights) for one or more points."""
@@ -177,6 +233,7 @@ def average_distributions(table,f,nodes,kernel):
     for j,a in weights(table,coordinates(nodes,ids)):
         volume+=np.bincount(j,weights=a*w,minlength=len(f))
         population+=np.bincount(j,weights=a*ns,minlength=len(f))
+    if isinstance(f,DistributionBlocks):return f.average(np.stack((volume/volume.sum(),population/population.sum())))
     return (volume/volume.sum())@f,(population/population.sum())@f
 
 # C2. No process-global cache. Keys in this module are exact tuples of
@@ -412,9 +469,16 @@ class _ArNOracle:
 
     def integrate(self,f,ei,td):
         xs=self.xs
-        a,b=_core.local_moments(f[None,:],self.weights,xs.u,xs.u[1:]-.5*xs.du,
-                                self.mt,self.growth,np.array([ei]),self.omega,GAMMA,xs.du)
-        r=dict(zip(self.channels,a[0]))
+        if xs.refined:
+            rates=xs.coefficients(f[None,:])
+            mu,diff=xs.transport(self.mix,f[None,:],0.,rates,ei)
+            ac,_=xs.transport(self.mix,f[None,:],self.omega,rates,ei)
+            b=np.array([[mu[0].real,diff[0].real,ac[0].real,ac[0].imag]])
+            r={k:v[0] for k,v in rates.items()}
+        else:
+            a,b=_core.local_moments(f[None,:],self.weights,xs.u,xs.u[1:]-.5*xs.du,
+                                    self.mt,self.growth,np.array([ei]),self.omega,GAMMA,xs.du)
+            r=dict(zip(self.channels,a[0]))
         r.setdefault("N2_superelastic_loss",0.)
         r.setdefault("N2_superelastic",0.)
         r.update(mobility_N=b[0,0],diffusion_N=b[0,1],mobility_ac_real_N=b[0,2],
@@ -442,6 +506,8 @@ class PlasmaCache(_Store):
         self.excited=excited_options(p)
         seed=CrossSections(self.key,p.gas_temperature,n=self.n,n2_predissociation=self.n2_predissociation,**self.excited)
         self.u=seed.u
+        self.widths=seed.widths
+        self.boundaries={}
         keys=sorted(set(seed.channels)|{"mean_energy","branch_id","closure_valid","row_error","N2_superelastic","N2_superelastic_loss","ionization_N",
             "attachment_N","attachment_energy_N","mobility_N","diffusion_N","mobility_ac_real_N",
             "mobility_ac_imag_N","field_td","ei_momentum_N","ac_collision_N","ac_inertia"})
@@ -453,9 +519,10 @@ class PlasmaCache(_Store):
             self.axes[:3]=[[p.gas_temperature],[p.gas.get("N2",0.)],[0.]]
         options=[self.pressure,self.omega,self.coulomb,self.vib,p.rate_model,self.axes,self.n2_predissociation]
         if self.excited:options.append(sorted(self.excited.items()))
+        if model.kinetic_options()["cold_rates"]=="extended":options.append("extended")
         model_key=_identity(self.key,keys,[model.mechanism.catalog(),model.mechanism.model_dump(mode="json")],[self.n,120.],
                     options)
-        super().__init__(model_key,keys,_scratch(self.n,280 if self.vib else 160,self.vib))
+        super().__init__(model_key,keys,_scratch(len(self.u),280 if self.vib else 160,self.vib))
         self.active=None
 
     def build(self,key,lo,hi,current):
@@ -466,12 +533,16 @@ class PlasmaCache(_Store):
         first=math.floor(math.log(lo)*32)-2
         last=math.ceil(math.log(hi)*32)+2
         requested=[math.exp(i/32) for i in range(first,last+1)]
-        if oracle.tv:
-            zero=oracle.sw.direct(1.e-4,oracle.N)
-            if zero.status=="ok":
-                lower=zero.stats["temperature"]
-                requested=[x for x in requested if x>lower*1.00001]
-        if len(requested)<2:raise ValueError("unreachable_energy: cold vibrational branch")
+        if oracle.tv or lo<.6 or oracle.xs.rot is not None:
+            if key not in self.boundaries:
+                ne=oracle.x*oracle.N
+                zero=oracle.sw.direct(0.,oracle.N,ne,ne if oracle.ei else 0.)
+                if zero.status!="ok":raise ValueError(f"unreachable_energy: {zero.status}")
+                self.boundaries[key]=zero.stats["temperature"]
+            lower=self.boundaries[key]
+            requested=[x for x in requested if x>lower*1.00001]
+            if lo<=lower*1.00001:requested.insert(0,lower*1.00001)
+        if len(requested)<2:raise ValueError("unreachable_energy: cold kinetic branch")
         count=0
         for level in range(4):
             for t in requested:
@@ -514,7 +585,7 @@ class PlasmaCache(_Store):
         # Aggregate in mesh order and solve only knots with nonzero support.
         totals={}
         spots=set(np.linspace(0,len(t)-1,min(5,len(t)),dtype=int).tolist())
-        spotF={i:np.zeros(self.n) for i in spots}
+        spotF={i:np.zeros(len(self.u)) for i in spots}
         for i,(row,te) in enumerate(zip(self.last,t)):
             for key,j,w in self.active.weights(row[:-2],te):
                 knots=totals.setdefault(tuple(key),{})
@@ -522,10 +593,10 @@ class PlasmaCache(_Store):
                 value,where=knots[j]
                 value+=weights[i]*w
                 if i in spots:where.append((i,w))
-        need=8*self.n*(len(spots)+8)+sum(map(len,totals.values()))*512
+        need=8*len(self.u)*(len(spots)+8)+sum(map(len,totals.values()))*512
         if need>self.budget["reconstruction"]:raise MemoryError("Reconstruction budget exceeded")
         self.stats["reconstruction_peak_bytes"]=max(self.stats["reconstruction_peak_bytes"],need)
-        f=np.zeros((2,self.n))
+        f=np.zeros((2,len(self.u)))
         for vertex,knots in sorted(totals.items()):
             oracle=_ArNOracle(self,vertex)
             curve=self.records[0,vertex]
@@ -549,19 +620,28 @@ class PlasmaCache(_Store):
                 np.pi*(EV/(4*np.pi*EPS0))**2*math.log(math.hypot(1.,12*math.pi*EPS0*t[i]*
                 math.sqrt(EPS0*t[i]/(EV*oracle.N*oracle.x))/EV))*oracle.x,used["field_td"])
             keys=("mobility_N","diffusion_N","Ar_ion","N2_ion","N2_diss","N_ion","Ar_meta","N2_A","N2_vibration_loss")
+            if oracle.xs.rot is not None:keys+=("N2_rotation_loss","N2_loss","N2_superelastic_loss")
             diagnostics.append(dict(node=i,temperature=float(t[i]),point=point,
                     used={k:used[k] for k in keys},direct={k:direct[k] for k in keys},
                     reconstructed={k:restored[k] for k in keys}))
         def discrepancy(key):
-            return max(abs(d[key][k]-v)/max(abs(v),1.e-21) for d in diagnostics for k,v in d["used"].items())
+            def scale(d,k,v):
+                if k in ("N2_rotation_loss","N2_loss","N2_superelastic_loss"):
+                    # Signed transfers can vanish at detailed balance.
+                    return max(1.e-21,abs(v),abs(d[key][k]),
+                               sum(abs(d["used"].get(name,0.)) for name in
+                                   ("N2_rotation_loss","N2_vibration_loss","N2_superelastic_loss")))
+                return max(abs(v),1.e-21)
+            return max(abs(d[key][k]-v)/scale(d,k,v) for d in diagnostics for k,v in d["used"].items())
         self.diagnostics=diagnostics
         pdf=f*np.sqrt(self.u)
         raw["series"].update(energy_ev=self.u,eedf=pdf[0],eedf_density=pdf[1])
+        if len(self.u)!=self.n:raw["series"]["energy_width_ev"]=self.widths
         target=np.array([np.sum(weights[:,i]*t) for i in range(2)])
         raw["stats"].update(Te_volume_average=float(target[0]),Te_electron_average=float(target[1]),
              moment_reconstruction_error=discrepancy("reconstructed"),moment_direct_error=discrepancy("direct"),
-             reconstruction_normalization_error=float(np.max(abs(pdf.sum(axis=1)*self.u[0]*2-1.))),
-             reconstruction_temperature_error=float(np.max(abs((pdf*self.u).sum(axis=1)*self.u[0]*2/1.5/target-1.))))
+             reconstruction_normalization_error=float(np.max(abs(pdf@self.widths-1.))),
+             reconstruction_temperature_error=float(np.max(abs((pdf*self.u)@self.widths/1.5/target-1.))))
         self.stats["seconds_reconstruction"]+=perf_counter()-start
 
 

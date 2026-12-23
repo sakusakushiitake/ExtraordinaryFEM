@@ -259,6 +259,10 @@ class Project:
                             temperature_interval=[rates["temperature"][0],rates["temperature"][-1]],
                             plasma_model=p.transport_model+" bulk + two matched sheaths",experimentally_validated=False)
             if p.mode in ("swp","icp","ccp"):
+                if not ({"O2","SiH4"} & p.gas.keys()):
+                    meta["ar_n2_kinetics"]=dict(**model.kinetic_options(),
+                        rotation_heat=("external_bath" if not p.gas_heat else
+                                       "signed" if p.n2_rotation=="reversible" else "vibration_only"))
                 meta.update(vibration_model=p.vibration_model,bulk_ion_transport=p.ion_transport,gas_model=p.gas_model,rate_model=p.rate_model,
                             rate_axes={k:rates[k].tolist() for k in ("tg_grid","fraction_grid","dissociation_grid","vibration_energy_grid","ionization_grid") if k in rates})
                 if p.cluster_ions!="off":
@@ -309,7 +313,12 @@ class Project:
                     previous=Model.model_validate_json(h["model"].item())
                     if p.mode=="pic" and "pic_ion_fit" not in previous.parameters.model_fields_set:
                         raise ValueError("Checkpoint uses a superseded collision dataset")
-                    a=previous.model_dump();b=model.model_dump()
+                    if previous.parameters.mode=="swp":
+                        previous_fields=previous.parameters.model_fields_set
+                        if "cold_rates" not in previous_fields and "triplet_solver" not in previous_fields:
+                            previous=previous.model_copy(update={"parameters":previous.parameters.model_copy(
+                                update={"cold_rates":"legacy","triplet_solver":"scalar"})})
+                    a=previous.frozen_kinetics().model_dump();b=model.frozen_kinetics().model_dump()
                     for x in [a,b]:
                         for k in ("max_iterations","tolerance","anderson","relaxation"):x["parameters"].pop(k)
                     if a!=b:raise ValueError("Checkpoint physics mismatch")
@@ -320,7 +329,7 @@ class Project:
                     dest=Path(checkpoint);dest.parent.mkdir(parents=True,exist_ok=True)
                     tmp=dest.with_name(dest.name+"."+uuid4().hex+".tmp")
                     with tmp.open("wb") as h:
-                        np.savez(h,mesh_hash=mesh.digest,iteration=i,model=model.model_dump_json(),**state)
+                        np.savez(h,mesh_hash=mesh.digest,iteration=i,model=model.frozen_kinetics().model_dump_json(),**state)
                     os.replace(tmp,dest)
                 if progress:progress(i,metrics)
             start=time.perf_counter()
@@ -385,6 +394,8 @@ class Project:
         end=time.perf_counter()
         meta.update(total_seconds=end-begin,coefficients_seconds=start-tmesh,solve_seconds=end-start)
         s=raw["stats"]
+        if "ar_n2_kinetics" in meta:
+            meta["ar_n2_kinetics"]["triplet_active"]=bool(s.get("triplet_coupled"))
         if s.get("feed_forward",0)>10*s.get("incident",0):warnings.append("strong_matching")
         if "float_voltage" in s and p.linear_solver=="amg":warnings.append("scalar_amg_fallback")
         raw["warnings"].extend(warnings)
@@ -456,6 +467,9 @@ class Project:
 
     @staticmethod
     def _eedf(raw,te,kernel,rates,u,f):
+        if len(u)>1 and not np.allclose(np.diff(u),u[1]-u[0],rtol=1.e-10,atol=1.e-12):
+            from .kinetic_grid import widths_from_centres
+            raw["series"]["energy_width_ev"]=widths_from_centres(u)
         avg=np.average(te,weights=kernel.volumes)
         if "ionization_fraction" in raw["nodes"]:
             from .local_rates import average_distributions

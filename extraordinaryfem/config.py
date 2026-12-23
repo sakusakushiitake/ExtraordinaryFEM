@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Annotated, Literal
 from .network import Mechanism
-from .chemistry import KEY_PATTERN
+from .chemistry import KEY_PATTERN, cold_limit
 import math
 import re
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -326,6 +326,10 @@ class Controls(Strict):
     gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
     negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
     gas: dict[Literal["Ar","N2","O2","SiH4"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
+    cold_rates: Literal["auto","legacy","extended"]=Field(default="auto",exclude_if=lambda x:x=="auto")
+    kinetic_grid: Literal["uniform","refined"]=Field(default="uniform",exclude_if=lambda x:x=="uniform")
+    n2_rotation: Literal["forward_only","reversible"]=Field(default="forward_only",exclude_if=lambda x:x=="forward_only")
+    triplet_solver: Literal["auto","scalar","coupled"]=Field(default="auto",exclude_if=lambda x:x=="auto")
     rate_model: Literal["inlet","local"]="inlet"
     rate_tg_grid: list[Annotated[float,Field(ge=100,le=6000)]]=Field(default_factory=list,max_length=10)
     rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
@@ -377,6 +381,12 @@ class Controls(Strict):
 
     @model_validator(mode="after")
     def composition(self):
+        if (self.cold_rates=="extended" or self.kinetic_grid!="uniform" or
+                self.n2_rotation!="forward_only" or self.triplet_solver=="coupled"):
+            if {"SiH4","O2"} & self.gas.keys() or self.hybrid_iterations:
+                raise ValueError("Ar/N2 convergence options require Ar/N2 fluid kinetics without hybrid MCC")
+            if self.mode not in ("swp","icp","ccp","dc_glow","microwave"):
+                raise ValueError("Ar/N2 convergence options require a supported plasma mode")
         if self.vibration_vdf=="two_moment":
             if self.vibration_model!="transport" or {"O2","SiH4"} & self.gas.keys() or not self.gas.get("N2"):
                 raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
@@ -624,6 +634,26 @@ class Model(Strict):
     def discharge(self):
         return self.parameters.mode in ("swp","icp","ccp","dc_glow","pic","rf_fluid")
 
+    def kinetic_options(self):
+        """Resolve validated defaults by physical closure, independent of geometry."""
+        p=self.parameters
+        compatible=(p.mode=="swp" and p.gas.get("N2",0.)>0. and self.chemistry=="iaa-2023" and
+                    p.rate_cache=="off" and p.eedf=="two_term" and not p.hybrid_iterations and
+                    p.kinetic_grid=="uniform" and p.n2_rotation=="forward_only" and
+                    cold_limit(60./p.energy_cells)<.058 and
+                    (p.vibration_model=="off" or (p.vibration_vdf=="two_moment" and p.coulomb=="off")))
+        # An explicit choice opts out of automatic pairing. This keeps
+        # one-factor ablations independent when the other option is omitted.
+        pair=compatible and p.cold_rates=="auto" and p.triplet_solver=="auto"
+        cold=("extended" if pair else "legacy") if p.cold_rates=="auto" else p.cold_rates
+        triplet=("coupled" if pair else "scalar") if p.triplet_solver=="auto" else p.triplet_solver
+        return dict(cold_rates=cold,triplet_solver=triplet,kinetic_grid=p.kinetic_grid,n2_rotation=p.n2_rotation)
+
+    def frozen_kinetics(self):
+        """Pin effective settings in SWP checkpoints and saved results."""
+        if self.parameters.mode!="swp":return self
+        return self.model_copy(update={"parameters":self.parameters.model_copy(update=self.kinetic_options())})
+
     def native(self):
         p=self.parameters
         vals={k:float(v) for k,v in p.model_dump().items() if isinstance(v,(float,int))}
@@ -692,6 +722,10 @@ class Model(Strict):
         vals.update(matching={"off":0,"automatic":1,"fixed":2}[p.matching],
                     rho1r=p.matching_inner[0],rho1i=p.matching_inner[1],
                     rho2r=p.matching_outer[0],rho2i=p.matching_outer[1])
+        options=self.kinetic_options()
+        if options["triplet_solver"]=="coupled":vals["triplet_coupled"]=1.
+        if p.n2_rotation=="reversible":vals["rotation_reversible"]=1.
+        if options["cold_rates"]=="extended":vals["extended_rates"]=1.
         vals.update(self.mechanism.controls(p))
         return vals
 
@@ -723,6 +757,7 @@ def ar_n2_physics(level="validated", **overrides):
     params = dict(vibration_model="transport", n2_predissociation="iaa_full",
                   n2_plus_closure="two_group", vib_ct_v4_rate=1.0e-16)
     # Explicit resets: downgrading full -> validated never leaves stale flags.
+    params.update(cold_rates="auto",kinetic_grid="uniform",n2_rotation="forward_only",triplet_solver="auto")
     params.update(ar_resonance_model="off", ar_trapping_mode="continuous", n_excited_model="off",
                   vv_heating=False, vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed", **CLUSTER_DEFAULTS)
     if level in ("full", "high_pressure"):

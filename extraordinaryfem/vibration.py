@@ -95,25 +95,64 @@ def pairs(key,energy,du,tv):
         yield ("N2","EXCITATION","vibration",delta,down)
         yield ("N2","SUPERELASTIC","superelastic",-delta,reverse)
 
-def extend_cold(xs,swarm,te,x,density,ei,output):
+def refined_pairs(key, energy, widths, tv):
+    """Return sparse (high cell, low cell, down XS, up XS) pairs in m².
+
+    Interpolate the final energy between centres. Derive the reverse for
+    each *discrete* pair, including its integration-volume ratio.
+    """
+    levels, channels = transitions(key)
+    p = populations(tv, key)
+    n = len(energy)
+    bins, values = [], []
+    for jump, ch in enumerate(channels, 1):
+        for v in range(len(levels)-jump):
+            if p[v] < 1.e-15:
+                break
+            delta = levels[v+jump]-levels[v]
+            a = ch.interpolate(energy+ch.threshold-delta)*p[v]/(1+.15*v)
+            high = np.flatnonzero(a)
+            target = np.maximum(energy[0], energy[high]-delta)
+            j = np.searchsorted(energy, target).clip(1, n-1)
+            t = (target-energy[j-1])/(energy[j]-energy[j-1])
+            for low, weight in ((j-1, 1-t), (j, t)):
+                keep = (weight > 1.e-13) & (low < high)
+                bins.append((n*high+low)[keep])
+                values.append((weight*a[high])[keep])
+    indices, group = np.unique(np.concatenate(bins), return_inverse=True)
+    high, low = np.divmod(indices, n)
+    down = np.bincount(group, weights=np.concatenate(values))
+    gap = energy[high]-energy[low]
+    reverse = down*(energy[high]*widths[high])/(energy[low]*widths[low])*np.exp(-gap*EV/(KB*tv))
+    return high, low, down, reverse
+
+
+def extend_cold(xs,swarm,te,x,density,ei,output,*,zero_anchor=False):
     """Approximate EEPF when superelastic heating precludes a local solution.
 
     Start at the nearest warmer solvable energy in the same mixture, scale
     the energy axis, then exponentially tilt to recover the specified first
     moment on the discrete grid. No heating field is invented. The native
-    solver marks only Newton steps trapped at the zero-field boundary.
+    solver checks the zero-field state before marking a cold target.
     """
     for ratio in np.unique(x[output[:,-1]<0]):
         ids=np.flatnonzero((x==ratio)&(output[:,-1]<0))
         good=np.flatnonzero((x==ratio)&(output[:,-1]>0)&(te>max(te[ids])))
-        if len(good):
+        low=max(te[ids])
+        if zero_anchor or xs.refined or xs.rot is not None or xs.vibrational_temperature is None:
+            # The inverse solver has already verified the zero-field
+            # branch for this ionization. No further near-singular
+            # inversions at the thermal boundary are required.
+            anchor=output[ids[0],:-3].copy()
+            high=float(anchor@(xs.u**1.5*xs.widths))/1.5
+            low=high
+        elif len(good):
             index=good[te[good].argmin()]
             high=te[index]
             anchor=output[index,:-3]
         else:
             high=max(2.,max(te[ids])+1.)
             anchor=np.asarray(swarm.inverse([float(high)],[float(ratio)],density,ei))[0,:-3]
-        low=max(te[ids])
         for _ in range(10):
             if high-low<1.e-3:break
             mid=.5*(low+high)
@@ -123,7 +162,7 @@ def extend_cold(xs,swarm,te,x,density,ei,output):
                 anchor=attempt[:-3]
             else:low=mid
         u=xs.u
-        w=np.sqrt(u)*xs.du
+        w=np.sqrt(u)*xs.widths
         for j in ids:
             target=1.5*te[j]
             source=np.interp(u*(high/te[j]),u,anchor,right=0.)

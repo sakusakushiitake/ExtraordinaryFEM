@@ -29,7 +29,11 @@ def build_native(target):
     # Keep assertions enabled (no -DNDEBUG).
     from extraordinaryfem import _core
     if _core.avx2:
-        command[1:1] = ["-O3", "-mavx2", "-mfma", "-ffp-contract=off"]
+        # The amalgamated test TU also triggers MinGW's 32-byte stack
+        # spills for by-value GMRES callbacks. Match the CMake workaround
+        # for 16-byte Win64 caller stacks without changing the Eigen ABI.
+        command[1:1] = ["-O3", "-mavx2", "-mfma", "-ffp-contract=off",
+                        "-mprefer-vector-width=128", "-mstackrealign"]
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     return target
 

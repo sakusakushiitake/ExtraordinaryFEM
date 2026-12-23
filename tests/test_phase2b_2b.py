@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from extraordinaryfem import _core, Project
-from extraordinaryfem.local_rates import AdaptiveMomentCache, RateState, _limits, _Store
+from extraordinaryfem.local_rates import AdaptiveMomentCache, RateState, _limits, _Store, BUDGET
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_2b import CASES_C2, holdout, crossover, folding, settings
 
@@ -87,7 +87,11 @@ def test_budgets_and_eviction():
     with pytest.raises(MemoryError,match="record"):
         c._publish([[0.,1.,2.]],{(i,):(1.,2.) for i in range(3)})
     with pytest.raises(MemoryError,match="scratch"):
-        Toy("key",["k"],129<<20)
+        Toy("key",["k"],129<<20,{"scratch":128<<20})
+    # The shared multicore budget is larger than the original single-worker cap.
+    assert Toy("key",["k"],BUDGET["scratch"]).workers == 1
+    with pytest.raises(MemoryError,match="scratch"):
+        Toy("key",["k"],BUDGET["scratch"]+1)
     blocked=Toy("key",["k"],1<<20,{"index":1})
     with pytest.raises(MemoryError,match="index"):
         blocked._publish([[0.]],{(0.,):(1.,2.)})

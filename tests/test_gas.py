@@ -62,7 +62,10 @@ def test_rate_axis_validation():
     with pytest.raises(ValueError,match="increasing"):
         Project.from_template().set_parameters(rate_fraction_grid=[.5,.4])
     with pytest.raises(ValueError,match="512 MB"):
-        for_model(Project.from_template().set_parameters(rate_model="local",coulomb="ee_ei",energy_cells=6000).model)
+        # The legacy resident EEPF table must retain its allocation guard.
+        # Extended tables reconstruct supported rows in test_low_te_tables.
+        for_model(Project.from_template().set_parameters(rate_model="local",coulomb="ee_ei",
+                                                         cold_rates="legacy",energy_cells=6000).model)
 
 def test_local_mcc(mixture):
     from extraordinaryfem.kinetics import run

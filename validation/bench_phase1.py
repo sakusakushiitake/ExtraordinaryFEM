@@ -57,15 +57,29 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
     sys.path.insert(0, str(ROOT))
     from extraordinaryfem import Project, _core, chemistry
 
-    project = Project.from_template(template).set_parameters(**settings)
+    # Phase 1 compares the exact stored rate-table digest as well as the
+    # fields. Pin the historical solver inputs independently of new defaults.
+    historical = dict(cold_rates="legacy", triplet_solver="scalar",
+                      kinetic_grid="uniform", n2_rotation="forward_only")
+    project = Project.from_template(template).set_parameters(**(historical | settings))
     single = Project._single
     steps = []
     original = chemistry.for_model
     rate_calls = []
     def capture(model):
-        values = original(model)
-        rate_calls.append(values[0])
-        return values
+        # Reproduce the actual Phase 1 input file format, before the
+        # extra vibrational energy column was introduced in Phase 1B.
+        # Reject unrepresentable reactions. The solver and the unmodified
+        # digest calculation below must receive the very same table.
+        rates, u, f = original(model)
+        rates = rates.copy()
+        for key, row in rates.items():
+            if key.startswith("rx_event_"):
+                if len(row) != 9 + 2*len(model.mechanism.elements) or row[8] != 0.:
+                    raise ValueError(f"Reaction {key} cannot be represented in the Phase 1 format")
+                rates[key] = row[:8] + row[9:]
+        rate_calls.append(rates)
+        return rates, u, f
 
     def record(self, **kwargs):
         result = single(self, **kwargs)

@@ -271,6 +271,9 @@ PYBIND11_MODULE(_core, m){
         {py::gil_scoped_release unlock;out=kinetic::pic(cfg,state,xs,cb);}
         return result(out);
     },py::arg("config"),py::arg("state"),py::arg("xs"),py::arg("progress")=py::none());
+    m.def("landau_flux",[](const Vec& f,const Vec& edges){
+        return Coulomb((int)f.size(),1.,edges).flux(f);
+    });
     m.def("landau_flux",[](const Vec& f,double h){return Coulomb((int)f.size(),h).flux(f);});
     py::class_<StageCache>(m,"StageCache").def(py::init<>());
     using Array=py::array_t<double,py::array::c_style|py::array::forcecast>;
@@ -357,7 +360,7 @@ PYBIND11_MODULE(_core, m){
             py::gil_scoped_release unlock;
             Swarm sw(du,tg,omega,mt,recoil,thresholds,mult,rows);
             for(size_t i=0;i<te.size();++i){
-                auto row=InverseSwarm(sw,te[i],x[i],density*std::max(x[i],1.e-30),ei).solve();
+                auto row=InverseSwarm(sw,te[i],x[i],density,ei).solve();
                 std::copy_n(row.data(),mt.size(),dst+i*mt.size());
                 td[i]=row[mt.size()];
                 logs[i]=row[mt.size()+1];
@@ -443,6 +446,9 @@ PYBIND11_MODULE(_core, m){
              py::arg("cross")=std::vector<Vec>{},py::arg("thresholds")=Vec{},py::arg("multiplicity")=Int{},
              py::arg("coupled")=false,py::call_guard<py::gil_scoped_release>())
         .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&>())
+        .def(py::init<double,double,double,const Vec&,const Vec&,const Vec&,const Int&,const std::vector<Vec>&,const Vec&,const Vec&,const Swarm::Pairs&>())
+        .def("rotational_work",&Swarm::rotational_work)
+        .def_readonly("last_up",&Swarm::last_up)
         .def("inverse",&inverse_table<false>,py::call_guard<py::gil_scoped_release>())
         .def("inverse_grid",&inverse_table<true>,py::call_guard<py::gil_scoped_release>())
         .def("table",&Swarm::table,py::call_guard<py::gil_scoped_release>());

@@ -21,23 +21,33 @@ struct SignedOperator {
     bool coupled;
     SignedOperator(const Swarm& sw,double td,double N,double electrons,double ions,bool full)
         :s(sw),n(s.n),h(s.du),field2(sq(td*1.e-21)),density(N),ne(electrons),nz2(ions),
-         root(n),L(n+1),R(n+1),m(n),w(n),hot(n),ee(n,h),coupled(full){
+         root(n),L(n+1),R(n+1),m(n),w(n),hot(n),ee(n,h,s.edges),coupled(full){
         require(td>=0 && density>0 && ne>=0 && nz2>=0 && std::isfinite(td+N+ne+nz2),"Invalid direct state");
         require(!coupled || n<=256,"Coupled reference is limited to 256 energy bins");
         require(!nz2 || ne>0,"Debye screening requires positive electron density");
-        for(int j=0;j<n;++j)root[j]=std::sqrt((j+.5)*h);
+        for(int j=0;j<n;++j)root[j]=s.root_weight(j);
     }
     double temperature(const Vec& f)const{
         double mean=0.;
-        for(int i=0;i<n;++i)mean+=f[i]*root[i]*(i+.5)*h;
+        for(int i=0;i<n;++i)mean+=f[i]*root[i]*s.energy(i);
         return mean*h/1.5;
     }
-    void landau(const Vec& f){
+    void landau(const Vec& f,bool consistent=false){
         if(!ne)return;
         auto c=Coulomb::strength(temperature(f),density,ne,nz2);
         scale=c.ee;ei=c.ei;logL=c.logL;
-        ee.fill(f,scale);
-        for(int i=1;i<n;++i)if(ee.D[i]>0.)ee.weight[i]=Coulomb::delta(h*ee.W[i]/ee.D[i]);
+        // Multisecant differences need a single-valued map F -> G(F).
+        // Do not leave a lagged face weight as an unobserved state.
+        for(int k=0;k<(consistent?32:1);++k){
+            ee.fill(f,scale);
+            double change=0.;
+            for(int i=1;i<n;++i)if(ee.D[i]>0.){
+                double next=Coulomb::delta(s.span(i)*ee.W[i]/ee.D[i]);
+                change=std::max(change,std::abs(next-ee.weight[i]));
+                ee.weight[i]=next;
+            }
+            if(change<1.e-12)break;
+        }
     }
     // Reduced angular damping at faces and centres. Store diagnostics in
     // physical s^-1. No floor, absolute-value substitution or lost bins.
@@ -47,7 +57,7 @@ struct SignedOperator {
         bool valid=true;
         for(int j=1;j<2*n;++j){
             int i=j/2;
-            double e=.5*j*h,r=std::sqrt(e);
+            double e=j%2?s.energy(i):s.face(i),r=std::sqrt(e);
             double mt=j%2?s.momentum[i]:s.face_mt(i);
             double a=mt+lambda/r+ei/(e*e),b=s.omega_n/(gamma_v*r);
             amin=std::min(amin,a*gamma_v*r*density);
@@ -67,16 +77,20 @@ struct SignedOperator {
             double heat=(a || b)?hot[i]*angular_response(a,b).real():0.;
             double diff=drift*s.temperature+heat;
             diffmin=std::min(diffmin,diff);
-            if(diff<=0. || !std::isfinite(diff))valid=false;
+            if(diff<0. || !std::isfinite(diff))valid=false; // L below includes independent thermal operators
             if(coupled)diff=drift*s.temperature;
             if(diff<0. || (!diff && drift))continue;
-            L[i]=diff?diff/sq(h)*bernoulli(h*drift/diff):0.;
-            R[i]=L[i]+drift/h;
+            L[i]=diff?diff/(h*s.span(i))*bernoulli(s.span(i)*drift/diff):0.;
+            L[i]+=s.rot_left[i]/h;
+            R[i]=L[i]+(drift+s.rot_drift[i])/h;
             if(scale && ee.D[i]>0.){
-                double t=ee.D[i]/sq(h)*bernoulli(h*ee.W[i]/ee.D[i]);
+                double t=ee.D[i]/(h*s.span(i))*bernoulli(s.span(i)*ee.W[i]/ee.D[i]);
                 L[i]+=t;R[i]+=t+ee.W[i]/h;
             }
-            if(!coupled && !(L[i]>0 && std::isfinite(R[i])))valid=false;
+            // At exactly zero field a face may carry no thermal diffusion.
+            // Allow it only for a non-attaching, physically closed face.
+            bool closed=!field2 && !s.signed_growth && L[i]==0. && R[i]==0.;
+            if(!coupled && !closed && !(L[i]>0 && std::isfinite(R[i])))valid=false;
         }
         quality={{"angular_relaxation_min",amin},{"angular_denominator_min",dmin},
                  {"angular_zero_crossings",double(crossings)},{"angular_negative_probability",negative},
@@ -96,7 +110,7 @@ struct SignedOperator {
             int j=n+i-1;
             A(i-1,i-1)+=L[i];A(i-1,i)-=R[i];
             A(i,i-1)-=L[i];A(i,i)+=R[i];
-            A(i-1,j)+=hot[i]*1.e20/sq(h);A(i,j)-=hot[i]*1.e20/sq(h);
+            A(i-1,j)+=hot[i]*1.e20/(h*s.span(i));A(i,j)-=hot[i]*1.e20/(h*s.span(i));
             A(j,i-1)=-1.;A(j,i)=1.;A(j,j)=m[i]*1.e20;
             if(s.omega_n){
                 A(j,j+k)=-w[i]*1.e20;
@@ -154,18 +168,131 @@ struct SignedOperator {
         }
         throw std::domain_error("closure_invalid: no admissible signed growth root");
     }
-    MomentRecord solve(bool retain){
+    // At high ionization the temperature is a nearly neutral mode of
+    // Landau iteration. Estimate its correction from the *neutral* energy
+    // balance (the conservative e-e term contributes exactly zero). A
+    // bounded exponential tilt preserves positivity. The unmodified full
+    // equation is still reassembled and audited before accepting a state.
+    double energy_step(const Vec& f,double lambda)const{
+        double mean=1.5*temperature(f),loss=0.,slope=0.;
+        for(int i=0;i<n;++i){
+            double u=s.energy(i),a=(s.attachment[i]-s.ion[i]+lambda*root[i])*u;
+            for(auto [j,v]:s.gain[i])a+=v*(u-s.energy(j));
+            loss+=h*f[i]*a;
+            slope+=h*f[i]*a*(u-mean);
+            if(!i)continue;
+            double e=s.face(i),ds=s.span(i),d=e*e*(s.elastic[i]+s.elastic[i-1]);
+            double diff=d*s.temperature;
+            if(hot[i])diff+=hot[i]*angular_response(m[i],w[i]).real();
+            double left=(diff?diff/ds*bernoulli(ds*d/diff):0.)+s.rot_left[i];
+            double l=left*f[i-1],r=(left+d+s.rot_drift[i])*f[i];
+            loss+=ds*(r-l);
+            slope+=ds*(r*(u-mean)-l*(s.energy(i-1)-mean));
+        }
+        if(!std::isfinite(loss))return 0.;
+        if(!(slope>0.))return -std::copysign(.1/mean,loss);
+        return std::clamp(-loss/slope,-.25/mean,.25/mean);
+    }
+    bool adjust_energy(Vec& f,double lambda){
+        double mean=1.5*temperature(f),a=energy_step(f,lambda);
+        if(std::abs(a)*mean<1.e-10)return false;
+        for(int i=0;i<n;++i)f[i]*=std::exp(std::clamp(a*(s.energy(i)-mean),-10.,10.));
+        double norm=h*dot(root,f);
+        for(auto& x:f)x/=norm;
+        // Shift only the fitted Coulomb slope. The bin-to-bin ratio of
+        // the whole distribution also includes irreversible collisions.
+        for(int i=1;i<n;++i)if(ee.D[i]>0.)
+            ee.weight[i]=Coulomb::delta(s.span(i)*(ee.W[i]/ee.D[i]-a));
+        return true;
+    }
+    // Multisecant recovery for a nearly neutral temperature mode. Orthogonalize
+    // actual increments in the energy quadrature, transforming the matching
+    // images in lockstep. Ignore nearly dependent columns and reject steps
+    // that would put appreciable probability below zero.
+    struct History {
+        std::vector<Vec> residuals,images;
+        double last=INFINITY;
+        bool mix(const Vec& mass,double h,const Vec& y,const Vec& r,double err,Vec& f){
+            int n=int(f.size());
+            if(err>last*3.){residuals.clear();images.clear();}
+            last=err;
+            auto inner=[&](const Vec& a,const Vec& b){
+                double sum=0.;
+                for(int i=0;i<n;++i)sum+=mass[i]*a[i]*b[i];
+                return sum*h;
+            };
+            std::vector<Vec> Q,P;
+            Vec trial=y;
+            for(int j=int(residuals.size())-1;j>=0;--j){
+                Vec v(n),p(n);
+                for(int i=0;i<n;++i){v[i]=r[i]-residuals[j][i];p[i]=y[i]-images[j][i];}
+                double start=inner(v,v);
+                for(size_t k=0;k<Q.size();++k){
+                    double proj=inner(v,Q[k]);
+                    for(int i=0;i<n;++i){v[i]-=proj*Q[k][i];p[i]-=proj*P[k][i];}
+                }
+                double norm=std::sqrt(inner(v,v));
+                if(!(norm>1.e-7*std::sqrt(start)))continue;
+                double a=inner(v,r)/norm;
+                for(int i=0;i<n;++i){v[i]/=norm;p[i]/=norm;trial[i]-=a*p[i];}
+                Q.push_back(std::move(v));P.push_back(std::move(p));
+            }
+            if(residuals.size()==5){residuals.erase(residuals.begin());images.erase(images.begin());}
+            residuals.push_back(r);images.push_back(y);
+            double neg=0.,step=0.,sum=0.;
+            for(int i=0;i<n;++i){
+                double w=mass[i]*h;
+                neg+=w*std::max(-trial[i],0.);
+                step+=w*std::abs(trial[i]-y[i]);
+                trial[i]=std::max(0.,trial[i]);
+                sum+=w*trial[i];
+            }
+            if(Q.empty() || !(neg<1.e-9 && sum>0. && step<.25))return false;
+            for(int i=0;i<n;++i)f[i]=trial[i]/sum;
+            return true;
+        }
+    };
+    MomentRecord solve(bool retain,const Vec* initial=nullptr){
         Reversible block(s);
         Vec f(n);
         double lambda=0.;
-        for(int i=0;i<n;++i)f[i]=std::exp(-sq(root[i])/2.);
+        double seed=field2<1.e-48 && ne?s.temperature:2.;
+        for(int i=0;i<n;++i)f[i]=std::exp(-s.energy(i)/seed);
+        if(initial){
+            f=*initial;lambda=s.growth(f).lambda;seed=temperature(f);
+        }else if(ne && !field2 && !s.signed_growth && !coupled){
+            // A vibrational bath can be much warmer than the gas. Find
+            // a starting estimate by balancing neutral work within the
+            // Maxwellian family. The kinetic equation remains unchanged.
+            for(int k=0;k<36;++k){
+                double sum=h*dot(f,root);
+                for(double& x:f)x/=sum;
+                double a=energy_step(f,s.growth(f).lambda);
+                if(std::abs(a)*seed<1.e-6)break;
+                seed=std::clamp(1./std::max(.1,1./seed-a),.003,5.);
+                for(int i=0;i<n;++i)f[i]=std::exp(-s.energy(i)/seed);
+            }
+        }
+        if(ne)for(int i=1;i<n;++i)ee.weight[i]=Coulomb::delta(s.span(i)/seed);
         double norm=h*dot(f,root);
         for(double& a:f)a/=norm;
-        int iteration=0;
+        int iteration=0,corrections=0;
+        double before_correction=INFINITY;
+        int next_correction=0;
         double omega=.75,prev_err=INFINITY;
         Vec prev_y,prev_r,trial(n);
+        History recovery;
         for(;;){
-            landau(f);
+            if(iteration==160 && ne && s.last_up && !s.signed_growth && !coupled){
+                // A hot vibrational ladder may have a fold in its thermal
+                // response. Restart from the neutral kinetic solution
+                // instead of extrapolating the stalled hot branch.
+                SignedOperator base(s,std::sqrt(field2)*1.e21,density,0.,0.,false);
+                f=base.solve(true).F;
+                lambda=s.growth(f).lambda;
+                prev_r.clear();recovery=History{};
+            }
+            landau(f,(initial || iteration>=36) && !s.signed_growth && !coupled);
             auto y=eigen(lambda,block,f);
             double err=0.;
             Vec r(n);
@@ -173,8 +300,30 @@ struct SignedOperator {
                 r[i]=y[i]-f[i];
                 err+=root[i]*h*std::abs(r[i]);
             }
-            if(!ne || err<2.e-11){f.swap(y);break;}
+            if(!ne || err<2.e-11){
+                bool cold=ne && !field2 && !s.signed_growth && !coupled && temperature(y)<.1;
+                if(!cold || std::abs(energy_step(y,lambda))*temperature(y)<1.e-7){
+                    f.swap(y);break;
+                }
+            }
+            // A tilt only preconditions the slow energy mode. Leave room
+            // for the full nonlinear Landau weights to relax, especially
+            // in a nearly empty first excited energy bin.
+            if(corrections && (corrections>=8 || err>=before_correction))next_correction=iteration+12;
+            bool recover=!coupled && !s.signed_growth && iteration>=36;
+            if(!recover && !coupled && !s.signed_growth && (iteration>24 || field2<1.e-48) &&
+               iteration>=next_correction && err<before_correction && (!field2 || temperature(y)<.75) &&
+               adjust_energy(y,lambda)){
+                if(++iteration>=640)throw std::runtime_error("closure_invalid: forward energy correction stalled");
+                ++corrections;before_correction=.98*err;
+                prev_r.clear();f.swap(y);
+                continue;
+            }
+            corrections=0;
             if(++iteration>=640)throw std::runtime_error("closure_invalid: forward Landau iteration stalled");
+            if(recover && recovery.mix(root,h,y,r,err,f)){
+                prev_r.clear();continue;
+            }
             bool mixed=false;
             if(!prev_r.empty()){
                 double num=0.,den=0.;
@@ -222,7 +371,7 @@ struct SignedOperator {
             prev_err=err;
         }
         // Rebuild every row including the discarded anchor equation.
-        landau(f);
+        landau(f,(initial || iteration>=36) && !s.signed_growth && !coupled);
         require(assemble(lambda,f),"closure_invalid: final angular check");
         auto stats=quality;
         auto g=s.growth(f);
@@ -240,35 +389,35 @@ struct SignedOperator {
         double mu=0.;
         bool regular=stats["closure_valid"]!=0.;
         for(int i=0;i<n;++i){
-            double u=(i+.5)*h;
-            momentum+=f[i]*u*s.momentum[i];
+            double u=s.energy(i);
+            momentum+=f[i]*u*s.momentum[i]*s.volume(i);
             double a=(s.loss[i]+lambda*root[i])*f[i];
             r[i]+=a;
             cost+=s.loss[i]*f[i]*u;
             total+=s.loss[i]*f[i]+std::abs(lambda)*root[i]*f[i];
             for(auto [k,v]:s.gain[i]){
                 r[k]-=v*f[i];
-                cost-=(k+.5)*h*v*f[i];
-                exchange+=std::abs(i-k)*h*v*f[i];
+                cost-=s.energy(k)*v*f[i];
+                exchange+=std::abs(u-s.energy(k))*v*f[i];
             }
-            if(regular)diff+=u*f[i]/(s.momentum[i]+lambda/root[i]+ei/(u*u));
+            if(regular)diff+=u*f[i]*s.volume(i)/(s.momentum[i]+lambda/std::sqrt(u)+ei/(u*u));
             if(!i)continue;
             // Elastic heating and cooling can balance exactly even when
             // no inelastic transitions exist. Use the gross drift scale.
             recoil+=(R[i]-L[i])*f[i];
             double flux=L[i]*f[i-1]-R[i]*f[i];
             double jump=f[i-1]-f[i];
-            if(coupled && (m[i] || w[i]))flux+=jump*hot[i]*angular_response(m[i],w[i]).real()/sq(h);
+            if(coupled && (m[i] || w[i]))flux+=jump*hot[i]*angular_response(m[i],w[i]).real()/(h*s.span(i));
             if(regular){
-                mu+=i*h*jump/m[i];
-                ac+=i*h*jump*angular_response(m[i],w[i]);
+                mu+=s.face(i)*jump/m[i];
+                ac+=s.face(i)*jump*angular_response(m[i],w[i]);
             }
             r[i-1]+=flux;r[i]-=flux;
-            mag+=std::abs(flux);magE+=std::abs(flux)*h;
+            mag+=std::abs(flux);magE+=std::abs(flux)*s.span(i);
         }
         double l1=0.,number=0.,energy=0.;
         for(int i=0;i<n;++i){
-            l1+=std::abs(r[i]);number+=r[i];energy+=r[i]*(i+.5)*h;
+            l1+=std::abs(r[i]);number+=r[i];energy+=r[i]*s.energy(i);
         }
         stats["row_error"]=l1/std::max(1.e-100,total+mag+recoil);
         stats["number_error"]=std::abs(number)/std::max(1.e-100,total+mag+recoil);
@@ -277,9 +426,10 @@ struct SignedOperator {
         stats["energy_defect_N"]=gamma_v*h*h*std::abs(energy);
         stats["energy_error"]=std::abs(energy)/std::max(1.e-100,magE+h*recoil+std::max(exchange,std::abs(cost))+
                                               std::abs(lambda)*stats["temperature"]*1.5/h);
-        stats["physical_loss_N"]=gamma_v*h*dot(f,s.physical_cost);
+        stats["rotation_N"]=s.rotational_work(f);
+        stats["physical_loss_N"]=gamma_v*h*dot(f,s.physical_cost)+stats["rotation_N"];
         stats["momentum_N"]=gamma_v*h*momentum;
-        stats["remap_defect_N"]=gamma_v*h*cost-stats["physical_loss_N"];
+        stats["remap_defect_N"]=gamma_v*h*cost+stats["rotation_N"]-stats["physical_loss_N"];
         stats["mobility_N"]=mu*gamma_v/3.;
         stats["diffusion_N"]=diff*h*gamma_v/3.;
         stats["mobility_ac_real_N"]=ac.real()*gamma_v/3.;
@@ -302,6 +452,10 @@ struct SignedOperator {
     }
 };
 } // namespace
+MomentRecord Swarm::continued(double td,double N,double ne,double nz2,const Vec& seed)const{
+    require(int(seed.size())==n,"Invalid continuation grid");
+    return SignedOperator(*this,td,N,ne,nz2,false).solve(true,&seed);
+}
 MomentRecord Swarm::direct(double td,double N,double ne,double nz2,bool retain,
                            const std::vector<Vec>& cross,const Vec& thresholds,const Int& mult,bool coupled)const{
     SignedOperator op(*this,td,N,ne,nz2,coupled);
@@ -322,12 +476,12 @@ MomentRecord Swarm::direct(double td,double N,double ne,double nz2,bool retain,
     for(size_t j=0;j<cross.size();++j){
         require(int(cross[j].size())==n && mult[j]>=0 && mult[j]<=2,"Invalid moment channel");
         for(int i=0;i<n;++i){
-            double u=(i+.5)*du;
-            tmp[i]=u<thresholds[j]?0.:o.F[i]*(u*cross[j][i]);
+            double u=energy(i);
+            tmp[i]=u<thresholds[j]?0.:o.F[i]*(u*cross[j][i])*volume(i);
         }
         double k=gamma_v*du*pair_sum<double,8>(tmp.data(),n);
         o.rates.push_back(k);
-        if(!mult[j])for(int i=0;i<n;++i)tmp[i]*=(i+.5)*du;
+        if(!mult[j])for(int i=0;i<n;++i)tmp[i]*=energy(i);
         o.costs.push_back(mult[j]?thresholds[j]*k:gamma_v*du*pair_sum<double,8>(tmp.data(),n));
     }
     if(!retain)Vec().swap(o.F);

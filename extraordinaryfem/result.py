@@ -611,7 +611,7 @@ class Result:
         """
         import hashlib
         digest=hashlib.sha256()
-        digest.update(self.model.model_dump_json().encode())
+        digest.update(self.model.frozen_kinetics().model_dump_json().encode())
         digest.update(self.mesh.digest.encode("ascii"))
         for group in [self.nodes,self.cells,self.series,self.surface]:
             for name,data in sorted(group.items()):
@@ -764,7 +764,7 @@ class Result:
         temperature and gas temperature, even for a run using an inlet
         table. Not a measurement of the nonlocal trajectory distribution.
         """
-        from .chemistry import CrossSections,KB
+        from .chemistry import CrossSections,KB,excited_options
         p=self.model.parameters
         if p.mode not in ("swp","icp","ccp") or "Te" not in self.nodes:
             raise ValueError("A sustained microwave or RF fluid discharge is required")
@@ -779,7 +779,8 @@ class Result:
         T,Tg,ne=(float(data[k][0]) for k in ("Te","Tg","ne"))
         neutral=p.pressure/(KB*Tg)
         Tv=float(data["Tv"][0]) if vibr else None
-        xs=CrossSections(self.model.chemistry,Tg,n=p.energy_cells,vibrational_temperature=Tv)
+        xs=CrossSections(self.model.chemistry,Tg,n=p.energy_cells,vibrational_temperature=Tv,
+                         n2_predissociation=p.n2_predissociation,**excited_options(p))
         mixture={k:float(data[k][0]) for k in ("Ar","N2","N") if data[k][0]>0.}
         total=sum(mixture.values())
         mixture={k:v/total for k,v in mixture.items()}
@@ -791,9 +792,11 @@ class Result:
             F=xs.maxwell([T])
             rates=xs.coefficients(F)
         else:
+            cold_table=self.model.kinetic_options()["cold_rates"]=="extended"
             try:
                 sol=xs.inverse(mixture,[T],[ne/neutral if p.coulomb!="off" else 0.],
-                               neutral,omega_n,p.coulomb=="ee_ei",cold_extension=vibr)
+                               neutral,omega_n,p.coulomb=="ee_ei",cold_extension=vibr or cold_table,
+                               zero_anchor=cold_table)
             except RuntimeError as e:
                 raise ValueError(f"Local fixed-energy EEDF unavailable at Te={T:.4g} eV: {e}") from e
             F,rates=sol["F"],sol["rates"]
@@ -802,8 +805,8 @@ class Result:
         y=np.sqrt(xs.u)*F[0]
         return dict(r_m=r,z_m=z,Te_eV=T,Tg_K=Tg,Tv_K=Tv,cold_extension=cold,ne_m3=ne,targets=mixture,
                     closure=p.eedf,coulomb=p.coulomb,reduced_field_Td=field,
-                    energy_ev=xs.u,eedf=y,integral=float(y.sum()*xs.du),
-                    mean_energy_ev=float((y@xs.u)*xs.du),
+                    energy_ev=xs.u,energy_width_ev=xs.widths,eedf=y,integral=float(y@xs.widths),
+                    mean_energy_ev=float((y*xs.u)@xs.widths),
                     rates_m3_s={k:float(v[0]) for k,v in rates.items() if not k.endswith("_loss")},
                     losses_ev_m3_s={k:float(v[0]) for k,v in rates.items() if k.endswith("_loss")})
 
@@ -820,7 +823,7 @@ class Result:
             h5=path.with_suffix(".h5") if suffix==".xdmf" else path
             tmp=h5.with_name(h5.name+"."+uuid4().hex+".tmp")
             with h5py.File(tmp,"w") as h:
-                h.attrs["model"]=self.model.model_dump_json()
+                h.attrs["model"]=self.model.frozen_kinetics().model_dump_json()
                 h.attrs["summary"]=json.dumps(self.summary(),ensure_ascii=False)
                 h.attrs["version"]=1
                 sections=dict(mesh=self.mesh.arrays(),nodes=self.nodes,cells=self.cells,series=self.series)
@@ -869,7 +872,16 @@ class Result:
             if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
             data=json.loads(h.attrs["summary"])
             def read(section):return {k:a[:] for k,a in h[section].items()}
-            result=cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
+            saved=json.loads(h.attrs["model"])
+            # Historical results predate these switches. A newly launched
+            # project may use newer defaults, but old EEDFs must not.
+            params=saved.setdefault("parameters",{})
+            controls=data.get("metadata",{}).get("ar_n2_kinetics",{})
+            for name,default in (("cold_rates","legacy"),("n2_rotation","forward_only"),
+                                 ("kinetic_grid","uniform"),("triplet_solver","scalar")):
+                if params.get("mode")=="swp" or controls.get(name,default)!=default:
+                    params.setdefault(name,controls.get(name,default))
+            result=cls(Model.model_validate(saved),Mesh(**read("mesh")),
                        dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),surface=read("surface") if "surface" in h else {},stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
             if "SiH4" in result.model.parameters.gas:
