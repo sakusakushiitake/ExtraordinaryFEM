@@ -8,12 +8,15 @@ import type {Spectrum} from "./SpectrumPanel"
 import type {WaveComparisonResult} from "./WaveComparison"
 import type {LocalStudy} from "./LocalPhysics"
 import type {MixtureResult} from "./MixturePanel"
+import type {Swarm} from "./Swarm"
 import {Controls} from "./Controls"
 import {Diagnostics,LowerPanel,EffectiveParameters} from "./Diagnostics"
 import {Viewport} from "./Viewport"
 import {AssessmentBar} from "./AssessmentBar"
 import {loadComparison,loadResult} from "./resultStore"
 import "./style.css"
+
+type ActiveStudy=Spectrum|WaveComparisonResult|LocalStudy|MixtureResult|Edge|Launchers|Swarm
 
 // Default display quantity for a newly loaded result. Boundary-only fields
 // (alpha_s), surface quadrature data and internal mass fractions (Y6..Y14) are
@@ -30,13 +33,7 @@ function App(){
  const [job,J]=useState<Job|null>(null),[jobs,List]=useState<Job[]>([]),[error,E]=useState(""),[notice,N]=useState("")
  const [pending,B]=useState(true),[modal,O]=useState(""),[fit,H]=useState(0)
  const [tool,A]=useState(""),[draft,D]=useState<Point[]>([])
- const [launchers,Launch]=useState<Launchers|null>(null)
- const [edge,EdgeView]=useState<Edge|null>(null)
- const [swarm,SwarmView]=useState<import("./Swarm").Swarm|null>(null)
- const [spectrum,Spec]=useState<Spectrum|null>(null)
- const [waveStudy,setWaveStudy]=useState<WaveComparisonResult|null>(null)
- const [localStudy,setLocalStudy]=useState<LocalStudy|null>(null)
- const [gasStudy,setGasStudy]=useState<MixtureResult|null>(null)
+ const [activeStudy,setActiveStudy]=useState<ActiveStudy|null>(null)
  const [study,S]=useState<Study|null>(null),[studyKey,sk]=useState("")
  const [probe,Q]=useState<Point[]>([[0,.075],[.15,.075]])
  const [ready,up]=useState(false)
@@ -85,23 +82,20 @@ function App(){
  async function open(id:string,isComparison:boolean,caseNo:number|undefined,ticket:number):Promise<boolean>{
   const live=()=>ticket===loading.current
   // Summary first: diagnostics, warnings and the assessment bar appear before any array arrives.
-  const s=await api<Summary|Study|Spectrum|WaveComparisonResult|LocalStudy|MixtureResult|Edge|Launchers|import("./Swarm").Swarm>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
+  const s=await api<Summary|Study|ActiveStudy>("results/"+id+"?summary=true"+(caseNo==null?"":"&case="+caseNo))
   if(!live())return false
   if("kind" in s){
    const r=s.kind==="edge"?await api<Edge>("results/"+id):s
    if(!live())return false
-   if(r.kind==="swarm"){SwarmView(r);T("swarm");return true}
+   if(r.kind==="swarm"){setActiveStudy(r);T("swarm");return true}
    // Derived results open their source result first, under the same ticket.
    if(r.source!==key||(r.case??undefined)!==which){if(!await open(r.source,false,r.case??undefined,ticket))return false}
    if(!live())return false
-   if(r.kind==="launchers"){Launch(r);T("launchers");return true}
-   if(r.kind==="edge"){EdgeView(r);T("edge");return true}
-    if(r.kind==="nonlinear_layer"||r.kind==="arn_screen"||r.kind==="vibration_tail"||r.kind==="axis_harmonics"){
-     setLocalStudy(r);T("localPhysics");return true
-    }
-   if(r.kind==="mixture"){setGasStudy(r);T("mixture");return true}
-   if(r.kind==="wave_sensitivity"){setWaveStudy(r);T("waves");return true}
-   Spec(r);T("spectrum");return true
+   setActiveStudy(r)
+   T(r.kind==="launchers"?"launchers":r.kind==="edge"?"edge":
+     r.kind==="mixture"?"mixture":r.kind==="wave_sensitivity"?"waves":
+     r.kind==="spectrum"?"spectrum":"localPhysics")
+   return true
   }
   if("cases" in s){S(s);sk(id);T("study");return true}
   if(isComparison){
@@ -116,7 +110,7 @@ function App(){
   // Mesh (binary), series and only the displayed field(s) in parallel.
   const r=await loadResult(id,caseNo,s,res=>[pickField(res,fieldNow.current),...(res.series.rf_z?["ne","Ar_plus"]:[])].filter(Boolean))
   if(!live())return false
-  stamp.current++;Spec(null);setWaveStudy(null);setLocalStudy(null);setGasStudy(null);EdgeView(null);Launch(null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
+  stamp.current++;setActiveStudy(cur=>cur?.kind==="swarm"?cur:null);set(r.project);M(r.mesh);R(r);Hd(null);K(id);W(caseNo);A("");D([]);compare(null)
   F(current=>pickField(r,current))
   V(current=>r.wafer[current]||r.series[current]?current:r.wafer.ion_flux?"ion_flux":Object.keys(r.wafer)[0]??"ion_flux")
   const shape=r.project.geometry
@@ -228,7 +222,15 @@ function App(){
    <div className="center">
     <Viewport ringEdge={(res?.project||config).geometry.powered_ring_width>0?(res?.project||config).geometry.wafer_radius:undefined} probe={tab==="probe"&&res?probe:undefined} mesh={mesh} res={res} field={field} setField={F} stale={stale} tool={tool} draft={draft} regions={config.geometry.regions} edges={config.geometry.boundaries}
      pick={p=>D(a=>tool==="edit"||tool==="line"&&a.length===2?a:[...a,p.map(v=>Math.round(v*1000)/1000) as Point])} fitKey={fit} busy={busy}/>
-    <LowerPanel gasStudy={gasStudy} localStudy={localStudy} waveStudy={waveStudy} swarm={swarm} launchers={launchers} applyLauncher={c=>{setConfig(c);P("geometry");alert("選んだ寸法を基準解の入力に反映しました。解析実行で連成状態を再計算します。")}} edge={edge} spectrum={spectrum} submit={submit} applyFeed={params=>{setConfig({...config,parameters:{...config.parameters,...params}});P("physics");alert("給電条件を入力に反映しました。解析実行で再計算します。")}} probe={{id:key,which,field,endpoints:probe,setPoints:Q}} res={res} other={other} flux={flux} setFlux={V} tab={tab} change={T} jobs={jobs} choose={choose} resume={resume} busy={busy} study={study} studyKey={studyKey} clearCompare={()=>compare(null)}/>
+    <LowerPanel
+     gasStudy={activeStudy?.kind==="mixture"?activeStudy:null}
+     localStudy={activeStudy?.kind==="nonlinear_layer"||activeStudy?.kind==="arn_screen"||activeStudy?.kind==="vibration_tail"||activeStudy?.kind==="axis_harmonics"?activeStudy:null}
+     waveStudy={activeStudy?.kind==="wave_sensitivity"?activeStudy:null}
+     swarm={activeStudy?.kind==="swarm"?activeStudy:null}
+     launchers={activeStudy?.kind==="launchers"?activeStudy:null}
+     edge={activeStudy?.kind==="edge"?activeStudy:null}
+     spectrum={activeStudy?.kind==="spectrum"?activeStudy:null}
+     submit={submit} applyLauncher={c=>{setConfig(c);P("geometry");alert("選んだ寸法を基準解の入力に反映しました。解析実行で連成状態を再計算します。")}} applyFeed={params=>{setConfig({...config,parameters:{...config.parameters,...params}});P("physics");alert("給電条件を入力に反映しました。解析実行で再計算します。")}} probe={{id:key,which,field,endpoints:probe,setPoints:Q}} res={res} other={other} flux={flux} setFlux={V} tab={tab} change={T} jobs={jobs} choose={choose} resume={resume} busy={busy} study={study} studyKey={studyKey} clearCompare={()=>compare(null)}/>
    </div>
    <Diagnostics r={shown} job={job} flux={flux} setFlux={V} open={O} showField={res&&!busy?F:undefined}
      compareRotation={res&&!busy&&!frozen&&!stale&&which==null&&config.parameters.gas.N2>0&&!("He" in config.parameters.gas)&&
