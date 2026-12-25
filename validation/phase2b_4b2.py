@@ -26,7 +26,7 @@ from extraordinaryfem import Project,Result,silane as si,silane_physics as phys
 from extraordinaryfem.chemistry import KB
 from extraordinaryfem.collision_data import CollisionDataset
 from extraordinaryfem.transport_data import r1_properties,MixtureTransport,R
-from validation.phase2b_4a2 import SIZES,all_fields
+from validation.helpers import SIZES,all_fields
 
 OUT=Path(__file__).with_name("phase2b_4b2_results.json")
 MATRIX=("A1","A2","B1","B2")

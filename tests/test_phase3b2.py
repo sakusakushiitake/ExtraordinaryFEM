@@ -83,6 +83,7 @@ def plain(client):
 
 
 # ------------------------------------------------------------------ API
+@pytest.mark.slow
 def test_summary_field_metadata_icp_sih4_ar(client,silane):
     key,file,ref=silane
     assert ref.convergence["converged"] and "SiH4" in ref.model.parameters.gas
@@ -148,6 +149,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
     assert field_metadata(again,names)==meta
 
 
+@pytest.mark.slow
 def test_field_streams_pecvd_species(client,silane):
     key,file,ref=silane
     for name in ("SiH3_minus","SiH3","SiH2","Si2H6","Kn_gap","rho","Y6"):
@@ -166,6 +168,7 @@ def test_field_streams_pecvd_species(client,silane):
     assert set(series)=={"r","deposition_rate","theta_H_ads","Si_atoms_m2_s"}
 
 
+@pytest.mark.slow
 def test_surface_endpoint(client,silane,plain):
     key,file,ref=silane
     response=client.get(f"/v1/results/{key}/surface")
@@ -243,6 +246,7 @@ def test_surface_endpoint(client,silane,plain):
 
 
 # ------------------------------------------------------------------ MCP (in process)
+@pytest.mark.slow
 def test_mcp_pecvd_inspect_and_policy(silane,tmp_path,monkeypatch):
     key,file,ref=silane
     root=tmp_path
@@ -373,6 +377,7 @@ class Session:
         return code
 
 
+@pytest.mark.slow
 def test_mcp_stdio_icp_sih4_ar(tmp_path):
     session=Session(tmp_path)
     try:
@@ -428,6 +433,7 @@ def test_mcp_stdio_icp_sih4_ar(tmp_path):
 
 
 # ------------------------------------------------------------------ GUI (Playwright)
+@pytest.mark.slow
 def test_gui_icp_sih4_ar(silane,client,tmp_path,monkeypatch):
     sync_api=pytest.importorskip("playwright.sync_api")
     import uvicorn

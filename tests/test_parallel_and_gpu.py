@@ -33,6 +33,7 @@ def test_multicore_and_capabilities_defaults():
     assert "available" in cap["gpu"] and "devices" in cap["gpu"]
 
 
+@pytest.mark.perf
 def test_opencl_gpu_benchmark_and_ion_trace_parity():
     info = _core.gpu_info()
     bm = _core.gpu_benchmark(16384)
@@ -66,6 +67,7 @@ def test_opencl_gpu_benchmark_and_ion_trace_parity():
     assert abs(float(np.mean(ag[sg == 1])) - float(np.mean(ac[sc == 1]))) < 0.5
 
 
+@pytest.mark.slow
 def test_gui_device_wireframe_and_manual_scale(tmp_path, monkeypatch):
     sync_api = pytest.importorskip("playwright.sync_api")
     import secrets, socket, sys, threading, time
@@ -155,6 +157,7 @@ def test_gui_device_wireframe_and_manual_scale(tmp_path, monkeypatch):
     assert not errors, f"GUI errors: {errors}"
 
 
+@pytest.mark.perf
 def test_parallel_study_sweep_parity():
     from extraordinaryfem.studies import Sweep, execute
 

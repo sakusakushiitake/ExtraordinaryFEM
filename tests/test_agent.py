@@ -8,6 +8,7 @@ from extraordinaryfem.agent import BudgetExhausted, Experiment, Plan, run_plan
 from extraordinaryfem.cli import main
 
 
+@pytest.mark.slow
 def test_cli_example(tmp_path, capsys):
     example = Path(__file__).parents[1] / "examples" / "agent.json"
     assert main(["agent", str(example), "--root", str(tmp_path)]) == 0
@@ -28,6 +29,7 @@ def test_preflight(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.slow
 def test_refinement_budget(tmp_path):
     with Experiment("parallel_plate", root=tmp_path, budget={"max_jobs": 1}) as experiment:
         result = experiment.run({"refine_levels": 2})
@@ -36,6 +38,7 @@ def test_refinement_budget(tmp_path):
             experiment.run({})
 
 
+@pytest.mark.slow
 def test_retry_consumes_budget(tmp_path):
     report = run_plan(
         {

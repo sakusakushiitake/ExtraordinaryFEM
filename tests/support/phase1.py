@@ -1,44 +1,25 @@
-"""Historical archive script tied to commit 354cb16~1.
+"""Phase 1 cold-process profiling and precision gate, used by the regression tests.
 
-Cold Phase 1 benchmarks. --output PATH runs the integrated and ablation plan.
+Extracted from the retired ``validation/bench_phase1.py`` and
+``validation/bench_phase1_2a.py`` coordinators. The gate compares two fresh
+samples; it reads no saved baseline.
 
-Each sample uses a fresh process. --only CASE ... selects diagnostic subsets.
-The frozen baseline is read-only. No previous output is replaced.
+Worker: ``python -m tests.support.phase1 worker CASE [--solver S] [--fields NPZ]``.
 """
 import argparse
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import platform
-import statistics
 import subprocess
 import sys
 from time import perf_counter
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
-if not __package__:
-    sys.path.insert(0, str(ROOT))
-from validation._historical import require_historical_inputs
-RING = dict(gas_model="mixture", rate_model="local", sheath_domain="mean")
-CASES = {
-    "B0": ("swp_915_ring", dict(RING, size=.005)),
-    "B1": ("swp_915_ring", dict(RING, size=.00195)),
-    "B1-mixed": ("swp_915_ring", dict(RING, size=.00195, charge_solver="mixed")),
-    "B2": ("swp_915_ring", dict(RING, size=.0011)),
-    "S2": ("swp_50ohm", dict(size=.007, gas_model="mixture", vibration_model="transport")),
-}
-BASELINE = Path(__file__).with_name("phase1_baseline.json")
+from validation.helpers import CASES, field_data
+
+ROOT = Path(__file__).resolve().parents[2]
 OFF = dict(anderson_qr=False, sheath_inexact=False, rf_field_mode="exact", energy_adaptive=False)
-ABLATIONS = {"B1-qr": dict(anderson_qr=True), "B1-sheath": dict(sheath_inexact=True),
-             "B1-rf": dict(rf_field_mode="adaptive"), "B1-energy": dict(energy_adaptive=True)}
-for name, switch in ABLATIONS.items():
-    template, options = CASES["B1"]
-    CASES[name] = (template, options | OFF | switch)
-PLAN = ([(case, 1, 1) for case in ABLATIONS] +
-        [(case, n, 3) for case in ("B0", "B1") for n in (1, 6)] +
-        [("B2", 1, 1), ("S2", 1, 1)])
 RELATIVE = dict(absorbed=.001, reflected=.001, ne_avg=.002, Te_volume_average=.002,
                 dc_bias=.002, ion_flux_mean=.002, N_flux_mean=.002)
 ABSOLUTE = dict(ion_flux_cv=.001, N_flux_cv=.001)
@@ -57,9 +38,9 @@ CHECKS = """absorbed reflected ne_avg Te_volume_average dc_bias element_error
 
 
 def profile(template, settings, *, inspect_result=None, inspect_stage=None):
+    """Solve one case in this process and record metrics, physics and digests."""
     import numpy as np
     import psutil
-    sys.path.insert(0, str(ROOT))
     from extraordinaryfem import Project, _core, chemistry
 
     # Phase 1 compares the exact stored rate-table digest as well as the
@@ -71,11 +52,11 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
     steps = []
     original = chemistry.for_model
     rate_calls = []
+
     def capture(model):
-        # Reproduce the actual Phase 1 input file format, before the
-        # extra vibrational energy column was introduced in Phase 1B.
-        # Reject unrepresentable reactions. The solver and the unmodified
-        # digest calculation below must receive the very same table.
+        # Reproduce the Phase 1 input file format, before the extra
+        # vibrational energy column. Reject unrepresentable reactions. The
+        # solver and the digest below must receive the very same table.
         rates, u, f = original(model)
         rates = rates.copy()
         for key, row in rates.items():
@@ -141,9 +122,10 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
                 fallback_iterations=[s.get("anderson_fallback_iteration") for _, _, s in steps],
                 exact_steps=[{k: s[k] for k in exact} for _, _, s in steps],
                 fmg_levels=r.metadata.get("fmg_levels", []),
-                stage_stats=[{k: s.get(k,0) for k in ("charge_stage_reused","charge_pattern_reused",
-                              "rf_profile_transferred","charge_factorizations","charge_krylov_steps",
-                              "seconds_charge_factor","seconds_charge_krylov","core_seconds")} for _, _, s in steps],
+                stage_stats=[{k: s.get(k, 0) for k in ("charge_stage_reused", "charge_pattern_reused",
+                              "rf_profile_transferred", "charge_factorizations", "charge_krylov_steps",
+                              "seconds_charge_factor", "seconds_charge_krylov", "core_seconds")}
+                             for _, _, s in steps],
                 sheath_history=r.metadata.get("sheath_domain", {}).get("history", []),
                 nodes=[n for n, _, _ in steps], iterations=[s["iterations"] for _, _, s in steps],
                 charge_solver=project.model.parameters.charge_solver,
@@ -154,17 +136,10 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
                 warnings=r.warnings, numpy=np.__version__)
 
 
-def summarize(samples):
-    summary = {}
-    for name in samples[0]["metrics"]:
-        values = [s["metrics"][name] for s in samples]
-        summary[name] = dict(min=min(values), median=statistics.median(values), max=max(values))
-    return summary
-
-
 def compare(sample, reference):
+    """Phase 1 precision gate of ``sample`` against a stored reference sample."""
     a, b = sample["physics"], reference["physics"]
-    relative = {k: abs(a[k]-b[k])/abs(b[k]) for k in RELATIVE}
+    relative = {k: abs(a[k]-b[k])/abs(b[k]) if b[k] else abs(a[k]) for k in RELATIVE}
     absolute = {k: abs(a[k]-b[k]) for k in ABSOLUTE}
     checks = {k: relative[k] <= lim for k, lim in RELATIVE.items()}
     checks.update({k: absolute[k] <= lim for k, lim in ABSOLUTE.items()})
@@ -180,55 +155,53 @@ def compare(sample, reference):
     return dict(relative=relative, absolute=absolute, checks=checks, passed=all(checks.values()))
 
 
-def run(output, only=None):
-    require_historical_inputs(Path(__file__).name, [BASELINE])
-    if output.exists() or output.resolve() == BASELINE.resolve():
-        raise FileExistsError(output)
-    baseline = json.loads(BASELINE.read_bytes())
-    runs = {}
-    report = dict(platform=platform.platform(), cpu=platform.processor(), python=platform.python_version(),
-                  cases=CASES, OPENBLAS_NUM_THREADS=1, PYTHONHASHSEED=0, edge_exclusion_m=0,
-                  timings="seconds, summed across sheath steps; maximum charge factor bytes",
-                  relative_limits=RELATIVE, absolute_limits=ABSOLUTE,
-                  balance_limits="absolute <= original case tolerance",
-                  baseline_sha256=sha256(BASELINE.read_bytes()).hexdigest(), runs=runs)
-    for case, threads, count in PLAN:
-        if only and case not in only:
-            continue
-        source = "B1" if case in ABLATIONS else case
-        ref = baseline["runs"][f"{source}/{threads}"]
-        samples = []
-        group = runs[f"{case}/{threads}"] = dict(OMP_NUM_THREADS=threads, samples=samples)
-        for i in range(count):
-            env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS=str(threads),
-                       PYTHONHASHSEED="0", PYTHONUTF8="1")
-            proc = subprocess.run([sys.executable, __file__, "--worker", case], cwd=ROOT,
-                                  env=env, stdout=subprocess.PIPE, check=True)
-            sample = json.loads(proc.stdout)
-            sample["exit_code"] = proc.returncode
-            sample["gate"] = compare(sample, ref["samples"][0])
-            samples.append(sample)
-            group["summary"] = summarize(samples)
-            group["speedup"] = ref["summary"]["total_seconds"]["median"]/group["summary"]["total_seconds"]["median"]
-            group["rss_ratio"] = group["summary"]["peak_rss_MiB"]["median"]/ref["summary"]["peak_rss_MiB"]["median"]
-            group["passed"] = all(s["gate"]["passed"] for s in samples)
-            output.write_text(json.dumps(report, indent=2, allow_nan=False)+"\n", encoding="utf8")
-            print(case, threads, i+1, sample["nodes"], sample["convergence"],
-                  sample["metrics"]["total_seconds"], "s", sample["metrics"]["peak_rss_MiB"],
-                  "MiB exit", proc.returncode, "gate", sample["gate"]["passed"],
-                  [k for k, v in sample["gate"]["checks"].items() if not v], flush=True)
-    if not all(g["passed"] for g in runs.values()):
-        raise RuntimeError("Phase 1 precision gate failed")
+def same_solution(a, b):
+    return all(a[k] == b[k] for k in ("mesh_sha256", "rates_sha256", "field_sha256",
+                                       "physics", "iterations", "convergence"))
+
+
+def worker(case, solver, path):
+    from extraordinaryfem import _core
+    template, settings = CASES[case]
+    if solver != "default":
+        settings = dict(settings, charge_solver=solver)
+    fields = {}
+    result = profile(template, settings, inspect_result=lambda r: fields.update(
+        field_data(r, path, solver == "krylov")))
+    return dict(result, **fields, avx2=_core.avx2, omp=int(os.environ["OMP_NUM_THREADS"]))
+
+
+def measure(case, threads, solver, path=None, reference=None):
+    """Profile one case in a fresh process and apply the precision gate.
+
+    ``reference`` is another ``measure`` sample, normally a fresh FP64 run of the
+    same case. Without it the sample is gated against itself, which checks only
+    convergence, tolerance, exact final steps and the balances.
+    """
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS=str(threads),
+               OMP_DYNAMIC="FALSE", PYTHONHASHSEED="0", PYTHONUTF8="1")
+    cmd = [sys.executable, "-m", "tests.support.phase1", "worker", case, "--solver", solver]
+    if path:
+        cmd += ["--fields", str(path)]
+    proc = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, check=True)
+    s = json.loads(proc.stdout)
+    s["exit_code"] = proc.returncode
+    gate = s["gate"] = compare(s, s if reference is None else reference)
+    m = s["metrics"]
+    if "relative_l2" in s:
+        gate["checks"]["spatial"] = all(v < .001 for v in s["relative_l2"].values())
+    if s["charge_solver"] == "mixed":
+        gate["checks"]["refinement"] = (m["charge_refined"] == m["newton_steps"]
+                                       or m["charge_double_fallbacks"] > 0)
+    gate["passed"] = all(gate["checks"].values())
+    return s
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--worker", choices=CASES)
-    mode.add_argument("--output", type=Path)
-    parser.add_argument("--only", nargs="+", choices=sorted({c for c, _, _ in PLAN}))
+    parser.add_argument("mode", choices=["worker"])
+    parser.add_argument("case", choices=CASES)
+    parser.add_argument("--solver", choices=["mixed", "krylov", "default"], default="default")
+    parser.add_argument("--fields", type=Path)
     args = parser.parse_args()
-    if args.worker:
-        print(json.dumps(profile(*CASES[args.worker]), allow_nan=False))
-    else:
-        run(args.output, args.only)
+    print(json.dumps(worker(args.case, args.solver, args.fields), allow_nan=False))

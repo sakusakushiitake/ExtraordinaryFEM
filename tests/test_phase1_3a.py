@@ -1,5 +1,9 @@
 """Exercise the opt-in Schur solver and its verified mixed recovery path."""
-from validation.bench_phase1_3a import child, compare, same_solution
+import pytest
+
+from tests.support.schur import child, compare, same_solution
+
+pytestmark = pytest.mark.slow
 
 
 def test_schur_true_residual_and_fallback(tmp_path):

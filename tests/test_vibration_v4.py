@@ -27,6 +27,7 @@ def test_controls():
     assert not v4_tables().keys() & heavy_table(BUILTIN).keys()
 
 
+@pytest.mark.slow
 def test_checkpoint(tmp_path):
     project = Project.from_template("kang_2011").set_parameters(
         size=.006, max_iterations=3, vibration_model="transport", vibration_vdf="two_moment",
@@ -67,6 +68,7 @@ def test_legacy():
 
 
 # Exercise the production header without adding a test-only Python ABI.
+@pytest.mark.slow
 def test_native(tmp_path):
     root = Path(__file__).resolve().parents[1]
     compiler = root / ".tools/mingw64/bin/g++.exe"
@@ -139,6 +141,7 @@ int main(){
         np.testing.assert_allclose(rates[5:], [loss, loss*ref.E[-1]+p[-1]*(vv*p[1:]) @ np.diff(ref.E)])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", ["50 mTorr", "60 Pa", "2 Torr", "Singh"])
 def test_chamber(case):
     params = dict(size=.006, gas_heat=True, vibration_model="transport", vv_heating=True,

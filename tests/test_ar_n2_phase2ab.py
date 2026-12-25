@@ -208,6 +208,7 @@ def pure_ar():
     return out
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["continuous", "thin"])
 def test_pure_ar(pure_ar, mode):
     r = pure_ar[mode]
@@ -249,6 +250,7 @@ def ratios(r, case):
     return ion, atom, ion/atom
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", ["kang_2011", "singh_2000"])
 def test_full_stack(case, monkeypatch):
     r = full_stack(case).solve()

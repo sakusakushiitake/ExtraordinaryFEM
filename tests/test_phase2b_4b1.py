@@ -6,15 +6,15 @@ import tempfile
 import numpy as np
 import pytest
 
-from extraordinaryfem import Project,Result,_core,silane as si
-from extraordinaryfem.transport_data import (ThermoRecord,BinaryTransport,
-    MixtureTransport,r1_properties,nist_records)
+from extraordinaryfem import Project,Result,silane as si
+from extraordinaryfem.transport_data import (r1_properties,nist_records)
 from extraordinaryfem.collision_data import CollisionDataset,CollisionCatalogue,BranchMap
 from extraordinaryfem.chemistry import EV,ME
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4b1 import face_checks,energy_checks,transport_checks,native
 
 
+@pytest.mark.slow
 def test_hot_loop_and_sheath(tmp_path):
     d=native(tmp_path)
     assert d["allocation_count"]==0
@@ -86,6 +86,7 @@ def test_branch_gap_and_fold():
     assert len(b.roots(4.)["candidates"])==3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("external",[False,True])
 def test_distinct_full_witness(external,tmp_path):
     p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,neutral_transport="chapman_enskog",

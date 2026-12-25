@@ -68,6 +68,7 @@ def test_reversible_sweep_preflight(tmp_path,monkeypatch):
     assert main(["rotation-sweep","swp_50ohm","--set","n2_rotation=forward_only","-o",str(target)]) == 2
 
 
+@pytest.mark.slow
 def test_reversible_sweep_saved_results_and_counts(tmp_path):
     table = tmp_path/"cases.csv"
     table.write_text("original_id,gas,pressure_Pa,power_W\n=n2,N2,100,200\n",encoding="utf8")

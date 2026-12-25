@@ -1,12 +1,17 @@
 """Controlled process-level tests for the coupled OpenMP path."""
-from validation.bench_phase1_2a import measure, same_solution
+import pytest
+
+from tests.support.phase1 import measure, same_solution
+
+pytestmark = pytest.mark.perf
 
 
 def test_mixed_fields_and_parallel_reproducibility(tmp_path):
     reference = tmp_path / "fp64.npz"
+    # A fresh FP64 Krylov solve is the reference for the physics gate.
     fp64 = measure("B0", 1, "krylov", reference)
-    serial = measure("B0", 1, "mixed", reference)
-    parallel = measure("B0", 6, "default")
+    serial = measure("B0", 1, "mixed", reference, reference=fp64)
+    parallel = measure("B0", 6, "default", reference=fp64)
     assert all(s["gate"]["passed"] for s in (fp64, serial, parallel))
     assert set(fp64["factor_precision"]) == {64}
     assert parallel["charge_solver"] == "mixed"

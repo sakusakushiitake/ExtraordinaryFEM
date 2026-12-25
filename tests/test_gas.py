@@ -12,6 +12,7 @@ def mixture():
     return Project.from_template().set_parameters(gas_model="mixture",rate_model="local",
                           size=.008,tolerance=.0003,energy_cells=800).solve()
 
+@pytest.mark.slow
 def test_closed_atoms(mixture):
     r=mixture
     assert r.convergence["converged"]
@@ -30,6 +31,7 @@ def test_closed_atoms(mixture):
     assert r.stats["Ar_outlet_s"]==pytest.approx(q*.9,rel=1.e-5)
     assert r.stats["N_atoms_outlet_s"]==pytest.approx(q*.2,rel=1.e-5)
 
+@pytest.mark.slow
 def test_no_throughput():
     r=Project.from_template().set_parameters(size=.008,gas_model="mixture",flow_sccm=0).solve()
     assert r.convergence["converged"] and r.stats["element_error"]<.0005
@@ -39,6 +41,7 @@ def test_no_throughput():
     count=10/(KB*a["Tg"][ids])-.5*(a["N"][ids]+a["N_plus"][ids])
     assert np.average(a["N2_equivalent"][ids],weights=count*r.mesh.kernel.volumes)==pytest.approx(.1,rel=.0005)
 
+@pytest.mark.slow
 def test_direct_distribution(mixture):
     r=mixture
     table,u,F=for_model(r.model)
@@ -67,6 +70,7 @@ def test_rate_axis_validation():
         for_model(Project.from_template().set_parameters(rate_model="local",coulomb="ee_ei",
                                                          cold_rates="legacy",energy_cells=6000).model)
 
+@pytest.mark.slow
 def test_local_mcc(mixture):
     from extraordinaryfem.kinetics import run
     out=run(mixture,electron_samples=256,hybrid_iterations=1)

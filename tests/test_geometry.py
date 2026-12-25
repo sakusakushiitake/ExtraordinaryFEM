@@ -13,6 +13,7 @@ def as_bytes(doc):
     doc.write(data)
     return data.getvalue().encode("utf-8-sig")
 
+@pytest.mark.slow
 def test_dxf_arc_units_and_mesh():
     doc=ezdxf.new("R2010",units=units.MM)
     section=doc.modelspace()

@@ -150,6 +150,7 @@ def source(tmp_path_factory):
     return path
 
 
+@pytest.mark.slow
 def test_frozen_transport_and_threshold(source):
     r = Result.load(source)
     digest = r.solution_id()
@@ -163,6 +164,7 @@ def test_frozen_transport_and_threshold(source):
     assert digest == r.solution_id()
 
 
+@pytest.mark.slow
 def test_layer_selection(source, tmp_path):
     r = Result.load(source)
     digest = r.solution_id()
@@ -183,6 +185,7 @@ def test_layer_selection(source, tmp_path):
         r.nonlinear_response()
 
 
+@pytest.mark.slow
 def test_axis_projection_and_discrete_power(source):
     r = Result.load(source)
     out = r.nonlinear_swp(field_scale=.01, fields=True)
@@ -229,6 +232,7 @@ def test_positive_amplitude_continuation(attainable):
         assert solution is None and "absorbed_W" not in report
 
 
+@pytest.mark.slow
 def test_coupled_absorbed_power_and_hdf5(tmp_path):
     from extraordinaryfem.refinement import integrals
     p = Project.from_template("swp_50ohm").set_parameters(
@@ -275,6 +279,7 @@ def test_feedback_rejects_unsupported_modes_and_incomplete_results():
     assert "nonlinear_density_peak" not in r.series
 
 
+@pytest.mark.slow
 def test_local_tail_preserves_chamber_state():
     from extraordinaryfem.vibration_tail import BANDS
     p = Project.from_template("swp_50ohm").with_ar_n2_physics("high_pressure",

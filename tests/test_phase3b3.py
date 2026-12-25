@@ -96,6 +96,7 @@ def relative(a,b):
 
 
 # ------------------------------------------------------------------ the three operating points
+@pytest.mark.slow
 def test_operating_points(cases):
     a1,b1,b2=(cases[k][2] for k in ("A1","B1","B2"))
     for r in (a1,b1,b2):
@@ -139,6 +140,7 @@ def test_gauss_uniformity_matches_pecvd_uniformity():
     assert gauss_uniformity(r,area,np.full(len(r),.3)+r,0.)["cv"]>0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name",["A1","B1","B2"])
 def test_mcp_wafer_integration_exact(cases,tmp_path,name):
     key,file,ref=cases[name]
@@ -205,6 +207,7 @@ def test_wafer_name_filters():
 
 
 # ------------------------------------------------------------------ Pillar 2: field metadata
+@pytest.mark.slow
 def test_field_metadata_r1(client,cases):
     key,file,ref=cases["A1"]
     summary=client.get(f"/v1/results/{key}?summary=true").json()
@@ -263,6 +266,7 @@ def inspect(server,include):
     return server.tool_inspect_result({"file":"runs/r.h5","include":include},{"cancelled":False,"jobs":set()},None)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name",["A1","B2"])
 def test_mcp_decision_and_r1_diagnostics(cases,tmp_path,name):
     key,file,ref=cases[name]
@@ -346,6 +350,7 @@ class StubJobs:
     def close(self):pass
 
 
+@pytest.mark.slow
 def test_mcp_study_decisions(cases,tmp_path,monkeypatch):
     a1,b2=cases["A1"][2],cases["B2"][2]
     (tmp_path/"runs").mkdir()
@@ -426,6 +431,7 @@ class Session:
         return code
 
 
+@pytest.mark.slow
 def test_mcp_stdio_r1(tmp_path):
     session=Session(tmp_path)
     try:
@@ -465,6 +471,7 @@ def test_mcp_stdio_r1(tmp_path):
 
 
 # ------------------------------------------------------------------ Pillars 3 and 4: GUI (Playwright)
+@pytest.mark.slow
 def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
     sync_api=pytest.importorskip("playwright.sync_api")
     import uvicorn

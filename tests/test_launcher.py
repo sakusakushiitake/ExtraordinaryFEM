@@ -46,6 +46,7 @@ def test_launcher_constraints_and_quantization():
         assert 376.730313412/(2*np.pi)*np.log((a+d)/(a-d))==pytest.approx(50.)
 
 
+@pytest.mark.slow
 def test_nonlinear_source_and_window_screen():
     p=Project.from_template("swp_50ohm").set_parameters(size=.007,gas_model="mixture",vibration_model="transport")
     r=p.solve()

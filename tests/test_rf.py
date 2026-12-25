@@ -49,6 +49,7 @@ def test_nonlinear_fourier_balance(mode):
     assert sum(s["rf_harmonic_power"])==pytest.approx(v["bias_power"])
     assert v["dc_bias"]<0.
 
+@pytest.mark.slow
 def test_spatial_harmonic_absorption():
     from extraordinaryfem import Project
     r=Project.from_template().set_parameters(rf_harmonics=5).solve()

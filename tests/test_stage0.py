@@ -33,6 +33,7 @@ def result(archive):
     return r
 
 
+@pytest.mark.slow
 def test_quadrature(result):
     r=result
     assert Wafer({},0.).discretization=="nodal_p1"
@@ -48,6 +49,7 @@ def test_quadrature(result):
                 else:assert x[k]==pytest.approx(m[k],rel=1.e-12,abs=1.e-30)
 
 
+@pytest.mark.slow
 def test_passive_wall_arrivals(result):
     f=result.surface
     idle=f["patch"]!=2
@@ -57,6 +59,7 @@ def test_passive_wall_arrivals(result):
         assert np.all(f[k][idle]==0.)
 
 
+@pytest.mark.slow
 def test_missing_witness_is_independent(result):
     r=result
     r.metadata["witness_comparisons"]=[]
@@ -72,6 +75,7 @@ def test_missing_witness_is_independent(result):
     assert not r.metadata["numerical_certified"] and not r.convergence["converged"]
 
 
+@pytest.mark.slow
 def test_witness_failed(result):
     result.metadata["witness_comparisons"][-1]["pairs"]["total"]["growth"]=.2
     silane.certify(result)
@@ -79,6 +83,7 @@ def test_witness_failed(result):
     assert "rate_cache_accuracy" in result.warnings and "witness_unavailable" not in result.warnings
 
 
+@pytest.mark.slow
 def test_missing_evidence_and_projection(result):
     r=result
     del r.metadata["formation_audit"]
@@ -92,6 +97,7 @@ def test_missing_evidence_and_projection(result):
     assert "silicon_budget" not in r.warnings and not r.metadata["element_balance_passed"]
 
 
+@pytest.mark.slow
 def test_ground_tags_and_research(result):
     r=result
     m=r.metadata
@@ -114,6 +120,7 @@ def test_conflicting_full_model():
             Model.model_validate(data|{"parameters":p|{key:value}})
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cells",[480,960,1920])
 def test_pinned_bins(cells,monkeypatch,tmp_path):
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:

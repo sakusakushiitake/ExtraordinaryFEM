@@ -23,6 +23,7 @@ def test_tight_triplet_fixed_point():
         assert np.linalg.norm(diff) < 1.e-5*max(1., np.linalg.norm(ref)), key
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("advanced", [False, True])
 def test_thread_determinism(advanced):
     prev = _core.rate_threads()
@@ -84,6 +85,7 @@ def test_refined_result_and_gas_ledger(tmp_path):
     assert sample["mean_energy_ev"] == pytest.approx(1.5*sample["Te_eV"])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("template", ["swp_50ohm", "swp_915_ring"])
 def test_swp_915_cold_pure_nitrogen(template):
     r = Project.from_template(template).set_parameters(
@@ -127,6 +129,7 @@ def test_effective_defaults_and_explicit_legacy():
     assert Model.model_validate_json(saved).kinetic_options() == legacy
 
 
+@pytest.mark.slow
 def test_pre_upgrade_results_keep_legacy_semantics(tmp_path):
     import h5py
     import json

@@ -1,6 +1,5 @@
 """C2 off-vertex, immutable snapshot, branch, resource and ledger tests."""
 from dataclasses import replace
-import json
 import math
 import os
 from pathlib import Path
@@ -16,6 +15,7 @@ from extraordinaryfem.studies import variable_class
 from validation.phase2b_2b import CASES_C2, holdout, crossover, folding, settings
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case",CASES_C2,ids=[c[0] for c in CASES_C2])
 def test_holdout(case):
     result=holdout(case)
@@ -97,6 +97,7 @@ def test_budgets_and_eviction():
         blocked._publish([[0.]],{(0.,):(1.,2.)})
 
 
+@pytest.mark.slow
 def test_first_error_and_thread_digest():
     code="""from validation.phase2b_2b import *
 from extraordinaryfem.local_rates import _Store
@@ -113,6 +114,7 @@ except ValueError as e:print(e)
     assert results[0]==results[1] and "job 0" in results[0]
 
 
+@pytest.mark.slow
 def test_default_and_non_linear_ledger():
     p=Project.from_template("swp_300mm").set_parameters(size=.008)
     assert p.model.parameters.rate_cache=="off" and variable_class("rate_cache")=="numerical"

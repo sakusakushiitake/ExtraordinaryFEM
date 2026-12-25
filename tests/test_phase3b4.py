@@ -31,7 +31,7 @@ import h5py
 import numpy as np
 import pytest
 
-from extraordinaryfem import mcp_server, result as result_module
+from extraordinaryfem import result as result_module
 from extraordinaryfem.api import create_app, field_metadata, wafer_series_names
 from extraordinaryfem.jobs import TERMINAL, read_json
 from extraordinaryfem.mcp_server import (DECISION_KEYS, STAGE_KEYS, Server, aggregate_decision, certification_summary,
@@ -107,6 +107,7 @@ def path_free(text,*roots):
     for root in (ROOT,*roots):assert str(root) not in text and Path(root).as_posix() not in text
 
 
+@pytest.mark.slow
 def test_scenario(cases):
     x,w=cases["X"][2],cases["W"][2]
     for r in (x,w):
@@ -124,6 +125,7 @@ def test_scenario(cases):
 
 
 # ------------------------------------------------------------------ Pillar 1: REST
+@pytest.mark.slow
 def test_field_metadata_c4c2(client,cases):
     key,file,ref=cases["X"]
     meta=client.get(f"/v1/results/{key}?summary=true").json()["field_metadata"]
@@ -144,6 +146,7 @@ def test_field_metadata_c4c2(client,cases):
     assert s["is_boundary"] and s["nonnegative"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("summary",[True,False])
 def test_result_status(client,cases,summary):
     key,file,ref=cases["X"]
@@ -250,6 +253,7 @@ def test_gauss_uniformity_is_shared(monkeypatch):
     assert gauss_uniformity(r,area,flux,0.,True)=={"shared":True} and len(calls)==1
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name",["X","W"])
 def test_mcp_general_wafer_std_underflow(cases,tmp_path,name):
     key,file,ref=cases[name]
@@ -280,6 +284,7 @@ def test_mcp_general_wafer_std_underflow(cases,tmp_path,name):
     if name=="X":assert {"a_Si_H_rate","H_film_atoms_m2_s","H2_plus_flux"}<=set(general)
 
 
+@pytest.mark.slow
 def test_mcp_response_limits(cases,tmp_path):
     for name in ("X","W"):
         key,file,ref=cases[name]
@@ -294,6 +299,7 @@ def test_mcp_response_limits(cases,tmp_path):
         assert len(compact)<LIMIT,(name,len(compact))
 
 
+@pytest.mark.slow
 def test_mcp_verification_scope(cases,tmp_path):
     key,file,ref=cases["X"]
     server=workspace(tmp_path,file)
@@ -347,6 +353,7 @@ def test_mcp_verification_scope_other_models(tmp_path):
     assert full["verification"]["content_hash_verified"] is False
 
 
+@pytest.mark.slow
 def test_mcp_decision_and_pecvd_r1(cases,tmp_path):
     key,file,ref=cases["X"]
     server=workspace(tmp_path,file)
@@ -429,6 +436,7 @@ def test_decision_helpers():
 
 
 # ------------------------------------------------------------------ Pillar 3: GUI (Playwright)
+@pytest.mark.slow
 def test_gui_five_stage_and_c4c2(cases,client,tmp_path,monkeypatch):
     sync_api=pytest.importorskip("playwright.sync_api")
     import uvicorn

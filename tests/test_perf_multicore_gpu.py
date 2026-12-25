@@ -20,6 +20,8 @@ import pytest
 
 from extraordinaryfem import Project, _core
 
+pytestmark = pytest.mark.perf
+
 # Explicit team sizes: never derived from the (environment dependent) default.
 TEAMS = (1, 2, 4, 8)
 

@@ -179,44 +179,16 @@ Commit `354cb16` removed the full reports. See
 [historical_phase_summary.json](historical_phase_summary.json) for compact metrics.
 **Do not regenerate baselines with the current codebase and compare them
 against historical regression or performance targets.** For a historical
-comparison, use the original files in an isolated checkout. Several scripts
-write to the archive filenames themselves.
+comparison, use the original files and scripts in an isolated checkout of
+`354cb16~1`.
 
-The table lists deleted JSON inputs relative to `validation/`. A generator
-needs no deleted JSON unless a specific mode is listed. Scratch files,
-external data and build prerequisites are described in each script.
+The Phase 1 benchmark coordinators (`bench_phase1*.py`), `phase2b_3a.py`,
+`phase2b_4a2.py`, `phase4_baseline.py`, `phase4a_validate.py` and the
+`_historical.py` preflight were removed. Restore them from Git history if a
+historical comparison is needed. Helpers still used by active scripts live in
+[`helpers.py`](helpers.py) (Phase 1 cases, `field_data`, R1 `SIZES`, `L2`,
+`all_fields`, `cross`). Test-only helpers moved to `tests/support/`.
 
-| Archive script | Required deleted JSON inputs and mode |
-| --- | --- |
-| `bench_phase1.py` | `phase1_baseline.json` |
-| `bench_phase1_2a.py` | `phase1_baseline.json` for all coordinator modes. `suite` also needs `phase1_1_results.json` and three user-supplied build reports. |
-| `bench_phase1_2b.py` | `suite` reads `phase1_baseline.json`, `phase1_1_results.json`, `phase1_2a_results.json`. |
-| `bench_phase1_3a.py` | `suite` reads `phase1_baseline.json`, `phase1_1_results.json`, `phase1_2a_results.json`, `phase1_2b_results.json`. |
-| `bench_phase1_3b.py` | Generator. The suite uses separate JSON and NPZ snapshots from `ac04339`. |
-| `phase2a.py` | Generator |
-| `phase2b_1.py` | Generator |
-| `phase2b_2a.py` | Generator |
-| `phase2b_2b.py` | Generator |
-| `phase2b_3a.py` | `phase2b_2b_results.json` plus an independent fresh replay |
-| `phase2b_3b.py` | Generator |
-| `phase2b_3c.py` | Generator |
-| `phase2b_4a1.py` | Generator |
-| `phase2b_4a2.py` | Generator. Only `--extended` reads and updates `phase2b_4a2_results.json` and requires matching saved HDF5 profiles. |
-| `phase2b_4b1.py` | Generator. Gate 1 needs separate `base_E1` and `base_E2` HDF5 and JSON files from `805679d`. |
-| `phase2b_4b2.py` | Generator |
-| `phase2b_4b2_1.py` | Generator |
-| `phase2b_4c1.py` | Generator |
-| `phase2b_4c2.py` | Generator |
-| `phase4_baseline.py` | `phase2b_4c2_results.json` |
-| `phase4a_validate.py` | `all`, `high` and `summarize` need `phase4_baseline.json` and `phase2b_4c2_results.json`. `split`, `standard` and `--isolated-bench` need only `phase4_baseline.json`. `explore` uses the scratch `rise300.json`. |
-
-The archive preflight in [`_historical.py`](_historical.py) prints the restore
-commands for every missing input together. For example, to supply the two
-default inputs to `phase4a_validate.py`, run these commands from the repository
-root using Git Bash or another shell that preserves redirected bytes. Run
-only the lines for missing files because redirection replaces existing files.
-
-```sh
-git show 354cb16~1:validation/phase4_baseline.json > validation/phase4_baseline.json
-git show 354cb16~1:validation/phase2b_4c2_results.json > validation/phase2b_4c2_results.json
-```
+The remaining `phase2a.py` and `phase2b_*.py` scripts are generators. Some
+modes need saved inputs described in each script (for example `phase2b_4b1.py`
+Gate 1 needs separate `base_E1` and `base_E2` HDF5 and JSON files from `805679d`).

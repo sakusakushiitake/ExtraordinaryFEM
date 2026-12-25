@@ -60,6 +60,7 @@ def test_single_pair_limit_and_density(model):
     np.testing.assert_array_equal(heat, heat[1]*np.array([0., 1., 4., 16.]))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("offset", [-1., 0., 1.])
 def test_native_affinity(monkeypatch, offset):
     # Pin the native energy -> Tv lookup to isolate the affinity from
@@ -80,6 +81,7 @@ def test_native_affinity(monkeypatch, offset):
     np.testing.assert_allclose(r.nodes["q_vv"][nodes], expected, rtol=1.e-12, atol=0.)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("pressure,cache", [(50, "off"), (50, "adaptive"), (2000, "off")])
 @pytest.mark.parametrize("model", ["legacy_surrogate", "ssh_resonant", "ssh_suppressed"])
 def test_chamber(pressure, cache, model):

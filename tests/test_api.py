@@ -11,6 +11,7 @@ from extraordinaryfem import Project
 TOKEN="0123456789abcdefghijklmno"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("phase,terminal",[(0,"off"),(180,"power")])
 def test_worker_pulse_resume(tmp_path,monkeypatch,phase,terminal):
     import json
@@ -102,6 +103,7 @@ def test_contract_and_validation(app):
     xs=app.get("/v1/chemistry?index=0").json()
     assert len(xs["energy"])==len(xs["sigma"])
 
+@pytest.mark.slow
 def test_job_and_line_probe(app):
     model=app.post("/v1/projects",json={"template":"parallel_plate"}).json()
     key=submit(app,"jobs",dict(model=model,memory_mb=4096,timeout=150))
@@ -125,6 +127,7 @@ def test_job_and_line_probe(app):
     assert app.get(url+"/download?fmt=abc").status_code==422
     assert key in {item["id"] for item in app.get("/v1/jobs").json()}
 
+@pytest.mark.slow
 def test_timeout_queue_and_cancel(app):
     job={"model":Project.from_template("pic_ar_80pa").model.model_dump(mode="json")}
     first=submit(app,"jobs",job|{"timeout":1})
@@ -138,6 +141,7 @@ def test_timeout_queue_and_cancel(app):
     assert app.post(f"/v1/jobs/{third}/cancel").is_success
     wait(app,third,"cancelled")
 
+@pytest.mark.slow
 def test_sweep_and_optimization(app):
     model=app.post("/v1/projects",json={"template":"parallel_plate"}).json()
     key=submit(app,"sweeps",dict(model=model,axes={"voltage":["50 V",100]}))
@@ -157,6 +161,7 @@ def test_sweep_and_optimization(app):
     assert app.post("/v1/sweeps",json={"model":model,"axes":{"voltage":[1]*129}}).status_code==422
 
 
+@pytest.mark.slow
 def test_feed_and_spectrum(app):
     model=app.post("/v1/projects",json={"template":"swp_50ohm",
         "parameters":{"mode":"microwave","size":"7 mm","collision_frequency":4.e8}}).json()
@@ -179,6 +184,7 @@ def test_feed_and_spectrum(app):
     assert data["max_power_error"]<1.e-8
 
 
+@pytest.mark.slow
 def test_edge_job(app):
     model=app.post("/v1/projects",json={"template":"swp_50ohm","parameters":{"size":"7 mm"}}).json()
     origin=submit(app,"jobs",dict(model=model))
@@ -197,6 +203,7 @@ def test_edge_job(app):
     assert app.get(link+"/download?fmt=vtk").status_code==404
 
 
+@pytest.mark.slow
 def test_launcher_request(app):
     model=app.post("/v1/projects",json={"template":"swp_50ohm","parameters":{"size":"7 mm"}}).json()
     key=submit(app,"jobs",dict(model=model))
@@ -219,6 +226,7 @@ def test_launcher_request(app):
     assert app.post("/v1/jobs",json=dict(model=model,initial=dict(id=key),resume=key)).status_code==422
 
 
+@pytest.mark.slow
 def test_swarm_and_frozen_job(app):
     key=submit(app,"swarms",dict(field_td=120.,per_batch=64,batches=4,frames=64))
     wait(app,key)
@@ -240,6 +248,7 @@ def test_swarm_and_frozen_job(app):
     assert v["stats"]["em_error"]<1.e-8
 
 
+@pytest.mark.slow
 def test_local_physics_workers(app):
     helium=Project.from_template("swp_he_n2")
     catalog=app.post("/v1/species",json=helium.model.model_dump())
@@ -278,6 +287,7 @@ def test_local_physics_workers(app):
     assert not record["assessment"]["recommendation_eligible"]
 
 
+@pytest.mark.slow
 def test_wave_sensitivity_worker(app):
     p=Project.from_template("swp_50ohm").set_parameters(size=.008,max_iterations=600)
     key=submit(app,"jobs",dict(model=p.model.model_dump()))

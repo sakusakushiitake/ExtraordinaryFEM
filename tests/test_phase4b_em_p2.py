@@ -37,6 +37,7 @@ def saved_results():
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.slow
 def test_compilation_zero_warnings(compiled_driver):
     exe, comp_info, _build_dir = compiled_driver
     assert exe.is_file()
@@ -44,6 +45,7 @@ def test_compilation_zero_warnings(compiled_driver):
     assert comp_info["warning_count"] == 0, f"Unexpected compiler warnings:\n{comp_info['stderr']}"
 
 
+@pytest.mark.slow
 def test_case1_cavity_te011_convergence_and_axis_regularity(live_results):
     c1 = live_results["case1_cavity_te011"]
     p1 = c1["p1"]
@@ -73,6 +75,7 @@ def test_case1_cavity_te011_convergence_and_axis_regularity(live_results):
     assert p2[-1]["axis_slope_rel_err"] < 1.0e-4
 
 
+@pytest.mark.slow
 def test_case2_layered_dielectric_interface(live_results):
     c2 = live_results["case2_layered_dielectric"]
     assert c2["dZ_continuity_check"] < 1.0e-12
@@ -91,6 +94,7 @@ def test_case2_layered_dielectric_interface(live_results):
     assert p2[-1]["interface_E_rel_err"] < 1.0e-5
 
 
+@pytest.mark.slow
 def test_case3_lossy_wall_power_balance_and_convergence(live_results):
     c3 = live_results["case3_lossy_wall"]
     for sub in ("sidewall_ss_13p56mhz", "sidewall_ss_2ghz", "all_walls_al_13p56mhz"):

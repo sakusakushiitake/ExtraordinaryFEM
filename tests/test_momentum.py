@@ -36,6 +36,7 @@ def test_drag_full_field():
         ion_flow(mesh,fields|{"Ar_plus":-1.},pressure=p)
 
 
+@pytest.mark.slow
 def test_ion_momentum_wafer():
     m=Project.from_template("swp_300mm")
     with pytest.raises(ValueError):

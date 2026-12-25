@@ -72,6 +72,7 @@ def test_pinned_rates_and_jacobian():
     assert abs(sum(a*b for a,b in zip(net.z,v["source"])))<1.e-8*abs(v["source"][i])
 
 
+@pytest.mark.slow
 @available
 def test_ammonia_transient_cli(tmp_path):
     out=tmp_path/"exposure.json"

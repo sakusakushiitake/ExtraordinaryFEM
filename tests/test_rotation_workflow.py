@@ -63,6 +63,7 @@ def test_threshold_is_not_a_floor_count_or_a_global_residual():
     assert not energy_diagnostics(dict(s, extinct=True))
 
 
+@pytest.mark.slow
 def test_cold_pocket_and_signed_maps(tmp_path):
     # Unmodified transport and geometry in both arms; the 360-step cap and
     # exact local energy tolerance must continue rejecting the forward case.
@@ -108,6 +109,7 @@ def test_cold_pocket_and_signed_maps(tmp_path):
         assert restored.power_ledger == res.power_ledger
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("p,y,w", [(10.,1.,50.),(20.,.5,200.),(20.,.5,500.)])
 def test_reversible_bias_stall_recovery(p, y, w):
     project = swp(n2_rotation="reversible", size=.0075, gap=.13, pressure=p,
@@ -126,6 +128,7 @@ def test_reversible_bias_stall_recovery(p, y, w):
     assert s["outer_iterations"] + s.get("final_energy_corrections", 0.) == s["iterations"]
 
 
+@pytest.mark.slow
 def test_restart_opt_out_and_budget():
     # Explicit settings and an insufficient remaining budget both prevent
     # the shorter-history pass. Never certify an exhausted candidate.
@@ -143,6 +146,7 @@ def test_restart_opt_out_and_budget():
             assert not result.metadata["ar_n2_kinetics"]["rotation_restart_eligible"]
 
 
+@pytest.mark.slow
 def test_uniform_small_residual_does_not_discard_steady_branch():
     # The native 2e-4 tolerance requires a few more steady iterations after
     # the triplet damping releases. A restart here doubles the work.
@@ -155,6 +159,7 @@ def test_uniform_small_residual_does_not_discard_steady_branch():
     assert result.convergence["converged"] and result.assessment["conservation_passed"]
 
 
+@pytest.mark.slow
 def test_refined_steady_branch_survives_rf_plateau():
     # The finer energy grid has a different nonlinear path. The apparent
     # stall at iteration 108 would lose a valid branch on a depth-4 retry.
@@ -189,6 +194,7 @@ def test_comparison_is_independent_and_reports_errors(monkeypatch):
     json.dumps(pair, allow_nan=False)
 
 
+@pytest.mark.slow
 def test_cli_rotation_pairs_and_preflight(tmp_path, monkeypatch):
     path = tmp_path/"inputs.csv"
     path.write_text("gas,pressure_Pa,power_W\nN2,50,100\nAr,20,\n",encoding="utf8")

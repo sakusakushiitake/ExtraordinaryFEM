@@ -1,8 +1,0 @@
-{
-  "name": "extraordinaryfem-report",
-  "private": true,
-  "description": "Offline equation typesetting for the Japanese technical report",
-  "dependencies": {
-    "katex": "0.19.1"
-  }
-}

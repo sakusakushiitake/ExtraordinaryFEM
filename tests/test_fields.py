@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from extraordinaryfem import Project,_core
 from validation.fields import (cavity,coax,magnet,electrodes,reflection,surface,rectangle,VACUUM,
-    WAFER,FLOAT,AXIS,INSULATOR,GROUND,epsilon_0)
+    FLOAT,AXIS,INSULATOR,GROUND,epsilon_0)
 
 def test_sg_bernoulli():
     x=np.array([-1000,-8.,-.001,-1e-7,0.,1e-8,.005,21.,1300.])

@@ -19,6 +19,7 @@ def test_frozen_collisionless_charge_profile():
     np.testing.assert_allclose(v*s["sheath_wafer_ni"],speed*n,rtol=1.e-13)
     assert stats["dc_bias"]==pytest.approx(0.,abs=1.e-9)
 
+@pytest.mark.slow
 def test_chamber_periodic_profile():
     p=Project.from_template().set_parameters(sheath_model="periodic_ions",ion_samples=512)
     r=p.solve()

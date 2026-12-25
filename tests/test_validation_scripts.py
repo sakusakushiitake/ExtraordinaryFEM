@@ -1,7 +1,5 @@
-"""Offline checks of saved validation reports and archive preflights."""
+"""Offline checks of the saved Ar/N2 Phase 4 validation report and its gate."""
 import json
-from pathlib import Path
-import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -9,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from validation import run_ar_n2_phase4_validation as phase4
-from validation._historical import HistoricalInputMissingError, require_historical_inputs
 
 
 def campaign():
@@ -80,51 +77,3 @@ def test_check_existing(tmp_path):
     proc = subprocess.run([*cmd, path], cwd=tmp_path, capture_output=True)
     assert proc.returncode == 1
     assert json.loads(proc.stdout)["missing"] == [last["label"]]
-
-
-def test_historical_inputs(tmp_path):
-    present = tmp_path / "present.json"
-    present.touch()
-    require_historical_inputs("check", [present])
-    missing = [tmp_path / "first.json", tmp_path / "second.json"]
-    with pytest.raises(HistoricalInputMissingError) as caught:
-        require_historical_inputs("check", [*missing, present])
-    error = caught.value
-    assert error.missing == missing and error.script == "check" and error.commit == "354cb16~1"
-    assert error.commands == [f"git show 354cb16~1:validation/{p.name} > validation/{p.name}" for p in missing]
-    assert all(str(p) in str(error) for p in missing)
-    assert "Do NOT regenerate" in str(error)
-    assert "validation/historical_phase_summary.json" in str(error)
-
-
-PHASE1 = ["phase1_baseline.json", "phase1_1_results.json", "phase1_2a_results.json", "phase1_2b_results.json"]
-PHASE4 = ["phase4_baseline.json", "phase2b_4c2_results.json"]
-
-
-@pytest.mark.parametrize("name,args,expected", [
-    ("bench_phase1", ["--output", "unused.json"], PHASE1[:1]),
-    ("bench_phase1_2a", ["suite", "unused.json"], PHASE1[:2]),
-    ("bench_phase1_2a", ["isa", "unused.json"], PHASE1[:1]),
-    ("bench_phase1_2b", ["suite", "unused.json"], PHASE1[:3]),
-    ("bench_phase1_3a", ["suite", "unused.json"], PHASE1),
-    ("phase4_baseline", [], PHASE4[1:]),
-    ("phase4a_validate", [], PHASE4),
-    ("phase4a_validate", ["--isolated-bench"], PHASE4[:1]),
-])
-@pytest.mark.parametrize("module", [False, True])
-def test_archive_preflight(tmp_path, name, args, expected, module):
-    # Isolate the script even on a checkout with restored historical files.
-    folder = tmp_path / "validation"
-    folder.mkdir()
-    source = Path(phase4.__file__).parent
-    for script in ("__init__", "_historical", "bench_phase1", "bench_phase1_2a", "bench_phase1_2b", name):
-        shutil.copyfile(source / (script + ".py"), folder / (script + ".py"))
-    entry = ["-m", "validation." + name] if module else [folder / (name + ".py")]
-    proc = subprocess.run([sys.executable, *entry, *args], cwd=tmp_path,
-                          capture_output=True, text=True, timeout=10)
-    assert proc.returncode != 0 and "HistoricalInputMissingError" in proc.stderr, proc.stderr
-    assert proc.stderr.count("git show 354cb16~1:") == len(expected)
-    for filename in expected:
-        assert f"git show 354cb16~1:validation/{filename} > validation/{filename}" in proc.stderr
-    assert not (tmp_path / "unused.json").exists()
-    assert not (tmp_path / "runs").exists()

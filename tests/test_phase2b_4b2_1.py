@@ -29,6 +29,7 @@ def test_unavailable(kw):
     with pytest.raises(ValueError):project(**kw)
 
 
+@pytest.mark.slow
 def test_contract(actual):
     m=actual.metadata
     p=m["effective_parameters"]
@@ -44,6 +45,7 @@ def test_contract(actual):
     assert "knudsen_transition" in actual.warnings
 
 
+@pytest.mark.slow
 def test_controls_applied():
     r=project(silyl_sticking=.1,negative_ion_temperature=350.,relaxation=.54,
               tolerance=2.e-7,r1_linear_tolerance=1.e-6).solve()
@@ -54,6 +56,7 @@ def test_controls_applied():
     assert r.metadata["effective_parameters"]["neutral_step"]==.54
 
 
+@pytest.mark.slow
 def test_cell_audit(actual):
     s=actual.stats
     assert s["gas_re"]>0 and s["flow_inertia_max"]>0 and s["pressure_variation_ratio"]>0
@@ -72,6 +75,7 @@ def test_cell_audit(actual):
     assert not s["inlet_backflow"] and not s["outlet_backflow"]
 
 
+@pytest.mark.slow
 def test_wall_energy(actual):
     m=actual.metadata;h=m["r1_audit"]["higher_silane"]
     assert "fraction" not in h and h["pair_wall_fraction"]>.9
@@ -92,6 +96,7 @@ def test_wall_energy(actual):
     finally:m["thermochemistry_complete"]=old
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("field",["theta","deposition_cv","edge","element","port"])
 def test_recheck(actual,tmp_path,field):
     file=actual.save(tmp_path/"raw.h5")
@@ -112,6 +117,7 @@ def test_recheck(actual,tmp_path,field):
     assert r.stats["post_finish_failed_"+failure[field]]==1.
 
 
+@pytest.mark.slow
 def test_policy_is_separate():
     fixed=dict(inlet_bc="fixed_mole_fraction",size=.005)
     a=project(**fixed).solve()
@@ -125,6 +131,7 @@ def test_policy_is_separate():
     for k in a.nodes:np.testing.assert_array_equal(a.nodes[k],b.nodes[k])
 
 
+@pytest.mark.slow
 def test_ms_faces(actual):
     d=actual.series
     assert np.all(d["link_weight"]>0)
@@ -134,6 +141,7 @@ def test_ms_faces(actual):
     assert m["species"]["SiH3"]["wafer"]["MS_absolute_kg_s"]>0.
 
 
+@pytest.mark.slow
 def test_one_sided_limit_is_not_a_tolerance(actual,tmp_path):
     r=Result.load(actual.save(tmp_path/"trial.h5"))
     # Manufacture a recorded overdraw of a single ULP. A balance check
@@ -146,6 +154,7 @@ def test_one_sided_limit_is_not_a_tolerance(actual,tmp_path):
     assert r.metadata["ledger"]["Si"]["eta_actual"]==raw
 
 
+@pytest.mark.slow
 def test_reference_port_ledger():
     r=Project.from_template("icp_sih4_ar").set_parameters(size=.009).solve()
     assert r.convergence["converged"]
@@ -155,6 +164,7 @@ def test_reference_port_ledger():
     assert r.stats["gas_re"]>0 and np.all(r.series["link_weight"]>0)
 
 
+@pytest.mark.slow
 def test_zero_gradient_singularity_is_flagged(actual):
     from extraordinaryfem.silane_physics import knudsen
     copy={k:v.copy() for k,v in actual.nodes.items()}

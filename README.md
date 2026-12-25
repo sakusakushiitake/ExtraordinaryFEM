@@ -4,8 +4,6 @@
 
 > **研究用ソフトウェアです。** 「収束」は離散方程式の数値判定であり、実測との一致を意味しません。実験検証は未確立です（[物理範囲と制限](#物理範囲と制限)）。
 
-詳細な定式化・数値手法・検証記録は **[技術レポート (2026-12-16)](docs/ExtraordinaryFEM_technical_report_2026-12-16.html)** を参照してください（単独の HTML で、オフラインで開けます。GUI ではガイド ⓘ →「技術レポートを開く」）。
-
 915 MHz SWP の加熱分布を調べるには [縦波の比較と高圧 Ar/N₂ の検証](docs/phase5.md) を参照してください。固定負荷と再連成、入射電力一定と吸収電力一定を分けて比較できます。
 
 | 追加の研究機能 | 使い方 |
@@ -92,7 +90,6 @@ Python またはコマンドを実行できれば、GUI・サーバーを起動�
 | `GET /v1/results/{id}/mesh.bin` | メッシュのみのバイナリ（下記） |
 | `GET /v1/results/{id}/field/{nodes\|cells}/{name}.bin` | 1 つの場を float32 LE で返す（`X-EFEM-Count/Min/Max/Unit/Dtype`） |
 | `GET /v1/results/{id}/surface[?names=a,b&patch=wafer,side]` | PECVD（`icp_sih4_ar`）の境界ガウス点データ（HDF5 `surface/` のみ。堆積速度・被覆率・入射エネルギーなど）。`surface/` が無い結果は 404。ソフト・外部リンク、外部・仮想データセットは拒否 |
-| `GET /v1/report` | 技術レポート（読み取り専用。ブラウザ用の別名 `/report`） |
 
 `mesh.bin`（`X-EFEM-Mesh-Format: EFEMMSH1`）はリトルエンディアンで、32 バイトのヘッダー（`"EFEMMSH1"`, `uint32` version, n_points, n_triangles, n_boundary, boundary_cols, reserved）の後に `float32 points[2n]`（r, z [m]）、`int32 triangles[3m]`、`int32 material[m]`、`int32 boundary[b×cols]` が続きます。各区間は 4 バイト境界で、そのまま TypedArray として参照できます。単位ヘッダーは UTF-8 のパーセントエンコードです。GUI は要約 → メッシュ＋系列 → 表示中の場だけ、の順に取得し、結果 ID ごとにキャッシュします。
 
@@ -155,7 +152,7 @@ extraordinaryfem/     Python API
   cli.py              efem コマンド
 gui/                  React + Vite（WebGL2 断面ビュー、three.js 3D 回転表示）
 validation/           比較・ベンチマーク用コードと数値記録
-docs/                 技術レポートと物理モデルの補足（waves / nonlocal / transport / edge）
+docs/                 物理モデルの補足と検証記録（waves / nonlocal / transport / edge）
 tests/                回帰試験（pytest）、scripts/test_gui.py は Playwright による UI 試験
 ```
 

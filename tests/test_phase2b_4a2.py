@@ -36,6 +36,7 @@ def test_catalogue():
     assert not np.any(np.array(net.z)@S+net.electrode)
 
 
+@pytest.mark.slow
 def test_graded_and_steady(solution):
     r=solution
     assert r.convergence["converged"] and all(si.certification(r).values())
@@ -61,6 +62,7 @@ def test_graded_and_steady(solution):
     assert len(r.metadata["moment_witness_worst"]["composition"])==9
 
 
+@pytest.mark.slow
 def test_certificate_invalidation(solution):
     for key in ("witness_growth_error","Si_ledger_error","neutral_residual","continuity_residual"):
         s=solution.stats
@@ -69,6 +71,7 @@ def test_certificate_invalidation(solution):
         finally:s[key]=previous
 
 
+@pytest.mark.slow
 def test_integral_and_archive(solution,tmp_path):
     r=solution
     path=r.save(tmp_path/"deposition.h5")
@@ -82,6 +85,7 @@ def test_integral_and_archive(solution,tmp_path):
     assert not Result.load(path).convergence["converged"]
 
 
+@pytest.mark.slow
 def test_full_local_loader(tmp_path):
     manifest,raw=si.synthetic_dataset()
     home=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
@@ -104,6 +108,7 @@ def test_full_local_loader(tmp_path):
     assert Result.load(archive).convergence["converged"]
 
 
+@pytest.mark.slow
 def test_argon_limit():
     r=case(**{"gas.SiH4":0.}).solve()
     assert r.convergence["converged"]

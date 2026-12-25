@@ -7,8 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from extraordinaryfem.pecvd import (PECVD, Feed, PrescribedPlasma, SurfaceMaterial,
-                                     DepositionResult, r0, supply_limit, cylinder)
+from extraordinaryfem.pecvd import (PECVD, PrescribedPlasma, DepositionResult, r0)
 from extraordinaryfem.chem_model import Reaction
 from extraordinaryfem.result import assessment
 from validation.phase2b_4a1 import cases,slab,mms,sites,manifests,bad_meshes
@@ -52,6 +51,7 @@ def test_dead_and_exclusive():
         m.compile().boundary({},incident={"SiH3_plus":5.e12})
 
 
+@pytest.mark.slow
 def test_material_quadrature(results):
     r=results["standard"]
     points=r.surface["points"]
@@ -72,6 +72,7 @@ def test_material_quadrature(results):
     assert abs(r.wafer["area_m2"]-math.pi*.147**2)<1.e-14
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("key",list(cases()))
 def test_conservation(results,key):
     r=results[key]
@@ -89,6 +90,7 @@ def test_conservation(results,key):
     assert r.nodes["Kn_gap"].min()>0 and np.isfinite(r.nodes["Kn_SiH3"]).all()
 
 
+@pytest.mark.slow
 def test_mass_reference(results):
     r=results["standard"]
     si=r.ledger["Si"]
@@ -109,6 +111,7 @@ def test_mass_reference(results):
     assert not fixed.assessment["design_eligible"]
 
 
+@pytest.mark.slow
 def test_ion_supply(results):
     a,b,c=(results[k] for k in ("standard","balanced","external"))
     assert not a.ledger["Si"]["external_atoms_s"] and not np.any(a.raw["charged_mass_flow"])
@@ -119,6 +122,7 @@ def test_ion_supply(results):
         PECVD(plasma=PrescribedPlasma(mode="balanced",pair={"SiH3_plus":1,"e":1})).solve()
 
 
+@pytest.mark.slow
 def test_heat_and_archive(results,tmp_path):
     r=results["heated"]
     assert np.ptp(r.nodes["Tg"])>0 and np.ptp(r.nodes["conductivity"])>0
@@ -152,6 +156,7 @@ def test_normal_limit():
     assert max(a["error"],a["flow_error"])<1.e-8
 
 
+@pytest.mark.slow
 def test_threads():
     command=[sys.executable,"-c","from validation.phase2b_4a1 import fingerprint,cases; print(fingerprint(cases()['heated'].solve()))"]
     values=[subprocess.check_output(command,cwd=Path(__file__).resolve().parents[1],

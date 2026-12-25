@@ -46,6 +46,7 @@ def test_helium_contract():
         Project.from_template("swp_50ohm").set_parameters(he_penning=5.e-17)
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not (data_directory()/"He_LXCat.txt").is_file(),reason="No external He data")
 @pytest.mark.parametrize("name",["swp_he","swp_he_n2"])
 def test_charge_energy_and_mass(name,tmp_path):

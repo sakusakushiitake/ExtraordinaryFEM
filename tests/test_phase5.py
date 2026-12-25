@@ -88,6 +88,7 @@ def test_switches_are_explicit():
     assert not {"vibration_pumping", "vibration_products"} & model.model.parameters.model_dump().keys()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("level", ["validated", "full", "high_pressure"])
 def test_frozen_discharge_presets(level, tmp_path):
     v4 = level == "high_pressure"
@@ -142,6 +143,7 @@ def test_wave_thresholds_and_invalid_studies():
         Project.from_template("kang_2011").wave_sensitivity()
 
 
+@pytest.mark.slow
 def test_paired_reference_and_grid(monkeypatch):
     from extraordinaryfem import wave_study
     p = Project.from_template("swp_50ohm").set_parameters(size=.008, max_iterations=600)

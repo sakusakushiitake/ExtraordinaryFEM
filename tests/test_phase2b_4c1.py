@@ -1,6 +1,5 @@
 """Explicit H2+ and externally pinned, non-redistributed test data."""
 from pathlib import Path
-import json
 import tempfile
 import numpy as np
 import pytest
@@ -56,6 +55,7 @@ def discharge():
     return project().solve()
 
 
+@pytest.mark.slow
 def test_discharge(discharge,tmp_path):
     r=discharge
     assert r.convergence["converged"] and all(si.certification(r).values())
@@ -82,6 +82,7 @@ def test_discharge(discharge,tmp_path):
     assert b.convergence["converged"] and b.solution_id()==r.solution_id()
 
 
+@pytest.mark.slow
 def test_fast_limit(discharge):
     a=setup("A1_P50","qssa").set_parameters(size=.009).solve()
     errors=[]
@@ -117,6 +118,7 @@ def test_pinning_and_missing(monkeypatch):
         with pytest.raises(ValueError,match="unavailable|Cannot read|outside"):p.solve()
 
 
+@pytest.mark.slow
 def test_registry_roundtrip(tmp_path,monkeypatch):
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:
         home=Path(tmp)

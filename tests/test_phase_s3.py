@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -17,6 +16,7 @@ from extraordinaryfem import AutoContinuationError, Project
 REPO = Path(__file__).resolve().parent.parent
 
 
+@pytest.mark.slow
 def test_pure_ar_adaptive_coulomb_landau_converges():
     """Regression for forward Landau stall at low Te / high ionization in pure Ar."""
     p = Project.from_template("kang_2011").set_parameters(
@@ -53,6 +53,7 @@ def test_two_layer_trust_summary_em_and_summary_dict():
     assert t["provenance"]["validation_tier"] == "L1"
 
 
+@pytest.mark.slow
 def test_project_with_lxcat_local_import(tmp_path, monkeypatch):
     monkeypatch.setenv("EFEM_HOME", str(tmp_path / "efem_home"))
     ar_file = REPO / "benchmarks" / "comsol_pack" / "inputs" / "iaa2023_Ar_bolsig.txt"

@@ -31,6 +31,7 @@ def test_r1_driver_contract():
             Project(project.model).set_parameters(**kw)
 
 
+@pytest.mark.slow
 def test_silane_swp_and_restart(tmp_path):
     r = Project.from_template("swp_sih4_ar").solve()
     assert r.metadata["general_drive"] == "tm" and not r.metadata["deposition_prediction"]

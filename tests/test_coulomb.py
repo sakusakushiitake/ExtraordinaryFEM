@@ -39,6 +39,7 @@ def test_inverse_swarm(freq):
     err=np.abs(f.reshape(len(x),len(T),-1)[:,2,:]-ref)@np.sqrt(xs.u)
     assert np.all(np.diff(err)<0.)
 
+@pytest.mark.slow
 def test_coulomb_discharge():
     p=Project.from_template("swp_300mm").set_parameters(coulomb="ee_ei")
     r=p.solve()

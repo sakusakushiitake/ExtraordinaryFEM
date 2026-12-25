@@ -1,11 +1,7 @@
-"""Phase 3A: binary result streaming, report serving and the stdio MCP server."""
-import base64
-import hashlib
+"""Phase 3A: binary result streaming and the stdio MCP server."""
 import json
 import os
 from pathlib import Path
-import re
-import struct
 import subprocess
 import sys
 import time
@@ -15,7 +11,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 
-from extraordinaryfem.api import create_app, MESH_HEADER, report_file
+from extraordinaryfem.api import create_app, MESH_HEADER
 from extraordinaryfem.jobs import TERMINAL
 from extraordinaryfem.project import Project
 from extraordinaryfem.result import Result, units
@@ -68,6 +64,7 @@ def parse_mesh(data):
     return points,triangles,material,boundary
 
 
+@pytest.mark.slow
 def test_mesh_binary_matches_result(client,swp):
     key,ref=swp
     response=client.get(f"/v1/results/{key}/mesh.bin")
@@ -83,6 +80,7 @@ def test_mesh_binary_matches_result(client,swp):
     np.testing.assert_array_equal(boundary,ref.mesh.boundary)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("location",["nodes","cells"])
 def test_field_binary_matches_result(client,swp,location):
     key,ref=swp
@@ -102,6 +100,7 @@ def test_field_binary_matches_result(client,swp,location):
         assert unquote(h["x-efem-unit"])==units(name)
 
 
+@pytest.mark.slow
 def test_field_binary_rejects_invalid_requests(client,swp):
     key,ref=swp
     base=f"/v1/results/{key}/field"
@@ -115,11 +114,12 @@ def test_field_binary_rejects_invalid_requests(client,swp):
     assert client.get(f"{base}/cells/{only_nodes}.bin").status_code==404
     assert client.get(f"{base}/nodes/ne.bin",params={"case":3}).status_code==404
     assert client.get(f"/v1/results/{'0'*32}/mesh.bin").status_code==404
-    assert client.get(f"/v1/results/not-a-job/mesh.bin").status_code==404
+    assert client.get("/v1/results/not-a-job/mesh.bin").status_code==404
     assert client.get(f"/v1/results/{key}/mesh.bin",headers={"Authorization":"Bearer wrong"}).status_code==401
     assert client.get(f"/v1/results/{key}/field/nodes/ne.bin",headers={"Origin":"https://example.org"}).status_code==403
 
 
+@pytest.mark.slow
 def test_binary_payload_is_much_smaller_than_json(client,swp):
     key,ref=swp
     legacy=client.get(f"/v1/results/{key}")
@@ -136,6 +136,7 @@ def test_binary_payload_is_much_smaller_than_json(client,swp):
     assert len(field.content)==4*len(ref.mesh.points)
 
 
+@pytest.mark.slow
 def test_summary_and_series_endpoints(client,swp):
     key,ref=swp
     summary=client.get(f"/v1/results/{key}",params={"summary":True}).json()
@@ -152,6 +153,7 @@ def test_summary_and_series_endpoints(client,swp):
     assert client.get(f"/v1/results/{key}/series",params={"names":"a/b"}).status_code==400
 
 
+@pytest.mark.slow
 def test_study_cases_stream(client):
     model=Project.from_template("parallel_plate").model.model_dump(mode="json")
     key=run(client,"sweeps",{"model":model,"axes":{"voltage":[50,100]}})
@@ -161,27 +163,6 @@ def test_study_cases_stream(client):
     ref=Result.load(client.app.state.jobs.directory(key)/"case-1.h5")
     np.testing.assert_allclose(np.frombuffer(one.content,"<f4"),ref.nodes["potential"],rtol=1e-6,atol=1e-5)
     assert parse_mesh(client.get(f"/v1/results/{key}/mesh.bin",params={"case":0}).content)[0].shape==ref.mesh.points.shape
-
-
-def test_technical_report_read_only(client):
-    file=report_file()
-    if file is None:pytest.skip("docs report not present")
-    response=client.get("/v1/report")
-    assert response.status_code==200
-    assert response.headers["content-type"].startswith("text/html")
-    assert response.content==file.read_bytes()
-    csp=response.headers["content-security-policy"]
-    assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
-    for script in re.findall(rb"<script(?:\s[^>]*)?>(.*?)</script>",response.content,flags=re.S):
-        assert "'sha256-"+base64.b64encode(hashlib.sha256(script).digest()).decode()+"'" in csp
-    assert response.headers["x-content-type-options"]=="nosniff"
-    assert client.get("/v1/report",headers={"Authorization":"Bearer wrong"}).status_code==401
-    assert client.post("/v1/report").status_code==405
-    # Browser link: navigations cannot send the bearer token.
-    public=client.get("/report",headers={"Authorization":""})
-    assert public.status_code==200 and public.content==response.content
-    assert "default-src 'none'" in public.headers["content-security-policy"]
-    assert client.get("/report",headers={"Host":"evil.example"}).status_code==400
 
 
 # --------------------------------------------------------------------- MCP
@@ -237,6 +218,7 @@ def mcp(tmp_path_factory):
     assert session.close()==0
 
 
+@pytest.mark.slow
 def test_mcp_local_physics(mcp):
     fail,inventory=mcp.tool("efem_validate_model",dict(template="swp_he_h2",estimate=False,include_species=True))
     assert not fail,inventory
@@ -269,6 +251,7 @@ def test_mcp_local_physics(mcp):
     assert failed
 
 
+@pytest.mark.slow
 def test_mcp_paired_wave_study(mcp):
     args=dict(template="swp_50ohm",parameters=dict(size=.008,max_iterations=600),
               study=dict(closures=["local","isothermal"],references=["incident"],
@@ -327,6 +310,7 @@ def test_mcp_capabilities_validate_and_estimate(mcp):
     assert not error and cost["nodes"]>1000 and cost["within_max_nodes"] and cost["estimate"]["ram_mb_estimate"]>0
 
 
+@pytest.mark.slow
 def test_mcp_solve_and_inspect(mcp):
     error,out=mcp.tool("efem_solve",{"template":"swp_300mm","parameters":{"size":.008},"output":"mcp/swp.h5"},progressToken="solve-1")
     assert not error,out
@@ -358,6 +342,7 @@ def test_mcp_solve_and_inspect(mcp):
         assert error,path
 
 
+@pytest.mark.slow
 def test_mcp_optimize_enforces_design_policy(mcp):
     for variable,bounds in [("edge_exclusion",[.001,.005]),("size",[.004,.008]),("tolerance",[1e-6,1e-4])]:
         error,out=mcp.tool("efem_optimize",{"template":"parallel_plate","bounds":{variable:bounds},"budget":3})
@@ -372,6 +357,7 @@ def test_mcp_optimize_enforces_design_policy(mcp):
     assert out["pareto"] and out["solves"]==3
 
 
+@pytest.mark.slow
 def test_mcp_sweep(mcp):
     error,out=mcp.tool("efem_sweep",{"template":"parallel_plate","axes":{"voltage":[50,100]}})
     assert not error,out
@@ -382,6 +368,7 @@ def test_mcp_sweep(mcp):
     assert error and "limit" in out["message"]
 
 
+@pytest.mark.slow
 def test_mcp_content_length_framing(tmp_path):
     session=Session(tmp_path)
     body=json.dumps({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}).encode()
@@ -466,6 +453,7 @@ def test_update_metadata_rewrites_summary_atomically(plate,tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir())==["again.h5","again.xdmf","case-0.h5"]
 
 
+@pytest.mark.slow
 def test_execute_finalizes_stored_cases(tmp_path):
     from extraordinaryfem.worker import finalize_case
     study=Sweep(model=Project.from_template("parallel_plate").set_parameters(size=.015).model,axes={"voltage":[50,100]})
@@ -491,6 +479,7 @@ def test_execute_finalizes_stored_cases(tmp_path):
     finalize_case(tmp_path,7,{"branch_checked":True},{})      # never stored: ignored
 
 
+@pytest.mark.slow
 def test_mcp_sweep_branch_status_persisted(mcp):
     model=Project.from_template("swp_300mm").set_parameters(size=.008).model.model_dump(mode="json")
     error,out=mcp.tool("efem_sweep",{"model":model,"axes":{"microwave_power":[500]},"max_nodes":5000,
@@ -518,6 +507,7 @@ def test_mcp_sweep_branch_status_persisted(mcp):
         assert not error and seen["assessment"]==stored.assessment
 
 
+@pytest.mark.slow
 def test_mcp_optimize_reports_branch_status(mcp):
     error,out=mcp.tool("efem_optimize",{"template":"parallel_plate","parameters":{"size":.015},
         "bounds":{"voltage":[50,150]},"objective":"stats.electric_energy","direction":"max","budget":3})
@@ -537,6 +527,7 @@ def test_mcp_optimize_reports_branch_status(mcp):
 
 
 # H2 ---------------------------------------------------------------------------
+@pytest.mark.slow
 def test_mcp_max_nodes_reaches_workers(mcp):
     error,out=mcp.tool("efem_solve",{"template":"parallel_plate","parameters":{"size":.015},"max_nodes":5000})
     assert not error,out
@@ -558,7 +549,9 @@ def test_mcp_max_nodes_reaches_workers(mcp):
 
 
 def test_mcp_preflight_seed_via_and_corners(mcp):
-    before=set((mcp.root/"runs"/"mcp-jobs").iterdir())
+    jobs=mcp.root/"runs"/"mcp-jobs"
+    def listing():return set(jobs.iterdir()) if jobs.exists() else set()
+    before=listing()
     base={"template":"swp_300mm","parameters":{"size":.008},"axes":{"microwave_power":[500]},"max_nodes":3000}
     for paths in ([{"seed_mesh":.004}],[{"via":[{"size":.004}]}]):
         error,out=mcp.tool("efem_sweep",base|{"paths":paths})
@@ -567,7 +560,7 @@ def test_mcp_preflight_seed_via_and_corners(mcp):
     error,out=mcp.tool("efem_optimize",{"template":"parallel_plate","parameters":{"gap":.04},"max_nodes":900,
                                         "bounds":{"gap":[.03,.08],"radius":[.2,.4]},"budget":3})
     assert error and "max_nodes=900" in out["message"]
-    assert set((mcp.root/"runs"/"mcp-jobs").iterdir())==before       # rejected before any job
+    assert listing()==before       # rejected before any job
 
 
 def test_mcp_sweep_solve_budget():
@@ -589,6 +582,7 @@ def test_mcp_tool_annotations(tmp_path):
         assert tools[name]["readOnlyHint"] is True
 
 
+@pytest.mark.slow
 def test_mcp_strict_design_only(tmp_path):
     state={"jobs":set(),"cancelled":False}
     strict=Server(tmp_path,strict_design_only=True)
@@ -626,6 +620,7 @@ def test_mcp_frame_limits_in_process():
     assert out==[(b'{"e":5}',"content-length")]
 
 
+@pytest.mark.slow
 def test_mcp_rejects_oversized_frames(tmp_path):
     session=Session(tmp_path)
     try:
@@ -745,6 +740,7 @@ def test_field_binary_rejects_non_finite_and_overflow():
     with pytest.raises(ValueError,match="mesh needs"):field_binary([1.,2.,3.],2)
 
 
+@pytest.mark.slow
 def test_binary_streams_reject_corrupt_files(client):
     model=Project.from_template("parallel_plate").set_parameters(size=.015).model.model_dump(mode="json")
     key=run(client,"jobs",{"model":model})

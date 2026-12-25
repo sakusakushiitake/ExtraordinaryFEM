@@ -180,6 +180,7 @@ def solutions():
     return out
 
 
+@pytest.mark.slow
 def test_end_to_end_solve(solutions):
     for key, r in solutions.items():
         s = r.stats
@@ -203,6 +204,7 @@ def test_end_to_end_solve(solutions):
     assert rows["Ar_to_B"]["unresolved_W"] == pytest.approx(0., abs=1e-12*rows["Ar_to_B"]["available_W"])
 
 
+@pytest.mark.slow
 def test_legacy_header_matches(solutions, monkeypatch):
     """The native reader accepts the pre-Phase-1B 8-float header with vib_ev=0."""
     m = Mechanism()
@@ -223,6 +225,7 @@ def test_legacy_header_matches(solutions, monkeypatch):
             assert r8.stats[k] == pytest.approx(r9.stats[k], rel=1e-10), k
 
 
+@pytest.mark.slow
 def test_fixed_n_plus_continuation(solutions):
     r = kang(ar_n2_mechanism()).solve(initial=solutions["b052"])
     assert r.convergence["converged"] and not r.convergence.get("extinct")

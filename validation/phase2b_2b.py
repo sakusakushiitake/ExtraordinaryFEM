@@ -27,8 +27,7 @@ import numpy as np
 from extraordinaryfem import Project
 from extraordinaryfem.local_rates import AdaptiveMomentCache, RateState, BUDGET, growth_error
 from extraordinaryfem.collision_data import BranchMap
-from .bench_phase1 import CASES
-from .bench_phase1_2a import field_data
+from .helpers import CASES, field_data
 
 ROOT=Path(__file__).resolve().parents[1]
 OUTPUT=Path(__file__).with_name("phase2b_2b_results.json")
@@ -200,7 +199,6 @@ def spot_errors(spots):
 
 def coupled(case,mode,path):
     import psutil
-    from .bench_phase1_2a import field_data
     n,kw=CASES[case]
     p=Project.from_template(n).set_parameters(**kw,rate_cache=mode)
     start=perf_counter()

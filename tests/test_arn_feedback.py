@@ -64,6 +64,7 @@ def reservoir():
     return base
 
 
+@pytest.mark.slow
 def test_zero_target_limit_and_opt_in(reservoir):
     r=parent(arn_ions=dict(ar2_assoc_scale=0.,arn2_assoc_m6_s=0.)).solve(initial=reservoir)
     assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
@@ -87,6 +88,7 @@ def test_trace_species_converge_on_their_own_scale():
     assert abs(r.stats["ArN2_plus_balance_error"])<.001
 
 
+@pytest.mark.slow
 def test_new_daughter_ion_has_no_initial_parent():
     base=Project.from_template("swp_50ohm").set_parameters(size=.008,cluster_ions="n3_n4").solve()
     p=Project(base.model).set_parameters(arn_ions={"arn2_assoc_m6_s":1.e-43,"arn2_to_arn_s":1000.,
@@ -120,6 +122,7 @@ def check_species(r):
     assert abs(s["particle_error"])<.001 and abs(s["N_balance_error"])<.001
 
 
+@pytest.mark.slow
 def test_coupled_reactions_and_export(coupled,tmp_path):
     check_species(coupled)
     p=coupled.metadata["arn_ions"]
@@ -138,6 +141,7 @@ def test_coupled_reactions_and_export(coupled,tmp_path):
     assert not r.assessment["conservation_passed"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("transport",["poisson","ambipolar","momentum"])
 def test_ion_block_and_neutral_complement(transport,coupled):
     options=dict(ion_transport="momentum") if transport=="momentum" else dict(transport_model=transport)
@@ -148,6 +152,7 @@ def test_ion_block_and_neutral_complement(transport,coupled):
         assert all(k+"_ur" in r.nodes and k+"_uz" in r.nodes for k in POSITIVE)
 
 
+@pytest.mark.slow
 def test_frozen_and_coupled_rate_normalization(coupled):
     from extraordinaryfem.arn import _chemistry
     r=coupled
@@ -171,6 +176,7 @@ def test_frozen_and_coupled_rate_normalization(coupled):
     assert set(TRACERS)<=set(network.names)
 
 
+@pytest.mark.slow
 def test_coupled_charge_storage_and_freezing():
     p=Project.from_template("swp_50ohm").set_parameters(size=.008,cluster_ions="n3_n4",
         arn_ions=ASSUMPTIONS,inner_power_fraction=1.,max_iterations=500,tolerance=1.e-4)
@@ -188,6 +194,7 @@ def test_coupled_charge_storage_and_freezing():
         p.set_parameters(arn_ions=None).solve_pulsed(initial=r,power_on=500.,frequency=1.e5,duty=.5)
 
 
+@pytest.mark.slow
 def test_sheath_trajectories_include_populated_candidates():
     from extraordinaryfem.ions import IONS
     p=Project.from_template("swp_50ohm").set_parameters(size=.008,powered_ring_width=.008,

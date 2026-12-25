@@ -8,11 +8,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-import numpy as np
 import pytest
 
 from extraordinaryfem import Project, Result, silane
-from validation.phase4a_validate import compare
+from tests.support.silane import compare
+
+pytestmark = pytest.mark.slow
 
 
 def project(**options):

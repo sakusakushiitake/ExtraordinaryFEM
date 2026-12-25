@@ -77,6 +77,7 @@ def physical():
     return model().solve()
 
 
+@pytest.mark.slow
 def test_2d_silane(physical):
     r=physical
     assert r.convergence["converged"] and all(si.certification(r).values())
@@ -100,6 +101,7 @@ def test_2d_silane(physical):
     finally:a[:]=before
 
 
+@pytest.mark.slow
 def test_external(physical,tmp_path):
     manifest,raw=si.synthetic_dataset(True,qssa=True)
     manifest=CollisionDataset.model_validate(manifest.model_dump()|dict(
@@ -117,6 +119,7 @@ def test_external(physical,tmp_path):
     assert not back.assessment["design_eligible"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("fixed,wafer",[(False,True),(True,False),(True,True)])
 def test_boundary_matrix(fixed,wafer):
     # Fixed inlet is a comparison experiment with an explicit reverse reservoir.
@@ -134,6 +137,7 @@ def test_boundary_matrix(fixed,wafer):
     else:assert abs(a["actual"]/a["nominal"]-1)<1.e-8
 
 
+@pytest.mark.slow
 def test_threads(tmp_path):
     root=Path(__file__).resolve().parents[1]
     # Separate interpreter processes, no shared cache.

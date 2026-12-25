@@ -54,6 +54,7 @@ def test_pic_invalid():
     for bad in [dict(gas={"N2":1.}),dict(pic_average=11),dict(pic_steps=327),dict(bias_mode="power")]:
         with pytest.raises(ValueError):quick_pic(**bad)
 
+@pytest.mark.slow
 def test_mcc_bookkeeping_and_reproducibility():
     result=Project.from_template().set_parameters(electron_samples=512,electron_time="40 ns").solve()
     s=result.stats
@@ -74,6 +75,7 @@ def test_mcc_bookkeeping_and_reproducibility():
     m=result.mesh.kernel
     assert result.nodes["q_bias_bulk"][m.gas_nodes]@m.volumes==pytest.approx(s["bias_bulk"])
 
+@pytest.mark.slow
 def test_underresolved_hybrid_cannot_certify_convergence():
     result=Project.from_template().set_parameters(electron_samples=512,electron_time="40 ns",hybrid_iterations=1).solve()
     assert not result.convergence["converged"]
@@ -81,6 +83,7 @@ def test_underresolved_hybrid_cannot_certify_convergence():
     assert 1<=len(result.metadata["hybrid"]["history"])<=2
     assert not result.metadata["hybrid"]["fully_kinetic"]
 
+@pytest.mark.slow
 def test_glow_closed_circuit():
     r=Project.from_template("dc_glow").solve()
     p=r.model.parameters

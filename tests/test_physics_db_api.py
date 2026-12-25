@@ -195,6 +195,7 @@ def test_rest_citations(app, store, tmp_path):
     assert app.post("/v1/physics-db/citations", json={"model": broken}).status_code in (400, 404)
 
 
+@pytest.mark.slow
 def test_rest_result_citations(app, store, tmp_path):
     model = app.post("/v1/projects", json={"template": "parallel_plate"}).json()
     key = app.post("/v1/jobs", json={"model": model}).json()["id"]
@@ -246,6 +247,7 @@ def test_mcp_tools_in_process(store, plate):
             server.tool_physics_provenance(bad, STATE, None)
 
 
+@pytest.mark.slow
 def test_mcp_stdio(store, plate):
     env = os.environ | {"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "EFEM_HOME": str(plate / "runs")}
     proc = subprocess.Popen([sys.executable, "-m", "extraordinaryfem.cli", "mcp", "--root", str(plate)], cwd=plate,

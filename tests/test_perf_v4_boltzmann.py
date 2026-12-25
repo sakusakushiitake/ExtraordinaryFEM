@@ -13,6 +13,8 @@ from extraordinaryfem.chemistry import BUILTIN
 from extraordinaryfem.collision_data import CollisionSet
 from extraordinaryfem.vibration import heavy_table
 
+pytestmark = pytest.mark.perf
+
 
 def test_v4_sources(tmp_path):
     root = Path(__file__).resolve().parents[1]

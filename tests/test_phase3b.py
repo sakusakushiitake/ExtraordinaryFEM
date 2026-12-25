@@ -67,6 +67,7 @@ def oxygen(client):
 
 
 # ------------------------------------------------------------------ API
+@pytest.mark.slow
 def test_summary_field_metadata_icp_ar_o2(client,oxygen):
     key,file,ref=oxygen
     assert ref.convergence["converged"] and "O2" in ref.model.parameters.gas
@@ -108,6 +109,7 @@ def test_summary_field_metadata_icp_ar_o2(client,oxygen):
     assert full["field_metadata"]==meta and list(full["nodes"])==["O_minus"]
 
 
+@pytest.mark.slow
 def test_field_streams_for_new_species(client,oxygen):
     key,file,ref=oxygen
     for name in ("O_minus","alpha","O2_plus","O_D"):
@@ -129,6 +131,7 @@ def test_field_streams_for_new_species(client,oxygen):
     assert set(series)=={"r","O_minus_flux","eedf","eedf_density"}
 
 
+@pytest.mark.slow
 def test_field_metadata_future_species_and_wafer_series(oxygen,tmp_path):
     summary={"fields":{"nodes":{"SiH4":"","SiH3_plus":"","H_minus":"","H2":"m⁻³","ne":"m⁻³","Te":"eV","alpha_s":"1",
                                 "SiH3_plus_ur":"m/s","rate_custom":"m⁻³ s⁻¹","mystery":""},
@@ -161,6 +164,7 @@ def test_field_metadata_future_species_and_wafer_series(oxygen,tmp_path):
 
 
 # ------------------------------------------------------------------ MCP (in process)
+@pytest.mark.slow
 def test_mcp_compact_diagnostics_and_general_wafer(oxygen,tmp_path):
     key,file,ref=oxygen
     root=tmp_path
@@ -246,6 +250,7 @@ class Session:
         return code
 
 
+@pytest.mark.slow
 def test_mcp_stdio_icp_ar_o2(tmp_path):
     session=Session(tmp_path)
     try:
@@ -288,6 +293,7 @@ def test_mcp_stdio_icp_ar_o2(tmp_path):
 
 
 # ------------------------------------------------------------------ GUI (Playwright)
+@pytest.mark.slow
 def test_gui_icp_ar_o2(tmp_path,monkeypatch):
     sync_api=pytest.importorskip("playwright.sync_api")
     import uvicorn

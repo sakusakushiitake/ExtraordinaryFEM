@@ -19,6 +19,7 @@ def test_user_example():
     with pytest.raises(ValueError):m.set_parameters(gas={"N2":.4})
     with pytest.raises(ValueError):m.set_parameters(bad_key=1.)
 
+@pytest.mark.slow
 def test_mass_charge_and_power(standard):
     a=standard;s=a.stats
     assert a.convergence["converged"] and not a.convergence["extinct"]
@@ -36,6 +37,7 @@ def test_mass_charge_and_power(standard):
     m=a.mesh.kernel
     assert np.dot(a.nodes["q_mw"][m.gas_nodes],m.volumes)==pytest.approx(s["absorbed"],rel=1e-10)
 
+@pytest.mark.slow
 def test_circuit_period_and_capacitor(standard):
     d=standard.series
     s=standard.stats
@@ -45,6 +47,7 @@ def test_circuit_period_and_capacitor(standard):
     np.testing.assert_allclose(d["wafer_voltage"]+d["capacitor_voltage"],d["generator_voltage"],atol=1.e-10)
     assert np.mean(d["capacitor_voltage"])*1.e-8==pytest.approx(s["blocking_charge"])
 
+@pytest.mark.slow
 def test_wafer_flux(standard):
     a=standard.wafer
     np.testing.assert_allclose(a["ion_flux"],a["N2_plus_flux"]+a["Ar_plus_flux"]+a["N_plus_flux"],rtol=1.e-12)
@@ -59,6 +62,7 @@ def test_annular_area_weighting():
     assert w.uniformity()["cv"]==pytest.approx(1/np.sqrt(8))
     assert w.uniformity(edge_exclusion=0)["integral"]==pytest.approx(.01*2*np.pi/3)
 
+@pytest.mark.slow
 def test_checkpoint_restart(tmp_path):
     path=tmp_path/"state.npz"
     p=Project.from_template().set_parameters(max_iterations=38)
@@ -70,6 +74,7 @@ def test_checkpoint_restart(tmp_path):
     with pytest.raises(ValueError,match="physics"):
         p.set_parameters(pressure=15).solve(checkpoint=path,resume=True)
 
+@pytest.mark.slow
 @pytest.mark.parametrize("suffix",["h5","vtk","vtu","csv","json"])
 def test_persistence(standard,tmp_path,suffix):
     x=standard.export(tmp_path/f"data.{suffix}")
@@ -82,6 +87,7 @@ def test_persistence(standard,tmp_path,suffix):
     if suffix=="csv":
         assert "ion_flux" in x.read_text("utf-8-sig").splitlines()[0]
 
+@pytest.mark.slow
 def test_voltage_control():
     r=Project.from_template().set_parameters(bias_mode="voltage",bias_voltage="90 V").solve()
     assert r.convergence["converged"]

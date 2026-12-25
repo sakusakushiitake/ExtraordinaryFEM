@@ -91,6 +91,7 @@ def test_charging_bdf2_gauss():
     assert raw["stats"]["poisson_defect_v"]<1.e-7
 
 
+@pytest.mark.slow
 def test_round_trip_guards_and_iead(tmp_path):
     r=Project.from_template("swp_50ohm").set_parameters(size=.007,powered_ring_width=.008).solve()
     kwargs=dict(ions=["Ar_plus","N2_plus"],samples=512,bins=25,phases=16,thickness="2 mm",
@@ -124,6 +125,7 @@ def test_round_trip_guards_and_iead(tmp_path):
     with pytest.raises(ValueError):EdgeStudy(density="flux",boundary="planar")
 
 
+@pytest.mark.slow
 def test_edge_species_coverage(tmp_path):
     r=Project.from_template("swp_50ohm").set_parameters(
         size=.007,powered_ring_width=.008,compute_device="cpu").solve()
@@ -151,6 +153,7 @@ def test_edge_species_coverage(tmp_path):
         (r.ring["area"]@r.ring["N4_plus_flux"])/total)
 
 
+@pytest.mark.slow
 def test_nonlinear_cylindrical_order():
     from validation.edge import manufactured
     v=[manufactured(n)["max_v"] for n in (8,16,32)]

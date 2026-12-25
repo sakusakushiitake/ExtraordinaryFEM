@@ -89,6 +89,7 @@ def test_native_electron_yield(offset):
     np.testing.assert_allclose(hot, max(0., .083+offset))
 
 
+@pytest.mark.slow
 def test_adaptive_tail_and_negative_delta():
     p = Project.from_template("kang_2011").set_parameters(
         size=.006, pressure="50 mTorr", rate_cache="adaptive", vibration_model="transport",
@@ -115,6 +116,7 @@ def probe(r, case):
     return ratio
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("transport", ["poisson", "ambipolar"])
 def test_legacy(transport, monkeypatch):
     from extraordinaryfem import chemistry
@@ -142,6 +144,7 @@ def test_legacy(transport, monkeypatch):
         np.testing.assert_array_equal(legacy.nodes[key], current.nodes[key])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case,power", [("kang_2011", None), ("singh_2000", 100.), ("singh_2000", 400.)])
 @pytest.mark.parametrize("transport", ["poisson", "ambipolar"])
 def test_icp(case, power, transport, monkeypatch):

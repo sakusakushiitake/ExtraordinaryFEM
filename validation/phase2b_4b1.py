@@ -19,7 +19,7 @@ from pydantic import Field
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from extraordinaryfem import Project,Result,Model,_core,silane as si
-from validation.phase2b_4a2 import all_fields,SIZES
+from validation.helpers import all_fields,SIZES
 OUT=Path(__file__).with_name("phase2b_4b1_results.json")
 
 
@@ -321,7 +321,7 @@ if __name__=="__main__" and sys.argv[1:2]!=["--worker"]:
         if not (path/"base_E2.h5").exists():raise SystemExit("Supply the two frozen baseline profiles described above.")
         gate1(path)
         gate2(path)
-        from validation.phase2b_4a2 import cross
+        from validation.helpers import cross
         write(path/"aro.json",[cross(x) for x in (0.,.9)])
         e2e(path)
         recheck(path)

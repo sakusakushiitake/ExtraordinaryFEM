@@ -17,11 +17,13 @@ def test_reference_cases(suite):
     assert not {name:c for name,c in checks.items() if not c["passed"]}
 
 
+@pytest.mark.slow
 def test_compiler_thread_and_hash_order():
     first,second = deterministic()
     assert first==second
 
 
+@pytest.mark.slow
 def test_strict_retry():
     checks,stats = certification()
     assert all(c["passed"] for c in checks.values()),stats

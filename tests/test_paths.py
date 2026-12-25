@@ -3,6 +3,7 @@ from extraordinaryfem import Project
 from extraordinaryfem.studies import Sweep, summarize_paths
 
 
+@pytest.mark.slow
 def test_sweep_paired_paths_and_sensitivity():
     p=Project.from_template("swp_300mm").set_parameters(size=.007,rf_harmonics=1)
     kept=[]

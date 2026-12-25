@@ -24,6 +24,7 @@ def test_cold_inverse(cells, tg, fraction):
         assert np.all(sol["field_td"][sol["cold_extension"]] == 0.)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("method, coulomb", [("two_term", "off"), ("maxwellian", "off"),
                                               ("two_term", "ee"), ("two_term", "ee_ei")])
 def test_rate_tables(method, coulomb):
@@ -37,6 +38,7 @@ def test_rate_tables(method, coulomb):
         assert len(u) == f.shape[1] > 600
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("fraction", [.1, .5, 1.])
 def test_uniform_coulomb_inlet_and_zero_field(fraction):
     table, u, f = rate_table(BUILTIN, "two_term", fraction, 300., 10., 915.e6,
@@ -55,6 +57,7 @@ def test_uniform_coulomb_inlet_and_zero_field(fraction):
         assert obs.stats["row_error"] < 1.e-8 and obs.stats["temperature"] < .058
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cells", [600, 800, 1200])
 def test_production_grid_fast_and_slow(cells):
     args = (BUILTIN, "two_term", 10., 915.e6, cells, "ee_ei", ((300.,), (.1,), (0.,)))
@@ -116,6 +119,7 @@ def test_near_thermal_boundary(fraction, d, tv, x, target):
     assert sol["field_td"][1] > 0.
 
 
+@pytest.mark.slow
 def test_adaptive_identity_and_refined_reconstruction():
     from extraordinaryfem import Project
     from extraordinaryfem.local_rates import PlasmaCache

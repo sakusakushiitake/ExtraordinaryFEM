@@ -57,6 +57,7 @@ def test_rf_restart_bdf_and_blocking(tmp_path):
     assert "rf_periodic" in direct.warnings
 
 
+@pytest.mark.slow
 def test_becker_current_control():
     p=Project.from_template("rf_becker_40pa")
     r=p.solve()

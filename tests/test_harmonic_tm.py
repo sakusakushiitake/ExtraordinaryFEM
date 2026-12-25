@@ -86,6 +86,7 @@ def feedback():
         wave_harmonics=3,wave_response="maxwell",max_iterations=700,compute_device="cpu")
 
 
+@pytest.mark.slow
 def test_maxwell_iteration_and_saved_fields(tmp_path):
     case=feedback()
     r=case.solve()
@@ -130,6 +131,7 @@ def test_maxwell_input_guards():
     assert Project(case.model).set_parameters(wave_response="linear").model.parameters.wave_harmonics==3
 
 
+@pytest.mark.slow
 def test_same_order_newton_trace(monkeypatch):
     system=DrivenTM(prescribed(),AxisStudy(solver="maxwell",harmonics=5))
     seed=system.linear(.01)

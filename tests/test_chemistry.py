@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from extraordinaryfem.chemistry import CrossSections,load,channels_on_grid,BUILTIN,rate_table,EV,KB
+from extraordinaryfem.chemistry import CrossSections,load,channels_on_grid,BUILTIN,KB
 from extraordinaryfem import chemistry
 
 def test_cross_section_provenance():

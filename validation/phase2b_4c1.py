@@ -16,7 +16,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from extraordinaryfem import Project,Result,_core,silane as si,silane_physics as phys
-from validation.phase2b_4a2 import SIZES,L2,all_fields
+from validation.helpers import SIZES,L2,all_fields
 from validation.phase2b_4b2 import write
 
 OUT=Path(__file__).with_name("phase2b_4c1_results.json")

@@ -31,6 +31,7 @@ def test_budget_exhaustion_retains_last_result():
     assert r.metadata["refinement"]["stop"]=="node_limit"
     assert r.stats["electric_energy"]>0
 
+@pytest.mark.slow
 def test_mapped_transfer_and_krylov():
     p=Project.from_template()
     a=p.solve()
@@ -61,6 +62,7 @@ def test_bounds():
     with pytest.raises(ValueError):p.solve_adaptive(levels=2,required_passes=2)
 
 
+@pytest.mark.slow
 def test_reporting_both_wafer_windows():
     from extraordinaryfem import Project
     r=Project.from_template().solve()
@@ -70,6 +72,7 @@ def test_reporting_both_wafer_windows():
     assert values(r,keys)["wafer_full.ion_flux.mean"]==r.wafer.uniformity(edge_exclusion=0.)["mean"]
 
 
+@pytest.mark.slow
 def test_mixed_factor_has_double_checked_residual():
     p=Project.from_template("swp_50ohm").set_parameters(size=.006,charge_solver="krylov")
     a=p.solve()
@@ -85,6 +88,7 @@ def test_mixed_factor_has_double_checked_residual():
         assert b.stats[field]==pytest.approx(a.stats[field],rel=2.e-5)
 
 
+@pytest.mark.slow
 def test_harmonic_lift_is_bounded_and_never_final():
     p=Project.from_template("swp_300mm")
     a=p.set_parameters(rf_field_mode="exact").solve()
@@ -116,6 +120,7 @@ def test_harmonic_lift_is_bounded_and_never_final():
         assert profile_change(a,c,k)<5.e-4
 
 
+@pytest.mark.slow
 def test_explicit_zero_disables_lift():
     r=Project.from_template().set_parameters(rf_field_tolerance=0.).solve()
     assert r.convergence["converged"]

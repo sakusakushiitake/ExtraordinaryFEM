@@ -103,6 +103,7 @@ def test_rotational_faces():
         assert raw[k]==pytest.approx(exact[k],rel=.005,abs=1.e-30)
 
 
+@pytest.mark.slow
 @requires_data
 @pytest.mark.parametrize("template",("swp_ar_h2","swp_he_h2"))
 def test_hydrogen_discharge(template,tmp_path):

@@ -43,6 +43,7 @@ def digest(r):
     return h.hexdigest()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", list(MAIN))
 def test_legacy_three_ion_bit_for_bit(case):
     params, expected, iterations = MAIN[case]
@@ -108,6 +109,7 @@ def solved():
     return out
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("key", list(CONSERVATION))
 def test_exact_conservation(solved, key):
     cl, tm, gm = key
@@ -146,12 +148,14 @@ def test_exact_conservation(solved, key):
         assert np.allclose(r.nodes["ne"], ne, rtol=1e-12, atol=0.)
 
 
+@pytest.mark.slow
 def test_poisson_and_ambipolar_agree(solved):
     for cl in ("n4", "n3_n4"):
         a, p = solved[(cl, "ambipolar", "reservoir")].stats, solved[(cl, "poisson", "reservoir")].stats
         assert a["N4_plus_fraction_avg"] == pytest.approx(p["N4_plus_fraction_avg"], rel=.3)
 
 
+@pytest.mark.slow
 def test_weak_cluster_limit_matches_legacy():
     """At 10 Pa without N2(a') the N4+ share is ~1e-5: the general transfer-edge
     layout must reproduce the legacy 3-ion solution of the same equations."""
@@ -163,6 +167,7 @@ def test_weak_cluster_limit_matches_legacy():
         assert s[key] == pytest.approx(legacy[key], rel=2e-3), key
 
 
+@pytest.mark.slow
 def test_continuation_momentum_and_stage_cache():
     p = kang(cluster_ions="n3_n4", charge_solver="mixed", **EXCITED)
     r = p.solve()
@@ -193,6 +198,7 @@ def bench(label, cluster="n3_n4"):
     return r, s, pr
 
 
+@pytest.mark.slow
 def test_singh_30mtorr_n2_table2():
     r, s, pr = bench("singh_30mT_N2_400Wabs")
     assert r.convergence["converged"] and abs(s["cost_error"]) < 1e-12
@@ -206,6 +212,7 @@ def test_singh_30mtorr_n2_table2():
     assert s["N4_plus_fraction_avg"] < .05
 
 
+@pytest.mark.slow
 def test_scan_450mtorr_90n2_matches_screening():
     r, s, pr = bench("scan_60Pa_90N2")
     assert r.convergence["converged"] and abs(s["particle_error"]) < 1e-3
@@ -215,6 +222,7 @@ def test_scan_450mtorr_90n2_matches_screening():
     assert s["N4_plus_wafer_flux_fraction"] > s["N4_plus_fraction_avg"]
 
 
+@pytest.mark.slow
 def test_2torr_self_consistent_n4():
     r, s, pr = bench("2000mT_N2_50", "n4")
     assert r.convergence["converged"] and abs(s["particle_error"]) < 1e-3 and abs(s["N_balance_error"]) < 1e-3
@@ -225,6 +233,7 @@ def test_2torr_self_consistent_n4():
     assert s["N4_plus_fraction_avg"] > .2 and s["N4_plus_wafer_flux_fraction"] > .457
 
 
+@pytest.mark.slow
 def test_combined_n3n4_and_v4_with_stage_cache():
     """Wave 6/7 combined high_pressure preset (Blocks<7> + V4 Blocks<2>) and
     mixed-precision StageCache reuse (empty-factor guard)."""

@@ -15,6 +15,7 @@ def test_mapped_displaced_layer():
     with pytest.raises(ValueError):p.set_parameters(sheath_height="130 mm")
     with pytest.raises(ValueError):p.set_parameters(sheath_material=1)
 
+@pytest.mark.slow
 def test_moving_match_and_continuation(tmp_path):
     p=Project.from_template().set_parameters(sheath_model="periodic_ions",sheath_domain="mean")
     checkpoint=tmp_path/"cp.npz"
@@ -35,6 +36,7 @@ def test_moving_match_and_continuation(tmp_path):
     assert c.convergence["converged"]
     assert c.stats["dc_bias"]==pytest.approx(a.stats["dc_bias"],rel=.015)
 
+@pytest.mark.slow
 def test_domain_limit_not_silent():
     p=Project.from_template().set_parameters(sheath_domain="maximum",sheath_iterations=2)
     r=p.solve()
@@ -42,6 +44,7 @@ def test_domain_limit_not_silent():
     assert "sheath_iteration" in r.warnings
 
 
+@pytest.mark.slow
 def test_powered_ring_weight_and_transport(tmp_path):
     import csv
     p=Project.from_template().set_parameters(powered_ring_width="10 mm",sheath_height="12 mm",size="7 mm")

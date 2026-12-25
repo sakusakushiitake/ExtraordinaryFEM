@@ -39,6 +39,7 @@ def test_helium_network():
     assert np.allclose(helium_oxygen.mobility()[1:,1:],oxygen.reduced_mobility()[1:,1:])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("template",["swp_ar_o2","swp_he_o2"])
 def test_coupled_and_frozen(template,tmp_path):
     helium=template=="swp_he_o2"
@@ -75,6 +76,7 @@ def test_coupled_and_frozen(template,tmp_path):
                                    rtol=1.e-7,atol=1.e-6)
 
 
+@pytest.mark.slow
 def test_incident_recovery():
     p=Project.from_template("swp_ar_o2").set_parameters(microwave_reference="incident")
     r=p.solve(auto_continue=True)

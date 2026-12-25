@@ -19,6 +19,7 @@ def hot():
     return r
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("key",[*o.STRICT_LIMITS,*o.CACHE_LIMITS,"worst_power_error",
                                 "eta","inductive_fraction","pseudo_inverse_dt","witness_checks"])
 def test_required(hot,key):
@@ -37,6 +38,7 @@ def test_required(hot,key):
         assert not o.certification(stats,hot.nodes,True)[key]
 
 
+@pytest.mark.slow
 def test_downgrade(hot):
     nodes=hot.nodes|{"O_minus":np.array(hot.nodes["O_minus"])}
     nodes["O_minus"][0]=-1.e-250
@@ -49,6 +51,7 @@ def test_downgrade(hot):
     assert "gas_energy_error" not in o.certification(r.stats,r.nodes,False)
 
 
+@pytest.mark.slow
 def test_isothermal_continuation(hot,tmp_path):
     assert np.ptp(hot.nodes["Tg"][hot.mesh.kernel.gas_nodes])>1.
     cold=project(gas_heat=False,gas_temperature=350.).solve(initial=hot)
@@ -59,6 +62,7 @@ def test_isothermal_continuation(hot,tmp_path):
     assert Result.load(cold.save(tmp_path/"cold.h5")).assessment["numerical_converged"]
 
 
+@pytest.mark.slow
 def test_moments_and_walls(hot):
     s=hot.stats
     assert s["request_peak_vertices"]<len(hot.mesh.kernel.gas_nodes)
@@ -86,6 +90,7 @@ def test_aggregate_and_signed_witness():
     assert {"loss/Ar","loss/O","loss/O2","ionization_N","attachment_N"}<=rows.keys()
 
 
+@pytest.mark.slow
 def test_path_provenance(hot):
     a=dict(start_state="parent_a",effective_initial_hash="x",branch_independent=False,parent_discarded=True)
     b=a|dict(start_state="parent_b")

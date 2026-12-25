@@ -63,6 +63,7 @@ def test_node_limit_reported_and_replayed():
     with pytest.raises(ValueError):p.mesh().kernel.wave_grid([1.,1.4])
 
 
+@pytest.mark.slow
 def test_stationary_heat_and_restart(tmp_path):
     path=tmp_path/"checkpoint.npz"
     p=Project.from_template("swp_50ohm").set_parameters(size=.008,wave_refinements=2,max_iterations=360)

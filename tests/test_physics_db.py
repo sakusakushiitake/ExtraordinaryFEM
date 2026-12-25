@@ -183,8 +183,11 @@ def test_synthetic_order(store):
     assert results[0] == results[1]
 
 
-@pytest.mark.parametrize("gas,template", [("He", "swp_he_n2"), ("H2", "swp_ar_h2")])
-def test_real_order(store, gas, template, tmp_path):
+REAL_ORDER = [("He", "swp_he_n2"), ("H2", "swp_ar_h2")]
+
+
+def shuffled_revision(store, gas):
+    """Register the phase8 LXCat file for ``gas`` with its processes in reverse order."""
     if not (DATA / (gas + "_LXCat.txt")).is_file():
         pytest.skip("Missing phase8")
     raw = (DATA / (gas + "_LXCat.txt")).read_text(encoding="utf-8-sig")
@@ -198,13 +201,26 @@ def test_real_order(store, gas, template, tmp_path):
     )
     if gas == "H2":
         assert "ortho" in str(draft["ambiguities"])
-    rev = store.add(
+    return store.add(
         draft, files, dataset_id="shuffled", version="1", source="test", confirm_bindings=True
     )
+
+
+@pytest.mark.parametrize("gas,template", REAL_ORDER)
+def test_real_order(store, gas, template):
+    """Process order does not change the parsed dataset or the swarm solution."""
+    rev = shuffled_revision(store, gas)
     pin = {"datasets": {gas: rev.key}}
     opts = {"gas": {gas: 1}, "frequency": 0, "field_td": 100}
     a, b = [MixtureStudy(**opts, physics=s).run()["solution"] for s in (None, pin)]
     assert a["mobility_N"] == pytest.approx(b["mobility_N"], rel=1e-10)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("gas,template", REAL_ORDER)
+def test_real_order_chamber(store, gas, template, tmp_path):
+    """The reordered dataset reproduces the 2D chamber solve and its HDF5 provenance."""
+    rev = shuffled_revision(store, gas)
     p = Project.from_template(template)
     legacy = p.solve()
     result = p.with_physics_dataset(gas, rev.key).solve()
@@ -286,6 +302,7 @@ def test_channel(op):
     assert a["ionization_N"] != b["ionization_N"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("op", ["scale", "disable", "replace", "add"])
 def test_ammonia(op):
     if not (DATA / "NH3_LXCat.txt").is_file():
@@ -347,6 +364,7 @@ def test_one_to_many(store):
     assert len(blocks) == len(before)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "template,gas,event", [("swp_300mm", "Ar", "Ar_pool"), ("swp_he_n2", "He", "penning_mol")]
 )
@@ -477,6 +495,7 @@ def test_coupled_products(store, products, ok):
             db.resolve(selection, "H2", coupled=True)
 
 
+@pytest.mark.slow
 def test_trust_source(store):
     from extraordinaryfem.result import trust_summary
 

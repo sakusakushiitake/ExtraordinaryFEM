@@ -1,5 +1,4 @@
 """C3b sign, charge, energy, sheath, chemistry and cache regressions."""
-from dataclasses import replace
 import math
 
 import numpy as np
@@ -7,9 +6,9 @@ import pytest
 from extraordinaryfem.chem_model import AMU
 from extraordinaryfem.oxygen import (
     mechanism, collision_manifest, classify, boundary_flux, matched_wall,
-    sheath_reference, OxygenSlab, continuation, cache_for, RateState, KB)
+    sheath_reference, OxygenSlab, continuation)
 from extraordinaryfem.local_rates import AdaptiveMomentCache
-from validation.phase2b_3a import (walls, transport, conservation, chemical, cache_check,
+from tests.support.oxygen import (walls, transport, conservation, chemical, cache_check,
                                   quasineutral)
 
 
@@ -44,6 +43,7 @@ def test_external_wall_and_secondary():
         spec.compile()
 
 
+@pytest.mark.slow
 def test_space_charge_sg_and_jacobians(slab):
     r=transport()
     assert r["antisymmetry"]<1.e-13 and r["equilibrium"]<1.e-11
@@ -106,12 +106,14 @@ def test_slab_true_steady_and_grid(slab):
     assert not slab.solve(limit=1)["converged"]
 
 
+@pytest.mark.slow
 def test_pure_argon():
     r=OxygenSlab(x=0.).solve()
     assert r["converged"] and r["attachment_W_m2"]==0.
     assert all(not np.any(r["n"+str(i)]) for i in (2,3,4))
 
 
+@pytest.mark.slow
 def test_continuation_and_attachment():
     with pytest.raises(ValueError,match="eta"):
         continuation([(.5,.5)])
@@ -137,6 +139,7 @@ def test_branch_incompatibility():
             AdaptiveMomentCache.check_branches([ok,broken],3.,4.)
 
 
+@pytest.mark.slow
 def test_cache_witness():
     r=cache_check()
     assert 1<r["witnesses"]<r["cells"] and r["expansion_max"]==0.

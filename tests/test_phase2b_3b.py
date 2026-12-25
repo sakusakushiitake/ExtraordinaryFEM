@@ -39,6 +39,7 @@ def test_mobility():
     assert MOBILITY_SOURCES["neutrals"]==("Ar","O","O2")
 
 
+@pytest.mark.slow
 def test_steady(discharge):
     r=discharge
     assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
@@ -61,6 +62,7 @@ def test_steady(discharge):
     assert abs(s["alpha_inventory"]-s["O_minus_avg"]/s["ne_avg"])<1.e-13
 
 
+@pytest.mark.slow
 def test_roundtrip(discharge,tmp_path):
     r=discharge
     new=Result.load(r.save(tmp_path/"oxygen.h5"))
@@ -72,6 +74,7 @@ def test_roundtrip(discharge,tmp_path):
     assert d["mean_energy_ev"]==pytest.approx(1.5*d["Te_eV"],rel=1.e-6)
 
 
+@pytest.mark.slow
 def test_argon_endpoint():
     r=model(**{"gas.O2":0.},gas_heat=False).solve()
     assert r.convergence["converged"]

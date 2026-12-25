@@ -56,6 +56,7 @@ def solved():
     return {pressure: dimer(pressure).solve() for pressure in (10., 100.)}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("pressure", (10., 100.))
 def test_pure_argon_swp_solve(solved, pressure, tmp_path):
     r = solved[pressure]
@@ -73,10 +74,12 @@ def test_pure_argon_swp_solve(solved, pressure, tmp_path):
     assert saved.model.parameters.cluster_ions == "ar2"
 
 
+@pytest.mark.slow
 def test_dimer_fraction_grows_with_pressure(solved):
     assert solved[100.].stats["Ar2_plus_fraction_avg"] > 10.*solved[10.].stats["Ar2_plus_fraction_avg"]
 
 
+@pytest.mark.slow
 def test_trajectories_and_edge_sheath():
     r = Project.from_template("swp_50ohm").set_parameters(size=.007, powered_ring_width=.008, gas={"Ar": 1.},
         cluster_ions="ar2", ion_samples=200, compute_device="cpu").solve()
@@ -91,6 +94,7 @@ def test_trajectories_and_edge_sheath():
     assert y.metadata["omitted_species"] == []
 
 
+@pytest.mark.slow
 def test_cli_and_rest_catalog(tmp_path):
     done = subprocess.run([sys.executable, "-m", "extraordinaryfem", "species", "swp_50ohm",
                            "--set", 'gas={"Ar":1}', "--set", "cluster_ions=ar2"],
@@ -106,6 +110,7 @@ def test_cli_and_rest_catalog(tmp_path):
     check_inventory(response.json())
 
 
+@pytest.mark.slow
 def test_short_pulse_keeps_dimer(solved):
     on = solved[10.]
     r = Project(on.model).solve_pulsed(initial=on, frequency=1.e5, duty=.5, power_on=200., steps_per_cycle=4,
@@ -117,6 +122,7 @@ def test_short_pulse_keeps_dimer(solved):
         np.testing.assert_array_equal(r.nodes[k], 0.)
 
 
+@pytest.mark.slow
 def test_rejected_combinations(solved):
     for params in (dict(gas={"Ar": .5, "N2": .5}), dict(arn_ions={}), dict(n4_ar_efficiency=.5),
                    dict(n4_breakup_law="thorsteinsson_r29"), dict(hybrid_iterations=1, electron_samples=256)):

@@ -80,6 +80,7 @@ def test_branch_selection_and_coulomb():
         assert item["ei"]==expected and expected>0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("key",list(MIXTURES))
 def test_attachment_crossovers(key):
     r=grid_scan(key)
@@ -111,6 +112,7 @@ def test_partial_and_complete_extinction(interval,burn):
         if burn:assert s["burn_extinctions"]==16
 
 
+@pytest.mark.slow
 def test_mc_balances_and_seeds():
     for mode in ("fixed","branching"):
         r=SwarmStudy(field_td=120,gas={"O2":1.},per_batch=512,batches=8,frames=256,burn_frames=64,
@@ -139,6 +141,7 @@ def test_signed_moment_binding():
                                      v["mobility_ac_imag_N"]],rtol=1.e-10)
 
 
+@pytest.mark.slow
 def test_multiple_growth_crossings_and_o2_mc():
     from extraordinaryfem.collision_data import BranchMap
     curve=BranchMap(lambda td:dict(status="ok",net_N=(td-20.)*(td-55.)*1.e-21),

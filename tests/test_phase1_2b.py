@@ -9,11 +9,12 @@ import pytest
 
 from extraordinaryfem import Project, chemistry
 from extraordinaryfem.sheath_domain import coarse_sizes
-from validation.bench_phase1_2a import field_data
+from validation.helpers import field_data
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("template,size,settings", [
     ("swp_50ohm", .007, dict(gas_model="mixture", vibration_model="transport")),
     ("swp_2ghz", .003, {}),
@@ -73,12 +74,13 @@ def test_no_fmg_for_explicit_seeds_or_small_mesh(monkeypatch):
             sheath_domain.solve(p, **kw)
 
 
+@pytest.mark.slow
 def test_rate_tables_are_deterministic():
     results = []
     for threads, seed in ((1, 5), (6, 19)):
         env = dict(os.environ, OMP_NUM_THREADS=str(threads), PYTHONHASHSEED=str(seed),
                    OPENBLAS_NUM_THREADS="1")
         results.append(json.loads(subprocess.check_output(
-            [sys.executable, "-m", "validation.bench_phase1_2b", "rates"], cwd=ROOT, env=env)))
+            [sys.executable, "-m", "tests.support.rates", "rates"], cwd=ROOT, env=env)))
     assert results[0]["hashes"] == results[1]["hashes"]
     assert all(r["max_relative"] < 1e-12 for r in results)

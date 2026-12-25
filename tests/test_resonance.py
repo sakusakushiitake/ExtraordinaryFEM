@@ -76,6 +76,7 @@ def test_temperature_and_restriction_on_nested_mesh():
     np.testing.assert_allclose(projected["ne"],data["mc_ne"])
 
 
+@pytest.mark.slow
 def test_nested_mcc_tracks_field_power():
     p=Project.from_template("swp_50ohm").set_parameters(size=.008,wave_refinements=1,
         microwave_reference="net",max_iterations=350,electron_samples=112,electron_time="12 ns")
@@ -128,6 +129,7 @@ def test_edge_projection_preserves_rotation_and_traces():
     assert raw["stats"]["edge_faraday_inner"]<1.e-10
 
 
+@pytest.mark.slow
 def test_tracking_only_refinement_and_recovery():
     r=Project.from_template("swp_50ohm").set_parameters(size=.008,wave_refinements=1,
         max_iterations=350,electron_samples=32,electron_time="4 ns",electron_field="edge",

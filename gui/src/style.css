@@ -349,9 +349,6 @@ footer svg{height:13px;width:13px}
 button.assessWarnings{height:19px;padding:0 8px;border-radius:10px;font-size:11px;gap:4px;border:1px solid}
 button.assessWarnings svg{width:12px;height:12px}
 button.assessWarnings:hover{filter:brightness(.97)}
-.reportLink{display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:var(--accent);font-weight:600;text-decoration:none}
-.reportLink svg{width:15px;height:15px}
-.reportLink:hover{text-decoration:underline}
 @media(max-height:800px){
  .app.withAssess{grid-template-rows:50px 26px minmax(0,1fr) 25px}
 }

@@ -2,7 +2,6 @@ import numpy as np
 import pytest
 from extraordinaryfem import Project,Result
 from extraordinaryfem.network import Mechanism,Reaction,REACTION_MAP
-from extraordinaryfem.chemistry import EV
 
 def test_mechanism_conservation_and_rates():
     assert len(Mechanism().processes)>=14
@@ -23,6 +22,7 @@ def test_mechanism_conservation_and_rates():
     with pytest.raises(ValueError):Mechanism(surfaces={"wall":{"loss_probability":{"N":1.2}}})
     with pytest.raises(ValueError):Mechanism(surfaces={"wafer":{"loss_probability":{"Ar_plus":.1}}})
 
+@pytest.mark.slow
 def test_custom_state_and_wall_balance(tmp_path):
     tracer=dict(name="N2_test",nitrogen=2,quench=.8)
     m=Mechanism(tracers=[tracer],include_rate_fields=True,

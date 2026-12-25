@@ -102,6 +102,7 @@ def mix(gas, ar):
     return {"Ar": ar, partner: round(1 - ar, 8)}
 
 
+@pytest.mark.slow
 def test_r1_defaults_come_from_control_widgets(runner):
     out = runner({})
     assert out["defaults"]["chemistry_profile"] == "reference"

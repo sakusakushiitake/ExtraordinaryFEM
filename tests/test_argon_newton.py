@@ -21,6 +21,7 @@ def test_domain_and_compatibility():
     assert not Project(case.model).set_parameters(ar_newton=False,gas_heat=True).model.parameters.ar_newton
 
 
+@pytest.mark.slow
 def test_common_fixed_point_and_restart(tmp_path):
     p=Project.from_template("kang_2011_ar")
     progress=[]
@@ -47,6 +48,7 @@ def test_common_fixed_point_and_restart(tmp_path):
     assert change(baseline,r)["verified"]
 
 
+@pytest.mark.slow
 def test_work_budget_and_cancellation():
     case=Project.from_template("kang_2011_ar").set_parameters(max_iterations=48)
     result=case.solve()

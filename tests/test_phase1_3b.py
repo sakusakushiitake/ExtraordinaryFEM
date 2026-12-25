@@ -12,7 +12,7 @@ from extraordinaryfem.result import WARNINGS, WARNING_CATEGORY, WARNING_GROUPS
 from extraordinaryfem.sheath_domain import coarse_sizes
 from extraordinaryfem.studies import (Optimization, VARIABLE_CLASSES, VARIABLE_GROUPS,
                                       assess_case, variable_class)
-from validation.bench_phase1_2a import field_data
+from validation.helpers import field_data
 
 
 def test_unconverged_strict_energy_at_limit():
@@ -25,6 +25,7 @@ def test_unconverged_strict_energy_at_limit():
     assert not r.assessment["design_eligible"]
 
 
+@pytest.mark.slow
 def test_post_ledger_downgrade(monkeypatch):
     from extraordinaryfem import power
     audit=power.audit
@@ -90,6 +91,7 @@ def test_optimization_classes_and_research_opt_in():
         Optimization(model=model,bounds={"tolerance":(.0001,.001)},allow_non_design="yes")
 
 
+@pytest.mark.slow
 def test_completed_job_can_be_ineligible(tmp_path):
     token="0123456789abcdefghijklmno"
     app=create_app(tmp_path,token,workers=1,timeout=90,memory_mb=1536)
@@ -111,6 +113,7 @@ def test_completed_job_can_be_ineligible(tmp_path):
         assert not task["assessment"]["design_eligible"]
 
 
+@pytest.mark.slow
 def test_transport_and_wave_refinement(tmp_path):
     p=Project.from_template("swp_915_ring").set_parameters(
         size=.0032, wave_refinements=1, max_nodes=32000)

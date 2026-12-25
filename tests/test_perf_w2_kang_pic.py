@@ -8,6 +8,8 @@ import pytest
 from extraordinaryfem import Project, _core
 from validation.phase2b_2b import CASES_C2, settings
 
+pytestmark = pytest.mark.perf
+
 
 @pytest.fixture
 def threads():

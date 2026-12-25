@@ -88,6 +88,7 @@ def test_cold_epdf_flag():
     np.testing.assert_allclose(sol["temperature"],params[1],rtol=1.e-8)
 
 
+@pytest.mark.slow
 def test_vibration_chamber(tmp_path):
     p=Project.from_template("swp_50ohm").set_parameters(gas_model="mixture",vibration_model="transport",size=.006)
     r=p.solve()
@@ -111,6 +112,7 @@ def test_vibration_chamber(tmp_path):
     assert Result.load(path).power_ledger==r.power_ledger
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("template",["swp_300mm","ccp_300mm","icp_300mm"])
 def test_operating_power(template):
     r=Project.from_template(template).set_parameters(size=.006).solve()

@@ -77,6 +77,7 @@ def on():
     return make_project("fast").solve()
 
 
+@pytest.mark.slow
 def test_full_duty_equals_steady(on):
     r = make_project("fast").solve_pulsed(frequency=1.e3,duty=1.,power_on=500.,
                                           steps_per_cycle=4,verify_timestep=True,compare_0d=True)
@@ -91,6 +92,7 @@ def test_full_duty_equals_steady(on):
     assert not r.assessment["recommendation_eligible"]
 
 
+@pytest.mark.slow
 def test_storage_and_afterglow(on, tmp_path):
     source_id = on.solution_id()
     sampled = []
@@ -125,6 +127,7 @@ def test_storage_and_afterglow(on, tmp_path):
     assert units("pulse_N_flux_mean")=="m⁻² s⁻¹" and units("pulse_time_s")=="s"
 
 
+@pytest.mark.slow
 def test_bisected_time_grid_and_cw(on):
     p = Project(on.model)
     a = p.solve_pulsed(initial=on,frequency=1.e5,power_on=500.,power_off=200.,duty=.4,
@@ -138,6 +141,7 @@ def test_bisected_time_grid_and_cw(on):
     assert meta["timestep_verified"]==(a.stats["pulse_grid_error"]<=.02)
 
 
+@pytest.mark.slow
 def test_reusing_charge_block_factors_keeps_time_inventories(on):
     p=Project(on.model)
     args=dict(initial=on,frequency=1.e5,power_on=500.,power_off=0.,duty=.5,steps_per_cycle=4)
@@ -151,6 +155,7 @@ def test_reusing_charge_block_factors_keeps_time_inventories(on):
         p.set_parameters(charge_stage_reuse=False).solve_pulsed(**args,reuse_preconditioner=True)
 
 
+@pytest.mark.slow
 def test_failed_steps_never_reseed(on,monkeypatch):
     import extraordinaryfem.pulse as pulse
     calls=[]
@@ -163,6 +168,7 @@ def test_failed_steps_never_reseed(on,monkeypatch):
     assert calls==[on]*3 and err.value.last_result is on and err.value.time_s==0.
 
 
+@pytest.mark.slow
 def test_vibrational_storage():
     p = make_project("vibrational")
     seed = p.solve()
@@ -190,6 +196,7 @@ def test_bias_edges_and_legacy():
     assert sum(p.bias_power((a+b)/2)*(b-a)*p.frequency for a,b,_ in p.intervals())==pytest.approx(p.mean_bias_power)
 
 
+@pytest.mark.slow
 def test_bias_envelopes():
     p=make_project("fast").set_parameters(size=.012,bias_mode="power",bias_power=25.)
     common=dict(frequency=1.e5,power_on=500.,steps_per_cycle=4,verify_timestep=True)
@@ -213,6 +220,7 @@ def test_bias_envelopes():
         assert len({m[key] for m in reports})==3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("phase,terminal",[(0,"off"),(180,"power")])
 def test_bias_restart(tmp_path,phase,terminal):
     p=make_project("fast").set_parameters(size=.012,bias_mode="power",bias_power=25.)

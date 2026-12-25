@@ -1,6 +1,6 @@
 import {useEffect,useState,useRef} from "react"
 import {createRoot} from "react-dom/client"
-import {ArrowDownToLine,BookOpen,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
+import {ArrowDownToLine,CheckCircle2,ChevronDown,CircleAlert,CircleHelp,Download,FilePlus2,FolderOpen,History,Layers3,LoaderCircle,Play,Save,Square,TriangleAlert,Waypoints,X} from "lucide-react"
 import {api,Config,download,errText,finalStates,fmt,hasCell,hasNode,isVolumeField,Job,JsonMesh,Mesh,meshFromJson,Point,Result,save,stateNames,Study,Summary,templates,volumeKeys} from "./types"
 import type {Launchers} from "./LauncherPanel"
 import type {Edge} from "./EdgePanel"
@@ -264,8 +264,6 @@ function App(){
       <h4>表示と比較</h4><p>断面上でホイール拡大、ドラッグ移動、ダブルクリックで全体表示。履歴で別の結果を選んでウェハ分布を比較できます。面積重みは 2πr です。</p>
       <h4>モデルの限界</h4><p>研究用。軸対称の等価環状スロット、バルクのPoisson輸送または両極性拡散、近似シース回路、希薄反応種を仮定します。低圧・厚いシース・強い整合時の適用性には注意してください。3D は周方向の回転表示です。</p>
       <p>停止時は直近のチェックポイントから再開できます。設定 JSON と計算結果は別々に保存します。</p>
-      <h4>技術資料</h4><p>実装・数値手法・検証状況の詳細は技術レポートにまとめています。</p>
-      <a className="reportLink" href="/report" target="_blank" rel="noopener noreferrer"><BookOpen/>技術レポートを開く</a>
      </>}
     </div>
    </div>

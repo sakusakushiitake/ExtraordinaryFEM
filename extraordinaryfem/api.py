@@ -13,7 +13,7 @@ import socket
 import struct
 from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Thread
 import time
 import webbrowser
 from typing import Literal
@@ -179,7 +179,6 @@ MESH_MAGIC=b"EFEMMSH1"
 MESH_HEADER=struct.Struct("<8s6I")
 MESH_FORMAT="EFEMMSH1; header=32; points=f32x2; triangles=i32x3; material=i32; boundary=i32xcols; endian=little"
 FIELD_NAME=re.compile(r"[A-Za-z0-9_]{1,96}")
-REPORT_GLOB="ExtraordinaryFEM_technical_report_*.html"
 
 
 # Upper bounds of a streamed mesh (the mesher itself is capped at 500k nodes).
@@ -629,33 +628,6 @@ def with_field_metadata(data,file=None):
     return data
 
 
-def report_file():
-    docs=Path(__file__).resolve().parents[1]/"docs"
-    files=sorted(docs.glob(REPORT_GLOB)) if docs.is_dir() else []
-    return files[-1] if files else None
-
-
-_report_cache={}
-_report_lock=Lock()
-def report_response():
-    """Serve the static technical report read-only with a hash-pinned CSP."""
-    file=report_file()
-    if file is None:raise HTTPException(404,"Technical report is not available")
-    stamp=file.stat().st_mtime_ns
-    with _report_lock:
-        cached=_report_cache.get(file)
-        if cached is None or cached[0]!=stamp:
-            data=file.read_bytes()
-            scripts=re.findall(rb"<script(?:\s[^>]*)?>(.*?)</script>",data,flags=re.S)
-            hashes=" ".join("'sha256-"+base64.b64encode(hashlib.sha256(s).digest()).decode()+"'" for s in scripts)
-            cached=_report_cache[file]=(stamp,data,hashes)
-    _,data,hashes=cached
-    policy=("default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; "
-            f"script-src {hashes or chr(39)+'none'+chr(39)}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-    return Response(data,media_type="text/html; charset=utf-8",headers={
-        "Content-Security-Policy":policy,"X-EFEM-Report":file.name,
-        "Content-Disposition":f'inline; filename="{file.name}"'})
-
 def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
     if not token or len(token)<24:raise ValueError("Use a random API token (24 characters minimum)")
     jobs=Jobs(root,workers,memory_mb,timeout)
@@ -680,7 +652,7 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         response.headers["Cache-Control"]="no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
-        # Endpoints with a stricter, document-specific policy (the static report) keep it.
+        # An endpoint that sets its own stricter policy keeps it.
         response.headers.setdefault("Content-Security-Policy","default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
         return response
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["127.0.0.1","localhost","testserver"])
@@ -895,8 +867,6 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         """Physics provenance and citations stored with (or reconstructed from) a result."""
         file=resultfile(key,case)
         return physics_call(lambda:physics_tools.citations(Result.load(file),format))
-    @app.get("/v1/report")
-    def technical_report():return report_response()
     def microwave_response(key,case):
         file=getfile(key,case)
         if not file.is_file():raise HTTPException(404,"Choose a completed case")
@@ -995,11 +965,6 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         dest=file.with_suffix("."+fmt)
         if not dest.is_file():Result.load(file).export(dest)
         return FileResponse(dest,filename=dest.name)
-    # Browser navigation cannot attach the Bearer header, so the GUI link opens
-    # this read-only alias of /v1/report. It serves only the static public
-    # report from docs/ (no job data, no user input) under a strict CSP.
-    @app.get("/report",include_in_schema=False)
-    def report_page():return report_response()
     web=Path(__file__).with_name("web")
     if not web.exists():web=Path(__file__).resolve().parents[1]/"gui"/"dist"
     if web.exists():app.mount("/",StaticFiles(directory=web,html=True),name="workbench")

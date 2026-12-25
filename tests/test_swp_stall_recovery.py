@@ -6,6 +6,8 @@ import pytest
 from extraordinaryfem import Project,Result
 from extraordinaryfem.studies import variable_class
 
+pytestmark = pytest.mark.slow
+
 
 def chamber(pressure,power,n2=0.,bias=False,**settings):
     gas={"Ar":1.-n2,"N2":n2} if n2 else {"Ar":1.}

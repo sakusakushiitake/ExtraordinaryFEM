@@ -35,6 +35,7 @@ def test_charge_exchange_reproducible():
     assert np.median(a["cx"][hit])>=1
 
 
+@pytest.mark.slow
 def test_ion_distributions(tmp_path):
     r=Project.from_template().set_parameters(ion_samples=512).solve()
     d=r.series
@@ -53,6 +54,7 @@ def test_ion_distributions(tmp_path):
     assert 0<r.stats["ion_mean_angle_deg"]<90
 
 
+@pytest.mark.slow
 def test_cluster_ion_distributions(tmp_path):
     r=Project.from_template("swp_300mm").with_ar_n2_physics(
         "high_pressure",pressure=30.,gas={"Ar":.8,"N2":.2},gas_heat=True,size=.008,
@@ -73,6 +75,7 @@ def test_cluster_ion_distributions(tmp_path):
     assert new.metadata["ion_transport"]==transport
 
 
+@pytest.mark.slow
 def test_unsupported_ion_suppresses_mixture():
     r=Project.from_template().set_parameters(ion_samples=256,compute_device="cpu").solve()
     d=r.series

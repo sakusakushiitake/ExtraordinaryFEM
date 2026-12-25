@@ -46,6 +46,7 @@ def singh_400():
              ("double", dict(n_excited_stepwise_scale=2.)), ("legacy", dict(n_excited_stepwise=9e-15)))}
 
 
+@pytest.mark.slow
 def test_kimura_stepwise_energy_and_scale(singh_400):
     for key, r in singh_400.items():
         s = r.stats
@@ -96,6 +97,7 @@ def check_ar(r, tol=1e-3):
     assert abs(s["cost_error"]) < 1e-12
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("pressure", ["20 mTorr", "50 mTorr"])
 def test_coupled_block_same_fixed_point(pressure):
     """Coupled and uncoupled updates share the discrete fixed point."""
@@ -110,6 +112,7 @@ def test_coupled_block_same_fixed_point(pressure):
         assert np.sum(w*abs(x-y))/np.sum(w*abs(x)) < 1e-5, f
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("pressure,mode,limit", [("20 mTorr", "continuous", 360), ("200 mTorr", "thin", 360),
                                                  ("200 mTorr", "continuous", 700)])
 def test_coupled_block_pure_ar(pressure, mode, limit):
@@ -118,12 +121,14 @@ def test_coupled_block_pure_ar(pressure, mode, limit):
     print(pressure, mode, int(r.stats["iterations"]), r.stats.get("ar_res_stiffness"))
 
 
+@pytest.mark.slow
 def test_coupled_block_yasaka():
     r = Project.from_template("yasaka_2013").set_parameters(
         ar_resonance_model="two_state", mechanism=full_mechanism(), **STACK).solve()
     check_ar(r)
 
 
+@pytest.mark.slow
 def test_coupled_block_element_transport():
     """Element (gas_model="mixture") fluxes of the block members are still
     accumulated; both updates reach the same mixture fixed point."""

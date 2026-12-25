@@ -97,6 +97,7 @@ def test_fixed_composition(method, local):
     assert results[0][0]["N2_diss"][-1] < results[1][0]["N2_diss"][-1] < results[2][0]["N2_diss"][-1]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cache", ["off", "adaptive"])
 def test_kang(cache):
     nitrogen = []

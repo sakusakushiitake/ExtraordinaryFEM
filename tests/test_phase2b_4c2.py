@@ -32,6 +32,7 @@ def certified(r):
     assert r.stats["c2_peak_bytes"]<=320*2**20
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("branch",["coverage_split","all_abstraction","all_recombination"])
 def test_branch(baseline,branch):
     for theta in (0.,.2,1.):
@@ -63,6 +64,7 @@ def test_contract():
     with pytest.raises(ValueError):Project.from_template("icp_sih4_ar").set_parameters(neutral_transport=MS)
 
 
+@pytest.mark.slow
 def test_film(baseline,tmp_path):
     r=project(film_hydrogen_fraction=.1,hydrogenated_density=2200.).solve()
     certified(r)
@@ -85,6 +87,7 @@ def test_ms_face():
     assert d["pure"]==d["absent"]==0. and d["binary"]<1.e-13
 
 
+@pytest.mark.slow
 def test_ms_coupled(baseline):
     r=project(neutral_transport=MS).solve()
     certified(r)
@@ -95,6 +98,7 @@ def test_ms_coupled(baseline):
     for k in si.NEUTRALS:assert min(r.nodes[k])>=0.
 
 
+@pytest.mark.slow
 def test_thermal_bounds_and_jump(baseline):
     hot=project(electron_heat_fraction=1.).solve()
     slip=project(slip_length_mfp=1.,temperature_jump_mfp=1.).solve()
@@ -107,6 +111,7 @@ def test_thermal_bounds_and_jump(baseline):
     assert not np.array_equal(slip.nodes["velocity_r"],baseline.nodes["velocity_r"])
 
 
+@pytest.mark.slow
 def test_pressure_and_transfer(baseline):
     warm=project(pressure=10.,anderson=2,r1_linear_tolerance=1.e-7).solve(initial=baseline)
     certified(warm)
@@ -119,6 +124,7 @@ def test_pressure_and_transfer(baseline):
     assert abs(a.stats["deposition_A_min"]/b.stats["deposition_A_min"]-1)<1.e-10
 
 
+@pytest.mark.slow
 def test_extended_field_grid(baseline):
     assert variable_class("r1_min_field_td")=="numerical"
     for key in (960,1920):
@@ -136,6 +142,7 @@ def test_extended_field_grid(baseline):
     with pytest.raises(ValueError):project(energy_cells=960,h2_plus_model="qssa")
 
 
+@pytest.mark.slow
 def test_reproducibility(tmp_path):
     ids=[]
     for t in (1,6):

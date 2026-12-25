@@ -305,7 +305,7 @@ def certification():
 
 
 def b1():
-    from .bench_phase1 import CASES
+    from .helpers import CASES
     name,options = CASES["B1"]
     retries = []
     def progress(i,v):

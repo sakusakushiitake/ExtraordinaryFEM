@@ -34,6 +34,7 @@ def test_swarm_unsupported_controls():
         SwarmStudy(field_td=100., gas={"N":1.}, sharing="opb")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("plane,key", [("generator","generator_net_power"),("coil","coil_terminal_power"),
                                        ("absorbed","absorbed")])
 def test_icp_power_planes(plane,key):
@@ -60,6 +61,7 @@ def test_icp_power_planes(plane,key):
     assert em["output_W"]["wall_loss"] == s["wall_loss"]
 
 
+@pytest.mark.slow
 def test_icp_legacy_plane():
     p = Project.from_template("kang_2011")
     seed = Project(p.model).set_parameters(pressure="20 mTorr").solve()
@@ -70,6 +72,7 @@ def test_icp_legacy_plane():
     assert not r.assessment["branch_checked"]
 
 
+@pytest.mark.slow
 def test_swp_2ghz_bidirectional():
     p = Project.from_template("swp_2ghz").set_parameters(
         size=.0035, fmg=False, tolerance=.0001, sheath_tolerance=.003, max_iterations=600)

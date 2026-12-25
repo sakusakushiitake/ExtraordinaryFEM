@@ -55,6 +55,7 @@ def test_hybrid_search_and_no_feasible_point():
     assert a["designs"]==b["designs"]
 
 
+@pytest.mark.slow
 def test_explicit_start_is_replayed():
     p=Project.from_template().set_parameters(size=.008,rf_harmonics=1)
     out=p.sweep({"microwave_power":[500.]},paths=[dict(via=[{"microwave_power":"490 W"}])])
