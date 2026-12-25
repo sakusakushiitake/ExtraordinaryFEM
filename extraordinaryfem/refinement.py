@@ -9,7 +9,7 @@ from .config import Model,Strict,changed
 from .mapped import orthogonal
 from .geometry import topology
 from .project import Project
-from .result import FLUX_ABS
+from .result import FLUX_ABS, numerically_acceptable
 from .studies import lookup
 
 class Refinement(Strict):
@@ -283,7 +283,7 @@ def solve(spec:Refinement,progress=None,store=None):
         if warm is not None:
             try:
                 current=p.solve(initial=warm,progress=announce)
-                if not current.convergence["converged"]:raise ValueError("Continuation failed")
+                if not numerically_acceptable(current.assessment):raise ValueError("Continuation failed")
             except (RuntimeError,ValueError,FloatingPointError) as exc:
                 row["cold_retry"]=str(exc)
                 current=p.solve(progress=announce)
@@ -294,7 +294,7 @@ def solve(spec:Refinement,progress=None,store=None):
             row["collision_pin"]=current.metadata["collision_preflight"]["pin"]
         if store:store(level,current)
         history.append(row)
-        if not current.convergence["converged"]:
+        if not numerically_acceptable(current.assessment):
             stop="solver_failure"
             break
         if not keys:keys=defaults(current)

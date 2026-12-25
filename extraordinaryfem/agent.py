@@ -10,6 +10,7 @@ from .config import Model, Strict
 from .jobs import TERMINAL, Jobs, read_json
 from .project import VERSION, Project
 from .refinement import Refinement
+from .result import numerically_acceptable
 from .worker import write_json
 
 
@@ -116,7 +117,6 @@ class Experiment:
                         "power_balance",
                         "stats",
                         "wafer",
-                        "trust_summary",
                     )
                 }
             )
@@ -126,8 +126,8 @@ class Experiment:
                 row["ar_n2_kinetics"] = summary["metadata"]["ar_n2_kinetics"]
             row["result"] = str(folder / "result.h5")
             row["ok"] = bool(
-                summary["assessment"]["numerical_converged"]
-                and (spec["kind"] != "refinement" or summary["assessment"]["mesh_verified"])
+                numerically_acceptable(summary["assessment"])
+                and (spec["kind"] != "refinement" or summary["assessment"]["verification"]["mesh"] == "passed")
             )
         else:
             row["ok"] = False

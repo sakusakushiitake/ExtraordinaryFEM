@@ -30,7 +30,7 @@ def run(directory,size,reference,*,reuse=False,resume=False):
         if reuse:
             settings["reuse_preconditioner"]=True
         data=dict(case=label,settings=settings,mesh_size_m=size,parent=r.solution_id() if r else None,
-                  experimentally_validated=False,recommendation_eligible=False)
+                  experimentally_validated=False)
         path=directory/(label+".json")
         if label=="settling" and resume and path.exists():
             saved=json.loads(path.read_text(encoding="utf-8"))

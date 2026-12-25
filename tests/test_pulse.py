@@ -6,7 +6,7 @@ import pytest
 
 from extraordinaryfem import Project, Pulse, PulseStepError, Result
 from extraordinaryfem.pulse import afterglow, response_times, _step
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 from validation.phase7_pulse import make_project
 
 
@@ -85,11 +85,11 @@ def test_full_duty_equals_steady(on):
         np.testing.assert_array_equal(on.nodes[k], r.nodes[k])
     assert r.stats["pulse_mean_absorbed_W"] == pytest.approx(on.stats["absorbed"])
     assert r.metadata["pulse"]["periodic"] and r.metadata["pulse"]["timestep_verified"]
-    assert r.assessment["research_only"] and not r.assessment["design_eligible"]
+    assert r.assessment["verification"]["timestep"] == "passed"
     assert r.metadata["pulse"]["reactor"]["balances_passed"]
     assert len(r.series["reactor_ne"])==4
     assert units("reactor_time_s")=="s" and units("reactor_N2_A")=="m⁻³"
-    assert not r.assessment["recommendation_eligible"]
+    assert not r.assessment["provenance"]["experimentally_validated"]
 
 
 @pytest.mark.slow
@@ -100,9 +100,9 @@ def test_storage_and_afterglow(on, tmp_path):
     r = p.solve_pulsed(frequency=1.e5, duty=.5, power_on=500.,steps_per_cycle=4,initial=on,
                        store=lambda i,t,v:sampled.append((i,t,v.stats.get("electron_storage_W",0.))))
     assert on.solution_id()==source_id and "pulse" not in on.metadata
-    assert r.assessment["conservation_passed"]
+    assert r.assessment["balances"]["passed"]
     assert r.metadata["pulse"]["wave_response"]=="linear"
-    assert not r.assessment["recommendation_eligible"]
+    assert not r.assessment["provenance"]["experimentally_validated"]
     assert "pulse_not_periodic" in r.warnings
     s = r.series
     assert len(sampled)==len(s["pulse_time_s"])
@@ -148,7 +148,7 @@ def test_reusing_charge_block_factors_keeps_time_inventories(on):
     a=p.solve_pulsed(**args)
     b=p.solve_pulsed(**args,reuse_preconditioner=True)
     assert b.metadata["pulse"]["charge_blocks_reused"]>0
-    assert b.assessment["conservation_passed"]
+    assert b.assessment["balances"]["passed"]
     for k in ("ne","Te_mean","absorbed","ion_flux_mean"):
         np.testing.assert_allclose(a.series["pulse_"+k],b.series["pulse_"+k],rtol=.001)
     with pytest.raises(ValueError,match="preconditioner"):
@@ -173,7 +173,7 @@ def test_vibrational_storage():
     p = make_project("vibrational")
     seed = p.solve()
     r = _step(p.model, seed, 2.e-7, 0., {})
-    assert r.assessment["conservation_passed"]
+    assert r.assessment["balances"]["passed"]
     expected = (r.stats["vibration_J"]-seed.stats["vibration_J"])/2.e-7
     assert r.stats["vibration_storage_W"] == pytest.approx(expected, rel=1.e-6,abs=1.e-7)
     assert abs(r.stats["vibration_error"]) < .001
@@ -210,7 +210,7 @@ def test_bias_envelopes():
                          bias_phase_deg=phase,bias_duty=.5 if phase is not None else 1.)
         meta=r.metadata["pulse"]
         reports.append(meta)
-        assert r.assessment["conservation_passed"]
+        assert r.assessment["balances"]["passed"]
         assert {"bias_power","bias_dc"}<=meta["time_grid_change"].keys()
         assert meta["steps"]==2*meta["coarse_steps"]
         assert meta["cycle_ion_dose_m2"]==pytest.approx(meta["last_cycle_mean"]["ion_flux"]/1.e5)

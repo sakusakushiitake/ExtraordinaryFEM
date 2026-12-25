@@ -43,50 +43,13 @@ JOB_ID=re.compile(r"[a-f0-9]{32}")
 OUTPUT_NAME=re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]{0,199}")
 
 from .mcp_diagnostics import (  # noqa: E402
-    C2_STATS,
-    CERTIFICATION_STATES,
-    COUPLED_DRIVER_CALIBRATION,
-    CURRENT_STATS,
-    DECISION_FLAGS,
-    DECISION_KEYS,
-    ELECTRONEGATIVE_STATS,
-    GENERAL_PLASMA_CALIBRATION,
     KEY_STATS,
-    MAX_PATCHES,
-    MAX_REGISTERED,
-    MAX_SURFACE_POINTS,
-    PECVD_STATS,
-    POLICY_NOTE,
-    REGISTRY_NAME,
-    STAGE_KEYS,
-    SURFACE_QUANTITIES,
-    VERIFICATION_SCOPES,
-    WAFER_PREFIX,
-    WAFER_SKIP,
-    WAFER_SUFFIX,
-    _coverage,
-    _interpolate,
-    _number,
     _plain,
-    _plain_tree,
-    aggregate_decision,
-    certification_summary,
-    collision_summary,
-    decision,
-    film_summary,
-    gauss_uniformity,
-    is_pecvd,
-    is_wafer_series,
-    pecvd_r1,
     plasma_diagnostics,
     registered_collisions,
     result_status,
-    short_digest,
-    stored_verification,
-    warning_codes,
 )
 from . import mcp_results  # noqa: E402
-from .mcp_results import MAX_H5_OBJECTS, MAX_SUMMARY_ATTR  # noqa: E402
 from .mcp_schemas import (  # noqa: E402
     FrameError,
     ParamsError,
@@ -98,23 +61,6 @@ from .mcp_schemas import (  # noqa: E402
     validate,
 )
 
-# Public interface. The mcp_diagnostics and mcp_schemas names are kept as
-# compatibility re-exports for callers that import them from this module.
-__all__ = [
-    "JOB_ID", "MAX_FRAME", "MAX_H5_OBJECTS", "MAX_HEADER", "MAX_HEADER_LINES", "MAX_MESH_CHECKS", "MAX_SUMMARY_ATTR",
-    "MAX_TEXT", "OUTPUT_NAME", "PROTOCOL_VERSIONS", "SERVER_NAME", "Server", "log", "main",
-    # mcp_diagnostics
-    "C2_STATS", "CERTIFICATION_STATES", "COUPLED_DRIVER_CALIBRATION", "CURRENT_STATS", "DECISION_FLAGS",
-    "DECISION_KEYS", "ELECTRONEGATIVE_STATS", "GENERAL_PLASMA_CALIBRATION", "KEY_STATS", "MAX_PATCHES",
-    "MAX_REGISTERED", "MAX_SURFACE_POINTS", "PECVD_STATS", "POLICY_NOTE", "REGISTRY_NAME", "STAGE_KEYS",
-    "SURFACE_QUANTITIES", "VERIFICATION_SCOPES", "WAFER_PREFIX", "WAFER_SKIP", "WAFER_SUFFIX",
-    "_coverage", "_interpolate", "_number", "_plain", "_plain_tree", "aggregate_decision",
-    "certification_summary", "collision_summary", "decision", "film_summary", "gauss_uniformity",
-    "is_pecvd", "is_wafer_series", "pecvd_r1", "plasma_diagnostics", "registered_collisions",
-    "result_status", "short_digest", "stored_verification", "warning_codes",
-    # mcp_schemas
-    "FrameError", "ParamsError", "RpcError", "ToolError", "clean", "describe", "estimate", "validate",
-]
 
 
 def log(*parts):
@@ -398,7 +344,7 @@ class Server:
              "description":"Build the mesh (fast) and estimate nodes, elements, peak memory and runtime category before committing to a solve. Ar/O2 (GeneralPlasma) and SiH4/Ar PECVD (CoupledDriver, icp_sih4_ar) models use separate calibrations; all estimates are rough (±3x).",
              "inputSchema":obj(model|{"max_nodes":limits["max_nodes"]}),"annotations":ro},
             {"name":"efem_solve","title":"Solve",
-             "description":"Run one simulation in an isolated worker with node, time and memory limits. Returns compact JSON: convergence, assessment, recommendation_eligible, execution_profile, power_balance, wafer uniformity, warnings, key stats, mesh quality and the result file for efem_inspect_result. Electronegative (Ar/O2 GeneralPlasma) results add 'diagnostics': electronegativity (alpha_0, alpha_inventory, alpha_local_avg, alpha_s, alpha_s_max, front_position), discharge_state, continuation_stages, temperature_ladder_used, C2 cache accuracy and currents. SiH4/Ar PECVD (icp_sih4_ar, CoupledDriver) results add diagnostics.pecvd (deposition_A_min, deposition_cv, Si_utilization, Si ledger/feed, mass, element and site errors, promotions), data_fidelity (synthetic: never recommendation eligible), thermochemistry_complete, active_collision_partners and excluded_reactions, plus diagnostics.pecvd_r1 (C4b-2/2.1: nominal and actual Si supply limits and utilization eta_nominal/eta_actual with their excess over 1, port flows and backflow ratio, H2+ QSSA, higher-silane metrics, formation audit, fidelity axes, effective_parameters, H2_plus_model / H2_plus_wall_fraction / H2_plus_relative_balance, thermalized_W / remaining_unassigned_W / electron_heat_fraction, higher_silane, film (pure-Si equivalent vs prescribed a-Si:H rate; the film H fraction is an input assumption) and collision_dataset) and a mandatory 'decision' block (five stages numerical_certified, boundary_valid, research_only, within_model_applicability, recommendation_eligible; split certification flags, operating_point_valid, blocking_reasons, model_limitations, certification_status_summary, witness_unavailable vs rate_cache_accuracy, verification_scope). research_only=true (sensitivity / research settings) is never a normal operating point. Never returns nodal arrays.",
+             "description":"Run one simulation with resource limits. Returns convergence, assessment (converged, balances, warnings, verification, provenance), execution profile, power balance, wafer uniformity, diagnostic statistics and result file. Plasma diagnostics include C2 accuracy and PECVD supply, deposition, transport, film and collision data when available.",
              "inputSchema":obj(model|limits|{
                  "output":{"type":"string","maxLength":200,"pattern":OUTPUT_NAME.pattern+r"\.h5",
                            "description":"Optional copy of the HDF5 result, relative to <root>/runs (e.g. 'study/swp_10pa.h5')."},
@@ -437,7 +383,7 @@ class Server:
                  "branch_tolerance":{"type":"number","minimum":1e-6,"maximum":.999}},required=["axes"]),
              "annotations":study},
             {"name":"efem_optimize","title":"Design optimization",
-             "description":"Bounded constrained design search. Only design and operating variables are accepted; numerical, evaluation and calibration variables (e.g. size, edge_exclusion, tolerance, mechanism.*) are rejected unless allow_non_design=true is requested explicitly for research. Returns assessment, variable_classes, best, pareto and designs; every design carries branch_checked, multiple_solutions, diagnostics and recommendation_eligible. A 'best' design that is not branch checked or has multiple solutions is not a verified unique optimum. Variable policy (allow_non_design / --strict-design-only) only decides which variables may vary; recommendation_eligible is the separate result gate (convergence, conservation, mesh verification, unique branch, model applicability, experimental validation).",
+             "description":"Bounded constrained design search. Returns study counts, variable classes, best case, Pareto designs and branch diagnostics. Only operating and design variables are accepted by default. Check branch uniqueness and each case assessment before interpreting the ranking.",
              "inputSchema":obj(model|limits|{
                  "bounds":{"type":"object","minProperties":1,"maxProperties":6,"additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
                            "description":"Variable -> [low, high], e.g. {\"inner_power_fraction\": [0.4, 0.6]}."},
@@ -451,12 +397,12 @@ class Server:
                  "budget":{"type":"integer","minimum":3,"maximum":L["max_budget"]},
                  "method":{"type":"string","enum":["coordinate","hybrid"]},
                  "continuation":{"type":"boolean"},
-                 "allow_non_design":{"type":"boolean","description":"Research only. Default false. Controls the variable classes only, never recommendation_eligible."+
+                 "allow_non_design":{"type":"boolean","description":"Research only. Default false. Controls the variable classes only."+
                                      (" Disabled on this server (--strict-design-only)." if self.strict_design_only else "")}},
                  required=["bounds"]),
              "annotations":study},
             {"name":"efem_inspect_result","title":"Inspect result",
-             "description":"Read an existing .h5 result (file inside the workspace root, or job_id from efem_solve) and return bounded data: summary (with electronegative / C2 / PECVD diagnostics when present), assessment, wafer uniformity (particle fluxes and general surface series such as deposition_rate, Si_atoms_m2_s, theta_H_ads, theta_vacant), deposition (PECVD: wafer deposition rate in Å/min, Si/H/Ar element ledger with nominal supply limit and fractions, data fidelity, collision manifest hash and a per-patch wafer/side/window summary of the boundary quadrature, the C4b-2/2.1 'r1' block; never raw arrays); PECVD results always carry the top-level 'decision' block (five-stage decision, certification_status_summary and verification_scope; other results carry verification_scope at the top level): verification_scope is stored_summary by default (lightweight stored HDF5 summary), content_hash_verified with verify='content_hash' (solution_id recomputed from the stored arrays) or full_certificate_recomputed with verify='full' (every certification check re-run) - never read a stored summary as an independently recomputed certificate. wafer.general (mean, std, cv, underflow, ...) integrates the wafer Gauss points with their exact quadrature weights, power ledger, field names, point samples or a 1D line cut.",
+             "description":"Read a workspace HDF5 result or solve job. Returns assessment and verification scope. Request bounded summaries, wafer uniformity, deposition and element ledgers, boundary quadrature, power, fields, point samples or line cuts.",
              "inputSchema":obj({
                  "file":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                  "job_id":{"type":"string","pattern":JOB_ID.pattern},
@@ -467,11 +413,11 @@ class Server:
                  "line":obj({"start":point,"end":point,"count":{"type":"integer","minimum":2,"maximum":201},
                              "material":{"type":["integer","null"],"minimum":0,"maximum":255}},required=["start","end"]),
                  "verify":{"type":"string","enum":["stored","content_hash","full"],
-                           "description":"Basis of summary/assessment/decision. 'stored' (default): the lightweight stored HDF5 summary, "
+                           "description":"Basis of summary and assessment. 'stored' (default): the lightweight stored HDF5 summary, "
                                          "assessment re-derived from it (verification_scope=stored_summary). 'content_hash': additionally "
                                          "recompute the solution_id content hash from the stored arrays and compare it with the stored one "
                                          "(content_hash_verified when they match). 'full': Result.load re-runs every independent "
-                                         "certification check and the decision is reported from that recomputed certificate "
+                                         "audit and reports the recomputed assessment "
                                          "(full_certificate_recomputed)."}}),
              "annotations":ro},
             {"name":"efem_physics_db_list","title":"Physics database",
@@ -481,7 +427,7 @@ class Server:
                                 "include_archived":{"type":"boolean"}}),
              "annotations":ro},
             {"name":"efem_physics_provenance","title":"Physics provenance",
-             "description":"Physics provenance report (schema physics-provenance-v1) of a model (template+parameters or full model), an existing result (result_path inside the workspace or job_id) or, with no target, of the whole catalog: driver, effective datasets with hashes, pins, sources, overrides, assumptions_and_omissions, data_fidelity, physics_digest and bibliographic_digest. recommendation_eligible is always false here.",
+             "description":"Physics provenance report (schema physics-provenance-v1) of a model (template+parameters or full model), an existing result (result_path inside the workspace or job_id) or, with no target, of the whole catalog: driver, effective datasets with hashes, pins, sources, overrides, assumptions_and_omissions, data_fidelity, physics_digest and bibliographic_digest.",
              "inputSchema":obj(model|{"result_path":{"type":"string","maxLength":1024,"description":"Path to an .h5 result inside the workspace root."},
                                       "job_id":{"type":"string","pattern":JOB_ID.pattern},
                                       "case":{"type":"integer","minimum":0,"maximum":127}}),
@@ -513,7 +459,7 @@ class Server:
                  variable_classes={k:v.split() for k,v in VARIABLE_GROUPS.items()},
                  optimization_policy=("Only design and operating variables" if self.strict_design_only else
                                       "Only design and operating variables unless allow_non_design=true"),
-                 strict_design_only=self.strict_design_only,policy_note=POLICY_NOTE,
+                 strict_design_only=self.strict_design_only,
                  data=caps["data"],limits=self.limits,
                  workspace=dict(root=str(self.root),outputs=str(self.runs)),
                  # Read-only: efem_capabilities include_collision_datasets=true lists the verified pins.
@@ -654,21 +600,17 @@ class Server:
         wafer={k:{m:v.get(m) for m in ("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m")}
                for k,v in (summary.get("wafer") or {}).items()}
         out=dict(name=summary.get("name"),mode=summary.get("mode"),convergence=summary.get("convergence"),
-                    assessment=summary.get("assessment"),execution_profile=meta.get("execution_profile"),
+                    execution_profile=meta.get("execution_profile"),
                     backend=meta.get("backend"),power_balance=summary.get("power_balance"),wafer=wafer,
                     warnings=summary.get("warnings",[]),
                     stats=stats if detail=="full_stats" else {k:stats[k] for k in KEY_STATS if k in stats},
                     stats_available=len(stats),mesh={"quality":summary.get("mesh")},
                     timing={k:meta[k] for k in ("total_seconds","solve_seconds","mesh_seconds") if k in meta},
-                    experimentally_validated=bool(meta.get("experimentally_validated")),
-                    recommendation_eligible=(summary.get("assessment") or {}).get("recommendation_eligible") is True)
+                    **result_status(summary))
         diagnostics=plasma_diagnostics(stats,meta)
         if diagnostics:
             out["diagnostics"]=diagnostics
             if "discharge_state" in diagnostics:out["discharge_state"]=diagnostics["discharge_state"]
-        if is_pecvd(summary):
-            out["decision"]=decision(summary)|dict(verification_scope="stored_summary",verification=stored_verification())
-        if summary.get("wafer"):out["wafer_discretization"]=_plain(meta.get("wafer_discretization")) or "nodal_p1"
         return out
 
     # Tools ---------------------------------------------------------------
@@ -870,7 +812,7 @@ class Server:
         summary={k:pulse[k] for k in ("steps","reference","periodic","timestep_verified",
                  "average_setpoint_W","last_cycle_mean","residual_ne_m3","rise90_s","fall10_s")}
         return dict(job_id=key,result_file=self.relpath(folder/"result.h5"),elapsed_s=info["elapsed"],
-                    pulse=summary,assessment=data["assessment"],warnings=data["warnings"],recommendation_eligible=False)
+                    pulse=summary,assessment=data["assessment"],warnings=data["warnings"])
 
     def tool_axis_harmonics(self,args,state,token):
         from .axis_harmonics import AxisStudy
@@ -903,7 +845,7 @@ class Server:
         path=self.jobs.directory(key)/"summary.json"
         report=read_json(path)["report"]
         return dict(job_id=key,summary_file=self.relpath(path),elapsed_s=info["elapsed"],
-                    recommendation_eligible=False,error=report.get("error"),
+                    error=report.get("error"),
                     rows=[{k:r[k] for k in ("mode","reference","closure","levels","effect","issues","warnings","error")
                            if k in r} for r in report["rows"]
                           if "effect" in r or "error" in r or "invalid_pair" in r["issues"]])
@@ -932,11 +874,8 @@ class Server:
         from .jobs import read_json
         report=read_json(self.jobs.directory(key)/"summary.json")
         a=report.get("assessment") or {}
-        extra={"decision":aggregate_decision([c.get("assessment") for c in report.get("cases",[])])} \
-            if "SiH4" in p.model.parameters.gas else {}
-        return extra|dict(job_id=key,assessment=a,branch_checked=report.get("branch_checked"),
+        return dict(job_id=key,assessment=a,branch_checked=report.get("branch_checked"),
                     multiple_solutions=report.get("multiple_solutions"),
-                    recommendation_eligible=a.get("recommendation_eligible") is True,
                     branch_tolerance=report.get("branch_tolerance"),operating_points=report.get("operating_points"),
                     secants=report.get("secants"),eligible_count=report.get("eligible_count"),solves=report.get("solves"),
                     max_solves=solves,max_nodes=limit,
@@ -951,17 +890,10 @@ class Server:
         return {k:v for k,v in dict(index=c.get("index"),parameters=c.get("parameters"),path=c.get("path"),
             scenario=c.get("scenario"),design=c.get("design"),eligible=c.get("eligible"),feasible=c.get("feasible"),
             value=c.get("value"),error=c.get("error"),converged=(c.get("convergence") or {}).get("converged"),
-            assessment={k:a[k] for k in ("numerical_converged","conservation_passed","mesh_verified","within_model_applicability",
-                                          "branch_checked","multiple_solutions","experimentally_validated","design_eligible",
-                                          "recommendation_eligible") if k in a} or None,
-            branch_checked=a.get("branch_checked") is True if a else None,
-            multiple_solutions=a.get("multiple_solutions") is True if a else None,
-            recommendation_eligible=a.get("recommendation_eligible") is True if a else None,
+            assessment=a or None,
             absorbed_w=stats.get("absorbed"),ne_avg=stats.get("ne_avg"),
             ion_flux_mean=flux.get("mean"),ion_flux_cv=flux.get("cv"),solution=c.get("solution"),
             solutions=c.get("solutions"),
-            # PECVD cases: the per-case decision block (split flags, operating point, blocking reasons).
-            decision=decision({"assessment":a,"metadata":{}}) if "operating_point_valid" in a else None,
             deposition_A_min=stats.get("deposition_A_min"),Si_utilization=stats.get("Si_utilization")).items()
             if v is not None}
 
@@ -971,8 +903,7 @@ class Server:
         diagnostics=list(d.get("diagnostics") or [])
         checked=d.get("branch_checked") is True
         if not checked and "branch_unchecked" not in diagnostics:diagnostics.insert(0,"branch_unchecked")
-        out.update(branch_checked=checked,multiple_solutions=d.get("multiple_solutions") is True,diagnostics=diagnostics,
-                   recommendation_eligible=d.get("recommendation_eligible") is True)
+        out.update(branch_checked=checked,multiple_solutions=d.get("multiple_solutions") is True,diagnostics=diagnostics)
         return out
 
     @staticmethod
@@ -1026,14 +957,12 @@ class Server:
             note="The best design is not branch checked; it is not a verified unique optimum."
         if best and best["multiple_solutions"]:
             note="Multiple solutions were found for the best design; its ranking depends on the operating branch."
-        extra={"decision":aggregate_decision([c.get("assessment") for c in cases])} if "SiH4" in p.model.parameters.gas else {}
-        if extra and best and best.get("case",{}).get("decision"):extra["best_decision"]=best["case"]["decision"]
-        return extra|dict(job_id=key,assessment=a,variable_classes=report.get("variable_classes"),
+        return dict(job_id=key,assessment=a,variable_classes=report.get("variable_classes"),
                     allow_non_design=report.get("allow_non_design"),goals=report.get("goals"),best=best,
                     pareto=[self.design(designs[i]) for i in report.get("pareto",[]) if i<len(designs)],
                     designs=[self.design(d) for d in designs],design_count=len(designs),
                     branch_checked=a.get("branch_checked") is True,multiple_solutions=a.get("multiple_solutions") is True,
-                    diagnostics=report.get("diagnostics",[]),recommendation_eligible=a.get("recommendation_eligible") is True,
+                    diagnostics=report.get("diagnostics",[]),
                     feasible_design_count=report.get("feasible_design_count"),
                     eligible_count=report.get("eligible_count"),solves=report.get("solves"),budget=report.get("budget"),
                     max_nodes=limit,rejected=len(report.get("rejected",[])),
@@ -1055,42 +984,6 @@ class Server:
         else:raise ToolError("Give 'file' or 'job_id'")
         if not file.is_file():raise FileNotFoundError(f"No result file: {self.relpath(file)}")
         return file
-
-    # HDF5 result inspection: implemented in mcp_results, delegated here with
-    # the original names and signatures.
-    @staticmethod
-    def inspect_structure(file):
-        """See mcp_results.inspect_structure: (summary, model JSON, wafer series)."""
-        return mcp_results.inspect_structure(file)
-
-    @staticmethod
-    def surface_patches(file):
-        """See mcp_results.surface_patches: per-patch boundary quadrature summary."""
-        return mcp_results.surface_patches(file)
-
-    @staticmethod
-    def deposition(summary,patches):
-        """See mcp_results.deposition: compact PECVD deposition and ledger report."""
-        return mcp_results.deposition(summary,patches)
-
-    @staticmethod
-    def general_wafer(series,edge,known,quadrature=False):
-        """See mcp_results.general_wafer: uniformity of series the summary does not cover."""
-        return mcp_results.general_wafer(series,edge,known,quadrature)
-
-    @staticmethod
-    def content_hash(file):
-        """See mcp_results.content_hash: (stored, recomputed) solution_id."""
-        return mcp_results.content_hash(file)
-
-    def verification(self,file,summary,mode):
-        """See mcp_results.verification: (summary to report, verification block)."""
-        return mcp_results.verification(file,summary,mode,hasher=self.content_hash)
-
-    @staticmethod
-    def same_uniformity(stored,general):
-        """See mcp_results.same_uniformity: stored metrics equal recomputed ones (rel 1e-12)."""
-        return mcp_results.same_uniformity(stored,general)
 
     # Physics database (read-only) ----------------------------------------------
     def provenance_target(self,args):
@@ -1123,26 +1016,20 @@ class Server:
     def tool_inspect_result(self,args,state,token):
         from .config import Model
         file=self.resolve_result(args)
-        summary,model,series=self.inspect_structure(file)
+        summary,model,series=mcp_results.inspect_structure(file)
         model=Model.model_validate_json(model)
-        summary,checked=self.verification(file,summary,args.get("verify","stored"))
+        summary,checked=mcp_results.verification(file,summary,args.get("verify","stored"))
         include=args.get("include") or (["summary"] if not (args.get("points") or args.get("line")) else [])
         out={"file":self.relpath(file),"name":model.name,"mode":model.parameters.mode}
         if "summary" in include:
             out["summary"]=self.compact(summary)
-            out["summary"].pop("decision",None)            # reported once, at the top level
-        if "assessment" in include:out["assessment"]=summary["assessment"]
         if "stats" in include:out["stats"]=summary.get("stats")
-        # PECVD: the decision block is attached to every response, whatever 'include' asks for,
-        # and names what it rests on; other results carry verification_scope at the top level.
-        if is_pecvd(summary):out["decision"]=decision(summary)|dict(verification_scope=checked["scope"],verification=checked)
-        else:out.update(verification_scope=checked["scope"],verification=checked)
-        quadrature=bool((summary.get("fields") or {}).get("surface")) or \
-            (summary.get("metadata") or {}).get("plasma_model")=="CoupledDriver"
+        out.update(assessment=summary["assessment"],verification_scope=checked["scope"],verification=checked)
+        quadrature=(summary.get("metadata") or {}).get("wafer_discretization")=="boundary_gauss_quadrature"
         if "wafer" in include:
             out["wafer"]=dict(edge_excluded=summary.get("wafer"),full=summary.get("wafer_full"),ring=summary.get("ring"),
                               discretization=_plain((summary.get("metadata") or {}).get("wafer_discretization")) or "nodal_p1")
-            general=self.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {},quadrature)
+            general=mcp_results.general_wafer(series,model.parameters.edge_exclusion,summary.get("wafer") or {},quadrature)
             if general:out["wafer"]["general"]=general
             if general and quadrature:
                 import numpy as np
@@ -1154,7 +1041,7 @@ class Server:
                 same=set()
                 for part in ("edge_excluded","full"):
                     stored=out["wafer"][part] if isinstance(out["wafer"][part],dict) else {}
-                    twins={k for k,row in stored.items() if self.same_uniformity(row,(general.get(k) or {}).get(part))}
+                    twins={k for k,row in stored.items() if mcp_results.same_uniformity(row,(general.get(k) or {}).get(part))}
                     out["wafer"][part]={k:v for k,v in stored.items() if k not in twins}
                     same|=twins
                 out["wafer"]["stored_identical_to_general"]=sorted(same)
@@ -1169,7 +1056,7 @@ class Server:
             keep=order[::step]
             out["wafer_profile"]={"r_m":series["r"][keep]}|{k:v[keep] for k,v in series.items() if k not in ("r","area")}
         if "deposition" in include:
-            out["deposition"]=self.deposition(summary,self.surface_patches(file))
+            out["deposition"]=mcp_results.deposition(summary,mcp_results.surface_patches(file))
             # The C4b-2/2.1 block is reported once: under deposition when both are requested.
             diagnostics=(out.get("summary") or {}).get("diagnostics") or {}
             if "r1" in out["deposition"] and "pecvd_r1" in diagnostics:diagnostics["pecvd_r1"]="see deposition.r1"

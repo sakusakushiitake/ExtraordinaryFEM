@@ -85,7 +85,7 @@ def test_ammonia_transient_cli(tmp_path):
     assert r["density_m3"]["NH4_plus"]>0 and sum(r["ion_fraction"].values())==pytest.approx(1.)
     assert r["history"][0]["time_s"]==0. and r["history"][-1]["density_m3"]==r["density_m3"]
     assert r["history"][-1]["time_s"]==pytest.approx(r["exposure"]["duration_s"])
-    assert not r["experimentally_validated"] and not r["recommendation_eligible"]
+    assert r["experimentally_validated"] is False
     assert not set(("He","O2"))&set(r["density_m3"])
 
 

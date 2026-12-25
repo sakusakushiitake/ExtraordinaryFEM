@@ -6,7 +6,6 @@ import hashlib
 import json
 import math
 import os
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -18,9 +17,9 @@ import numpy as np
 import psutil
 from pydantic import ValidationError
 from extraordinaryfem import _core
-from extraordinaryfem.pecvd import (PECVD,PrescribedPlasma,SurfaceMaterial,Feed,Outlet,
+from extraordinaryfem.pecvd import (PECVD,PrescribedPlasma,SurfaceMaterial,Feed,
                                      cylinder,r0,supply_limit)
-from extraordinaryfem.chem_model import Chemistry,Species,Reaction,AMU
+from extraordinaryfem.chem_model import Chemistry,Species,Reaction
 from extraordinaryfem.chemistry import KB,ME
 from extraordinaryfem.reactor import Flow1D
 from extraordinaryfem.collision_data import CollisionDataset,synthetic_ci
@@ -166,12 +165,11 @@ def bad_meshes():
 
 
 def native():
-    with tempfile.TemporaryDirectory() as d:
-        start=time.perf_counter()
-        exe=runpy.run_path(str(ROOT/"tests/test_phase0.py"))["build_native"](Path(d)/"c4_check.exe")
-        p=subprocess.run([exe,"c4"],check=True,text=True,capture_output=True)
-        keys=["area","antisymmetry","diffusion","jacobian","off_diagonal","catalyst","electrode"]
-        return dict(zip(keys,map(float,p.stdout.split()[1:])),seconds=time.perf_counter()-start,exit_code=p.returncode)
+    from validation.helpers import phase0_exe
+    start=time.perf_counter()
+    p=subprocess.run([phase0_exe(),"c4"],check=True,text=True,capture_output=True)
+    keys=["area","antisymmetry","diffusion","jacobian","off_diagonal","catalyst","electrode"]
+    return dict(zip(keys,map(float,p.stdout.split()[1:])),seconds=time.perf_counter()-start,exit_code=p.returncode)
 
 
 def run():
@@ -221,7 +219,7 @@ def run():
         check(key+"/face",max(s["flux_closure"],s["diffusion_closure"])<1.e-13)
         check(key+"/algebra",max(r.ledger[k][metric] for k in ("Si","H","Ar","mass","charge")
                                          for metric in ("interface_error","identity_error"))<1.e-12)
-        check(key+"/guard",not any(r.assessment[k] for k in ("design_eligible","experimentally_validated","recommendation_eligible")))
+        check(key+"/guard",not r.assessment["provenance"]["experimentally_validated"])
         if key=="standard":
             check("Si",si["utilization_certified"] and abs(si["actual_inlet"]/si["nominal"]-1)<1.e-8
                   and 0<=si["utilization_actual"]<=1 and r.wafer_full["mean_A_min"]<=ref)

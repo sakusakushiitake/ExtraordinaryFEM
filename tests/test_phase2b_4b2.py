@@ -11,6 +11,8 @@ from extraordinaryfem.chem_model import Chemistry,Reaction,Species
 from extraordinaryfem.reactor import Reactor,Flow1D
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4b2 import observations,compare_diffusion
+from tests.support.r1 import r1_checks
+from extraordinaryfem.studies import selectable
 
 
 def model(**kw):
@@ -80,14 +82,14 @@ def physical():
 @pytest.mark.slow
 def test_2d_silane(physical):
     r=physical
-    assert r.convergence["converged"] and all(si.certification(r).values())
+    assert r.convergence["converged"] and all(r1_checks(r).values())
     a=r.metadata["r1_audit"]
     assert a["h2_plus_qssa"]["relative_balance"]<1.e-10 and "r1_extrapolation" in r.warnings
     assert r.metadata["formation_audit"]["chemical_storage_W"]>0
     assert all(abs(d["residual_J_mol"])<1.e-9 for d in r.metadata["formation_audit"]["qssa"].values())
     assert r.metadata["thermochemistry_complete"] is False
     assert r.metadata["data_fidelity"]=="synthetic"
-    assert not any(r.assessment[k] for k in ("design_eligible","experimentally_validated","recommendation_eligible"))
+    assert r.assessment["provenance"]["data_source"]=="synthetic_demo" and not r.assessment["provenance"]["experimentally_validated"]
     assert r.stats["c2_peak_bytes"]<=320*2**20
     assert r.metadata["ledger"]["Si"]["eta_actual"]==pytest.approx(r.metadata["ledger"]["Si"]["eta_nominal"])
     assert compare_diffusion(r)["relative_L2"]>0
@@ -97,7 +99,7 @@ def test_2d_silane(physical):
     before=a.copy()
     try:
         a*=.1
-        assert not si.certification(r)["feed"]
+        assert not r1_checks(r)["feed"]
     finally:a[:]=before
 
 
@@ -116,7 +118,7 @@ def test_external(physical,tmp_path):
     assert raw[:100] not in dest.read_bytes()
     back=Result.load(dest)
     assert back.convergence["converged"] and back.solution_id()==physical.solution_id()
-    assert not back.assessment["design_eligible"]
+    assert not selectable(back.assessment,back.convergence)
 
 
 @pytest.mark.slow
@@ -133,7 +135,7 @@ def test_boundary_matrix(fixed,wafer):
     if wafer:assert a["chamber"]==0
     if fixed:
         assert "feed_flux_mismatch" in r.warnings and a["eta_nominal"]>1
-        assert not r.assessment["design_eligible"] and not r.assessment["recommendation_eligible"]
+        assert not selectable(r.assessment,r.convergence) and not r.assessment["provenance"]["experimentally_validated"]
     else:assert abs(a["actual"]/a["nominal"]-1)<1.e-8
 
 

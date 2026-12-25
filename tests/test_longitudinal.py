@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from extraordinaryfem import Project,Result
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 from validation.fields import coax,VACUUM
 from validation.longitudinal import column
 

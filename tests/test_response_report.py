@@ -26,7 +26,7 @@ def maxwell_row(i, reason=None):
     row = dict(template="swp_50ohm",size_mm=4,nodes=4026,harmonics=3+2*(i%3),field_scale=1.,incident_W=500.,
                converged=reason is None,status="converged" if reason is None else "failed",iterations=10,
                residual=.84,warnings=[],source_warnings=["longitudinal_resolution"],initialization={},
-               solution_id=f"id{i}",recommendation_eligible=False)
+               solution_id=f"id{i}")
     if reason:
         row["reason"] = reason
     else:
@@ -37,7 +37,7 @@ def maxwell_row(i, reason=None):
 
 def diag_row(**kw):
     return dict(background="swp_50ohm-4.h5",order=5,field_scale=.9,incident_W=405.,width=24,gmres_maxiter=1,
-                continued=True,min_density_ratio=.0202,min_density_rz=[.0004,.13],recommendation_eligible=False)|kw
+                continued=True,min_density_ratio=.0202,min_density_rz=[.0004,.13])|kw
 
 
 def afterglow_row(case, predict, mbar=5):
@@ -87,7 +87,7 @@ def operating_map():
                 local_to_longitudinal=[dict(template="swp_50ohm",size_mm=s,background=f"swp_50ohm-{s}.h5",D_Q=d,
                                             local=side,longitudinal=side) for s,d in ((5,.0817),(4,.1548))],
                 longitudinal_to_nonlinear_frozen=[frozen,reach,ring,timeout],
-                linear_to_coupled_discharge=[disc,failed],experimentally_validated=False,recommendation_eligible=False)
+                linear_to_coupled_discharge=[disc,failed],experimentally_validated=False)
 
 
 def cw_em():
@@ -100,7 +100,7 @@ def cw_em():
                 attribution_ratio=.33404627,threshold=.5,conclusion="transport_dominated",
                 settings=dict(microwave_frequency=9.15e8,microwave_power=250.,microwave_reference="incident",pressure=10.,
                               bias_power=50.),rows=[row(0,1.902e18),row(1,1.875e18)],
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)
 
 
 def h2_limit():
@@ -110,7 +110,7 @@ def h2_limit():
                  limiter_grounded_current_A=-6.78e-4)
     ok = dict(iterations=76,converged=True,residual=4.e-7,limiter_kind="unknown",limiter_node=-1.)
     head = dict(path="ladder",diluent="helium",H2=.9,anderson=6,warnings=["hydrogen_transport"])
-    return dict(conclusion="boundary_model_applicability_limit",experimentally_validated=False,recommendation_eligible=False,
+    return dict(conclusion="boundary_model_applicability_limit",experimentally_validated=False,
                 rows=[head|dict(initial_pressure_Pa=9.375,pressure_Pa=9.6875,converged=True,conservation=True,stages=[ok,ok]),
                       head|dict(initial_pressure_Pa=9.6875,pressure_Pa=9.84375,converged=False,conservation=True,
                                 stages=[stage])])
@@ -125,28 +125,25 @@ def gas_matrix():
         rows = [dict(index=j,converged=j!=0,conservation=j!=0) for j in range(3)]
         evidence = dict(file=f"phase{i}/x.json",total=3,converged=None if i==6 else 2,conservation_passed=2,rows=rows)
         return dict(family=name,datasets=[f"ds-{i}@v1"],evidence=[evidence],sensitivities=dict(scope="test"),
-                    experimentally_validated=False,recommendation_eligible=False)
+                    experimentally_validated=False)
     return dict(families=[family(i,n) for i,n in enumerate(FAMILIES)],notes="Counts include failed attempts.",
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)
 
 
-def records(folder: Path, *, optional=True, legacy=False, phase_e=None):
+def records(folder: Path, *, optional=True, phase_e=None):
     phase_e = optional if phase_e is None else phase_e
     waves = {k:[] for k in ("axis","feedback","tracers","kinetic","layer","harmonics","spatial","initial_grid",
                             "controls","spectra","ion_grids","resolution")}
-    waves.update(schema="phase6-v2",ions=dict(rows=[],assumptions={}),experimentally_validated=False,
-                 recommendation_eligible=False)
+    waves.update(schema="phase6-v2",ions=dict(rows=[],assumptions={}),experimentally_validated=False)
     pulse = dict(case="mesh3375_fine",steps=64,spatial_verified=False,
                  mesh_change=dict(ion_flux=-.0463,residual_ne=.0204),profile_l2=dict(ion_flux=.049))
-    pulses = dict(schema="phase7-v2",rows=[pulse],failures=[],wafer={},experimentally_validated=False,
-                  recommendation_eligible=False,profiles={"mesh3375_fine":dict(time_us=[0.,1.],ne=[1.,2.])})
+    pulses = dict(schema="phase7-v2",rows=[pulse],failures=[],wafer={},experimentally_validated=False,profiles={"mesh3375_fine":dict(time_us=[0.,1.],ne=[1.,2.])})
     if optional:
-        old,new = ("maxwell_frozen","maxwell_coupled") if legacy else ("maxwell_frozen_legacy","maxwell_frozen_revised")
+        old,new = "maxwell_frozen_legacy","maxwell_frozen_revised"
         waves[old] = [maxwell_row(0),*(maxwell_row(i+1,r) for i,r in enumerate(REASONS))]
         waves[new] = [maxwell_row(0),maxwell_row(1,"line_search")]
-        if not legacy:
-            for key,variant in ((old,"frozen_legacy"),(new,"frozen_revised")):
-                waves[key] = [r|dict(solver_variant=variant,electron_background="frozen") for r in waves[key]]
+        for key,variant in ((old,"frozen_legacy"),(new,"frozen_revised")):
+            waves[key] = [r|dict(solver_variant=variant,electron_background="frozen") for r in waves[key]]
         waves["maxwell_diag"] = dict(
             rows=[diag_row(status="converged",field_scale=.75,incident_W=281.25,true_linear_residual=8.5e-4,
                            discarded_harmonics=7.4e-4,accepted_steps=3,seed_min_density_ratio=.64,
@@ -163,17 +160,17 @@ def records(folder: Path, *, optional=True, legacy=False, phase_e=None):
                   diag_row(status="converged",field_scale=.5,incident_W=125.,newton_trace=trace(2))],
             krylov=[diag_row(comparison="krylov_comparison",status="iteration_limit",field_scale=1.,incident_W=500.,
                              true_linear_residual=.0745,discarded_harmonics=None)],
-            seconds=1.,recommendation_eligible=False)
+            seconds=1.)
         measured = [afterglow_row(c,False) for c in ("atomic","dimer","recombination")]
         predicted = [afterglow_row(c,True) for c in ("cooling","wall","weighted","combined")]
         pulses["afterglow_benchmark"] = dict(
             schema="carbone-decay-v1",source="https://doi.org/10.1088/0963-0252/24/1/015015",radius_m=.003,
             carrier_Hz=2.45e9,pulse_Hz=1000.,duty=.5,figure="3",assumptions=["first cylindrical diffusion mode"],
             omissions=["axial transport"],measurements=[],measured_Te=measured,predicted_Te=predicted,benchmark=LABEL,
-            swp_validation=False,experimentally_validated=False,recommendation_eligible=False)
+            swp_validation=False,experimentally_validated=False)
         pulses["spatial_diagnosis"] = dict(rows=[spatial(6.),spatial(4.5,-3.53),spatial(3.375,-4.63)],
                                            pulse_fields="end of final cycle",cw_fields="mean power",
-                                           fractions="density share",recommendation_eligible=False)
+                                           fractions="density share")
     gas = {k:[] for k in ("swarm","global_He","incident_seeds","retuned","limits","hot","rich")}
     gas.update(measurements=dict(panels=[]),discharges={})
     if phase_e:
@@ -234,7 +231,6 @@ def test_failed_maxwell_rows_are_kept(built):
     tmp,_,_ = built
     frozen = table(tmp/"one"/"maxwell_frozen_legacy.csv")
     assert len(frozen)==5 and [r["reason"] for r in frozen[1:]]==list(REASONS)
-    assert all(r["recommendation_eligible"]=="False" for r in frozen)
     assert all(r["status"]=="failed" and r["min_density_ratio"]=="" for r in frozen[1:])
     assert frozen[0]["min_density_ratio"]=="0.64" and json.loads(frozen[0]["min_density_rz"])==[.0004,.13]
     assert len(table(tmp/"one"/"maxwell_frozen_revised.csv"))==2
@@ -246,7 +242,6 @@ def test_failed_maxwell_rows_are_kept(built):
     waves = payload(tmp/"one")["waves"]
     assert [r.get("reason") for r in waves["maxwell_frozen_legacy"]]==[None,*REASONS]
     assert waves["maxwell_diag"]["rows"][1]["time_budget_exhausted"] is True
-    assert not any(r["recommendation_eligible"] for r in waves["maxwell_frozen_legacy"]+waves["maxwell_frozen_revised"])
 
 
 def test_frozen_variants_are_not_labeled_coupled(built):
@@ -318,13 +313,13 @@ def test_phase_e_records_render_and_export(built):
     assert corner["pressure_Pa"]=="9.84375" and corner["converged"]=="False"
     gas = table(out/"gas_qualification_matrix.csv")
     assert [r["family"] for r in gas]==list(FAMILIES)
-    assert all(r["experimentally_validated"]=="False" and r["recommendation_eligible"]=="False" for r in gas)
+    assert all(r["experimentally_validated"]=="False" for r in gas)
     assert all(r["failed_or_unconverged_rows"]=="1" for r in gas) and json.loads(gas[0]["datasets"])==["ds-0@v1"]
     from validation.response_report import gas_matrix_csv
     carbone = gas_matrix_csv({"families":[{"family":"afterglow","evidence":[{"rows":[{"converged":None,"verified":True},{"converged":None,"verified":False}]}]}]})
     assert carbone[0]["failed_or_unconverged_rows"]==1
     data = payload(out)
-    assert data["waves"]["operating_map"]["recommendation_eligible"] is False
+    assert data["waves"]["operating_map"]["experimentally_validated"] is False
     assert data["pulses"]["cw_em_isolation"]["conclusion"]=="transport_dominated"
     assert data["gas"]["h2_limit_diagnosis"]["rows"][1]["stages"][0]["limiter_node"]==1307
     assert len(data["gas"]["gas_qualification_matrix"]["families"])==7
@@ -336,14 +331,14 @@ def test_phase_e_records_render_and_export(built):
 def test_phase_e_rejects_certified_records():
     from validation import response_report as rr
     matrix = gas_matrix()
-    matrix["families"][4]["recommendation_eligible"] = True
+    matrix["families"][4]["experimentally_validated"] = True
     with pytest.raises(ValueError):
         rr.gas_matrix(matrix)
     with pytest.raises(ValueError):
-        rr.operating_map(operating_map()|dict(recommendation_eligible=True))
+        rr.operating_map(operating_map()|dict(experimentally_validated=True))
     with pytest.raises(ValueError):
         rr.cw_em_isolation(cw_em()|dict(experimentally_validated=True))
-    assert rr.operating_map(operating_map())["recommendation_eligible"] is False
+    assert rr.operating_map(operating_map())["experimentally_validated"] is False
 
 
 def test_afterglow_is_a_separate_benchmark(built):
@@ -359,7 +354,7 @@ def test_afterglow_is_a_separate_benchmark(built):
         assert (r["temperature_error_median_relative"]!="")==(r["te_mode"]=="predicted_Te")
         assert r["density_error_median_relative"]=="0.05"
     bench = payload(tmp/"one")["pulses"]["afterglow_benchmark"]
-    assert bench["benchmark"]==LABEL and "915 MHz SWP" in bench["benchmark"] and not bench["recommendation_eligible"]
+    assert bench["benchmark"]==LABEL and "915 MHz SWP" in bench["benchmark"] and bench["experimentally_validated"] is False
     assert {r["case"] for r in bench["measured_Te"]}=={"atomic","dimer","recombination"}
     assert all(r["predict_temperature"] for r in bench["predicted_Te"])
     assert "NOT a 915 MHz SWP validation" in (tmp/"one"/"index.html").read_text(encoding="utf-8")
@@ -394,24 +389,6 @@ def test_older_records_without_optional_sections(tmp_path):
     assert "operating_map" not in data["waves"] and "cw_em_isolation" not in data["pulses"]
     assert "h2_limit_diagnosis" not in data["gas"] and "gas_qualification_matrix" not in data["gas"]
     assert data["pulses"]["rows"][0]["spatial_verified"] is False
-
-
-def test_legacy_maxwell_keys_are_renamed(tmp_path):
-    """Records written before the relabel use maxwell_frozen / maxwell_coupled (both frozen background)."""
-    old = report(records(tmp_path/"legacy",legacy=True,phase_e=False),tmp_path/"legacy-out")
-    new = report(records(tmp_path/"current",phase_e=False),tmp_path/"current-out")
-    with zipfile.ZipFile(old) as z:
-        names = set(z.namelist())
-    assert {"maxwell_frozen_legacy.csv","maxwell_frozen_revised.csv"}<=names
-    assert "maxwell_frozen.csv" not in names and "maxwell_coupled.csv" not in names
-    assert not names&set(PHASE_E)
-    waves = payload(tmp_path/"legacy-out")["waves"]
-    assert "maxwell_coupled" not in waves and "maxwell_frozen" not in waves
-    assert {r["solver_variant"] for r in waves["maxwell_frozen_revised"]}=={"frozen_revised"}
-    for name in ("maxwell_frozen_legacy","maxwell_frozen_revised"):
-        assert (tmp_path/"legacy-out"/(name+".csv")).read_bytes()==(tmp_path/"current-out"/(name+".csv")).read_bytes()
-    # Legacy and current records with the same content give the same archive.
-    assert hashlib.sha256(old.read_bytes()).digest()==hashlib.sha256(new.read_bytes()).digest()
 
 
 def test_phase_e_present_without_legacy_maxwell(tmp_path):

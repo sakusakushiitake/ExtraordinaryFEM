@@ -16,7 +16,7 @@ def test_cli_example(tmp_path, capsys):
     assert report["jobs"] == 2 and report["ok"]
     first, second = report["results"]
     assert second["stats"]["electric_energy"] == pytest.approx(4 * first["stats"]["electric_energy"])
-    assert not first["assessment"]["recommendation_eligible"]
+    assert not first["assessment"]["provenance"]["experimentally_validated"]
     assert Result.load(first["result"]).model.parameters.voltage == 50
     saved = Path(report["directory"]) / "plan.json"
     assert Plan.model_validate_json(saved.read_bytes()).cases[1].changes == {"voltage": 100}
@@ -33,7 +33,7 @@ def test_preflight(tmp_path):
 def test_refinement_budget(tmp_path):
     with Experiment("parallel_plate", root=tmp_path, budget={"max_jobs": 1}) as experiment:
         result = experiment.run({"refine_levels": 2})
-        assert result["assessment"]["mesh_verified"] and result["ok"]
+        assert result["assessment"]["verification"]["mesh"]=="passed" and result["ok"]
         with pytest.raises(BudgetExhausted):
             experiment.run({})
 

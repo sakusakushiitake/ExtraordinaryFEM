@@ -299,7 +299,7 @@ def analyze(result,spec,*,fields=False):
                carrier_warnings=result.warnings, carrier_absorbed_W=result.stats["absorbed"],
                projection_error=abs(linear["absorbed_W"]/spec.field_scale**2/result.stats["absorbed"]-1.),
                configuration=spec.model_dump(), linear=linear, nonlinear=actual,
-               experimentally_validated=False, recommendation_eligible=False)
+               experimentally_validated=False)
     if actual["converged"] and linear["absorbed_W"] > 0.:
         out["relative_absorption"] = actual["absorbed_W"]/linear["absorbed_W"]-1.
     return out
@@ -452,9 +452,9 @@ def coupled(project, progress=None, initial=None, *, pulse=None, shared=None, am
                             shared=shared, mesh_override=mesh)
         total += int(r.convergence["iterations"])
         collect_history(traces,r,iteration+1)
-        item = dict(iterations=r.convergence["iterations"], inner_converged=r.assessment["numerical_converged"])
+        item = dict(iterations=r.convergence["iterations"], inner_converged=r.assessment["converged"])
         history.append(item)
-        if not item["inner_converged"] or r.convergence["extinct"] or not r.assessment["conservation_passed"]:
+        if not item["inner_converged"] or r.convergence["extinct"] or not r.assessment["balances"]["passed"]:
             reason = "transport_not_converged"
             break
         if shape is not None and "q_tm_carrier" not in r.cells:

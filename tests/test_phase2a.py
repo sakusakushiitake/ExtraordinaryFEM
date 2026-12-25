@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from extraordinaryfem import Project, SwarmStudy
 from extraordinaryfem.power import ledger
 from extraordinaryfem.studies import Optimization, Sweep, score_design, summarize_paths
+from extraordinaryfem.studies import selectable
 
 
 @pytest.mark.parametrize("population", ["fixed", "branching"])
@@ -43,7 +44,7 @@ def test_icp_power_planes(plane,key):
         icp_power_plane=plane, nonlocal_broadening=.25)
     # A fixed pressure ramp avoids stagnation of the cold Poisson iteration.
     seed = Project(p.model).set_parameters(pressure="20 mTorr").solve()
-    assert seed.assessment["design_eligible"]
+    assert selectable(seed.assessment,seed.convergence)
     r = p.solve(initial=seed)
     assert r.convergence["converged"] and "broadening" in r.warnings
     assert r.metadata["icp_power_plane"] == plane
@@ -66,10 +67,10 @@ def test_icp_legacy_plane():
     p = Project.from_template("kang_2011")
     seed = Project(p.model).set_parameters(pressure="20 mTorr").solve()
     r = p.solve(initial=seed)
-    assert seed.assessment["design_eligible"] and r.assessment["design_eligible"]
+    assert selectable(seed.assessment,seed.convergence) and selectable(r.assessment,r.convergence)
     assert r.stats["wall_loss"] == r.stats["coil_loss"] == r.stats["matching_loss"] == 0.
     assert r.stats["efficiency"] > .9999
-    assert not r.assessment["branch_checked"]
+    assert r.assessment["verification"]["branch"]=="unchecked"
 
 
 @pytest.mark.slow
@@ -80,11 +81,11 @@ def test_swp_2ghz_bidirectional():
                   paths=[dict(ne_initial=8.e16),dict(ne_initial=1.2e17,reverse=True)])
     assert out["assessment"]["branch_checked"] and out["branch_checked"]
     assert out["multiple_solutions"] and out["assessment"]["multiple_solutions"]
-    assert all(r["assessment"]["branch_checked"] for r in out["cases"])
+    assert all(r["assessment"]["verification"]["branch"]!="unchecked" for r in out["cases"])
     lo, hi = out["operating_points"][0], out["operating_points"][-1]
     assert lo["distinct"] == 1 and not lo["multiple_solutions"]
     assert hi["distinct"] == 2 and hi["pairs"][0]["differences"]["stats.absorbed"] > .3
-    assert out["cases"][4]["assessment"]["multiple_solutions"]
+    assert out["cases"][4]["assessment"]["verification"]["branch"]=="multiple"
 
 
 def test_duplicate_starts_and_optimizer_warning():
@@ -92,7 +93,7 @@ def test_duplicate_starts_and_optimizer_warning():
     sweep = Sweep(model=model,axes={"inner_power_fraction":[.5]},paths=[{},{}])
     opt = Optimization(model=model,bounds={"inner_power_fraction":(.49,.51)},objective="stats.absorbed")
     rows = [dict(index=i,eligible=True,parameters={"inner_power_fraction":.5},path=i,
-                 start_state=[1.e17,3.],stats={"absorbed":w},assessment={},
+                 start_state=[1.e17,3.],stats={"absorbed":w},assessment={"verification":{}},
                  objectives={"stats.absorbed":w},violation=0.) for i,w in enumerate((260.,441.))]
     out = summarize_paths(sweep,rows)
     assert not out["branch_checked"] and not out["multiple_solutions"]

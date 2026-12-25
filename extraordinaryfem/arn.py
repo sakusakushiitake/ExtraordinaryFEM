@@ -91,7 +91,7 @@ class ArNState(Strict):
         _check(y)
         answer = dict(density_m3=_densities(y, rates), time_s=time_s, model="frozen_0d",
                       electron_dr_m3_s=float(_dr(y[:, None], events)[0]), rates=rates.model_dump(),
-                      experimentally_validated=False, recommendation_eligible=False)
+                      experimentally_validated=False)
         if time_s is None:
             answer["residual"] = float(np.linalg.norm(matrix@y-b)/max(np.linalg.norm(b), 1.e-30))
         return answer
@@ -142,7 +142,7 @@ def ion_metadata(rates, *, dimer=False):
                 bulk_transport="Thermal momentum-transfer area and field-limited mobility",
                 wall_products=dict(ArN_plus={"Ar":1,"N":1},ArN2_plus={"Ar":1,"N2":1},Ar2_plus={"Ar":2}),
                 omitted=["heavy reaction enthalpies","ArN and ArN* kinetics","in-sheath breakup"],
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)
 
 
 def _rate_fields(b, r):
@@ -310,7 +310,7 @@ def screen(result, rates=None, *, fields=False):
         raise ValueError("Use the parent Ar/N2 discharge to avoid counting the same candidate ions twice")
     if p.mode not in ("swp", "icp", "ccp") or set(p.gas)-{"Ar", "N2"}:
         raise ValueError("Expected a sustained Ar/N2 discharge")
-    if (not result.assessment["numerical_converged"] or not result.assessment["conservation_passed"]
+    if (not result.assessment["converged"] or not result.assessment["balances"]["passed"]
             or result.convergence.get("extinct") or result.convergence.get("unpowered")):
         raise ValueError("A sustained, converged and balanced discharge is required")
     nodes = result.mesh.kernel.gas_nodes
@@ -391,7 +391,7 @@ def screen(result, rates=None, *, fields=False):
     critical = thresholds["arn2_assoc_m6_s"]["ion_wafer"]
     excited_ratio = float(vol@y[6]/(vol@bath["N2_plus"])) if vol@bath["N2_plus"]>0 and "N2_plus_B" in active else None
     report = dict(schema="arn-screen-v1", source=result.origin(), source_warnings=result.warnings,
-                  frozen_background=True, experimentally_validated=False, recommendation_eligible=False,
+                  frozen_background=True, experimentally_validated=False,
                   rates=rates.model_dump(), unknown_formation=missing,
                   volume_mean_m3=_densities(y@vol/vol.sum(), rates), wafer_rate_s=flux,
                   wafer_ion_ratio=fractions, electron_dr_ratio=electron_ratio, added_ion_ratio=ion_ratio,

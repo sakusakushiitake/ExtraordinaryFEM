@@ -303,4 +303,4 @@ def run(table,field_td,ne,spec):
                 timestep_verified=resolved,timestep_change=difference,
                 max_neutral_change=change,max_ionization=max_charged,
                 converged="ammonia_balance" not in warnings and (not spec.verify_timestep or resolved),
-                warnings=warnings,experimentally_validated=False,recommendation_eligible=False,**solution)
+                warnings=warnings,experimentally_validated=False,**solution)

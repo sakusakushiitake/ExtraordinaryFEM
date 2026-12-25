@@ -8,10 +8,11 @@ import pytest
 
 from extraordinaryfem import Model, Project, Result, silane
 from extraordinaryfem.collision_registry import CollisionRegistry
-from extraordinaryfem.mcp_server import gauss_uniformity
+from extraordinaryfem.mcp_diagnostics import gauss_uniformity
 from extraordinaryfem.refinement import profile_change
 from extraordinaryfem.result import Wafer
 from validation.phase2b_4c1 import fixture, outside
+from tests.support.r1 import r1_checks, r1_states
 
 
 def project(**kw):
@@ -64,22 +65,23 @@ def test_missing_witness_is_independent(result):
     r=result
     r.metadata["witness_comparisons"]=[]
     r.warnings.extend(["silicon_budget","rate_cache_accuracy"])
-    checks=silane.certify(r)
-    state=r.metadata["certification_status"]
-    assert state["witness_pairs"]=="not_evaluated"
-    assert checks=={k:v=="passed" for k,v in state.items()}
+    report=silane.audit(r)
+    checks=report["checks"]
+    state=r1_states(r)
+    assert state["witness_pairs"]=="missing"
+    assert all(checks[k]==(v=="passed") for k,v in state.items())
     assert all(checks[k] for k in ("strict_utilization","total_si_balance","element_projection",
         "projection_gap","ports","real_flow","surface","balance_Ar","balance_H","balance_Si"))
     assert "witness_unavailable" in r.warnings
     assert not {"rate_cache_accuracy","silicon_budget"}.intersection(r.warnings)
-    assert not r.metadata["numerical_certified"] and not r.convergence["converged"]
+    assert not report["passed"] and "post_finish_check_failed" in r.assessment["warnings"]["numerical_invalid"]
 
 
 @pytest.mark.slow
 def test_witness_failed(result):
     result.metadata["witness_comparisons"][-1]["pairs"]["total"]["growth"]=.2
-    silane.certify(result)
-    assert result.metadata["certification_status"]["witness_pairs"]=="failed"
+    silane.audit(result)
+    assert r1_states(result)["witness_pairs"]=="failed"
     assert "rate_cache_accuracy" in result.warnings and "witness_unavailable" not in result.warnings
 
 
@@ -89,24 +91,23 @@ def test_missing_evidence_and_projection(result):
     del r.metadata["formation_audit"]
     del r.metadata["ledger"]["Si"]["eta_actual"]
     r.stats["H_projection_gap_s"]=1.e-10*r.stats["H_gross_in_s"]
-    silane.certify(r)
-    state=r.metadata["certification_status"]
-    assert state["formation_audit"]==state["strict_utilization"]=="error"
+    silane.audit(r)
+    state=r1_states(r)
+    assert state["formation_audit"]==state["strict_utilization"]=="missing"
     assert state["projection_gap"]=="failed"
     assert all(state[k]=="passed" for k in ("total_si_balance","balance_Ar","ports","eedf","real_flow"))
-    assert "silicon_budget" not in r.warnings and not r.metadata["element_balance_passed"]
+    assert "silicon_budget" not in r.warnings and not r.metadata["r1_audit"]["element_ok"]
 
 
 @pytest.mark.slow
-def test_ground_tags_and_research(result):
+def test_ground_tags(result):
     r=result
-    m=r.metadata
-    assert m["numerical_certified"] and m["boundary_valid"] and m["research_only"]
-    assert not m["operating_point_valid"] and not r.assessment["recommendation_eligible"]
+    assert r.metadata["r1_audit"]["passed"] and r.convergence["converged"]
+    assert not r.assessment["provenance"]["experimentally_validated"]
     i=int(r.mesh.boundary[int(r.surface["edge"][np.flatnonzero(r.surface["patch"]==2)[0]]),0])
     r.nodes["ground_drop"][i]=0.
     r.nodes["potential"][i]=-1.e-6
-    assert not silane.certification(r)["sheath_domain"]
+    assert not r1_checks(r)["sheath_domain"]
 
 
 def test_conflicting_full_model():
@@ -135,5 +136,5 @@ def test_pinned_bins(cells,monkeypatch,tmp_path):
         assert r.convergence["converged"] and len(r.series["energy_ev"])==cells
         b=Result.load(r.save(tmp_path/"roundtrip.h5"))
         assert b.metadata["collision_preflight"]["energy_cells"]==cells
-        assert b.metadata["certification_status"]["pinned_collision"]=="passed"
+        assert b.metadata["r1_audit"]["checks"]["pinned_collision"]
         assert b.convergence["converged"] and home.name not in str(b.summary())

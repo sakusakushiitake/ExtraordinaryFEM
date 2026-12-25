@@ -3,7 +3,7 @@ import pytest
 from scipy.constants import elementary_charge as e, atomic_mass, k
 from extraordinaryfem import Project
 from extraordinaryfem.ions import ion_flow
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 from validation.momentum import manufactured,rectangle
 
 

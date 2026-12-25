@@ -39,13 +39,15 @@ def cases():
 
 def compare(r):
     a=r.assessment
-    if not a["research_only"] or a["design_eligible"] or a["recommendation_eligible"]:
-        raise AssertionError("Unverified process marked as eligible")
+    audit=r.metadata["r1_audit"]
     s=r.stats
     record=dict(solution_id=r.solution_id(),warnings=r.warnings,iterations=r.convergence["iterations"],
-        numerical_converged=a["numerical_converged"],conservation=a["conservation_passed"],
-        certified=a["numerical_certified"],boundary_valid=a["boundary_valid"],
-        element_balance=a["element_balance_passed"],failed_balances=a["failed_balances"],
+        numerical_converged=a["converged"],conservation=a["balances"]["passed"],
+        certified=audit["passed"],boundary_valid=all(audit["checks"][k] for k in
+            ("feed","raw_feed","ports","port_directions","surface","reverse_policy"))
+            and not any(s.get(k) for k in ("feed_flux_mismatch","inlet_backflow","outlet_backflow"))
+            and r.model.parameters.inlet_bc=="total_species_flux" and r.model.parameters.outlet_backflow_policy=="reject",
+        element_balance=audit["element_ok"],failed_balances=a["balances"]["failed"],
         nodes=len(r.mesh.points),residual=s["residual"],deposition_prediction=r.metadata["deposition_prediction"],
         electron_data=r.metadata["electron_collision_fidelity"],heavy_data=r.metadata["heavy_chemistry_fidelity"])
     if record["deposition_prediction"]:raise AssertionError("Unvalidated film quantities")
@@ -65,7 +67,7 @@ def compare(r):
         wave=r.wave_solution()
         ids=r.mesh.kernel.gas_nodes
         volume=np.asarray(r.mesh.kernel.volumes)
-        if wave.assessment["design_eligible"] or not wave.assessment["conservation_passed"]:
+        if not wave.assessment["balances"]["passed"]:
             raise ValueError("Invalid frozen-wave diagnostic")
         q=r.nodes["q_mw"][ids]
         record.update(transfer_error=float(abs(q@volume/s["absorbed"]-1.)),
@@ -131,7 +133,7 @@ def run(root,resume=False):
         records.append(case)
         print(label,case.get("converged"),case.get("verified"),case.get("error"),flush=True)
         prior.write_text(json.dumps(dict(schema="r1-swp-v1",rows=records,experimentally_validated=False,
-            deposition_prediction=False,recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+            deposition_prediction=False),allow_nan=False),encoding="utf-8")
 
 
 if __name__=="__main__":

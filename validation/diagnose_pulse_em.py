@@ -31,7 +31,7 @@ def run():
         bands=[dict(mm=[a,b],ion_flux=mean(r.series["r"],r.series["ion_flux"],a*.001,b*.001))
                for a,b in ((0,100),(100,140),(140,147),(0,147))]
         rows.append(dict(wave_refinements=level,values=values,bands=bands,warnings=r.warnings,
-                         converged=r.assessment["numerical_converged"],conservation=r.assessment["conservation_passed"]))
+                         converged=r.assessment["converged"],conservation=r.assessment["balances"]["passed"]))
     shift=100*(rows[1]["values"]["ion_flux"]/rows[0]["values"]["ion_flux"]-1)
     ratio=shift/-4.267
     valid=all(r["converged"] and r["conservation"] for r in rows)
@@ -39,7 +39,7 @@ def run():
     report=dict(rows=rows,transport_mm=4.5,mesh=original.mesh.digest,D_Q=float(.5*abs(heat[1]-heat[0]).sum()),
                 source="spatial45/fine.h5",settings=original.model.parameters.model_dump(mode="json") | dict(microwave_power=data["mean_power"]),
                 shift_pct=shift,observed_shift_pct=-4.267,attribution_ratio=ratio,threshold=.5,
-                conclusion=label,experimentally_validated=False,recommendation_eligible=False)
+                conclusion=label,experimentally_validated=False)
     (root/"cw_em_isolation.json").write_text(json.dumps(report,allow_nan=False,indent=2))
 
 

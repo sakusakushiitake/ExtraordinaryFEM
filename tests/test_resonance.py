@@ -3,7 +3,7 @@ import pytest
 from extraordinaryfem import Project
 from extraordinaryfem.chemistry import EPS0,ME,EV
 from extraordinaryfem.resonance import curl_normal,gradients,segments
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 
 
 def test_exact_level_edge():

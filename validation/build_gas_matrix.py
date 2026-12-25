@@ -23,10 +23,10 @@ def evidence(key):
             measures=[(method,x[method]) for method in ("anderson","restart","newton")]
         for method,y in measures:
             rows.append(dict(index=i,case=x.get("case",x.get("path")),method=method,
-                converged=a.get("numerical_converged",y.get("numerical_converged",y.get("converged"))),
-                conservation=a.get("conservation_passed",y.get("conservation")),
+                converged=a.get("converged",a.get("numerical_converged",y.get("numerical_converged",y.get("converged")))),
+                conservation=a.get("balances",{}).get("passed",a.get("conservation_passed",y.get("conservation"))),
                 verified=y.get("verified",y.get("timestep_verified")),
-                failed_balances=a.get("failed_balances",y.get("failed_balances")),warnings=y.get("warnings")))
+                failed_balances=a.get("balances",{}).get("failed",a.get("failed_balances",y.get("failed_balances"))),warnings=y.get("warnings")))
     return dict(file=key+".json",rows=rows,total=len(rows),
                 converged=sum(r["converged"] is True for r in rows) if any(r["converged"] is not None for r in rows) else None,
                 conservation_passed=sum(r["conservation"] is True for r in rows) if any(r["conservation"] is not None for r in rows) else None)
@@ -43,7 +43,7 @@ def run():
     def add(name,prefixes,files,**notes):
         ids=[k for k in db if k.startswith(tuple(prefixes.split()))]
         families.append(dict(family=name,datasets=ids,evidence=[evidence(k) for k in files],
-                             sensitivities=notes,experimentally_validated=False,recommendation_eligible=False))
+                             sensitivities=notes,experimentally_validated=False))
 
     arn="phase6/arn/feedback/feedback"
     add("Ar/N2, ArN family and Ar/Ar2+","iaa- ar-n2- becker- phelps- transport-",
@@ -89,7 +89,7 @@ def run():
                      density_median_pct=100*x["density_error"]["median_relative"],
                      temperature_median_pct=100*x["temperature_error"]["median_relative"] if x["temperature_error"] else None)
                 for x in read(decay)["rows"]])
-    out=dict(families=families,experimentally_validated=False,recommendation_eligible=False,
+    out=dict(families=families,experimentally_validated=False,
              notes="Dataset IDs indicate related catalog entries. Null means no explicit gate recorded. Counts include controls and failed attempts.")
     (ROOT/"phase8/gas_qualification_matrix.json").write_text(json.dumps(out,indent=2,allow_nan=False),encoding="utf8")
 

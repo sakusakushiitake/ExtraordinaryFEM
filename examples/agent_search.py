@@ -4,6 +4,7 @@ import json
 import math
 
 from extraordinaryfem.agent import Experiment
+from extraordinaryfem.studies import selectable
 
 
 def main():
@@ -18,7 +19,7 @@ def main():
                     "refine_levels": 2 if step == 2 else None,
                 }
             )
-            if not result["ok"] or not result["assessment"]["design_eligible"]:
+            if not result["ok"] or not selectable(result["assessment"], result["convergence"]):
                 raise SystemExit(f"Check diagnostics in {experiment.path}")
             energy = result["stats"]["electric_energy"]
             print(

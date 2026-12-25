@@ -59,7 +59,7 @@ def run(folder):
                 rows.append(record)
                 print(name,grid,tag,record.get("steps"),record["converged"],record.get("error",""),flush=True)
                 output.write_text(json.dumps(dict(schema="ammonia-controls-v1",rows=rows,
-                    experimentally_validated=False,recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+                    experimentally_validated=False),allow_nan=False),encoding="utf-8")
 
 
 if __name__=="__main__":

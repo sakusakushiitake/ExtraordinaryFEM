@@ -11,7 +11,7 @@ import psutil
 from pydantic import Field,model_validator
 from .config import Model,Strict,changed,quantity
 from .project import Project
-from .result import Result,assessment,recommendation_eligible
+from .result import Result,assessment,balances_passed,numerically_acceptable
 
 class Start(Strict):
     """One path through the same operating points, optionally in reverse order."""
@@ -341,9 +341,16 @@ def compatible(a,b):
         return a.geometry.model_copy(update={"sheath_height":b.geometry.sheath_height})==b.geometry
     return a.geometry==b.geometry
 
+def selectable(assessment, convergence):
+    return (assessment["converged"] and balances_passed(assessment)
+            and not convergence.get("extinct") and not convergence.get("unpowered")
+            and not assessment["warnings"]["numerical_invalid"]
+            and assessment["provenance"]["data_source"] != "synthetic_demo")
+
+
 def assess_case(summary,item,opt=None):
     evaluation=assessment(summary["convergence"],summary["warnings"],
-                          summary.get("stats",{}),summary.get("metadata",{}))
+                          summary.get("stats",{}),summary.get("metadata",{}),summary.get("mode"))
     for key in ("requested_initial","effective_initial","parent_discarded","effective_initial_hash","branch_independent"):
         if key in summary.get("metadata",{}):item[key]=summary["metadata"][key]
     item["assessment"]=evaluation
@@ -352,8 +359,8 @@ def assess_case(summary,item,opt=None):
         from .rotation import rotation_passed
         item["ar_n2_kinetics"]=kinetics
         item["rotation_passed"]=rotation_passed(evaluation,summary["convergence"],summary.get("electron_energy",{}))
-    item["excluded"]=evaluation["excluded_warnings"]
-    item["eligible"]=evaluation["design_eligible"]
+    item["excluded"]=evaluation["warnings"]["numerical_invalid"]
+    item["eligible"]=selectable(evaluation,summary["convergence"])
     if opt is not None and item["eligible"]:
         vals={g.metric:lookup(summary,g.metric) for g in opt.goals}
         violation=0.
@@ -396,12 +403,10 @@ def score_design(study,records,point,design):
     else:
         # No independent starts exist for these solvers. Report the status
         # explicitly so that no consumer mistakes absence for a check.
-        checked=valid and all((r.get("assessment") or {}).get("branch_checked") is True for r in records)
-        multiple=any((r.get("assessment") or {}).get("multiple_solutions") is True for r in records)
+        checked=valid and all(_branch_status(r)!="unchecked" for r in records)
+        multiple=any(_branch_status(r)=="multiple" for r in records)
         diagnostics=([] if checked else ["branch_unchecked"])+(["multiple_solutions"] if multiple else [])
         entry.update(branch_checked=checked,multiple_solutions=multiple,diagnostics=diagnostics)
-    entry["recommendation_eligible"]=bool(valid and entry["branch_checked"] and not entry["multiple_solutions"]
-        and all((r.get("assessment") or {}).get("recommendation_eligible") is True for r in records))
     if not valid:return entry
     goals=study.goals
     worst={g.metric:max(records,key=lambda r:g.score(r["objectives"][g.metric])) for g in goals}
@@ -423,8 +428,11 @@ def score_design(study,records,point,design):
 
 
 def _branch(a,checked,multiple):
-    a.update(branch_checked=bool(checked),multiple_solutions=bool(multiple))
-    a["recommendation_eligible"]=recommendation_eligible(a)
+    a["verification"]["branch"]="multiple" if multiple else "unique" if checked else "unchecked"
+
+
+def _branch_status(record):
+    return (record.get("assessment") or {}).get("verification",{}).get("branch","unchecked")
 
 
 def frontier(designs):
@@ -439,16 +447,12 @@ def study_assessment(records):
     # A study may contain both eligible and failed cases. Never promote
     # an individual candidate's validity to an entire job.
     return dict(scope="study", cases=len(records),
-                branch_checked=bool(records) and all(r.get("assessment",{}).get("branch_checked") for r in records),
-                multiple_solutions=any(r.get("assessment",{}).get("multiple_solutions") for r in records),
-                recommendation_eligible=bool(records) and all(r.get("assessment",{}).get("recommendation_eligible") is True
-                                                              for r in records),
-                recommendation_eligible_count=sum(r.get("assessment",{}).get("recommendation_eligible") is True
-                                                  for r in records),
+                branch_checked=bool(records) and all(_branch_status(r)!="unchecked" for r in records),
+                multiple_solutions=any(_branch_status(r)=="multiple" for r in records),
                 assessed=sum("assessment" in item for item in records),
-                numerical_converged_count=sum(item.get("assessment",{}).get("numerical_converged",False)
+                converged_count=sum(item.get("assessment",{}).get("converged",False)
                                               for item in records),
-                design_eligible_count=sum(item["eligible"] for item in records))
+                eligible_count=sum(item["eligible"] for item in records))
 
 
 FINAL_KEYS=("solution","solutions","design","scenario","path","solution_id","mesh_hash")
@@ -458,13 +462,11 @@ def manifest(report):
     """Finalized per-case status, keyed by case index and solution ID."""
     rows=[]
     for r in report.get("cases",[]):
-        a=r.get("assessment") or {}
         rows.append({"index":r["index"],"file":f"case-{r['index']}.h5",
                      **{k:r[k] for k in FINAL_KEYS if r.get(k) is not None},
                      "parameters":r.get("parameters"),"eligible":r.get("eligible",False),"error":r.get("error"),
-                     "branch_checked":a.get("branch_checked") is True,
-                     "multiple_solutions":a.get("multiple_solutions") is True,
-                     "recommendation_eligible":a.get("recommendation_eligible") is True})
+                     "branch_checked":_branch_status(r)!="unchecked",
+                     "multiple_solutions":_branch_status(r)=="multiple"})
     return dict(finalized=True,branch_tolerance=report.get("branch_tolerance"),
                 branch_checked=report.get("assessment",{}).get("branch_checked"),
                 multiple_solutions=report.get("assessment",{}).get("multiple_solutions"),
@@ -477,8 +479,7 @@ def finalize_cases(report,finalize):
     cases that were never stored). Results are stored before the paths of a
     study are compared, so this must run afterwards."""
     for r in report["cases"]:
-        a=r.get("assessment") or {}
-        flags=dict(branch_checked=a.get("branch_checked") is True,multiple_solutions=a.get("multiple_solutions") is True)
+        flags=dict(branch_checked=_branch_status(r)!="unchecked",multiple_solutions=_branch_status(r)=="multiple")
         finalize(r["index"],flags,dict(flags,finalized=True,**{k:r[k] for k in FINAL_KEYS if r.get(k) is not None}))
 
 
@@ -526,18 +527,18 @@ def _run_sweep_unit(unit,continuation:bool,save_dir:str|None):
                     seed=single(case,warm)
                     item.setdefault("via",[]).append(dict(settings=delta,convergence=seed.convergence,
                         mesh_hash=seed.mesh.digest,solution_id=seed.solution_id(),absorbed_W=seed.stats.get("absorbed")))
-                    if not seed.convergence["converged"] or seed.convergence["extinct"]:
+                    if not numerically_acceptable(seed.assessment) or seed.convergence["extinct"]:
                         raise ValueError("Initialization path did not reach a sustained discharge")
                     warm=seed
             if warm is not None and not via:
                 try:
                     r=single(model,warm)
-                    if not r.convergence["converged"]:raise ValueError("Continuation did not converge")
+                    if not numerically_acceptable(r.assessment):raise ValueError("Continuation did not converge")
                 except (ValueError,RuntimeError,FloatingPointError) as e:
                     item["cold_retry"]=str(e)
                     r=single(model)
             else:r=single(model,warm)
-            if continuation and r.convergence["converged"]:
+            if continuation and numerically_acceptable(r.assessment):
                 previous[number]=(r,i)
             if model.parameters.mode in ("swp","icp","ccp"):
                 item["start_state"]=(r.metadata["continued_from"]["solution_id"]
@@ -624,18 +625,18 @@ def _execute(study,notify=None,store=None,workers=None):
                     seed=single(case,warm)
                     item.setdefault("via",[]).append(dict(settings=delta,convergence=seed.convergence,
                         mesh_hash=seed.mesh.digest,solution_id=seed.solution_id(),absorbed_W=seed.stats.get("absorbed")))
-                    if not seed.convergence["converged"] or seed.convergence["extinct"]:
+                    if not numerically_acceptable(seed.assessment) or seed.convergence["extinct"]:
                         raise ValueError("Initialization path did not reach a sustained discharge")
                     warm=seed
             if warm is not None and not opt and not via:
                 try:
                     r=single(model,warm)
-                    if not r.convergence["converged"]:raise ValueError("Continuation did not converge")
+                    if not numerically_acceptable(r.assessment):raise ValueError("Continuation did not converge")
                 except (ValueError,RuntimeError,FloatingPointError) as e:
                     item["cold_retry"]=str(e)
                     r=single(model)
             else:r=single(model,warm)
-            if study.continuation and r.convergence["converged"]:
+            if study.continuation and numerically_acceptable(r.assessment):
                 previous[number]=(r,i)
             if model.parameters.mode in ("swp","icp","ccp"):
                 item["start_state"]=(r.metadata["continued_from"]["solution_id"]

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from extraordinaryfem import ArNIonRates,Project,Result
 from extraordinaryfem.arn import POSITIVE,ArNRates,chemistry,ArNState,TRACERS
 from extraordinaryfem.config import Model
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 from extraordinaryfem.studies import variable_class
 
 
@@ -67,21 +67,21 @@ def reservoir():
 @pytest.mark.slow
 def test_zero_target_limit_and_opt_in(reservoir):
     r=parent(arn_ions=dict(ar2_assoc_scale=0.,arn2_assoc_m6_s=0.)).solve(initial=reservoir)
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     for k in POSITIVE:
         np.testing.assert_array_equal(r.nodes[k],0.)
     for k in ("ne_avg","Te_max","absorbed","wall_ions_s"):
         assert r.stats[k]==pytest.approx(reservoir.stats[k],rel=.001)
     assert r.metadata["arn_ions"]["evaluated"]==["ArN2_plus","Ar2_plus"]
     assert r.stats["arn_balance_error"]==0.
-    assert not r.assessment["design_eligible"] and not r.assessment["recommendation_eligible"]
+    assert not r.assessment["provenance"]["experimentally_validated"]
 
 
 def test_trace_species_converge_on_their_own_scale():
     base=parent().set_parameters(pressure=10.,tolerance=.001).solve()
     p=Project(base.model).set_parameters(arn_ions={"arn2_assoc_m6_s":1.e-45})
     r=p.solve(initial=base)
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     assert r.stats["ArN2_plus_source_s"]>1.
     assert r.series["history_arn_balance_error"][0]>.9
     assert r.stats["arn_balance_error"]<.001
@@ -94,7 +94,7 @@ def test_new_daughter_ion_has_no_initial_parent():
     p=Project(base.model).set_parameters(arn_ions={"arn2_assoc_m6_s":1.e-43,"arn2_to_arn_s":1000.,
                                                     "arn2_plus_dr_m3_s":1.e-13,"arn_plus_dr_m3_s":1.e-13})
     r=p.solve(initial=base)
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     assert r.stats["ArN_plus_source_s"]>0.
     assert r.stats["ArN_plus_source_s"]==pytest.approx(r.stats["arn2_to_arn_s"])
 
@@ -105,8 +105,8 @@ def coupled(reservoir):
 
 
 def check_species(r):
-    assert r.assessment["numerical_converged"],r.convergence
-    assert r.assessment["conservation_passed"],r.assessment
+    assert r.assessment["converged"],r.convergence
+    assert r.assessment["balances"]["passed"],r.assessment
     names=r.metadata["cluster_ions"]["ions"]
     assert len(names)==8 and set(POSITIVE)<=set(names)
     s=r.stats
@@ -126,8 +126,8 @@ def check_species(r):
 def test_coupled_reactions_and_export(coupled,tmp_path):
     check_species(coupled)
     p=coupled.metadata["arn_ions"]
-    assert p["evaluated"]==list(POSITIVE) and not p["recommendation_eligible"]
-    assert coupled.assessment["research_only"] and "arn_sensitivity" in coupled.warnings
+    assert p["evaluated"]==list(POSITIVE) and p["experimentally_validated"] is False
+    assert "arn_sensitivity" in coupled.assessment["warnings"]["model_applicability"]
     assert abs(coupled.stats["energy_error"])<.001
     path=coupled.export(tmp_path/"eight-ion.h5")
     r=Result.load(path)
@@ -138,7 +138,7 @@ def test_coupled_reactions_and_export(coupled,tmp_path):
     with pytest.raises(ValueError,match="counting"):
         r.screen_arn()
     r.stats["arn_balance_error"]=.011
-    assert not r.assessment["conservation_passed"]
+    assert not r.assessment["balances"]["passed"]
 
 
 @pytest.mark.slow
@@ -184,7 +184,7 @@ def test_coupled_charge_storage_and_freezing():
     check_species(base)
     w=base.wave_solution(wave_pressure=3.)
     assert w.model.parameters.arn_ions is None
-    assert w.assessment["conservation_passed"]
+    assert w.assessment["balances"]["passed"]
     r=p.solve_pulsed(initial=base,power_on=500.,power_off=400.,duty=.5,frequency=1.e5,steps_per_cycle=4)
     check_species(r)
     for key in POSITIVE:

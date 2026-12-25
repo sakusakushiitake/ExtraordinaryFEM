@@ -100,7 +100,7 @@ class Layer(Strict):
                    steps=int(result["steps"][0]), input_w_m2=power, bath_w_m2=heat,
                    particle_error=float(result["charge"][0]), power_error=balance,
                    velocity_tail=float(result["tail"][0]), harmonics=spectrum,
-                   experimentally_validated=False, recommendation_eligible=False,
+                   experimentally_validated=False,
                    profile=dict(x_m=(x*self.length_m).tolist(), density_dc_fraction=density.mean(axis=0).tolist(),
                                 field_dc_v_m=field.mean(axis=0).tolist()))
         if distribution:
@@ -143,8 +143,7 @@ class Layer(Strict):
                                             for k in ("balance", "fine", "higher"))
         checks["time_reference"] = bool(time_reference)
         return dict(solutions=data, checks=checks, comparison=comparisons,
-                    numerically_verified=all(checks.values()), experimentally_validated=False,
-                    recommendation_eligible=False)
+                    numerically_verified=all(checks.values()), experimentally_validated=False)
 
 
 class _CompressionError(RuntimeError):
@@ -326,7 +325,7 @@ class _Sheets:
             raise ValueError("Unknown layer method")
         if not 1.e-12 <= tolerance <= .001 or not isinstance(max_cycles, int) or not 3 <= max_cycles <= 2000:
             raise ValueError("Invalid cycle limit or tolerance")
-        out = dict(method=method, layer=self.l.model_dump(), recommendation_eligible=False,
+        out = dict(method=method, layer=self.l.model_dump(),
                    experimentally_validated=False, converged=False, warnings=[])
         try:
             if self.l.drive_v_m == 0:
@@ -448,7 +447,7 @@ def _require_source(result):
         raise ValueError("A SWP or prescribed microwave source is required")
     if not p.coherent and 0 < p.inner_power_fraction < 1:
         raise ValueError("Choose a single driven port or coherent feeds for nonlinear response")
-    if not result.assessment["numerical_converged"] or not result.assessment["conservation_passed"]:
+    if not result.assessment["converged"] or not result.assessment["balances"]["passed"]:
         raise ValueError("The source must be converged and power balanced")
     if result.convergence.get("extinct") or result.convergence.get("unpowered"):
         raise ValueError("A powered, sustained source is required")

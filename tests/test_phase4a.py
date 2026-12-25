@@ -11,6 +11,7 @@ import sys
 import pytest
 
 from extraordinaryfem import Project, Result, silane
+from tests.support.r1 import r1_checks
 from tests.support.silane import compare
 
 pytestmark = pytest.mark.slow
@@ -31,7 +32,7 @@ def coarse():
 
 def test_final_certificate(coarse,tmp_path):
     r=Result.load(coarse.save(tmp_path/"accepted.h5"))
-    assert all(silane.certification(r).values())
+    assert all(r1_checks(r).values())
     s=r.stats
     assert s["pseudo_inverse_dt"]==0 and s["inexact_linear_steps"]>0 and s["strict_linear_steps"]>0
     assert s["linear_target"]==r.model.parameters.r1_linear_tolerance
@@ -42,7 +43,7 @@ def test_final_certificate(coarse,tmp_path):
                         ("strict_linear_steps",0),("pseudo_inverse_dt",.01)):
         baseline=s[field]
         s[field]=value
-        assert not all(silane.certification(r).values())
+        assert not all(r1_checks(r).values())
         s[field]=baseline
 
 
@@ -81,7 +82,7 @@ def test_mixed_and_fp64(coarse,limit):
         assert d["major_L2"]<1.e-6
     else:
         for r in states:
-            assert r.convergence["converged"] and all(silane.certification(r).values())
+            assert r.convergence["converged"] and all(r1_checks(r).values())
             assert r.stats["pseudo_inverse_dt"]==0 and r.stats["linear_exact_at_exit"]==1
         assert d["major_L2"]<1.e-8 and d["deposition_relative"]<1.e-10
         assert d["surface_L2"]["deposition_rate"]<1.e-8

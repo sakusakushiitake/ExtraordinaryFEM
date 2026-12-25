@@ -9,10 +9,8 @@ import json
 import math
 import os
 from pathlib import Path
-import runpy
 import subprocess
 import sys
-import tempfile
 import time
 
 import numpy as np
@@ -263,9 +261,8 @@ def sensitivity():
 
 
 def native_check():
-    with tempfile.TemporaryDirectory() as tmp:
-        exe=runpy.run_path(str(ROOT/"tests/test_phase0.py"))["build_native"](Path(tmp)/"phase0.exe")
-        line=subprocess.check_output([exe,"signed_swarm"],text=True)
+    from validation.helpers import phase0_exe
+    line=subprocess.check_output([phase0_exe(),"signed_swarm"],text=True)
     _,m,_,p=line.split()
     return dict(multiplicity_error=float(m),pivot_residual=float(p))
 

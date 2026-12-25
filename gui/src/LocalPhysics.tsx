@@ -122,7 +122,7 @@ export function LocalPhysics({result:r,study,busy,submit}:Props){
  const coherent=p.coherent||p.inner_power_fraction===0||p.inner_power_fraction===1
  const layer=kind==="nonlinear_layer",axis=kind==="axis_harmonics",drive=layer||axis,tail=kind==="vibration_tail"
  const feedback=kind==="arn_screen"&&(!!r.metadata.arn_ions||isDimer)
- const resultOK=r.assessment?.numerical_converged&&r.assessment?.conservation_passed&&!r.convergence.extinct
+ const resultOK=!!r.assessment?.converged&&r.assessment.balances.passed===true&&!r.convergence.extinct
   const enabled=resultOK&&(!drive||coherent&&!r.series.wave_marks)&&(!axis||!p.pressure_poles&&(!ports||modal))&&
   (kind!=="arn_screen"||!invalid)
  function start(){

@@ -11,6 +11,7 @@ from extraordinaryfem.pecvd import (PECVD, PrescribedPlasma, DepositionResult, r
 from extraordinaryfem.chem_model import Reaction
 from extraordinaryfem.result import assessment
 from validation.phase2b_4a1 import cases,slab,mms,sites,manifests,bad_meshes
+from extraordinaryfem.studies import selectable
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +83,7 @@ def test_conservation(results,key):
     for e in ("Si","H","Ar","mass","charge"):
         assert r.ledger[e]["relative_error"]<1.e-8
         assert max(r.ledger[e]["interface_error"],r.ledger[e]["identity_error"])<1.e-12
-    assert not any(r.assessment[k] for k in ("design_eligible","recommendation_eligible","experimentally_validated"))
+    assert r.assessment["provenance"]["data_source"]=="synthetic_demo" and not r.assessment["provenance"]["experimentally_validated"]
     scale=r.raw["solver"][-1]
     n=len(r.raw["edges"])//4
     assert np.max(abs(r.raw["diffusion"].reshape(n,-1).sum(axis=1)))<scale*1.e-13
@@ -108,7 +109,7 @@ def test_mass_reference(results):
     assert results["transient"].ledger["H"]["ads_storage"]!=0
     fixed=results["fixed"]
     assert fixed.ledger["Si"]["diffusive"]>0 and "feed_flux_mismatch" in fixed.warnings
-    assert not fixed.assessment["design_eligible"]
+    assert not selectable(fixed.assessment,fixed.convergence)
 
 
 @pytest.mark.slow
@@ -141,7 +142,7 @@ def test_heat_and_archive(results,tmp_path):
 def test_manifests_and_guard():
     assert all(manifests()["checks"].values())
     verdict=assessment({"converged":True},[],{},dict(data_fidelity="synthetic",experimentally_validated=True))
-    assert not any(verdict[k] for k in ("experimentally_validated","design_eligible","recommendation_eligible"))
+    assert verdict["provenance"]["data_source"]=="synthetic_demo" and not verdict["provenance"]["experimentally_validated"]
 
 
 def test_mms_and_negative_meshes():

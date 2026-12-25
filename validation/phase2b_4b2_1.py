@@ -45,7 +45,7 @@ def worker(folder,label,opts,seed):
            collision_manifest_sha256=manifest.sha256,audit_version=phys.AUDIT_VERSION,threads=_core.rate_threads(),
            initial_state=dict(kind="continuation" if seed else "cold",seed=seed,
                 solution_id=initial.solution_id() if initial else None,
-                certified=initial.convergence["converged"] if initial else None),
+                certified=(initial.assessment["converged"] and initial.metadata["r1_audit"]["passed"]) if initial else None),
            certified=False)
     try:
         if label.endswith("_strict"):
@@ -55,7 +55,7 @@ def worker(folder,label,opts,seed):
             raw["warnings"].extend(w["code"] for w in project.validate()["warnings"])
             r=Result(model,mesh,raw,meta)
             power.audit(r)
-            si.certify(r)
+            si.audit(r)
             from extraordinaryfem.project import record_execution
             record_execution(r)
             r.metadata["solution_id"]=r.solution_id()
@@ -64,22 +64,22 @@ def worker(folder,label,opts,seed):
         d.update(seconds=time.perf_counter()-t,peak_MiB=psutil.Process().memory_info().peak_wset/2**20,
              nodes=len(r.mesh.points),gas_nodes=len(r.mesh.kernel.gas_nodes),
              stats=s,id=r.solution_id(),warnings=r.warnings,assessment=r.assessment,
-             checks=si.certification(r),ledger=m["ledger"],wafer=m["wafer_deposition"],
+             checks=m["r1_audit"]["checks"],ledger=m["ledger"],wafer=m["wafer_deposition"],
              profile=m["effective_parameters"],knudsen=m["knudsen"],channels=m["formation_audit"],
-             stages=m["continuation_stages"],limits=m["model_limitations"],
+             stages=m["continuation_stages"],limits=r.assessment["warnings"]["model_applicability"],
              transport=m["r1_audit"]["transport_assumptions"],higher=m["r1_audit"]["higher_silane"],
              qssa=m["r1_audit"]["h2_plus_qssa"],thermochemistry_complete=m["thermochemistry_complete"],
-             resolution_atoms_s=m["utilization_resolution_atoms_s"],
+             resolution_atoms_s=m["r1_audit"]["bound_resolution_atoms_s"],
              silicon_species_signed_s={x:s[f"Si_species_signed_s_{i}"] for i,x in enumerate(si.SPECIES) if i},
-             rejected_by_gate=sorted(k for k,v in si.certification(r).items() if not v))
+             rejected_by_gate=m["r1_audit"]["failed"])
         d["initial_state"].update(effective_hash=m["effective_initial_hash"],effective_kind=m["effective_initial"])
         d["silicon_species_sum_s"]=sum(d["silicon_species_signed_s"].values())
         d["silicon_signed_budget_s"]=sum(d["ledger"]["Si"][k] for k in ("wafer","chamber","exhaust"))-d["ledger"]["Si"]["actual"]
         assert m["collision_manifest_sha256"]==manifest.sha256 and m["audit_version"]==phys.AUDIT_VERSION
         back=Result.load(r.save(folder/(label+".h5")))
-        assert back.solution_id()==r.solution_id() and back.convergence["converged"]==r.convergence["converged"]
-        assert back.assessment["stationary_residual_passed"]==r.assessment["stationary_residual_passed"]
-        d["certified"]=bool(r.convergence["converged"])
+        assert back.solution_id()==r.solution_id() and (back.assessment["converged"] and back.metadata["r1_audit"]["passed"])==(r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
+        assert back.metadata["r1_audit"]["stationary_ok"]==r.metadata["r1_audit"]["stationary_ok"]
+        d["certified"]=bool((r.assessment["converged"] and r.metadata["r1_audit"]["passed"]))
     except Exception as exc:
         d.update(error=repr(exc),traceback=traceback.format_exc())
     d.setdefault("seconds",time.perf_counter()-t)
@@ -234,12 +234,13 @@ def summarize(folder):
         trial=trials[k]=read(folder/(k+".json"))
         if trial.get("error"):continue
         r=Result.load(folder/(k+".h5"))
-        assert r.solution_id()==trial["id"] and r.convergence["converged"]==trial["certified"]
+        assert r.solution_id()==trial["id"] and (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])==trial["certified"]
         assert meta["sha256"]==trial["collision_manifest_sha256"]
         phys.group_channels(trial["channels"],roles)
         trial["assessment"]=r.assessment
+        trial["audit"]=r.metadata["r1_audit"]
         trial["profile"]=si.effective_parameters(r.model)
-        trial["checks"]=si.certification(r)
+        trial["checks"]=trial["audit"]["checks"]
         trial["rejected_by_gate"]=[name for name,v in trial["checks"].items() if not v]
         if k in ("E1","E2","A1_50","B1_50"):ms[k]=maxwell_stefan(r)
     for w in (200,350,500):
@@ -251,21 +252,20 @@ def summarize(folder):
             net_budget_Si_s=[v["silicon_signed_budget_s"] for v in (a,b)],
             eta_actual=[v["ledger"]["Si"]["eta_actual"] for v in (a,b)],
             resolution_atoms_s=[v["resolution_atoms_s"] for v in (a,b)],
-            strict_pass=[v["assessment"]["strict_utilization_passed"] for v in (a,b)],
-            resolved=[v["assessment"]["utilization_bound_resolved"] for v in (a,b)])
+            strict_pass=[v["checks"]["strict_utilization"] for v in (a,b)],
+            resolved=[v["audit"]["bound_resolved"] for v in (a,b)])
     measured=[v for v in trials.values() if not v.get("error")]
     eligible=[v for v in measured if v["certified"]]
-    counts=dict(trials=len(labels),stationary=sum(v["assessment"]["stationary_residual_passed"] for v in measured),
-                numerically_certified=len(eligible),operating_points=sum(v["assessment"]["operating_point_valid"] for v in measured))
+    counts=dict(trials=len(labels),stationary=sum(v["audit"]["stationary_ok"] for v in measured),
+                numerically_certified=len(eligible))
     def quality(rows):
         return dict(n=len(rows),qssa_valid=sum(r["qssa"]["valid"] is True for r in rows),
             no_higher_silane_warning=sum(not r["higher"]["higher_silane_model_incomplete"] for r in rows),
             thermochemistry_complete=sum(r["thermochemistry_complete"] for r in rows),
-            experimentally_validated=sum(r["assessment"]["experimentally_validated"] for r in rows),
-            recommendation_eligible=sum(r["assessment"]["recommendation_eligible"] for r in rows))
+            experimentally_validated=sum(r["assessment"]["provenance"]["experimentally_validated"] for r in rows))
     checks=dict(completed=len(measured)==len(trials),
         E1_bits=trials["E1"]["id"]==trials["E1_one"]["id"],stationarity=counts["stationary"]==len(labels),
-        local_elements=all(v["assessment"]["element_balance_passed"] for v in measured),
+        local_elements=all(v["audit"]["element_ok"] for v in measured),
         projected_species=all(abs(v["silicon_species_sum_s"]-v["silicon_signed_budget_s"])<
                1.e-10*v["ledger"]["Si"]["gross_inlet"] for v in measured),
         same_sg=len({v["profile"]["internal_SG"] for v in measured})==1,
@@ -273,8 +273,6 @@ def summarize(folder):
         actual_flow=all(v["stats"]["gas_re"]>0 and v["stats"]["flow_mass_error"]<1.e-6 for v in measured),
         strict_steps=len(comparison)==3 and all(b["tolerances"][1][i]<b["tolerances"][0][i]
                 for b in comparison.values() for i in (0,1)),
-        no_invalid_operating_point=all(not v["assessment"]["operating_point_valid"] for k,v in trials.items()
-               if k.startswith("B") and not v.get("error")),
         overdraw_rejected=all("silicon_budget" in v["warnings"] and not v["certified"] for v in measured
                               if v["ledger"]["Si"]["eta_actual"]>1),
         energy=all(v["channels"]["channel_balance"]<1.e-10 for v in measured),

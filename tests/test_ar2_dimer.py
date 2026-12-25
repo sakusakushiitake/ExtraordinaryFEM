@@ -60,8 +60,8 @@ def solved():
 @pytest.mark.parametrize("pressure", (10., 100.))
 def test_pure_argon_swp_solve(solved, pressure, tmp_path):
     r = solved[pressure]
-    assert r.convergence["converged"] and r.assessment["numerical_converged"]
-    assert r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["converged"]
+    assert r.assessment["balances"]["passed"]
     assert r.stats["Ar2_plus_fraction_avg"] > 0. and r.stats["Ar2_plus_source_s"] > 0.
     assert abs(r.stats["arn_balance_error"]) < .01
     assert r.metadata["arn_ions"]["model"] == "argon-dimer-v1" and "argon_dimer" in r.warnings
@@ -83,7 +83,7 @@ def test_dimer_fraction_grows_with_pressure(solved):
 def test_trajectories_and_edge_sheath():
     r = Project.from_template("swp_50ohm").set_parameters(size=.007, powered_ring_width=.008, gas={"Ar": 1.},
         cluster_ions="ar2", ion_samples=200, compute_device="cpu").solve()
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     transport = r.metadata["ion_transport"]
     assert transport["tracked_species"] == ["Ar_plus", "Ar2_plus"]
     assert transport["omitted_species"] == [] and not transport["partial_result"]
@@ -115,7 +115,7 @@ def test_short_pulse_keeps_dimer(solved):
     on = solved[10.]
     r = Project(on.model).solve_pulsed(initial=on, frequency=1.e5, duty=.5, power_on=200., steps_per_cycle=4,
                                        verify_timestep=False)
-    assert r.assessment["conservation_passed"]
+    assert r.assessment["balances"]["passed"]
     assert r.model.parameters.cluster_ions == "ar2"
     assert np.max(r.nodes["Ar2_plus"]) > 0. and np.max(r.series["pulse_Ar2_plus"]) > 0.
     for k in NITROGEN_IONS:

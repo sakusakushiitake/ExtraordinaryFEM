@@ -105,12 +105,12 @@ def coupled():
         a,b=Result.load(path.parent/file),Result.load(path)
         assert a.mesh.digest==b.mesh.digest and a.stats["incident"]==b.stats["incident"]
         yield dict(source=path.name,background=file,power_reference="incident",power_W=a.stats["incident"],
-                   linear=metrics(a),coupled=metrics(b),converged=b.assessment["numerical_converged"],
-                   conservation=b.assessment["conservation_passed"],warnings=b.warnings)
+                   linear=metrics(a),coupled=metrics(b),converged=b.assessment["converged"],
+                   conservation=b.assessment["balances"]["passed"],warnings=b.warnings)
 
 
 def run():
-    report=dict(frequency_Hz=915e6,experimentally_validated=False,recommendation_eligible=False,
+    report=dict(frequency_Hz=915e6,experimentally_validated=False,
         definitions=dict(D_Q="Half L1 distance of normalized cell powers",
             radial_W="Centroid bins 0–100, 100–150 and beyond 150 mm",
             axial_depth_mm="Power-weighted centroid depth below z=130 mm",

@@ -11,6 +11,7 @@ from extraordinaryfem.cli import main
 from extraordinaryfem.nonlinear import _Sheets
 from validation import benchmark_vdf_46level as ref
 from validation.phase6_tail import conditional_tail
+from extraordinaryfem.studies import selectable
 
 
 @pytest.mark.parametrize("gamma", [1, 3])
@@ -43,7 +44,7 @@ def test_harmonics_and_integrator():
     p = Layer(cells=32, nu_s=1.8e9, drive_v_m=500.)
     study = p.compare()
     assert study["numerically_verified"], study["checks"]
-    assert not study["recommendation_eligible"]
+    assert study["experimentally_validated"] is False
     assert abs(study["comparison"]["time"]["relative_power"]) < .001
     hb = study["solutions"]["balance"]
     assert hb["particle_error"] < 1e-10 and hb["min_stretch"] > 0
@@ -144,7 +145,7 @@ def test_arn_rate_assumptions_and_transient():
 def source(tmp_path_factory):
     r = Project.from_template("swp_50ohm").set_parameters(tm_basis="radial", inner_power_fraction=1.,
         coherent=True, max_iterations=700, compute_device="cpu").solve()
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     path = tmp_path_factory.mktemp("layer")/"source.h5"
     r.export(path)
     return path
@@ -155,7 +156,7 @@ def test_frozen_transport_and_threshold(source):
     r = Result.load(source)
     digest = r.solution_id()
     a = r.screen_arn()
-    assert a["transport_verified"] and not a["recommendation_eligible"]
+    assert a["transport_verified"] and a["experimentally_validated"] is False
     assert a["wafer_ion_ratio"]["ArN2_plus"] is None
     b = r.screen_arn({"arn2_assoc_m6_s":a["critical_arn2_association_m6_s"]}, fields=True)
     assert b["wafer_ion_ratio"]["ArN2_plus"] == pytest.approx(.05)
@@ -203,7 +204,7 @@ def test_axis_projection_and_discrete_power(source):
         assert sum(h["drag_W"] for h in response["spectrum"]) == pytest.approx(response["absorbed_W"],rel=1.e-10)
     assert linear["spectrum"][1]["drag_W"]==pytest.approx(linear["absorbed_W"])
     assert abs(actual["spectrum"][2]["drag_W"])>0.
-    assert not out["feedback"] and not out["recommendation_eligible"]
+    assert not out["feedback"] and out["experimentally_validated"] is False
     assert not r.nonlinear_swp(max_iterations=3)["nonlinear"]["converged"]
     with pytest.raises(ValueError, match="max_nodes"):
         r.nonlinear_swp(max_nodes=100)
@@ -241,7 +242,7 @@ def test_coupled_absorbed_power_and_hdf5(tmp_path):
     r = p.solve(wave_response="nonlinear")
     assert p.model.parameters.wave_response == "linear"
     assert r.convergence["converged"], r.metadata["nonlinear_swp"]
-    assert r.assessment["conservation_passed"] and not r.assessment["recommendation_eligible"]
+    assert r.assessment["balances"]["passed"] and not r.assessment["provenance"]["experimentally_validated"]
     assert r.model.parameters.wave_response == "nonlinear"
     assert "nonlinear_swp" in r.warnings and r.stats["nonlinear_passes"] >= 2
     assert r.stats["nonlinear_heat_residual"] <= .001 and r.stats["nonlinear_power_error"] <= .005
@@ -275,7 +276,8 @@ def test_feedback_rejects_unsupported_modes_and_incomplete_results():
         Project(p.model).set_parameters(pressure_poles=4)
     r = p.solve()
     assert not r.convergence["converged"]
-    assert not r.assessment["design_eligible"] and "nonlinear_incomplete" in r.warnings
+    assert "nonlinear_incomplete" in r.assessment["warnings"]["numerical_invalid"]
+    assert not selectable(r.assessment,r.convergence)
     assert "nonlinear_density_peak" not in r.series
 
 

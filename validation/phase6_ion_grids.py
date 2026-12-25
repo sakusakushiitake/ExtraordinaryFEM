@@ -33,12 +33,12 @@ def run(folder):
         prev={k:Result.load(path/f"{idx:02d}-{k}.h5") for k in keys}
         for size in (.0045,.003375):
             entry=dict(index=idx,template=name,pressure_Pa=pressure,N2=x,size_m=size,
-                       cases={},recommendation_eligible=False,experimentally_validated=False)
+                       cases={},experimentally_validated=False)
             tag=f"{idx:02d}-{size*1.e6:g}"
             try:
                 temp=Project(parent.model).set_parameters(size=size,max_iterations=900).solve(initial=parent)
-                entry.update(converged=temp.assessment["numerical_converged"],
-                             conservation=temp.assessment["conservation_passed"],
+                entry.update(converged=temp.assessment["converged"],
+                             conservation=temp.assessment["balances"]["passed"],
                              warnings=temp.warnings,nodes=len(temp.mesh.points))
                 if entry["converged"] and entry["conservation"] and not temp.convergence["extinct"]:
                     entry.update(parent=compare(parent,temp),metrics=metrics(temp))

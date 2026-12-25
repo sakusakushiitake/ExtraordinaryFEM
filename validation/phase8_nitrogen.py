@@ -30,7 +30,7 @@ def cases():
 
 def run(output):
     output.mkdir(exist_ok=True,parents=True)
-    info=dict(schema="phase8-he-n2-v1",rows=[],experimentally_validated=False,recommendation_eligible=False)
+    info=dict(schema="phase8-he-n2-v1",rows=[],experimentally_validated=False)
     results={}
     for label,parent,options in cases():
         template="swp_he" if label=="helium" else "swp_he_n2"

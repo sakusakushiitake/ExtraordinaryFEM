@@ -138,7 +138,7 @@ def conditional_tail(bath, lo, hi, *, iterations=200, tolerance=1.e-8):
 def diagnose(result,node=None,*,radius_m=.05):
     data = result.nodes
     p = result.model.parameters
-    if (not result.assessment["numerical_converged"] or not result.assessment["conservation_passed"]
+    if (not result.assessment["converged"] or not result.assessment["balances"]["passed"]
             or not {"ev_lo","ev_hi","vibration_diss_rate"} <= data.keys()):
         raise ValueError("Expected a converged, balanced V4 result")
     gas = np.asarray(result.mesh.kernel.gas_nodes)
@@ -156,5 +156,4 @@ def diagnose(result,node=None,*,radius_m=.05):
                 lo_ev=lo, hi_ev=hi, iterations=iterations, level_energy_ev=E.tolist(),
                 v4=original.tolist(), conditional=tail.tolist(),
                 v4_diss_m3_s=bath.escape(original), conditional_diss_m3_s=bath.escape(tail),
-                local_only=True, maxwellian_weights=True, experimentally_validated=False,
-                recommendation_eligible=False)
+                local_only=True, maxwellian_weights=True, experimentally_validated=False)

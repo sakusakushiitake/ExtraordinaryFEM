@@ -1,6 +1,7 @@
 """Common entry point for Python, REST workers, command line and WebView2."""
 from __future__ import annotations
 from pathlib import Path
+import json
 import os
 import platform
 import time
@@ -222,7 +223,7 @@ class Project:
             else:
                 direct_attempt={"attempted":True,"succeeded":True,"converged":bool(direct.convergence["converged"]),
                                 "extinct":bool(direct.convergence.get("extinct")),"error":None}
-                if direct_attempt["converged"] and not direct_attempt["extinct"]:
+                if direct_attempt["converged"] and not direct_attempt["extinct"] and not direct.stats.get("post_finish_check_failed"):
                     direct.metadata["auto_continuation"]={"used":False,"completed":True,"target_reached":True,
                         "requested_pressure_Pa":target_p,"requested_mesh_size_m":target_size,
                         "reached_pressure_Pa":target_p,"reached_mesh_size_m":target_size,
@@ -296,8 +297,8 @@ class Project:
             stages.append({"stage":idx+1,"pressure_Pa":pr,"mesh_size_m":sz,"converged":converged,
                            "extinct":extinct,"iterations":int(cur.convergence["iterations"]),"error":None})
             if pilot:stages[-1]["microwave_reference"]=stage_proj.model.parameters.microwave_reference
-            if not is_final and (not converged or extinct):
-                reason="stage_extinct" if extinct else "stage_not_converged"
+            if not is_final and (not converged or extinct or cur.stats.get("post_finish_check_failed")):
+                reason="stage_extinct" if extinct else "stage_not_converged" if not converged else "stage_audit_failed"
                 reached={"pressure_Pa":pr,"mesh_size_m":sz}
                 incomplete(cur,reached,reason)
                 raise AutoContinuationError(
@@ -308,8 +309,10 @@ class Project:
                     reason=reason,direct_attempt=direct_attempt)
             parent=cur
         # The final stage solved the requested condition; report its own status.
-        completed=bool(parent.convergence["converged"] and not parent.convergence.get("extinct"))
-        reason=None if completed else ("final_extinct" if parent.convergence.get("extinct") else "final_not_converged")
+        completed=bool(parent.convergence["converged"] and not parent.convergence.get("extinct")
+                       and not parent.stats.get("post_finish_check_failed"))
+        reason=None if completed else ("final_extinct" if parent.convergence.get("extinct") else
+                                      "final_not_converged" if not parent.convergence["converged"] else "final_audit_failed")
         record(parent,{"pressure_Pa":target_p,"mesh_size_m":target_size},reason,True)
         return parent
 
@@ -360,7 +363,7 @@ class Project:
             meta.update(details,solve_seconds=time.perf_counter()-tmesh,total_seconds=time.perf_counter()-begin)
             result=Result(model,mesh,raw,meta)
             power.audit(result)
-            silane.certify(result)
+            silane.audit(result)
             if p.mode=="swp":
                 from .resonance import attach
                 attach(result)
@@ -487,15 +490,13 @@ class Project:
                 if not checkpoint:raise ValueError("Specify the saved checkpoint")
                 with np.load(checkpoint,allow_pickle=False) as h:
                     if h["mesh_hash"].item()!=mesh.digest:raise ValueError("Checkpoint mesh mismatch")
-                    previous=Model.model_validate_json(h["model"].item())
-                    if p.mode=="pic" and "pic_ion_fit" not in previous.parameters.model_fields_set:
-                        raise ValueError("Checkpoint uses a superseded collision dataset")
-                    if previous.parameters.mode=="swp":
-                        previous_fields=previous.parameters.model_fields_set
-                        if "cold_rates" not in previous_fields and "triplet_solver" not in previous_fields:
-                            previous=previous.model_copy(update={"parameters":previous.parameters.model_copy(
-                                update={"cold_rates":"legacy","triplet_solver":"scalar"})})
-                    a=previous.frozen_kinetics().model_dump();b=model.frozen_kinetics().model_dump()
+                    saved=h["model"].item()
+                    previous=Model.model_validate_json(saved)
+                    # The current serializer omits inactive controls.
+                    a=previous.frozen_kinetics().model_dump(mode="json")
+                    if json.loads(saved)!=a:
+                        raise ValueError("Checkpoint model schema mismatch")
+                    b=model.frozen_kinetics().model_dump(mode="json")
                     for x in [a,b]:
                         for k in ("max_iterations","tolerance","anderson","relaxation"):x["parameters"].pop(k)
                     if a!=b:raise ValueError("Checkpoint physics mismatch")
@@ -632,7 +633,7 @@ class Project:
         audit(result)
         # The assembled power ledger is available only after Python postprocessing.
         if result.stats.get("converged") and result.stats.get("worst_power_error",0.)>.01:
-            result.stats.update(converged=0.,post_finish_check_failed=1.,post_finish_failed_power_ledger=1.)
+            result.stats.update(post_finish_check_failed=1.,post_finish_failed_power_ledger=1.)
             result.warnings.append("post_finish_check_failed")
         if p.mode in ("swp","microwave"):
             from .resonance import attach

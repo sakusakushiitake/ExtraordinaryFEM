@@ -75,7 +75,7 @@ def test_sources(name, driver):
         else MixtureStudy(gas={"Ar": 1}, field_td=200, frequency=0).run()
     )
     r = db.provenance_report(target)
-    assert r["driver"] == driver and not r["recommendation_eligible"]
+    assert r["driver"] == driver and r["experimentally_validated"] is False
     for fmt in ("markdown", "bibtex", "json"):
         out = db.export_citations(r, fmt)
         assert out and str(ROOT) not in out and out == db.export_citations(target, fmt)
@@ -497,21 +497,24 @@ def test_coupled_products(store, products, ok):
 
 @pytest.mark.slow
 def test_trust_source(store):
-    from extraordinaryfem.result import trust_summary
+    from extraordinaryfem.result import assessment
+
+    def data_source(metadata):
+        return assessment({"converged": True}, [], {}, metadata)["provenance"]["data_source"]
 
     p = Project.from_template()
     legacy = p.solve()
     assert "physics_provenance" not in legacy.metadata
-    assert legacy.trust["provenance"]["data_source"] == "verified_literature"
+    assert legacy.assessment["provenance"]["data_source"] == "verified_literature"
     p.with_channel_override(op="scale", target="Ar", binding="ionization", scale=0.98, **ORIGIN)
     r = p.solve()
-    assert r.trust["provenance"]["data_source"] == "user_supplied"
+    assert r.assessment["provenance"]["data_source"] == "user_supplied"
     pinned = Project.from_template().with_physics_dataset("Ar", db.IAA)
     meta = {"physics_provenance": pinned.provenance(), "chemistry": chemistry.metadata()}
-    assert trust_summary({}, meta)["provenance"]["data_source"] == "verified_literature"
+    assert data_source(meta) == "verified_literature"
     custom = Project.from_template().with_physics_dataset("Ar", add(store, fixture()).key)
     meta["physics_provenance"] = custom.provenance(store)
-    assert trust_summary({}, meta)["provenance"]["data_source"] == "user_supplied"
+    assert data_source(meta) == "user_supplied"
 
 
 def test_omitted_legacy_citations(tmp_path, monkeypatch):

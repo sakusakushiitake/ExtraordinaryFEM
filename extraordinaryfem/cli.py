@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 from .project import Project, TEMPLATES,capabilities
-from .result import Result
+from .result import Result, numerically_acceptable
 
 def emit(data,stream=None):
     print(json.dumps(data,ensure_ascii=False,allow_nan=False),file=stream or sys.stdout,flush=True)
@@ -234,7 +234,7 @@ def main(argv=None):
                 source.set_parameters(**{key:value})
             report=study.run(source,data_dir=args.data_dir)
             Path(args.output).write_text(json.dumps(report,allow_nan=False,indent=2),encoding="utf8")
-            emit(dict(output=args.output,mode=study.mode,converged=report.get("converged"),recommendation_eligible=False))
+            emit(dict(output=args.output,mode=study.mode,converged=report.get("converged")))
             if not report.get("converged",True):return 3
         elif a in ("nonlinear-layer","arn-screen","axis-harmonics","vibration-tail"):
             result=Result.load(args.file)
@@ -250,7 +250,7 @@ def main(argv=None):
             passed=data.get("numerically_verified",data.get("transport_verified"))
             if a=="axis-harmonics" and passed is None:passed=data["nonlinear"]["converged"] and not data["nonlinear"]["warnings"]
             if a=="vibration-tail":passed=True
-            emit(dict(output=args.output,numerical_checks=passed,recommendation_eligible=False))
+            emit(dict(output=args.output,numerical_checks=passed))
             if not passed:return 3
         elif a=="spectrum":
             emit(Result.load(args.file).spectrum(args.frequencies,retune=args.retune))
@@ -274,7 +274,7 @@ def main(argv=None):
             r=model.solve_adaptive(levels=args.levels,tolerance=args.tolerance,ratio=args.ratio,
                                    strategy=args.strategy,metrics=args.metric)
             r.export(args.output);emit(r.summary())
-            if not r.convergence["converged"]:return 3
+            if not numerically_acceptable(r.assessment) or r.assessment["verification"]["mesh"]!="passed":return 3
         elif a in ("sweep","optimize"):
             from .studies import Optimization,Sweep,execute,manifest
             from .worker import finalize_case
@@ -367,7 +367,7 @@ def main(argv=None):
                 r=model.solve(progress=progress if args.progress else None,checkpoint=args.checkpoint,resume=args.resume,
                               initial=Result.load(args.initial) if args.initial else None)
                 r.export(args.output);emit(r.summary())
-                if not r.convergence["converged"]:return 3
+                if not r.assessment["converged"] or r.assessment["balances"]["passed"] is False:return 3
     except Exception as e:
         emit({"error":type(e).__name__,"message":str(e)},sys.stderr);return 2
     return 0

@@ -39,7 +39,7 @@ def recover(index, seed_w, step_w, output, tolerance=5.e-5):
             path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
             break
         record(r, power)
-        if not r.assessment["numerical_converged"] or not r.assessment["conservation_passed"]:
+        if not r.assessment["converged"] or not r.assessment["balances"]["passed"]:
             if current is None:
                 break
             power = .5*(power+samples[-1][0])
@@ -50,7 +50,7 @@ def recover(index, seed_w, step_w, output, tolerance=5.e-5):
         if abs(mismatch) < max(tolerance, 1.e-5)*target:
             final = p.solve(initial=current)
             record(final, target)
-            if (final.assessment["numerical_converged"] and final.assessment["conservation_passed"]
+            if (final.assessment["converged"] and final.assessment["balances"]["passed"]
                     and not final.convergence["extinct"] and abs(final.stats["incident"]-target) < target*1e-6):
                 final.export(output/f"seed-{index:02d}.h5")
                 data["recovered"] = True

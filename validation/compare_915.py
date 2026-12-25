@@ -34,8 +34,8 @@ def compare(data, baseline, arm):
             status = "lost" if a["converged"] else ("gained" if b["converged"] else "failed")
             out[status].append(name)
             continue
-        if (a.get("assessment", {}).get("conservation_passed") and
-                not b.get("assessment", {}).get("conservation_passed")) or b.get("post_finish_check_failed"):
+        if (a.get("assessment", {}).get("balances", {}).get("passed") and
+                not b.get("assessment", {}).get("balances", {}).get("passed")) or b.get("post_finish_check_failed"):
             out["balance_regressions"].append(name)
         extra = sorted(set(b["warnings"])-set(a["warnings"]))
         if extra:

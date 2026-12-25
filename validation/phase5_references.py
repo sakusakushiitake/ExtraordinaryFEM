@@ -32,9 +32,9 @@ def comparison(name, mtorr):
         try:
             r = p.solve()
             a = r.assessment
-            row.update(converged=a["numerical_converged"], conserved=a["conservation_passed"],
+            row.update(converged=a["converged"], conserved=a["balances"]["passed"],
                        warnings=r.warnings, iterations=r.convergence["iterations"])
-            if row["converged"] and row["conserved"] and not a["excluded_warnings"] and not r.convergence["extinct"]:
+            if row["converged"] and row["conserved"] and not a["warnings"]["numerical_invalid"] and not r.convergence["extinct"]:
                 nodes = r.mesh.kernel.gas_nodes
                 vol = np.asarray(r.mesh.kernel.volumes)
                 n2p = float(np.average(r.nodes["N2_plus"][nodes], weights=vol))

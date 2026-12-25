@@ -39,8 +39,8 @@ def energy_diagnostics(stats):
 
 def rotation_passed(assessment, convergence, energy):
     """Require a sustained plasma and a certified, locally balanced solution."""
-    return bool(assessment["numerical_converged"] and assessment["conservation_passed"] is True
-                and not assessment["excluded_warnings"] and not convergence.get("extinct")
+    return bool(assessment["converged"] and assessment["balances"]["passed"] is True
+                and not assessment["warnings"]["numerical_invalid"] and not convergence.get("extinct")
                 and not convergence.get("unpowered") and energy.get("local_passed", False))
 
 
@@ -178,7 +178,7 @@ def write_comparison_csv(report, destination):
             if "result_file" in side:
                 row[tag+"result_file"] = side["result_file"]
             row[tag+"ok"] = side["ok"]
-            row[tag+"conservation_passed"] = side.get("assessment", {}).get("conservation_passed")
+            row[tag+"conservation_passed"] = side.get("assessment", {}).get("balances", {}).get("passed")
             row[tag+"warnings"] = " | ".join(side.get("warnings", []))
             row[tag+"error"] = text(side.get("error"))
             for group in ("kinetics", "stats", "energy", "quantities"):

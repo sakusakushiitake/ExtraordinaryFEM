@@ -32,7 +32,7 @@ def run(directory,source,powers,direct=False):
                     result.export(directory/f"{power}-{size*1e6:g}.h5")
                     previous=result
                     linear=project.set_parameters(wave_response="linear").solve(initial=result)
-                    if linear.assessment["numerical_converged"] and linear.assessment["conservation_passed"]:
+                    if linear.assessment["converged"] and linear.assessment["balances"]["passed"]:
                         row["linear_to_nonlinear"]=compare(linear,result)
                     else:
                         row["linear_failed"]=linear.warnings

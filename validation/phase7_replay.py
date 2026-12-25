@@ -64,8 +64,8 @@ def run(root,resume=False):
         row=dict(path=name,fine=fine.solution_id(),coarse=coarse.solution_id(),settings=options,
                  periodic=info["periodic"],steps=info["steps"],cycles=info["cycles"],
                  grid_change=diff,grid_difference=mismatch,storage_error=summary["electron_storage_error"],
-                 warnings=coarse.warnings,conservation=coarse.assessment["conservation_passed"],
-                 experimentally_validated=False,recommendation_eligible=False)
+                 warnings=coarse.warnings,conservation=coarse.assessment["balances"]["passed"],
+                 experimentally_validated=False)
         target.with_suffix(".json").write_text(json.dumps(row,allow_nan=False),encoding="utf-8")
         print(name,row["periodic"],mismatch,max(diff.values()),flush=True)
 

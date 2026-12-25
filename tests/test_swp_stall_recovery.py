@@ -19,8 +19,8 @@ def chamber(pressure,power,n2=0.,bias=False,**settings):
 
 def certified(r):
     assert r.convergence["converged"] and not r.convergence["unpowered"]
-    assert not r.convergence["extinct"] and r.assessment["conservation_passed"] is True
-    assert not r.assessment["excluded_warnings"] and r.assessment["numerical_converged"]
+    assert not r.convergence["extinct"] and r.assessment["balances"]["passed"] is True
+    assert not r.assessment["warnings"]["numerical_invalid"] and r.assessment["converged"]
     s=r.stats
     assert s["energy_local_residual"]<s["energy_local_goal"]==2.e-6
     assert s["electron_temperature_floor_eV"]==.06
@@ -45,7 +45,7 @@ def test_argon_ablation_is_real_and_keeps_rejection():
     assert variable_class("swp_recovery")=="numerical"
     assert json.loads(p.model.model_dump_json())["parameters"]["swp_recovery"] is False
     r=p.solve()
-    assert not r.convergence["converged"] and not r.assessment["numerical_converged"]
+    assert not r.convergence["converged"] and not r.assessment["converged"]
     assert r.stats["energy_inner_limit_hits"]>100
     assert r.stats["energy_local_residual"]>2.e-6
     assert "energy_knot_corrections" not in r.stats

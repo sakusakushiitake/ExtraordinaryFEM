@@ -366,16 +366,19 @@ def certify(result):
             if checks["hydrogen_sources"]:
                 s["negative_balance_error"]=(s["R_att_s"]-s["R_det_s"]-s["R_mutual_s"]-s["negative_wall_s"])/max(1.,s["R_att_s"])
                 checks["negative_balance_error"]=abs(s["negative_balance_error"])<1.e-5
-    if s.get("converged")!=1 or not all(checks.values()):
-        for k,passed in checks.items():
-            if not passed:s["post_finish_failed_"+k]=1.
-        if s.get("converged")==1:
-            s["post_finish_check_failed"]=1.
-            result.warnings.append("post_finish_check_failed")
-            if any(not checks[k] for k in (*CACHE_LIMITS,"witness_checks","eedf_norm_error")):
-                result.warnings.append("rate_cache_accuracy")
-        s["converged"]=0.
-        result.metadata["discharge_state"]="not_converged"
+    s.setdefault("solver_converged",s.get("converged",0.))
+    failed=sorted(k for k,v in checks.items() if not v)
+    warnings=[]
+    if failed:
+        for k in failed:s["post_finish_failed_"+k]=1.
+        s["post_finish_check_failed"]=1.
+        warnings.append("post_finish_check_failed")
+        if any(not checks[k] for k in (*CACHE_LIMITS,"witness_checks","eedf_norm_error")):
+            warnings.append("rate_cache_accuracy")
+    result.warnings[:]=list(dict.fromkeys(result.warnings+warnings))
+    result.metadata["oxygen_audit"]=dict(passed=not failed,checks=checks,failed=failed,
+        residuals={k:float(s[k]) for k in checks if k in s and k.endswith(("_error","_residual"))},
+        warnings=warnings)
     return checks
 
 

@@ -10,43 +10,10 @@ from xml.sax.saxutils import escape
 import numpy as np
 from .config import Model
 from .mesh import Mesh
+from . import field_metadata
 
-UNITS = {
-    "Poynting_r":"W/m²","Poynting_z":"W/m²","Poynting":"W/m²","reactive_r":"var/m²","reactive_z":"var/m²",
-    "phase_k_r":"rad/m","phase_k_z":"rad/m","Ephi":"V/m","Hphi":"A/m",
-    "bias_Er":"V/m","bias_Ez":"V/m","bias_potential":"V","q_bias_bulk":"W/m³",
-    "surface_charge":"C/m²","ions":"m⁻³","reduced_field":"Td","q_electron":"W/m³","q_ion":"W/m³","ionization":"m⁻³ s⁻¹",
-    "mode_Hphi":"1","mode_Ephi":"1","q_pressure":"W/m³","nu_ac":"s⁻¹","ac_inertia":"1","space_charge":"C/m³","electron_divergence":"m⁻³ s⁻¹","ion_divergence":"m⁻³ s⁻¹",
-    "ne":"m⁻³","Te":"eV","Tg":"K","N":"m⁻³","Ar":"m⁻³","N2":"m⁻³",
-    "N2_equivalent":"1","ground_N2_fraction":"1","element_divergence":"m⁻³ s⁻¹","Ar_plus":"m⁻³","N2_plus":"m⁻³","N_plus":"m⁻³","N4_plus":"m⁻³","N3_plus":"m⁻³","N2_A":"m⁻³","Ar_meta":"m⁻³",
-    "velocity_r":"m/s","velocity_z":"m/s","pressure_delta":"Pa","nu_m":"s⁻¹","ionization_fraction":"1","nu_ei":"s⁻¹","eedf_field_td":"Td","mfp":"m","energy_relaxation":"m","lambda_D":"m",
-    "density_potential_rms":"V","q_phase_mixing":"W/m³","chi_rms":"V","chi_inner_re":"V","chi_inner_im":"V","chi_outer_re":"V","chi_outer_im":"V",
-    "pressure_flux_r":"W/m²","pressure_flux_z":"W/m²","J_mw_rms":"A/m²","q_em_work":"W/m³","drude_Te":"eV",
-    "potential":"V","q_mw":"W/m³","q_rf":"W/m³","q_loss":"W/m³","q_gas":"W/m³",
-    "q_energy_defect":"W/m³","q_N2_rotation":"W/m³",
-    "E_rms":"V/m","H_rms":"A/m","B":"T","Br":"T","Bz":"T","E":"V/m","Er":"V/m","Ez":"V/m",
-    "joule":"W/m³","Aphi":"T m","current":"A","phase_deg":"°","wafer_drop":"V","ground_drop":"V",
-    "wafer_voltage":"V","capacitor_voltage":"V","wafer_charge":"C","electron_current":"A",
-    "displacement_current":"A","sheath_width":"m","generator_voltage":"V","r":"m","area":"m²","N_recombined":"m⁻² s⁻¹","dissociation":"1",
-    "ion_flux":"m⁻² s⁻¹","N_flux":"m⁻² s⁻¹","Ar_meta_flux":"m⁻² s⁻¹"
-}
-UNITS.update({k:"m⁻³" for k in ("SiH4","SiH3","SiH2","SiH","Si2H6","H","H2","SiH3_plus","SiH2_plus","SiH3_minus","H3_plus")})
-UNITS.update(ion_energy_eV="eV",stefan_velocity="m/s",drop="V",mass_flux="kg m⁻² s⁻¹")
-UNITS.update(deposition_rate="m/s",Si_atoms_m2_s="m⁻² s⁻¹")
-UNITS.update(Tv="K",vibration_energy="eV",N2_vibrational="m⁻³",q_vt="W/m³",q_ev="W/m³",
-             Tv_high="K",vibration_energy_hi="eV",ev_hi="eV",ev_lo="eV",q_vv="W/m³",p14_24="1",
-             q_ev_hi="W/m³",q_vibration_diss="W/m³",vibration_diss_rate="m⁻³ s⁻¹",
-             k_Ar_charge="m³/s",eedf_extrapolation="1")
-UNITS.update({name:"m⁻³" for name in ("O2_plus","O_plus","O_minus","O2","O","O_D","O2_a","He","He_plus","He_meta")})
-UNITS["He2_plus"]="m⁻³"
-UNITS.update({name:"m⁻³" for name in ("H","H2","H_plus","H_minus","H3_plus","H2_v1","H2_v2","ArH_plus","HeH_plus")})
-UNITS["H2_equivalent"]="1"
-UNITS.update(window_drop="V",ground_drop="V",alpha="1",alpha_s="1",ion_z2_density="m⁻³",O2_equivalent="1",sheath_drop="V")
-UNITS.update(drude_physical_Te="eV",drude_effective_Te="eV",wave_power_W="W")
-UNITS.update(q_tm_carrier="W/m³",wave_density_dc="1",wave_density_h1="1",wave_density_h2="1",wave_density_h3="1")
-UNITS.update(nonlinear_density_peak="1",nonlinear_drag_W="W",nonlinear_outgoing_W="W",
-             nonlinear_field_work_W="W",wave_potential_dc="V")
-UNITS.update(ArN_plus="m⁻³",ArN2_plus="m⁻³",Ar2_plus="m⁻³")
+RESULT_VERSION = 2
+
 WARNINGS={
     "pulse_timestep":"時間刻みを半減したときの主要な周期平均量または残留密度の変化が2%を超えました。",
     "pulse_envelope":"マイクロ波包絡線の過渡計算です。空間分布は最終時刻、周期平均は最後の完了周期の値です。点火破壊や高周波位相を直接解くモデルは含みません。",
@@ -57,7 +24,7 @@ WARNINGS={
     "arn_sensitivity":"ArN⁺・ArN₂⁺・Ar₂⁺を連成する感度計算です。未指定の生成・解離経路、反応熱、シース内の分解は含みません。仮定した係数・移動度での結果です。",
     "argon_dimer":"純 Ar で Ar₂⁺ の生成と解離性再結合を輸送に連成します。移動度と準安定種への分岐は仮定値です。三体電子再結合、反応熱、シース内解離は未考慮です。",
     "silane_swp":"Ar/SiH₄ のマイクロ波連成を検査する研究モデルです。独立な表面反応データと実機照合が不足しています。堆積量と被覆率は数値試験専用です。",
-    "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たさなかったため、収束認定を取り消しました。",
+    "post_finish_check_failed":"最終状態の再評価が保存則または内部収束の条件を満たしませんでした。",
     "mixture_limited":"混合気体の成分比に範囲制限が適用されました。",
     "thermal_limited":"ガス温度に範囲制限が適用されました。",
     "rf_profile":"周期シースの電荷分布が収束しませんでした。",
@@ -166,6 +133,7 @@ WARNINGS={
     "higher_silane_outflow":"ジシラン流出または未解像の高次シラン反応が有意です。",
     "h2_plus_transport":"H₂⁺ の反応長が無視できず明示輸送が必要です。",
     "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
+    "utilization_bound_unresolved":"シリコン利用率と上下限との差が数値分解能以下です。",
     "silicon_budget":"定常シリコン利用率を認証できません。",
     "inlet_backflow":"入口から流体が逆流しています。",
     "outlet_backflow":"圧力出口で逆流が発生しました。",
@@ -191,7 +159,7 @@ WARNING_GROUPS = {
         ion_species_omitted continuation_incomplete electron_floor_residual nonlinear_incomplete pulse_timestep potential_limit
     """.split()),
     "model_applicability": frozenset("""
-        r1_extrapolation higher_silane_outflow h2_plus_transport
+        utilization_bound_unresolved r1_extrapolation higher_silane_outflow h2_plus_transport
         knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick helium_oxygen helium_nitrogen hydrogen_transport hydrogen_excitation
         synthetic_plasma silane_swp electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
@@ -212,7 +180,7 @@ if set(WARNING_CATEGORY) != set(WARNINGS) or sum(map(len, WARNING_GROUPS.values(
 
 
 def warning_category(code):
-    # Unrecognized diagnostics from older files require review before ranking.
+    # Unrecognized diagnostics require review before ranking.
     return WARNING_CATEGORY.get(code, "numerical_invalid")
 
 
@@ -224,133 +192,99 @@ BALANCE_WARNINGS = {"em_balance","charge_residual","power_ledger","rf_time_resol
                     "rf_conservation","pic_energy_balance"}
 
 
-def assessment(convergence, warnings, stats, metadata):
-    codes = {w["code"] if isinstance(w, dict) else w for w in warnings}
-    for flag in ("thermal_limited", "mixture_limited", "reservoir_limited", "post_finish_check_failed"):
-        if stats.get(flag):
-            codes.add(flag)
-    excluded = sorted(k for k in codes if warning_category(k) == "numerical_invalid")
-    caution = sorted(k for k in codes if warning_category(k) == "model_applicability")
-    checks = {k: abs(stats[k]) <= limit for k, limit in BALANCE_LIMITS.items() if k in stats}
-    failed = sorted(k for k, passed in checks.items() if not passed)
-    conserved = not (failed or codes & BALANCE_WARNINGS) if checks or codes & BALANCE_WARNINGS else None
-    exact = all(stats.get(k, 1) == 1 for k in ("rf_exact_at_exit", "bias_field_exact",
-                                              "energy_exact_at_exit", "transport_exact_at_exit"))
-    converged = bool(convergence["converged"] and exact and not stats.get("post_finish_check_failed"))
-    synthetic=metadata.get("data_fidelity") in ("synthetic","hybrid_unvalidated")
-    eligible = bool(not synthetic and converged and not convergence.get("extinct") and not convergence.get("unpowered")
-                    and not excluded and conserved is not False)
-    out = dict(numerical_converged=converged, conservation_passed=conserved,
-               failed_balances=failed, mesh_verified=bool(convergence.get("mesh_converged")),
-               within_model_applicability=not caution, branch_checked=metadata.get("branch_checked") is True,
-               multiple_solutions=metadata.get("multiple_solutions") is True,
-               experimentally_validated=not synthetic and metadata.get("experimentally_validated") is True,
-               design_eligible=eligible, excluded_warnings=excluded, applicability_warnings=caution,
-               advisory_warnings=sorted(k for k in codes if warning_category(k) == "advisory"))
-    if metadata.get("plasma_model")=="CoupledDriver":
-        for key in ("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
-                    "utilization_bound_resolved","operating_point_valid","blocking_reasons","model_limitations"):
-            out[key]=metadata.get(key)
-        for key in ("numerical_certified","boundary_valid","research_only","within_model_applicability"):
-            if key in metadata:out[key]=metadata[key]
-        if not out["operating_point_valid"]:out["design_eligible"]=False
-        if out["element_balance_passed"] is False or out["strict_utilization_passed"] is False:
-            out["conservation_passed"]=False
-    if ("pulse" in metadata or "nonlinear_swp" in metadata or "arn_ions" in metadata or "silane_swp" in codes or
-        metadata.get("frozen_wave",{}).get("research_only") or
-        metadata.get("general_drive")=="tm" or metadata.get("oxygen_drive")=="tm"):
-        out.update(research_only=True,design_eligible=False,experimentally_validated=False)
-    out["recommendation_eligible"] = recommendation_eligible(out)
-    return out
-
-
-def recommendation_eligible(a):
-    """Strict, orthogonal to design_eligible: a result may be recommended as a
-    design only if it is design eligible, within the model's applicability,
-    mesh verified, branch checked with a unique solution and experimentally
-    validated. Recompute whenever branch flags of an assessment change."""
-    return bool(a.get("design_eligible") and a.get("within_model_applicability")
-                and a.get("mesh_verified") and a.get("branch_checked") is True
-                and a.get("multiple_solutions") is not True
-                and a.get("experimentally_validated") is True)
-
-
 NON_DISCHARGE_MODES = frozenset(("electrostatic", "conduction", "magnetic", "microwave", "edge",
                                  "cavity_tm", "cavity_te", "surface_mode"))
 # chemistry["origin"] -> provenance data_source
 DATA_ORIGINS = {"bundled_literature": "verified_literature", "user_registered": "user_supplied",
                 "mixed_literature": "external_pinned",
                 "synthetic": "synthetic_demo", "not_applicable": "not_applicable"}
-# Sources of the bundled literature tables (IAA 2023, Phelps/Becker PIC, Becker 2017).
-BUNDLED_SOURCES = ("zenodo.8192503", "doi.org/10.1088/0963-0252/8/3/201", "10.1088/1361-6595/aa5cce")
 
 
-def trust_summary(assess, metadata, mode=None):
-    """Universal non-blocking two-layer trust summary across all gas systems.
+def _provenance(metadata, mode):
+    chemistry = metadata.get("chemistry") or {}
+    if not isinstance(chemistry, dict):
+        chemistry = {}
+    physics = metadata.get("physics_provenance") or {}
+    source = None
+    if physics:
+        from .physics_db import data_source
+        source = data_source(physics)
+    if metadata.get("data_fidelity") in ("synthetic", "hybrid_unvalidated"):
+        source = "synthetic_demo"
+    elif not source:
+        origin = chemistry.get("origin")
+        source = DATA_ORIGINS.get(origin, origin if origin in DATA_ORIGINS.values() else None)
+    if not source and metadata.get("collision_dataset_id"):
+        source = "user_supplied"
+    if not source:
+        source = "not_applicable" if mode in NON_DISCHARGE_MODES else "unknown"
+    ids = [d.get("key") for d in physics.get("effective_datasets", [])]
+    ids.extend([chemistry.get("id"), chemistry.get("dataset_id"), metadata.get("collision_dataset_id"),
+                (metadata.get("collision_library") or {}).get("dataset_id")])
+    datasets = sorted({v for v in ids if isinstance(v, str) and v and "/" not in v and "\\" not in v and ":" not in v})
+    return dict(data_source=source, datasets=datasets,
+                experimentally_validated=source != "synthetic_demo" and metadata.get("experimentally_validated") is True)
 
-    Layer 1 (numerical_health): converged, conservation_ok, mesh_checked, branch_status
-    Layer 2 (provenance): data_source, validation_tier (L0-L3), advisories
-    """
-    branch = ("multiple" if assess.get("multiple_solutions") is True
-              else "unique" if assess.get("branch_checked") is True
-              else "unchecked")
-    fidelity = metadata.get("data_fidelity")
-    chem_meta = metadata.get("chemistry") if isinstance(metadata.get("chemistry"), dict) else {}
-    chem_src = str(chem_meta.get("source") or "")
-    physics = metadata.get("physics_provenance")
-    effective = None
-    if isinstance(physics, dict):
-        # Effective PhysicsDB selection (datasets and overrides) of this solve.
-        from .physics_db import data_source as physics_source
-        effective = physics_source(physics)
-    if fidelity in ("synthetic", "hybrid_unvalidated"):
-        data_source = "synthetic_demo"
-    elif effective:
-        data_source = effective
-    elif metadata.get("collision_dataset_id"):
-        data_source = "user_supplied"
-    elif chem_meta.get("origin"):
-        data_source = DATA_ORIGINS.get(str(chem_meta["origin"]), "unknown")
-    # Legacy fallback for stored results written before chemistry["origin"].
-    elif any(ref in chem_src for ref in BUNDLED_SOURCES):
-        data_source = "verified_literature"
-    elif chem_src:
-        data_source = "user_supplied"
-    elif mode in NON_DISCHARGE_MODES:
-        data_source = "not_applicable"
-    else:
-        data_source = "unknown"
 
-    if assess.get("experimentally_validated") is True:
-        tier = "L3"
-    elif metadata.get("validation_tier") in ("L0", "L1", "L2", "L3"):
-        tier = metadata["validation_tier"]
-    elif data_source == "synthetic_demo":
-        tier = "L0"
-    elif mode in ("magnetic", "microwave", "cavity_tm", "cavity_te", "edge"):
-        tier = "L1"
-    else:
-        tier = "L0"
+def assessment(convergence, warnings, stats, metadata, mode=None):
+    codes = {w["code"] if isinstance(w, dict) else w for w in warnings}
+    codes.update(k for k in ("thermal_limited", "mixture_limited", "reservoir_limited",
+                             "post_finish_check_failed") if stats.get(k))
+    if any(stats.get(k, 1) != 1 for k in ("rf_exact_at_exit", "bias_field_exact",
+                                         "energy_exact_at_exit", "transport_exact_at_exit")):
+        codes.add("post_finish_check_failed")
+    residuals = {k: float(stats[k]) for k in BALANCE_LIMITS if stats.get(k) is not None}
+    failed = {k for k, value in residuals.items() if abs(value) > BALANCE_LIMITS[k]}
+    failed.update(codes & BALANCE_WARNINGS)
+    checked = bool(residuals)
+    for key in ("r1_audit", "oxygen_audit", "pecvd_audit"):
+        audit = metadata.get(key) or {}
+        residuals.update(audit.get("residuals", {}))
+        failed.update(audit.get("failed", []))
+        codes.update(audit.get("warnings", []))
+        if audit.get("passed") is False and not audit.get("failed"):
+            failed.add(key)
+        checked |= bool(audit.get("checks") or audit.get("residuals"))
+    pulse = metadata.get("pulse") or {}
+    timestep = pulse.get("timestep_verified")
+    if timestep is False or "pulse_timestep" in codes:
+        timestep = False
+        codes.add("pulse_timestep")
+    mesh = convergence.get("mesh_converged")
+    if mesh is None:
+        mesh = metadata.get("mesh_converged")
+    if mesh is False:
+        codes.add("mesh_unconverged")
+    if convergence.get("sheath_domain_converged") is False:
+        codes.add("sheath_iteration")
+    def status(value):
+        return "unchecked" if value is None else "passed" if value else "failed"
+    branch = ("multiple" if metadata.get("multiple_solutions") is True else
+              "unique" if metadata.get("branch_checked") is True else "unchecked")
+    return dict(
+        converged=bool(convergence["converged"]),
+        balances=dict(passed=False if failed else True if checked else None,
+                      failed=sorted(failed), residuals=residuals),
+        warnings={group: sorted(k for k in codes if warning_category(k) == group) for group in WARNING_GROUPS},
+        verification=dict(mesh=status(mesh), timestep=status(timestep), branch=branch),
+        provenance=_provenance(metadata, mode),
+    )
 
-    advisories = sorted(set(
-        list(assess.get("applicability_warnings") or [])
-        + list(assess.get("advisory_warnings") or [])
-        + list(assess.get("model_limitations") or [])
-        + (["research_sensitivity_settings"] if assess.get("research_only") is True else [])
-    ))
-    return {
-        "numerical_health": {
-            "converged": bool(assess.get("numerical_converged")),
-            "conservation_ok": assess.get("conservation_passed"),
-            "mesh_checked": bool(assess.get("mesh_verified")),
-            "branch_status": branch,
-        },
-        "provenance": {
-            "data_source": data_source,
-            "validation_tier": tier,
-            "advisories": advisories,
-        },
-    }
+
+def balances_passed(assess) -> bool:
+    return assess["balances"]["passed"] is not False
+
+
+def numerically_acceptable(assess) -> bool:
+    return bool(assess["converged"] and assess["balances"]["passed"] is not False
+                and "post_finish_check_failed" not in assess["warnings"]["numerical_invalid"])
+
+
+def usable_for_step(result) -> bool:
+    assess = result.assessment
+    return (assess["converged"] and assess["balances"]["passed"] is True
+            and not result.convergence.get("extinct") and not result.convergence.get("unpowered")
+            and not assess["warnings"]["numerical_invalid"])
 
 
 def update_metadata(path, updates, study=None):
@@ -365,7 +299,7 @@ def update_metadata(path, updates, study=None):
     shutil.copyfile(path, tmp)
     try:
         with h5py.File(tmp, "r+") as h:
-            if h.attrs.get("version") != 1:
+            if h.attrs.get("version") != RESULT_VERSION:
                 raise ValueError("Unsupported result version")
             summary = json.loads(h.attrs["summary"])
             meta = dict(summary.get("metadata") or {})
@@ -374,7 +308,7 @@ def update_metadata(path, updates, study=None):
                 meta["study"] = dict(meta.get("study") or {}) | study
             summary["metadata"] = meta
             summary["assessment"] = assessment(summary["convergence"], summary.get("warnings", []),
-                                               summary.get("stats", {}), meta)
+                                               summary.get("stats", {}), meta, summary.get("mode"))
             h.attrs["summary"] = json.dumps(summary, ensure_ascii=False)
         for retry in range(40):
             try:
@@ -389,82 +323,6 @@ def update_metadata(path, updates, study=None):
         if tmp.exists():
             tmp.unlink()
     return summary
-
-def units(name):
-    if name.startswith("reactor_"):
-        return "s" if name=="reactor_time_s" else "m⁻³"
-    if name.startswith("pulse_"):
-        key=name[6:]
-        if key.endswith("_flux_mean") or key.endswith("_flux"):return "m⁻² s⁻¹"
-        if key in ("reference_ne","ne"):return "m⁻³"
-        if key in ("time_s","dt_s"):return "s"
-        if key.endswith("_s"):return "s⁻¹"
-        if key.endswith("_W") or key in ("incident","absorbed","reflected","bias_power"):return "W"
-        if key=="electron_energy_J":return "J"
-        if key=="Te_mean":return "eV"
-        if key in ("cycle","electron_count") or key.endswith("_error"):return "1"
-        return units(key)
-    if name=="a_Si_H_rate":return "m/s"
-    if name=="H_film_atoms_m2_s":return "m⁻² s⁻¹"
-    if name.startswith("element_residual_"):return "atoms/s"
-    if name.startswith("Kn_") or name in ("Re_gap","flow_inertia_ratio"):return "1"
-    if name=="mean_free_path":return "m"
-    if name=="mixture_total_density":return "kg/m³"
-    if name in ("exhaust_flow","mass_residual","link_mass","link_charged") or name.startswith("link_flux_"):return "kg/s"
-    if name=="H2_plus":return "m⁻³"
-    if name=="H2_plus_energy_eV":return "eV"
-    if name=="H2_plus_source":return "m⁻³ s⁻¹"
-    if name=="H2_plus_qssa":return "m⁻³"
-    if name.startswith("growth_"):return "m⁻² s⁻¹"
-    if name.startswith("port_") and name[5:].isdigit() or name=="inlet_flow":return "kg/s"
-    if name=="mixture_conductivity":return "W/(m K)"
-    if name=="mixture_viscosity":return "Pa s"
-    if name.startswith("D") and name[1:].isdigit():return "m²/s"
-    if name.startswith("resonance_"):
-        key=name[10:]
-        if key in ("r1","z1","r2","z2","r","z","density_scale","collision_width","width","h","min_width"):return "m"
-        return {"area":"m²","ne_critical":"m⁻³","density":"m⁻³","Te":"eV","nu":"s⁻¹","nu_conv":"s⁻¹",
-                "normal_current_rms":"A/m²","cold_field_rms":"V/m","transit_speed":"m/s"}.get(key,"1")
-    if name.startswith("ring_"):return units(name[5:])
-    if name in ("electrode_r","mw_radial_edges","mw_axial_edges"):return "m"
-    if name=="electrode_area":return "m²"
-    if name.startswith("mw_"):return "1"
-    if name=="drude_ne":return "m⁻³"
-    if name=="drude_nu":return "s⁻¹"
-    if name.endswith(("_ur","_uz")):return "m/s"
-    if name.startswith('rate_'):return 'm⁻³ s⁻¹'
-    if name=='q_radiation':return 'W/m³'
-    if name.startswith("pic_"):
-        return {"pic_z":"m","pic_ne":"m⁻³","pic_ni":"m⁻³","pic_Te":"eV","pic_potential":"V","pic_field":"V/m",
-                "pic_xt_ne":"m⁻³","pic_xt_ni":"m⁻³","pic_xt_field":"V/m","pic_ionization":"m⁻³ s⁻¹",
-                "pic_drive":"V","pic_current":"A/m²","pic_voltage":"V","pic_eedf":"eV⁻¹",
-                "pic_ion_energy":"eV","pic_iedf":"eV⁻¹"}.get(name,"")
-    if name.startswith("kin_"):return "1"
-    if name.startswith("mc_"):
-        return {"mc_ne":"m⁻³","mc_Te":"eV","mc_q_mw":"W/m³","mc_q_dc":"W/m³","mc_q_bias":"W/m³","mc_energy_ev":"eV",
-                "mc_dwell":"s","mc_eedf":"eV⁻¹","mc_loss":"eV/s"}.get(name,"m³/s")
-    if name=="ion_heat_flux":return "W/m²"
-    if name.endswith("iedf"):return "eV⁻¹"
-    if name.endswith("iadf"):return "deg⁻¹"
-    if name in ("iedf_energy","iedf_width","ion_phase_energy"):return "eV"
-    if name in ("iadf_angle","ion_impact_phase"):return "°"
-    if name=="mass_flux":return "kg m⁻² s⁻¹"
-    if name.endswith("_flux"):return "m⁻² s⁻¹"
-    base=name.removesuffix("_re").removesuffix("_im")
-    if base.startswith("Hphi_h"):return "A/m"
-    if base.startswith(("Er_h","Ez_h")):return "V/m"
-    if base.startswith("wave_density_h"):return "1"
-    if base.endswith("_mode_power"):return "W"
-    if base in ("chi_inner","chi_outer"):return "V/√W"
-    if name=="longitudinal_step":return "rad"
-    if name=="wave_modulation":return "1"
-    if name.startswith("wave_level_") and name[11:] in ("absorbed","reflected","pressure_redistribution_W","phase_mixing_W"):return "W"
-    if base.startswith("turn_"):return "V/m²/√W"
-    if base.startswith(("Er_","Ez_")):return "V/m/√W"
-    if base.startswith("Hphi_"):return "A/m/√W"
-    if name in UNITS:return UNITS[name]
-    if name.startswith(('Ar_','N2_','N_')) and name!='N_recombined':return 'm⁻³'
-    return UNITS.get(base,"")
 
 def _surface_weights(x):
     """Area of each radial P1 basis function on the surface."""
@@ -655,10 +513,12 @@ class Result:
     @property
     def convergence(self):
         s=self.stats
-        return dict(converged=bool(s.get("converged",True) and s.get("hybrid_converged",True) and s.get("mesh_converged",True) and s.get("sheath_domain_converged",True)),
-                    sheath_domain_converged=bool(s["sheath_domain_converged"]) if "sheath_domain_converged" in s else None,
+        fluid=bool(s.get("solver_converged",s.get("converged",True)))
+        sheath=bool(s["sheath_domain_converged"]) if "sheath_domain_converged" in s else None
+        return dict(converged=bool(fluid and s.get("hybrid_converged",True) and (sheath is not False)),
+                    sheath_domain_converged=sheath,
                     mesh_converged=bool(s["mesh_converged"]) if "mesh_converged" in s else None,
-                    fluid_converged=bool(s.get("converged",True)),hybrid_error=s.get("hybrid_error"),extinct=bool(s.get("extinct")),unpowered=bool(s.get("unpowered")),
+                    fluid_converged=fluid,hybrid_error=s.get("hybrid_error"),extinct=bool(s.get("extinct")),unpowered=bool(s.get("unpowered")),
                     iterations=int(s.get("iterations",1)),residual=s.get("residual",s.get("linear_residual",0)))
     @property
     def power_balance(self):
@@ -671,11 +531,7 @@ class Result:
         return ledger(self.stats) if self.model.parameters.mode in ("swp","icp","ccp") else {}
     @property
     def assessment(self):
-        return assessment(self.convergence, self.warnings, self.stats, self.metadata)
-
-    @property
-    def trust(self):
-        return trust_summary(self.assessment, self.metadata, self.model.parameters.mode)
+        return assessment(self.convergence, self.warnings, self.stats, self.metadata, self.model.parameters.mode)
 
     @property
     def electron_energy(self):
@@ -684,14 +540,13 @@ class Result:
         return energy_diagnostics(self.stats)
 
     def summary(self):
-        assess = self.assessment
-        return dict(assessment=assess, trust_summary=trust_summary(assess, self.metadata, self.model.parameters.mode),
+        return dict(assessment=self.assessment,
                     electron_energy=self.electron_energy,
                     name=self.model.name,mode=self.model.parameters.mode,stats=self.stats,
                     convergence=self.convergence,power_balance=self.power_balance,power_ledger=self.power_ledger,wafer=self.wafer.summary(),wafer_full=self.wafer.summary(0.),
                     ring=self.ring.summary(),warnings=[dict(code=w,category=warning_category(w),message=WARNINGS.get(w,w)) for w in self.warnings],
                     mesh=self.mesh.quality,metadata=self.metadata,
-                    fields={k:{name:units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells),
+                    fields={k:{name:field_metadata.units(name) for name in v} for k,v in [("nodes",self.nodes),("cells",self.cells),
                             *([("surface",self.surface)] if self.surface else [])]})
     def as_dict(self,include=None):
         return self.summary()|{"mesh":self.mesh.json(),"project":self.model.model_dump(mode="json"),
@@ -725,7 +580,9 @@ class Result:
 
     def initial_state(self,mesh=None,*,new_height=None):
         """Return gas-local arrays for a continuation solve on the same domain."""
-        if not self.convergence["converged"] or self.model.parameters.mode not in ("swp","icp","ccp"):
+        if (not self.convergence["converged"] or self.stats.get("post_finish_check_failed")
+                or self.convergence["mesh_converged"] is False or self.convergence["sheath_domain_converged"] is False
+                or self.model.parameters.mode not in ("swp","icp","ccp")):
             raise ValueError("A converged RF or microwave discharge is required")
         cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
         if "SiH4" in self.model.parameters.gas:
@@ -954,13 +811,13 @@ class Result:
             with h5py.File(tmp,"w") as h:
                 h.attrs["model"]=self.model.frozen_kinetics().model_dump_json()
                 h.attrs["summary"]=json.dumps(self.summary(),ensure_ascii=False)
-                h.attrs["version"]=1
+                h.attrs["version"]=RESULT_VERSION
                 sections=dict(mesh=self.mesh.arrays(),nodes=self.nodes,cells=self.cells,series=self.series)
                 if self.surface:sections["surface"]=self.surface
                 for section,block in sections.items():
                     obj=h.create_group(section)
                     for k,a in block.items():
-                        obj.create_dataset(k,data=a,compression="lzf",shuffle=True).attrs["unit"]=units(k)
+                        obj.create_dataset(k,data=a,compression="lzf",shuffle=True).attrs["unit"]=field_metadata.units(k)
             os.replace(tmp,h5)
             self._xdmf(h5)
         elif suffix in (".vtk",".vtu"):
@@ -995,28 +852,25 @@ class Result:
         items.append("</Grid></Domain></Xdmf>")
         h5.with_suffix(".xdmf").write_text("\n".join(items),encoding="utf8")
     @classmethod
-    def load(cls,path):
+    def _decode(cls,path):
         import h5py
         with h5py.File(path) as h:
-            if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+            if h.attrs.get("version")!=RESULT_VERSION:raise ValueError("Unsupported result version")
             data=json.loads(h.attrs["summary"])
             def read(section):return {k:a[:] for k,a in h[section].items()}
-            saved=json.loads(h.attrs["model"])
-            # Historical results predate these switches. A newly launched
-            # project may use newer defaults, but old EEDFs must not.
-            params=saved.setdefault("parameters",{})
-            controls=data.get("metadata",{}).get("ar_n2_kinetics",{})
-            for name,default in (("cold_rates","legacy"),("n2_rotation","forward_only"),
-                                 ("kinetic_grid","uniform"),("triplet_solver","scalar")):
-                if (params.get("mode")=="swp" and "SiH4" not in params.get("gas",{})) or controls.get(name,default)!=default:
-                    params.setdefault(name,controls.get(name,default))
-            result=cls(Model.model_validate(saved),Mesh(**read("mesh")),
+            return cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
                        dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),surface=read("surface") if "surface" in h else {},stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
-            if "SiH4" in result.model.parameters.gas and result.model.discharge:
-                from .silane import certify
-                certify(result,loading=True)
-            if ({"O2","He","H2"} & result.model.parameters.gas.keys()) and result.model.discharge:
+
+    @classmethod
+    def load(cls,path):
+        result=cls._decode(path)
+        if result.model.discharge:
+            gas=result.model.parameters.gas
+            if "SiH4" in gas:
+                from .r1_audit import audit
+                audit(result,loading=True)
+            elif {"O2","He","H2"} & gas.keys():
                 from .oxygen import certify
                 certify(result)
-            return result
+        return result

@@ -38,32 +38,6 @@ PECVD_STATS=(
     "gas_re","flow_mass_error","Kn_inlet_max","element_local_error",
 )
 KEY_STATS+=ELECTRONEGATIVE_STATS+C2_STATS+CURRENT_STATS+PECVD_STATS
-# Radial wafer series: particle fluxes and general surface series such as
-# deposition_rate, Si_atoms_m2_s and theta_* coverages (C4). ring_* copies
-# belong to the powered ring; history_* are iteration histories; link_*,
-# port_*, inlet_* and exhaust_* are C4b-2.1 transport-graph / port series.
-WAFER_SUFFIX=("_flux","_rate","_recombined","_thickness","_yield","_m2_s")
-WAFER_PREFIX=("theta_",)
-WAFER_SKIP=("ring_","history_","link_","port_","inlet_","exhaust_")
-# Mandatory per-result decision block of every PECVD (CoupledDriver) response.
-DECISION_FLAGS=("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
-                "utilization_bound_resolved","operating_point_valid")
-# Stage 0 five-stage decision of a CoupledDriver result (silane.decisions): numerical
-# certificate, boundary contract, research/sensitivity settings, model applicability
-# and the strict recommendation gate. Each stage is reported on its own.
-STAGE_KEYS=("numerical_certified","boundary_valid","research_only","within_model_applicability","recommendation_eligible")
-DECISION_KEYS=("numerical_certified",*DECISION_FLAGS,"boundary_valid","research_only","within_model_applicability",
-               "physics_validated","recommendation_eligible","comparison_level","blocking_reasons","model_limitations",
-               "certification_status_summary","witness_unavailable","rate_cache_accuracy")
-CERTIFICATION_STATES=("passed","failed","not_evaluated","error")
-# What a decision / assessment block of efem_inspect_result is based on.
-VERIFICATION_SCOPES=("stored_summary","content_hash_verified","full_certificate_recomputed")
-POLICY_NOTE=("strict_design_only (server flag --strict-design-only) only restricts WHICH variables efem_optimize may vary "
-             "(design and operating classes; numerical, evaluation and calibration variables are refused). It is not a "
-             "quality judgement of any result. recommendation_eligible is a per-result / per-design gate that requires "
-             "design_eligible (numerical convergence and conservation), within_model_applicability (e.g. no "
-             "oxygen_transport or electronegative_edge caution), mesh_verified, branch_checked with a unique solution and "
-             "experimental validation. Neither implies the other.")
 # Rough GeneralPlasma (Ar/O2 ICP) cost measured on the Phase 2B-3B host
 # (AVX2, 1 worker): (nodes, seconds, peak RSS MiB).
 GENERAL_PLASMA_CALIBRATION=((4100,5.4,115),(15400,30.,246),(38700,100.,542))
@@ -77,11 +51,6 @@ MAX_SURFACE_POINTS=1_000_000
 MAX_PATCHES=16
 REGISTRY_NAME=re.compile(r"([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})@([a-zA-Z0-9][a-zA-Z0-9_.-]{0,63})\.json")
 MAX_REGISTERED=64
-
-
-def is_wafer_series(name):
-    return not name.startswith(WAFER_SKIP) and name not in ("r","area") and \
-        (name.endswith(WAFER_SUFFIX) or name.startswith(WAFER_PREFIX))
 
 
 def gauss_uniformity(r,area,values,edge,floor=False):
@@ -115,97 +84,12 @@ def _number(value):
     return float(value) if isinstance(value,(int,float)) and not isinstance(value,bool) else None
 
 
-def is_pecvd(summary):
-    meta=summary.get("metadata") or {}
-    return meta.get("plasma_model")=="CoupledDriver" or "operating_point_valid" in (summary.get("assessment") or {})
-
-
-def warning_codes(summary):
-    """Warning codes of a stored summary (None when the summary has no warning list)."""
-    items=summary.get("warnings")
-    if not isinstance(items,list):return None
-    return {str(w.get("code")) if isinstance(w,dict) else str(w) for w in items}
-
-
-def certification_summary(meta):
-    """Counts of the independent certification checks (silane.certification):
-    passed / failed / not_evaluated / error, and every check that did not pass.
-    'not_evaluated' (missing evidence, e.g. no final-stage witness) is never a pass
-    and never a failure. witness_unavailable (no direct moment comparison) and
-    rate_cache_accuracy (a comparison that failed) are separate warnings. None
-    when the result has no certification record (older or non-PECVD results)."""
-    status=meta.get("certification_status")
-    if not isinstance(status,dict):return None
-    counts=dict.fromkeys(CERTIFICATION_STATES,0)
-    pending={}
-    for key,value in status.items():
-        state=value if value in CERTIFICATION_STATES else "error"
-        counts[state]+=1
-        if state!="passed" and len(pending)<64:pending[_plain(str(key)[:96]) or "invalid_key"]=state
-    witness=status.get("witness_pairs")
-    return dict(total=len(status),counts=counts,not_passed=dict(sorted(pending.items())),
-                witness_pairs=witness if witness in CERTIFICATION_STATES else None)
-
-
-def decision(summary):
-    """Mandatory decision block of a PECVD (CoupledDriver) result: the split
-    certification flags, the five-stage decision (numerical_certified,
-    boundary_valid, research_only, within_model_applicability,
-    recommendation_eligible), the operating-point contract and its blocking
-    reasons. Absent flags (older results) are reported as False, never as passed;
-    an absent research_only is unknown (None)."""
-    a=summary.get("assessment") or {}
-    meta=summary.get("metadata") or {}
-    value=lambda k:a.get(k) if k in a else meta.get(k)
-    flag=lambda k:value(k) is True
-    audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
-    level=meta.get("validation_level")
-    codes=warning_codes(summary)
-    certified=bool(a.get("numerical_converged")) and flag("stationary_residual_passed") \
-        and flag("element_balance_passed") and a.get("conservation_passed") is not False
-    if "numerical_certified" in a or "numerical_certified" in meta:certified=certified and flag("numerical_certified")
-    research=value("research_only")
-    out=dict(numerical_certified=certified)
-    out.update({k:flag(k) for k in DECISION_FLAGS})
-    out.update(boundary_valid=flag("boundary_valid"),research_only=research if isinstance(research,bool) else None,
-               within_model_applicability=flag("within_model_applicability"),
-               physics_validated=bool(a.get("experimentally_validated") is True and meta.get("data_fidelity")!="synthetic"
-                                      and level not in (None,"L0")),
-               recommendation_eligible=a.get("recommendation_eligible") is True,
-               comparison_level=_plain(str(level)) if level is not None else "L0",
-               comparison=_plain(audit.get("comparison")) if audit.get("comparison") is not None else None,
-               blocking_reasons=[_plain(str(x)) for x in (a.get("blocking_reasons") or meta.get("blocking_reasons") or [])][:64],
-               model_limitations=[_plain(str(x)) for x in (a.get("model_limitations") or meta.get("model_limitations") or [])][:64],
-               certification_status_summary=certification_summary(meta),
-               witness_unavailable=None if codes is None else "witness_unavailable" in codes,
-               rate_cache_accuracy=None if codes is None else "rate_cache_accuracy" in codes)
-    return out
-
-
 def stored_verification():
-    """Verification block of a decision read from a stored summary (summary.json or
+    """Verification block of an assessment read from a stored summary (summary.json or
     the HDF5 'summary' attribute): the certificate was computed by the solver run
     that wrote it and is not re-run by this server."""
     return dict(scope="stored_summary",content_hash_verified=None,certificate_recomputed=False,
                 note="stored summary; certification checks not re-run here (efem_inspect_result verify='full' recomputes them)")
-
-
-def aggregate_decision(items):
-    """Decision over the cases of a study: every flag must hold in every case
-    (research_only: set when any case uses research / sensitivity settings)."""
-    rows=[decision({"assessment":a,"metadata":{}}) if a else None for a in items]
-    known=[x for x in rows if x is not None]
-    out={k:bool(known) and len(known)==len(rows) and all(x[k] for x in known)
-         for k in ("numerical_certified",*DECISION_FLAGS,"boundary_valid","within_model_applicability",
-                   "physics_validated","recommendation_eligible")}
-    out["research_only"]=any(x["research_only"] is True for x in known)
-    out.update(comparison_level="L0" if not known else sorted({x["comparison_level"] for x in known})[0],
-               blocking_reasons=sorted({r for x in known for r in x["blocking_reasons"] if r}|
-                                       ({"case_failed"} if len(known)<len(rows) else set())),
-               model_limitations=sorted({r for x in known for r in x["model_limitations"] if r}),
-               cases=len(rows),cases_with_assessment=len(known),
-               operating_point_valid_cases=sum(bool(x["operating_point_valid"]) for x in known))
-    return out
 
 
 def short_digest(value,length=12):
@@ -263,6 +147,7 @@ def pecvd_r1(stats,meta):
     port flows and backflow, H2+ QSSA, higher-silane metrics, formation audit,
     multi-axis fidelity and the effective parameters. Empty for other models."""
     if meta.get("plasma_model")!="CoupledDriver":return {}
+    audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
     ledger=meta.get("ledger") if isinstance(meta.get("ledger"),dict) else {}
     si=ledger.get("Si") if isinstance(ledger.get("Si"),dict) else {}
     effective=meta.get("effective_parameters") if isinstance(meta.get("effective_parameters"),dict) else {}
@@ -276,7 +161,8 @@ def pecvd_r1(stats,meta):
                 wafer_atoms_s=_number(si.get("wafer")),gross_inlet=_number(si.get("gross_inlet")),
                 backflow=_number(si.get("backflow")),diffusion_excess=_number(si.get("diffusion_excess")),
                 Si_nominal_deviation=s("Si_nominal_deviation"),feed_flux_mismatch=bool(stats.get("feed_flux_mismatch")),
-                utilization_resolution_atoms_s=_number(meta.get("utilization_resolution_atoms_s")))
+                bound_resolved=audit.get("bound_resolved"),
+                bound_resolution_atoms_s=_number(audit.get("bound_resolution_atoms_s")))
     inlet,back=s("inlet_kg_s"),s("backflow_kg_s")
     flow=dict(inlet_kg_s=inlet,backflow_kg_s=back,backflow_ratio=back/inlet if inlet and back is not None else None,
               inlet_forward=s("inlet_forward"),inlet_reverse=s("inlet_reverse"),exhaust_forward=s("exhaust_forward"),
@@ -284,7 +170,6 @@ def pecvd_r1(stats,meta):
               outlet_backflow=bool(stats.get("outlet_backflow")),gas_re=s("gas_re"),flow_inertia_max=s("flow_inertia_max"),
               pressure_variation_ratio=s("pressure_variation_ratio"),flow_mass_error=s("flow_mass_error"),
               Kn_inlet_max=s("Kn_inlet_max"),element_local_error=s("element_local_error"))
-    audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
     q=audit.get("h2_plus_qssa") if isinstance(audit.get("h2_plus_qssa"),dict) else None
     h=audit.get("higher_silane") if isinstance(audit.get("higher_silane"),dict) else None
     f=meta.get("formation_audit") if isinstance(meta.get("formation_audit"),dict) else {}
@@ -334,17 +219,9 @@ def _interpolate(nodes,table,column,log):
 
 
 def result_status(summary):
-    """Compact Stage 0 / C4c-2 status of a stored result summary (REST and MCP):
-    wafer discretization, five-stage decision, certification counts, film and
-    thickness basis and the public collision catalogue identity. Path-free."""
     meta=summary.get("metadata") if isinstance(summary.get("metadata"),dict) else {}
     stats=summary.get("stats") if isinstance(summary.get("stats"),dict) else {}
-    out=dict(wafer_discretization=_plain(meta.get("wafer_discretization")) or "nodal_p1")
-    if is_pecvd(summary):
-        d=decision(summary)
-        out["stages"]={k:d[k] for k in STAGE_KEYS}|{"operating_point_valid":d["operating_point_valid"]}
-        out.update(certification=d["certification_status_summary"],witness_unavailable=d["witness_unavailable"],
-                   rate_cache_accuracy=d["rate_cache_accuracy"])
+    out=dict(assessment=summary["assessment"],wafer_discretization=_plain(meta.get("wafer_discretization")) or "nodal_p1")
     film=film_summary(meta,stats)
     if film:out["film"]=film
     library=collision_summary(meta)

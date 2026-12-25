@@ -18,8 +18,10 @@ def test_uniform_field_and_adaptive_metadata(tmp_path):
 def test_grid_failure_distinct_from_algebraic_convergence():
     p=Project.from_template("coax").set_parameters(size=.008)
     r=p.solve_adaptive(levels=2,tolerance=1.e-6,metrics=["complex.s11"])
-    assert r.convergence["fluid_converged"]
-    assert not r.convergence["converged"] and not r.convergence["mesh_converged"]
+    assert r.convergence["fluid_converged"] and r.convergence["converged"]
+    assert not r.convergence["mesh_converged"]
+    assert r.assessment["verification"]["mesh"] == "failed"
+    assert "mesh_unconverged" in r.assessment["warnings"]["numerical_invalid"]
     assert "mesh_unconverged" in r.warnings
     assert r.stats["mesh_change"]>1.e-6
     assert r.metadata["refinement"]["stop"]=="level_limit"

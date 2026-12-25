@@ -68,12 +68,11 @@ def worker(path,label,mesh,options):
     stats=result.stats
     record=dict(label=label,mesh=mesh,options=options,threads=_core.rate_threads(),seconds=elapsed,
                 peak_rss_MiB=psutil.Process().memory_info().peak_wset/2**20,stats=stats,
-                passed=result.convergence["converged"],id=result.solution_id())
+                passed=(result.assessment["converged"] and result.metadata["r1_audit"]["passed"]),id=result.solution_id())
     if origin:
-        record.update(metadata=result.metadata,checks=si.certification(result),assessment=result.assessment,
+        record.update(metadata=result.metadata,checks=si.audit(result)["checks"],assessment=result.assessment,
                       power=result.power_ledger)
-        record["passed"] &= all(record["checks"].values()) and not any(
-           result.assessment[k] for k in ("experimentally_validated","design_eligible","recommendation_eligible"))
+        record["passed"] &= all(record["checks"].values()) and not result.assessment["provenance"]["experimentally_validated"]
     print(label,elapsed,record["peak_rss_MiB"],stats["iterations"],stats["seconds_chem_eval"],
           stats["seconds_surface"],stats["seconds_neutrals"],record["passed"],flush=True)
     result.save(path/(label+".h5"))
@@ -82,7 +81,7 @@ def worker(path,label,mesh,options):
         archived=Result.load(path/(label+".h5"))
         with h5py.File(path/(label+".h5")) as f:
             safe=not any(key in f for key in ("cross_sections","collision_table","sigma","blocks"))
-        record["archive"]=safe and archived.solution_id()==result.solution_id() and archived.convergence["converged"]
+        record["archive"]=safe and archived.solution_id()==result.solution_id() and (archived.assessment["converged"] and archived.metadata["r1_audit"]["passed"])
         record["passed"] &= record["archive"]
     write(path/(label+".json"),record)
 
@@ -165,7 +164,7 @@ def energy_checks():
 
 
 def transport_checks():
-    from extraordinaryfem.transport_data import r1_properties,MixtureTransport,BinaryTransport,T0
+    from extraordinaryfem.transport_data import r1_properties,MixtureTransport,BinaryTransport
     tp=r1_properties(si.mechanism().compile())
     selected=MixtureTransport([tp.records[j] for j in (0,2,6)])
     rows=[]
@@ -214,10 +213,8 @@ def face_checks():
 
 
 def surface_native(path):
-    import runpy
-    build=runpy.run_path(str(ROOT/"tests/test_phase0.py"))["build_native"]
-    exe=build(path/"surface_probe.exe")
-    report=subprocess.check_output([exe,"c4"],text=True).split()
+    from validation.helpers import phase0_exe
+    report=subprocess.check_output([phase0_exe(),"c4"],text=True).split()
     assert report[0]=="c4"
     return dict(zip(("area","antisymmetry","closure","surface_IFT_error","surface_scatter_error",
                      "incident_consumption","electrode_mass"),map(float,report[1:])))
@@ -240,7 +237,7 @@ def gate2(path):
     print(checks,t,f,flush=True)
     r=Project.from_template("icp_sih4_ar").set_parameters(neutral_transport="chapman_enskog").solve()
     out["coupled"]=r.summary()
-    checks["coupled"]=r.convergence["converged"] and not r.metadata["thermochemistry_complete"]
+    checks["coupled"]=(r.assessment["converged"] and r.metadata["r1_audit"]["passed"]) and not r.metadata["thermochemistry_complete"]
     write(path/"gate2.json",out)
     if not all(checks.values()):raise AssertionError(checks)
     return out

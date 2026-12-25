@@ -13,6 +13,7 @@ from extraordinaryfem.sheath_domain import coarse_sizes
 from extraordinaryfem.studies import (Optimization, VARIABLE_CLASSES, VARIABLE_GROUPS,
                                       assess_case, variable_class)
 from validation.helpers import field_data
+from extraordinaryfem.studies import selectable
 
 
 def test_unconverged_strict_energy_at_limit():
@@ -22,7 +23,7 @@ def test_unconverged_strict_energy_at_limit():
     assert s["energy_inner_limit_hits"] == 2 and s["energy_inner_iters"] == 28
     assert s["energy_update_max"] >= 2e-6 and s["energy_local_residual"] > 2e-6
     assert s["energy_exact_at_exit"] == 0 and not r.convergence["converged"]
-    assert not r.assessment["design_eligible"]
+    assert not selectable(r.assessment,r.convergence)
 
 
 @pytest.mark.slow
@@ -38,9 +39,10 @@ def test_post_ledger_downgrade(monkeypatch):
 
     monkeypatch.setattr(power,"audit",inject)
     r=Project.from_template().set_parameters(size=.008).solve()
-    assert not r.convergence["converged"] and r.stats["post_finish_check_failed"]
-    assert "post_finish_check_failed" in r.assessment["excluded_warnings"]
-    assert not r.assessment["conservation_passed"]
+    # The post-finish downgrade is a warning; the solver's own convergence is kept.
+    assert r.stats["post_finish_check_failed"] and not selectable(r.assessment,r.convergence)
+    assert "post_finish_check_failed" in r.assessment["warnings"]["numerical_invalid"]
+    assert not r.assessment["balances"]["passed"]
 
 
 def test_warning_policy_is_exhaustive_and_shared():
@@ -51,9 +53,10 @@ def test_warning_policy_is_exhaustive_and_shared():
     r.warnings=["geometry_approximation","nonlocal"]
     summary=r.summary()
     a=summary["assessment"]
-    assert a["numerical_converged"] and a["design_eligible"]
-    assert not a["within_model_applicability"] and a["applicability_warnings"]==["nonlocal"]
-    assert not (a["mesh_verified"] or a["experimentally_validated"] or a["branch_checked"])
+    assert a["converged"] and selectable(a,summary["convergence"])
+    assert a["warnings"]["model_applicability"]==["nonlocal"] and a["warnings"]["advisory"]==["geometry_approximation"]
+    assert a["verification"]==dict(mesh="unchecked",timestep="unchecked",branch="unchecked")
+    assert not a["provenance"]["experimentally_validated"]
     assert [w["category"] for w in summary["warnings"]]==["advisory","model_applicability"]
     for code in ("rate_grid","charge_residual","mesh_transmissibility","thermal_limited","future_unknown"):
         r.warnings=[code]
@@ -110,7 +113,7 @@ def test_completed_job_can_be_ineligible(tmp_path):
         assert task["state"]=="completed" and task["exit_code"]==0
         report=client.get("/v1/results/"+task["id"]+"?summary=true").json()
         assert task["assessment"]==report["assessment"]
-        assert not task["assessment"]["design_eligible"]
+        assert not task["assessment"]["converged"]
 
 
 @pytest.mark.slow

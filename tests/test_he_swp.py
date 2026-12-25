@@ -13,7 +13,7 @@ from extraordinaryfem.studies import compatible,variable_class
 def test_catalogue(name):
     p=Project.from_template(name)
     data=p.species_catalog()
-    assert not data["recommendation_eligible"] and data["species"] and data["reactions"]
+    assert data["experimentally_validated"] is False and data["species"] and data["reactions"]
     assert all(k["driver"]==data["driver"] for k in data["species"])
     assert "E:/" not in json.dumps(data,allow_nan=False)
     by_id={v["id"]:v for v in data["species"]}
@@ -52,8 +52,8 @@ def test_helium_contract():
 def test_charge_energy_and_mass(name,tmp_path):
     p=Project.from_template(name)
     r=p.solve()
-    assert r.assessment["conservation_passed"] and r.assessment["numerical_converged"], r.assessment
-    assert not r.assessment["design_eligible"]
+    assert r.assessment["balances"]["passed"] and r.assessment["converged"], r.assessment
+    assert not r.assessment["provenance"]["experimentally_validated"]
     assert "He2_plus" in r.nodes and "Ar" not in r.nodes and "O_minus" not in r.nodes
     n=r.nodes
     g=r.mesh.kernel.gas_nodes

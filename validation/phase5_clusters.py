@@ -36,7 +36,7 @@ def retention(trace, transfer, dissociation):
 
 
 def sensitivity(r, samples=4096):
-    if not r.assessment["numerical_converged"] or not r.assessment["conservation_passed"]:
+    if not r.assessment["converged"] or not r.assessment["balances"]["passed"]:
         raise ValueError("Unconverged or unbalanced discharge")
     traces = impacts(r, samples=samples, seed=237, elastic=1e-19)
     total = r.series["area"]@r.series["ion_flux"]

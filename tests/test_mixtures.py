@@ -38,7 +38,7 @@ def test_builtin_transport_and_wave(tmp_path):
     load = r["load"]
     sigma = load["ne"]*EV**2/ME/(load["nu"]+2j*np.pi*study.frequency)
     assert sigma == pytest.approx(complex(load["sigma_real"],load["sigma_imag"]), rel=1.e-12)
-    assert r["prescribed_load"] and not r["recommendation_eligible"]
+    assert r["prescribed_load"] and r["experimentally_validated"] is False
     assert abs(r["power"]["em_error"]) < 1e-7
     assert project.model.model_dump_json() == before
     path = tmp_path/"case.json"
@@ -93,7 +93,7 @@ def test_refined_swarm_grid_uses_real_bin_edges_for_the_elastic_audit():
     assert note["negative_bins"]>0 and note["maximum_deficit_fraction"]>0.
     a,b=note["negative_bands_ev"][0]
     assert .78<a<.8<b<.82 and np.isclose(b-a,mixture.kernel.widths[np.searchsorted(mixture.kernel.u,a)])
-    assert not report["recommendation_eligible"]
+    assert report["experimentally_validated"] is False
 
 
 @requires_data
@@ -143,4 +143,4 @@ def test_global_he(x):
     assert report["chemistry"]["He2_plus"]>0
     assert bool(report["chemistry"]["penning_fraction"]>0) is bool(x)
     assert abs(report["power_error"])<1.e-4
-    assert not report["recommendation_eligible"]
+    assert report["experimentally_validated"] is False

@@ -50,14 +50,12 @@ STEP_KEYS = ("step residual norm true_linear_residual linear_residual krylov lin
 # Both harmonic Maxwell sweeps (maxwell/fixed.json and maxwell/driven.json)
 # solve on a frozen electron background; neither couples back to transport.
 # Older summary records used the keys on the right.
-MAXWELL_VARIANTS = (("maxwell_frozen_legacy","maxwell/fixed.json","frozen_legacy","maxwell_frozen"),
-                    ("maxwell_frozen_revised","maxwell/driven.json","frozen_revised","maxwell_coupled"))
+MAXWELL_VARIANTS = (("maxwell_frozen_legacy","maxwell/fixed.json","frozen_legacy"),
+                    ("maxwell_frozen_revised","maxwell/driven.json","frozen_revised"))
 
 
 def maxwell_rows(record, variant=None):
     """Keep every harmonic Maxwell row, including failed ones, without per-harmonic tables."""
-    if record.get("recommendation_eligible"):
-        raise ValueError("Maxwell harmonic records cannot be recommendation eligible")
     rows = []
     for r in record["rows"]:
         q = subset(r,MAXWELL_KEYS)
@@ -66,27 +64,8 @@ def maxwell_rows(record, variant=None):
             q["harmonic_drag_W"] = [s.get("drag_W") for s in r["spectrum"]]
         if variant:
             q.update(solver_variant=variant,electron_background="frozen")
-        q["recommendation_eligible"] = False
         rows.append(q)
     return rows
-
-
-def legacy_maxwell(waves):
-    """Rename Maxwell sections of older records in place of the old keys.
-
-    Both variants use a frozen background. Key order is kept so that legacy
-    and current records with the same content give identical reports.
-    """
-    renamed = {old:(key,variant) for key,_,variant,old in MAXWELL_VARIANTS}
-    out = {}
-    for k,v in waves.items():
-        if k in renamed:
-            key,variant = renamed[k]
-            if key not in waves:
-                out[key] = [r|dict(solver_variant=variant,electron_background="frozen") for r in v]
-        else:
-            out[k] = v
-    return out
 
 
 def newton_summary(trace):
@@ -108,18 +87,15 @@ def diag_rows(rows, comparison=None):
         if "density_trace" in r:
             q["density_trace"] = [subset(d,"min_density_ratio min_density_phase min_density_cell")
                                   for d in r["density_trace"]]
-        q["recommendation_eligible"] = False
         out.append(q)
     return out
 
 
 def maxwell_diag(record):
-    if record.get("recommendation_eligible"):
-        raise ValueError("Maxwell diagnostics cannot be recommendation eligible")
     return dict(rows=diag_rows(record["rows"]),
                 krylov=diag_rows(record.get("krylov_comparison",[]),"krylov_comparison")
                 + diag_rows(record.get("first_correction",[]),"first_correction"),
-                seconds=record.get("seconds"),recommendation_eligible=False)
+                seconds=record.get("seconds"))
 
 
 def flat_diag(r):
@@ -142,7 +118,7 @@ def flat_diag(r):
 
 def afterglow(record):
     """Carbone et al. (2015) afterglow decay: a 2.45 GHz quartz-tube benchmark, not an SWP validation."""
-    if record.get("recommendation_eligible") or record.get("experimentally_validated"):
+    if record.get("experimentally_validated"):
         raise ValueError("Afterglow benchmark cannot certify the SWP model")
     meta = subset(record,"schema source pdf sha256 figure rate_source radius_m carrier_Hz pulse_Hz duty gas "
                   "gas_temperature_source location density_absolute_accuracy_bound relative_uncertainty_estimate "
@@ -158,7 +134,7 @@ def afterglow(record):
         q["series"] = subset(r,"time_us ne Te")
         groups[mode].append(q)
     return meta|groups|dict(benchmark=AFTERGLOW_LABEL,swp_validation=False,
-                            experimentally_validated=False,recommendation_eligible=False)
+                            experimentally_validated=False)
 
 
 def afterglow_csv(bench):
@@ -195,9 +171,9 @@ def spatial_csv(diag):
 
 def uncertified(record, name):
     """Phase E diagnostics are research records: never validated or eligible."""
-    if record.get("recommendation_eligible") or record.get("experimentally_validated"):
-        raise ValueError(f"{name} cannot be validated or recommendation eligible")
-    return record|dict(experimentally_validated=False,recommendation_eligible=False)
+    if record.get("experimentally_validated"):
+        raise ValueError(f"{name} has no experimental validation")
+    return record|dict(experimentally_validated=False)
 
 
 def operating_map(record):
@@ -219,7 +195,7 @@ def cw_em_isolation(record):
 def gas_matrix(record):
     record = uncertified(record,"Gas qualification matrix")
     for f in record["families"]:
-        if f.get("recommendation_eligible") or f.get("experimentally_validated"):
+        if f.get("experimentally_validated"):
             raise ValueError(f"Gas family {f.get('family')} cannot be validated or eligible")
     return record
 
@@ -251,7 +227,7 @@ def cw_em_csv(record):
         q = subset(r,"wave_refinements converged conservation warnings")|r.get("values",{})
         for b in r.get("bands",[]):
             q[f"ion_flux_{b['mm'][0]:g}-{b['mm'][1]:g}mm"] = b.get("ion_flux")
-        rows.append(q|common|dict(experimentally_validated=False,recommendation_eligible=False))
+        rows.append(q|common|dict(experimentally_validated=False))
     return rows
 
 
@@ -272,7 +248,7 @@ def gas_matrix_csv(record):
                          for x in e.get("rows",[]))
             rows.append(dict(family=f["family"],datasets=f.get("datasets",[]))|subset(e,"file total converged conservation_passed")
                         |dict(failed_or_unconverged_rows=failed,sensitivities=f.get("sensitivities",{}),
-                              experimentally_validated=False,recommendation_eligible=False))
+                              experimentally_validated=False))
     return rows
 
 
@@ -301,7 +277,7 @@ def phase6(root):
                    "projection_error charge_error continuity_residual peak_modulation power_error "
                    "discarded_harmonics warnings") for r in area]
     feedback = read(root/"updated/feedback.json")
-    if len(feedback)!=8 or any(r.get("recommendation_eligible") for r in feedback):
+    if len(feedback)!=8:
         raise ValueError("Missing or ineligible feedback records")
     controls = read(root/"updated/controls.json")
     spatial = read(root/"continued/mesh.json")
@@ -356,7 +332,7 @@ def phase6(root):
         raise ValueError("Incomplete spatial controls for eight-ion transport")
     tail = read(root/"tail-native.json")
     maxwell = {}
-    for key,file,variant,_ in MAXWELL_VARIANTS:
+    for key,file,variant in MAXWELL_VARIANTS:
         if (root/file).exists():
             maxwell[key] = maxwell_rows(read(root/file),variant)
     if (root/"maxwell_diag/results.json").exists():
@@ -371,7 +347,7 @@ def phase6(root):
                 spectra=spectra,resolution=resolution,ions=ions,ion_grids=ion_grids,
                 tracers=tracers,scenarios=gas["scenarios"],
                 tail=subset(tail,"score chamber_score chamber"),**maxwell,
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)
 
 
 def phase7(root):
@@ -395,7 +371,7 @@ def phase7(root):
                 continue
             raise ValueError(f"Unresolved failed case {name}")
         r = Result.load(path.with_suffix(".h5"))
-        if not r.convergence["converged"] or not r.assessment["conservation_passed"]:
+        if not r.assessment["converged"] or not r.assessment["balances"]["passed"]:
             raise ValueError(f"Invalid final pulse step {name}")
         meta = r.metadata["pulse"]
         row = subset(data,"case settings cycle_error grid_change grid periodic steps mean_power mean_ne "
@@ -421,7 +397,7 @@ def phase7(root):
             other=read(replay)
             check=Result.load(replay.with_suffix(".h5"))
             if (other["fine"]!=r.solution_id() or other["coarse"]!=check.solution_id()
-                    or not other["conservation"] or not check.assessment["conservation_passed"]
+                    or not other["conservation"] or not check.assessment["converged"] or not check.assessment["balances"]["passed"]
                     or len(other["cycles"])!=row["cycles"] or other["grid_difference"]>1.e-5):
                 raise ValueError(f"Unconfirmed coarse grid replay {name}")
             row.update(coarse_periodic=other["periodic"],coarse_steps=other["steps"],
@@ -464,13 +440,11 @@ def phase7(root):
         extra["afterglow_benchmark"] = afterglow(read(root/"experiment/decay.json"))
     if (root/"spatial_ion_flux_diagnosis.json").exists():
         diag = read(root/"spatial_ion_flux_diagnosis.json")
-        if diag.get("recommendation_eligible"):
-            raise ValueError("Spatial diagnosis cannot be recommendation eligible")
-        extra["spatial_diagnosis"] = diag|dict(recommendation_eligible=False)
+        extra["spatial_diagnosis"] = diag
     if (root/"cw_em_isolation.json").exists():
         extra["cw_em_isolation"] = cw_em_isolation(read(root/"cw_em_isolation.json"))
     return dict(schema="phase7-v2",rows=rows,failures=failures,wafer=wafer,**extra,
-                experimentally_validated=False,recommendation_eligible=False),curves
+                experimentally_validated=False),curves
 
 
 def phase8(root):
@@ -529,7 +503,8 @@ def phase8(root):
                                "he_penning wall_h_recombination he_h2_penning_fraction")
             q["inputs"]["size_m"]=r["options"].get("size",.008)
             if q["converged"]:
-                if not r["assessment"]["conservation_passed"] or r["assessment"]["recommendation_eligible"]:
+                assessment=r["assessment"]
+                if not assessment.get("balances",{}).get("passed",assessment.get("conservation_passed")):
                     raise ValueError(f"Invalid certification {template}/{r['case']}")
                 if not q.get("metrics"):
                     raise ValueError("No metrics for a valid gas case")
@@ -559,7 +534,7 @@ def phase9(root):
         if r.get("deposition_prediction") or bool(r.get("metrics"))!=r["converged"]:
             raise ValueError("Uncertified process result")
     return dict(schema="phase9-v1",ammonia=exposure["rows"],silane=silane["rows"],deposition_prediction=False,
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)
 
 
 def phase10(root):
@@ -582,13 +557,12 @@ def phase10(root):
                 raise ValueError("Unverified Ar metrics")
             if solve["converged"]:
                 result=Result.load(root/"argon"/(row["case"]+"-"+method+".h5"))
-                if (result.solution_id()!=solve["solution_id"] or not result.assessment["numerical_converged"]
-                        or not result.assessment["conservation_passed"]):
+                if (result.solution_id()!=solve["solution_id"] or not result.assessment["converged"]
+                        or not result.assessment["balances"]["passed"]):
                     raise ValueError("Different or unbalanced Ar solution")
                 if method!="newton":
                     solve["em_fraction"]=result.stats["seconds_maxwell"]/result.stats["core_seconds"]
-    return dict(schema="phase10-v1",argon=argon,fields=fields,experimentally_validated=False,
-                recommendation_eligible=False)
+    return dict(schema="phase10-v1",argon=argon,fields=fields,experimentally_validated=False)
 
 
 def write_csv(folder, name, rows):
@@ -616,7 +590,6 @@ def main():
             parser.error("Select --from-records or --records, not both")
         waves,pulses,gas,process,solvers=(read(args.runs/f"phase{i}_summary.json") for i in (6,7,8,9,10))
         series=pulses.pop("profiles")
-        waves=legacy_maxwell(waves)
     else:
         waves = phase6(args.runs/"phase6")
         pulses,series = phase7(args.runs/"phase7")

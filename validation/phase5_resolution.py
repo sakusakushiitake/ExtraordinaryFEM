@@ -10,7 +10,7 @@ from validation.phase5_waves import CASES, project
 def study(index, limit):
     source = project(CASES[index]).set_parameters(**settings("local"), max_nodes=limit).solve()
     report = dict(index=index, source=describe(source), max_nodes=limit, rows=[])
-    if not source.assessment["numerical_converged"] or not source.assessment["conservation_passed"]:
+    if not source.assessment["converged"] or not source.assessment["balances"]["passed"]:
         raise ValueError("No converged, balanced SWP baseline")
     grid = source
     previous = None

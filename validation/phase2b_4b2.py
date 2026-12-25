@@ -99,7 +99,7 @@ def observations(r):
                          if "SiH3_minus" in row["products"] and row["temperature_axis"]=="Tg"),
         detachment_s=t["detach"]*U,mutual_s=sum(a*U for k,a in t.items() if k.startswith("mutual_")),
         qssa=m["r1_audit"]["h2_plus_qssa"],silane=m["r1_audit"]["higher_silane"],
-        witness=m["witness_comparisons"],thermal=m["formation_audit"],checks=si.certification(r))
+        witness=m["witness_comparisons"],thermal=m["formation_audit"],checks=si.audit(r)["checks"])
 
 
 def worker(folder,tag,options):
@@ -141,9 +141,9 @@ def worker(folder,tag,options):
             assert entry["manifest"]==hashlib.sha256(raw).hexdigest()
         if tag in ("A1_P50","E1_6","E2_6"):
             entry.update(provenance=r.metadata["r1_audit"],local_transport=compare_diffusion(r))
-        entry["certified"]=bool(r.convergence["converged"] and back.convergence["converged"]
+        entry["certified"]=bool((r.assessment["converged"] and r.metadata["r1_audit"]["passed"]) and (back.assessment["converged"] and back.metadata["r1_audit"]["passed"])
             and entry["archive"] and all(entry["checks"].values()) and r.stats["c2_peak_bytes"]<=320*2**20
-            and not any(r.assessment[k] for k in ("design_eligible","experimentally_validated","recommendation_eligible")))
+            and not r.assessment["provenance"]["experimentally_validated"])
     except Exception as exc:
         import traceback
         entry.update(error=repr(exc),traceback=traceback.format_exc())
@@ -284,7 +284,7 @@ def summarize(folder):
         # Re-audit stored fields with the current product loader, including
         # all rejected candidates. Never replace a failed utilization test.
         restored=Result.load(folder/(row["tag"]+".h5"))
-        row["rechecked"]=si.certification(restored)
+        row["rechecked"]=si.audit(restored)["checks"]
         # Sum the actual boundary arrays a second time independently of
         # the native mass and element ledgers (outward-positive convention).
         weights=restored.series
@@ -295,7 +295,7 @@ def summarize(folder):
         row["reintegrated"]=dict(species_kg_s=species,Si_atoms_s=atoms,
             relative_mass=abs(sum(species.values())/inlet-1),
             relative_silicon=abs(atoms-row["ledger"]["Si"]["actual"])/max(abs(atoms),1.))
-        if restored.solution_id()!=row["id"] or restored.convergence["converged"]!=row["certified"]:
+        if restored.solution_id()!=row["id"] or (restored.assessment["converged"] and restored.metadata["r1_audit"]["passed"])!=row["certified"]:
             raise AssertionError("Archive certification mismatch: "+row["tag"])
         old=row["thermal"]
         audit=phys.energy_audit(chemistry,{k:a/U for k,a in row["mass_action_events_s"].items()},
@@ -312,8 +312,8 @@ def summarize(folder):
         threads=v["id"]==rows["E1_1"]["id"] and v["certified"] and rows["E1_1"]["certified"],
         E2_threads=u["id"]==rows["E2_1"]["id"] and u["certified"] and rows["E2_1"]["certified"],
         external=rows["external"]["certified"] and rows["external"]["id"]==rows["A1_P50"]["id"],
-        synthetic=all(a["data_fidelity"]=="synthetic" and not a["assessment"]["design_eligible"]
-                and not a["assessment"]["experimentally_validated"] and not a["assessment"]["recommendation_eligible"] for a in accepted),
+        synthetic=all(a["assessment"]["provenance"]["data_source"]=="synthetic_demo"
+                and not a["assessment"]["provenance"]["experimentally_validated"] for a in accepted),
         physical_budget=all(a["stats"]["c2_peak_bytes"]<=320*2**20 for a in accepted),
         no_overdraw=all(0<=a["ledger"]["Si"]["eta_actual"]<=1 for a in accepted),
         distinct_start=cold["checked"] and returned["checked"],

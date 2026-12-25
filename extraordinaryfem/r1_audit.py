@@ -1,4 +1,4 @@
-"""Independent checks of saved R1 states and admissibility decisions."""
+"""Independent checks of saved R1 states."""
 import math
 
 import numpy as np
@@ -13,54 +13,6 @@ def same_measure(actual,stored):
     if isinstance(actual,str):return actual==stored
     return math.isclose(float(actual),float(stored),rel_tol=1.e-11,abs_tol=1.e-30)
 
-
-def decisions(r,checks):
-    """Separate a stationary field from the one-sided bound and operating contract."""
-    from .oxygen import STRICT_LIMITS
-    from .silane import SpeciesLayout,inlet_silicon,deposition
-    from .result import warning_category
-    p=r.model.parameters;s=r.stats
-    stationary=bool(s.get("residual",math.inf)<p.tolerance and
-        all(checks.get(k,False) for k in (*STRICT_LIMITS,"mass_error","continuity_residual","momentum_residual",
-                                          "site_error","site","eta","pseudo_inverse_dt","inductive_fraction","power")
-            if k not in ("element_error","element_local_error","eedf_norm_error")))
-    element=all(checks.get(k,False) for k in ("element_error","element_local_error","element_projection","projection_gap",
-                "balance_Ar","balance_H","balance_Si","total_si_balance","Si_ledger_error","feed","raw_feed","wafer","Si_surface_chamber"))
-    strict=checks["strict_utilization"];resolved=False;uncertainty=None
-    try:
-        supply=inlet_silicon(r.series,SpeciesLayout(p))
-        wafer=deposition(r.surface,p)["full"]["integral_atoms_s"]
-        # Distance to the nearest bound versus the CV L1 defect. This is
-        # a diagnostic resolution estimate, never an additive allowance.
-        uncertainty=max(s["Si_local_L1_s"],s["Si_transport_L1_s"],s["Si_projection_gap_s"],
-                        64.*np.finfo(float).eps*max(supply,1.))
-        resolved=bool(supply>0. and min(abs(wafer),abs(supply-wafer))>uncertainty)
-    except (KeyError,TypeError,IndexError,ValueError,ArithmeticError):pass
-    if r.metadata["certification_status"]["strict_utilization"]=="failed":
-        r.warnings.append("silicon_budget")
-    reasons=[k for k,v in checks.items() if not v]
-    for k in ("feed_flux_mismatch","outlet_backflow","inlet_backflow"):
-        if s.get(k):reasons.append(k)
-    if p.inlet_bc=="fixed_mole_fraction":reasons.append("comparison_inlet")
-    if p.outlet_backflow_policy=="inert_reservoir":reasons.append("comparison_reservoir")
-    if not resolved and p.gas["SiH4"]>0:reasons.append("utilization_bound_unresolved")
-    if not stationary:reasons.append("stationary_residual")
-    if not element:reasons.append("element_balance")
-    research=bool(p.mode=="swp" or p.h2_plus_rate_scale!=1 or p.r1_signed_potential or p.silyl_non_growth_branch!="coverage_split"
-                  or p.electron_heat_fraction or p.slip_length_mfp or p.temperature_jump_mfp or p.film_hydrogen_fraction)
-    boundary=bool(p.inlet_bc=="total_species_flux" and p.outlet_backflow_policy=="reject" and
-                  all(checks.get(k) for k in ("feed","raw_feed","ports","port_directions","surface","reverse_policy")) and
-                  not any(s.get(k) for k in ("feed_flux_mismatch","outlet_backflow","inlet_backflow")))
-    if research:reasons.append("research_only")
-    if not boundary:reasons.append("boundary_invalid")
-    limits={k for k in r.warnings if warning_category(k)=="model_applicability"}
-    if not r.metadata.get("thermochemistry_complete"):limits.add("incomplete_thermochemistry")
-    r.metadata.update(stationary_residual_passed=stationary,element_balance_passed=element,
-        strict_utilization_passed=bool(strict),utilization_bound_resolved=resolved,
-        utilization_resolution_atoms_s=None if uncertainty is None else float(uncertainty),
-        numerical_certified=bool(all(checks.values()) and s.get("converged") and stationary and element),
-        boundary_valid=boundary,research_only=research,within_model_applicability=not limits,
-        recommendation_eligible=False,operating_point_valid=not reasons,blocking_reasons=sorted(set(reasons)),model_limitations=sorted(limits))
 
 
 REQUIRED_DEPOSITION={"mean_A_min","mean_m_s","area_m2","minimum_m_s","maximum_m_s","integral_atoms_s",
@@ -87,7 +39,7 @@ def _sheath_domain(r):
                 np.isfinite(f["drop"]).all() and np.all(f["drop"]>=0.))
 
 
-def certification(r):
+def _checks(r):
     """Run independent checks; unavailable inputs never count as successful."""
     from contextlib import contextmanager
     from .silane import SpeciesLayout,inlet_silicon,deposition,hydrogenated
@@ -97,22 +49,18 @@ def certification(r):
     p=r.model.parameters
     m=r.metadata
     f=r.surface
-    status=m["certification_status"]={}
+    missing=set()
     ok={}
     @contextmanager
     def group(*keys):
         try:
             yield
         except (KeyError,TypeError,AttributeError,ValueError,ArithmeticError,IndexError):
-            for key in keys:
-                if key not in ok:status[key]="error"
+            pass
         for key in keys:
             if key not in ok:
-                status.setdefault(key,"not_evaluated")
-                ok[key]=False
-            else:
-                ok[key]=bool(ok[key])
-                status[key]="passed" if ok[key] else "failed"
+                missing.add(key)
+            ok[key]=bool(ok.get(key,False))
 
     history=m.get("witness_comparisons")
     unavailable=not history and ("witness_comparisons" in m or p.collision_profile=="distinct")
@@ -243,7 +191,7 @@ def certification(r):
         if si is not None and actual is not None:
             ok["total_si_balance"]=abs(sum(si[k] for k in ("wafer","chamber","exhaust","storage"))-actual)<1.e-5*max(1.,actual)
     with group("utilization"):
-        if all(status[k] in ("passed","failed") for k in ("strict_utilization","total_si_balance")):
+        if not missing.intersection(("strict_utilization","total_si_balance")):
             ok["utilization"]=ok["strict_utilization"] and ok["total_si_balance"]
     for k in ("Ar","H","Si"):
         with group("balance_"+k):
@@ -324,37 +272,67 @@ def certification(r):
             ok[k]=abs(float(sum(r.series[k]))*(u[1]-u[0])-1.)<1.e-10
     with group("reverse_policy"):
         ok["reverse_policy"]=p.outlet_backflow_policy=="inert_reservoir" or s["exhaust_reverse"]==0.
-    return ok
+    return ok, missing
 
 
-def certify(r,loading=False):
+
+def audit(r, loading=False):
+    """Recheck final fields without changing the native convergence outcome."""
     from .power import ledger
+    from .oxygen import STRICT_LIMITS
+    from .silane import SpeciesLayout,inlet_silicon,deposition
+    p=r.model.parameters
     s=r.stats
-    hybrid=r.metadata.get("collision_library",{}).get("hybrid",False)
-    r.metadata.update(data_fidelity="hybrid_unvalidated" if hybrid else "synthetic",experimentally_validated=False,
-                      design_eligible=False,recommendation_eligible=False)
-    checks=certification(r)
-    # Preserve the solver outcome separately from any post-finish downgrade.
-    checks["solver"]=s.setdefault("solver_converged",s.get("converged",0.))==1.
-    checks["power"]=bool(ledger(s)) and all(abs(row["residual_W"])/max(1.,abs(row["incoming_W"]),abs(row["outgoing_W"]))<.01
-                                             for row in ledger(s).values())
-    if loading:checks["solution_id"]=r.metadata.get("solution_id")==r.solution_id()
-    status=r.metadata["certification_status"]
-    for key,value in checks.items():
-        status.setdefault(key,"passed" if value else "failed")
-    # Recompute these derived warnings even for old archives.
-    r.warnings[:]=[w for w in r.warnings if w not in ("silicon_budget","rate_cache_accuracy","witness_unavailable")]
-    if status.get("witness_pairs")=="not_evaluated":r.warnings.append("witness_unavailable")
-    if any(v=="failed" and (k.startswith(("witness","eedf")) or k=="moment_reconstruction_error")
-           for k,v in status.items()):
-        r.warnings.append("rate_cache_accuracy")
-    decisions(r,checks)
-    if not all(checks.values()):
-        for k,v in checks.items():
-            if not v:s["post_finish_failed_"+k]=1.
-        if s.get("converged"):
-            s.update(post_finish_check_failed=1.)
-            r.warnings.append("post_finish_check_failed")
-        s["converged"]=0.
-        r.metadata["discharge_state"]="not_converged"
-    return checks
+    s.setdefault("solver_converged",s.get("converged",0.))
+    checks,missing=_checks(r)
+    power=ledger(s)
+    checks["power"]=bool(power) and all(
+        abs(row["residual_W"])/max(1.,abs(row["incoming_W"]),abs(row["outgoing_W"]))<.01
+        for row in power.values())
+    if loading:
+        checks["solution_id"]=r.metadata.get("solution_id")==r.solution_id()
+    stationary=bool(s.get("residual",math.inf)<p.tolerance and
+        all(checks.get(k,False) for k in (*STRICT_LIMITS,"mass_error","continuity_residual","momentum_residual",
+                                          "site_error","site","eta","pseudo_inverse_dt","inductive_fraction","power")
+            if k not in ("element_error","element_local_error","eedf_norm_error")))
+    element=all(checks.get(k,False) for k in ("element_error","element_local_error","element_projection","projection_gap",
+                "balance_Ar","balance_H","balance_Si","total_si_balance","Si_ledger_error","feed","raw_feed","wafer","Si_surface_chamber"))
+    resolved=False
+    uncertainty=None
+    try:
+        supply=inlet_silicon(r.series,SpeciesLayout(p))
+        wafer=deposition(r.surface,p)["full"]["integral_atoms_s"]
+        # Distance to the nearest bound versus the CV L1 defect. This is
+        # a diagnostic resolution estimate, never an additive allowance.
+        uncertainty=max(s["Si_local_L1_s"],s["Si_transport_L1_s"],s["Si_projection_gap_s"],
+                        64.*np.finfo(float).eps*max(supply,1.))
+        resolved=bool(supply>0. and min(abs(wafer),abs(supply-wafer))>uncertainty)
+    except (KeyError,TypeError,IndexError,ValueError,ArithmeticError):pass
+
+    warnings=[k for k in ("feed_flux_mismatch","outlet_backflow","inlet_backflow") if s.get(k)]
+    if "strict_utilization" not in missing and not checks["strict_utilization"]:
+        warnings.append("silicon_budget")
+    if not resolved and p.gas["SiH4"]>0:
+        warnings.append("utilization_bound_unresolved")
+    if "witness" in missing or "witness_pairs" in missing:
+        warnings.append("witness_unavailable")
+    if any(not v and k not in missing and (k.startswith(("witness","eedf")) or k=="moment_reconstruction_error")
+           for k,v in checks.items()):
+        warnings.append("rate_cache_accuracy")
+    failed=sorted(k for k,v in checks.items() if not v)
+    if failed:
+        warnings.append("post_finish_check_failed")
+        s["post_finish_check_failed"]=1.
+        for k in failed:
+            s["post_finish_failed_"+k]=1.
+    residuals={k:float(s[k]) for k in (*checks,"linear_defect","ptc_charge_storage_s","residual")
+               if k in s and (k.endswith(("_error","_residual","_closure")) or
+                              k in ("linear_defect","ptc_charge_storage_s","residual"))}
+    report=r.metadata.setdefault("r1_audit",{})
+    report.update(passed=not failed, checks=checks, failed=failed, residuals=residuals,
+                  stationary_ok=stationary, element_ok=element, bound_resolved=resolved,
+                  bound_resolution_atoms_s=None if uncertainty is None else float(uncertainty),
+                  warnings=sorted(warnings))
+    r.warnings[:]=list(dict.fromkeys([w for w in r.warnings if w not in
+        ("silicon_budget","rate_cache_accuracy","witness_unavailable","utilization_bound_unresolved")]+warnings))
+    return report

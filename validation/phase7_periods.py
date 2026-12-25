@@ -31,8 +31,7 @@ def continue_case(root,case,verify_only=False):
             if data["solution"]!=r.solution_id():
                 raise ValueError("Invalid settling archive")
             continue
-        record=dict(case=name,parent=r.solution_id(),settings=options,
-                    recommendation_eligible=False,experimentally_validated=False)
+        record=dict(case=name,parent=r.solution_id(),settings=options,experimentally_validated=False)
         try:
             r=project.solve_pulsed(initial=r,**options,
                 progress=lambda i,v:print(name,i,v["cycle"],flush=True) if i%100==0 else None)

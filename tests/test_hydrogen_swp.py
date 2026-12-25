@@ -109,8 +109,8 @@ def test_rotational_faces():
 def test_hydrogen_discharge(template,tmp_path):
     p=Project.from_template(template)
     r=p.solve()
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"],r.warnings
-    assert not r.assessment["design_eligible"] and "hydrogen_transport" in r.warnings
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"],r.warnings
+    assert "hydrogen_transport" in r.assessment["warnings"]["model_applicability"]
     n=r.nodes
     g=r.mesh.kernel.gas_nodes
     names=h.names(p.model.parameters)

@@ -57,10 +57,11 @@ class MicrowaveResponse:
         """Read only two-port data, independent of field and mesh size."""
         from types import SimpleNamespace
         from .config import Model
+        from .result import RESULT_VERSION
         import h5py
         import json
         with h5py.File(path) as h:
-            if h.attrs.get("version")!=1:raise ValueError("Unsupported result version")
+            if h.attrs.get("version")!=RESULT_VERSION:raise ValueError("Unsupported result version")
             report=json.loads(h.attrs["summary"])
             view=SimpleNamespace(model=Model.model_validate_json(h.attrs["model"]),
                 stats=report["stats"],convergence=report["convergence"],

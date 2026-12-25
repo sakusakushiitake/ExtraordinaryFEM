@@ -69,7 +69,7 @@ def test_cold_pocket_and_signed_maps(tmp_path):
     # exact local energy tolerance must continue rejecting the forward case.
     p = swp()
     f = p.solve()
-    assert not f.convergence["converged"] and f.assessment["conservation_passed"]
+    assert not f.convergence["converged"] and f.assessment["balances"]["passed"]
     assert "electron_floor_residual" in f.warnings
     assert f.electron_energy["floor_alone_exceeds"]
     assert not f.electron_energy["outside_alone_exceeds"]
@@ -77,9 +77,9 @@ def test_cold_pocket_and_signed_maps(tmp_path):
     assert f.electron_energy["floor_fraction"] > .6
     assert f.stats["triplet_local_residual"] < p.model.parameters.tolerance
     r = swp(n2_rotation="reversible").solve()
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     assert "rotation_uniform_grid" in r.warnings
-    assert not r.assessment["within_model_applicability"]
+    assert r.assessment["warnings"]["model_applicability"]
     assert r.stats["floor_nodes"] == 0 and r.stats["energy_local_residual"] < 2.e-6
     assert r.stats["gas_rotation_W"] == pytest.approx(r.stats["cost_N2_rotation_W"], abs=1.e-11)
     for res in (f, r):
@@ -118,7 +118,7 @@ def test_reversible_bias_stall_recovery(p, y, w):
     calls = []
     r = project.solve(progress=lambda i, stats: calls.append(i))
     s = r.stats
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     assert s["energy_local_residual"] < 2.e-6 and s["floor_nodes"] == 0.
     assert 0 < s["rotation_restart_iteration"] < s["iterations"] <= 360
     assert s["rotation_restart_depth"] == 4
@@ -141,7 +141,7 @@ def test_restart_opt_out_and_budget():
         assert "rotation_restart" not in result.warnings
         assert result.stats["iterations"] <= project.model.parameters.max_iterations
         if not result.convergence["converged"]:
-            assert not result.assessment["numerical_converged"]
+            assert not result.assessment["converged"]
         if not project.model.parameters.n2_rotation_restart:
             assert not result.metadata["ar_n2_kinetics"]["rotation_restart_eligible"]
 
@@ -156,7 +156,7 @@ def test_uniform_small_residual_does_not_discard_steady_branch():
     result = p.solve()
     assert result.metadata["ar_n2_kinetics"]["rotation_restart_eligible"]
     assert "rotation_restart_iteration" not in result.stats
-    assert result.convergence["converged"] and result.assessment["conservation_passed"]
+    assert result.convergence["converged"] and result.assessment["balances"]["passed"]
 
 
 @pytest.mark.slow
@@ -167,7 +167,7 @@ def test_refined_steady_branch_survives_rf_plateau():
                   pressure=20., gas={"N2": .5, "Ar": .5}, microwave_power=500.,
                   bias_mode="power", bias_power=50., cold_rates="extended", triplet_solver="coupled")
     r = project.solve()
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     assert not r.metadata["ar_n2_kinetics"]["rotation_restart_eligible"]
     assert "rotation_restart" not in r.warnings and "rotation_restart_iteration" not in r.stats
     assert r.stats["energy_local_residual"] < 2.e-6

@@ -39,7 +39,7 @@ def cases(helium=False):
 
 
 def evaluate(r):
-    ok = r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    ok = r.assessment["converged"] and r.assessment["balances"]["passed"]
     record = dict(nodes=len(r.mesh.points),iterations=r.convergence["iterations"],converged=bool(ok),
                   warnings=r.warnings,assessment=r.assessment,solution_id=r.solution_id())
     for k in ("element_error","element_local_error","energy_error","combined_energy_error","species_error",
@@ -49,8 +49,6 @@ def evaluate(r):
             record[k]=r.stats[k]
     if not ok:
         return record
-    if r.assessment["design_eligible"] or r.assessment["recommendation_eligible"]:
-        raise AssertionError("An unverified SWP model must not enter the design ranking")
     # Reassemble from the stored effective inertia and AC momentum loss.
     wave = r.wave_solution(microwave_reference="incident",microwave_power=r.stats["incident"])
     nodes=r.mesh.kernel.gas_nodes
@@ -77,7 +75,7 @@ def evaluate(r):
 
 def run(output,template,only=None,reuse=False):
     output.mkdir(exist_ok=True,parents=True)
-    info=dict(template=template,rows=[],experimentally_validated=False,recommendation_eligible=False)
+    info=dict(template=template,rows=[],experimentally_validated=False)
     results={}
     for label,parent,options in cases(template=="swp_he_o2"):
         if only and label not in only:

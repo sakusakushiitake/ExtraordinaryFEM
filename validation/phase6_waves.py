@@ -34,8 +34,7 @@ def main():
     args = arg.parse_args()
     dest = args.output
     dest.mkdir(exist_ok=True, parents=True)
-    results = dict(schema="phase6-waves-v1", experimentally_validated=False,
-                   recommendation_eligible=False, cases=[])
+    results = dict(schema="phase6-waves-v1", experimentally_validated=False, cases=[])
     for field in (1., 500., 1500., 3000.):
         layer = Layer(nu_s=1.8e9, cells=48, drive_v_m=field)
         results["cases"].append(check(layer, f"bench-{int(field)}", dest))

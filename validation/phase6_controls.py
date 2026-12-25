@@ -25,10 +25,10 @@ def experiment(directory):
     for power in (100,200,300,400):
         base = Result.load(directory/f"feedback-up-{power}.h5")
         data = dict(power=power, feedback=snapshot(base), controls={})
-        if not base.assessment["numerical_converged"] or not base.assessment["conservation_passed"]:
+        if not base.assessment["converged"] or not base.assessment["balances"]["passed"]:
             raise ValueError("Missing valid source")
         linear = case(power).set_parameters(wave_response="linear").solve()
-        if linear.assessment["numerical_converged"] and linear.assessment["conservation_passed"]:
+        if linear.assessment["converged"] and linear.assessment["balances"]["passed"]:
             data["linear_to_nonlinear"] = compare(linear,base)
         else:
             data["linear_failed"] = linear.warnings

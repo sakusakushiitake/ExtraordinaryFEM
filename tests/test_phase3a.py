@@ -13,8 +13,10 @@ import pytest
 
 from extraordinaryfem.api import create_app, MESH_HEADER
 from extraordinaryfem.jobs import TERMINAL
+from extraordinaryfem.mcp_schemas import clean
 from extraordinaryfem.project import Project
-from extraordinaryfem.result import Result, units
+from extraordinaryfem.field_metadata import units
+from extraordinaryfem.result import Result
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN="phase3a-token-0123456789abcdef"
@@ -140,7 +142,7 @@ def test_binary_payload_is_much_smaller_than_json(client,swp):
 def test_summary_and_series_endpoints(client,swp):
     key,ref=swp
     summary=client.get(f"/v1/results/{key}",params={"summary":True}).json()
-    assert summary["assessment"]["numerical_converged"]==ref.assessment["numerical_converged"]
+    assert summary["assessment"]["converged"]==ref.assessment["converged"]
     assert "execution_profile" in summary["metadata"]
     assert set(summary["fields"]["nodes"])==set(ref.nodes) and "nodes" not in summary
     legacy=client.get(f"/v1/results/{key}",params={"fields":"ne"}).json()
@@ -238,14 +240,14 @@ def test_mcp_local_physics(mcp):
         args=dict(job_id=source["job_id"],study=study)
         fail,reply=mcp.tool(name,args)
         assert not fail,reply
-        assert not reply["report"]["recommendation_eligible"]
+        assert reply["report"]["experimentally_validated"] is False
         assert "profile" not in reply["report"].get("solutions",{}).get("balance",{})
         fail,_=mcp.tool(name,args|dict(max_nodes=100))
         assert fail
     args=dict(job_id=source["job_id"],study=dict(frequency=1.e5,duty=.5,power_on=500.,steps_per_cycle=4))
     failed,data=mcp.tool("efem_pulse",args)
     assert not failed,data
-    assert not data["recommendation_eligible"] and data["pulse"]["steps"]==4
+    assert not data["assessment"]["provenance"]["experimentally_validated"] and data["pulse"]["steps"]==4
     args["study"]["cycles"]=100
     failed,_=mcp.tool("efem_pulse",args)
     assert failed
@@ -258,7 +260,6 @@ def test_mcp_paired_wave_study(mcp):
                          levels=0,check_seed=False,coupled=False))
     failed,data=mcp.tool("efem_wave_sensitivity",args)
     assert not failed,data
-    assert data["recommendation_eligible"] is False
     assert data["rows"][0]["effect"]["absorbed"]["band"]=="unresolved"
     failed,_=mcp.tool("efem_wave_sensitivity",args|dict(max_nodes=100))
     assert failed
@@ -314,8 +315,8 @@ def test_mcp_capabilities_validate_and_estimate(mcp):
 def test_mcp_solve_and_inspect(mcp):
     error,out=mcp.tool("efem_solve",{"template":"swp_300mm","parameters":{"size":.008},"output":"mcp/swp.h5"},progressToken="solve-1")
     assert not error,out
-    assert out["convergence"]["converged"] and out["assessment"]["numerical_converged"] is True
-    assert "conservation_passed" in out["assessment"] and out["execution_profile"]["factor_precision"] in (32,64)
+    assert out["convergence"]["converged"] and out["assessment"]["converged"] is True
+    assert "balances" in out["assessment"] and out["execution_profile"]["factor_precision"] in (32,64)
     assert out["power_balance"]["absorbed"]>0 and out["wafer"]["ion_flux"]["cv"]>=0
     assert out["mesh"]["quality"]["nodes"]>100 and "nodes" not in out and "cells" not in out
     assert len(json.dumps(out))<20000
@@ -331,7 +332,7 @@ def test_mcp_solve_and_inspect(mcp):
     error,seen=mcp.tool("efem_inspect_result",{"file":"runs/mcp/swp.h5","include":["assessment","wafer","power","fields"],
         "points":[[.05,.05],[5.,5.]],"fields":["ne","q_mw"],"line":{"start":[0,.05],"end":[.15,.05],"count":7}})
     assert not error,seen
-    assert seen["assessment"]["numerical_converged"] and "ion_flux" in seen["wafer"]["edge_excluded"]
+    assert seen["assessment"]["converged"] and "ion_flux" in seen["wafer"]["edge_excluded"]
     assert seen["points"][0]["inside"] and seen["points"][0]["ne"]>0
     assert not seen["points"][1]["inside"] and seen["points"][1]["ne"] is None
     assert len(seen["line"]["distance_m"])==7 and len(seen["line"]["ne"])==7
@@ -394,8 +395,8 @@ import h5py
 from extraordinaryfem import mcp_server
 from extraordinaryfem.api import field_binary, mesh_binary
 from extraordinaryfem.mcp_server import FrameError, Server, ToolError
-from extraordinaryfem.result import WARNING_GROUPS, assessment, update_metadata
-from extraordinaryfem.studies import Sweep, execute, finalize_cases, manifest
+from extraordinaryfem.result import RESULT_VERSION, WARNING_GROUPS, assessment, update_metadata
+from extraordinaryfem.studies import Sweep, execute, finalize_cases, manifest, selectable
 
 
 def job_dir(session,key):
@@ -411,24 +412,40 @@ def plate(tmp_path_factory):
 
 
 # H1 ---------------------------------------------------------------------------
-def test_recommendation_eligible_is_strict_and_orthogonal():
+def test_assessment_verification_and_provenance_are_independent():
     converged=dict(converged=True,mesh_converged=True)
-    full=dict(branch_checked=True,multiple_solutions=False,experimentally_validated=True)
-    a=assessment(converged,[],{},full)
-    assert a["design_eligible"] and a["recommendation_eligible"]
+    full=dict(branch_checked=True,multiple_solutions=False,experimentally_validated=True,
+              chemistry=dict(origin="bundled_literature"))
+    a=assessment(converged,[],{},full,"swp")
+    assert a["verification"]==dict(mesh="passed",timestep="unchecked",branch="unique")
+    assert a["provenance"]["data_source"]=="verified_literature" and a["provenance"]["experimentally_validated"]
+    assert selectable(a,converged)
+    branch=lambda meta:assessment(converged,[],{},meta,"swp")["verification"]["branch"]
+    assert branch(full|{"multiple_solutions":True})=="multiple"
+    assert branch({k:v for k,v in full.items() if k!="branch_checked"})=="unchecked"
+    assert assessment(dict(converged=True),[],{},full,"swp")["verification"]["mesh"]=="unchecked"
+    unresolved=assessment(dict(converged=True,mesh_converged=False),[],{},full,"swp")
+    assert unresolved["verification"]["mesh"]=="failed" and "mesh_unconverged" in unresolved["warnings"]["numerical_invalid"]
     caution=next(iter(WARNING_GROUPS["model_applicability"]))
-    variants=[(converged,[],full|{"experimentally_validated":False}),
-              (converged,[],full|{"multiple_solutions":True}),
-              (converged,[],{k:v for k,v in full.items() if k!="branch_checked"}),
-              (converged,[],full|{"branch_checked":"yes"}),
-              (dict(converged=True),[],full),
-              (converged,[caution],full)]
-    for conv,warnings,meta in variants:
-        b=assessment(conv,warnings,{},meta)
-        assert b["recommendation_eligible"] is False,(conv,warnings,meta)
-        assert b["design_eligible"] is True          # unchanged: orthogonal criterion
-    failed=assessment(dict(converged=False,mesh_converged=True),[],{},full)
-    assert not failed["design_eligible"] and not failed["recommendation_eligible"]
+    b=assessment(converged,[caution],{},full,"swp")
+    assert b["warnings"]["model_applicability"]==[caution] and selectable(b,converged)   # caution only
+    synthetic=assessment(converged,[],{},full|{"data_fidelity":"synthetic"},"swp")
+    assert synthetic["provenance"]["data_source"]=="synthetic_demo"
+    assert not synthetic["provenance"]["experimentally_validated"] and not selectable(synthetic,converged)
+    failed=assessment(dict(converged=False,mesh_converged=True),[],{},full,"swp")
+    assert not failed["converged"] and not selectable(failed,converged)
+
+
+def test_result_version_is_enforced(plate,tmp_path):
+    r,file=plate
+    target=tmp_path/"old.h5"
+    shutil.copyfile(file,target)
+    assert Result.load(target).solution_id()==r.solution_id()
+    with h5py.File(target,"r+") as h:
+        assert h.attrs["version"]==RESULT_VERSION==2
+        h.attrs["version"]=1
+    with pytest.raises(ValueError,match="Unsupported result version"):
+        Result.load(target)
 
 
 def test_update_metadata_rewrites_summary_atomically(plate,tmp_path):
@@ -436,20 +453,19 @@ def test_update_metadata_rewrites_summary_atomically(plate,tmp_path):
     target=tmp_path/"case-0.h5"
     shutil.copyfile(file,target)
     before=Result.load(target)
-    assert before.assessment["branch_checked"] is False and "recommendation_eligible" in before.assessment
+    assert before.assessment["verification"]["branch"]=="unchecked"
     update_metadata(target,{"branch_checked":True,"multiple_solutions":True},{"solution":2,"finalized":True})
     after=Result.load(target)
     assert after.metadata["branch_checked"] is True and after.metadata["multiple_solutions"] is True
     assert after.metadata["study"]=={"solution":2,"finalized":True}
-    assert after.assessment["branch_checked"] and after.assessment["multiple_solutions"]
-    assert not after.assessment["recommendation_eligible"]
+    assert after.assessment["verification"]["branch"]=="multiple"
     assert after.solution_id()==before.solution_id()      # arrays untouched
     with h5py.File(target) as h:
         stored=json.loads(h.attrs["summary"])
     assert stored["assessment"]==after.assessment
-    assert after.summary()["assessment"]["multiple_solutions"] is True
+    assert after.summary()["assessment"]["verification"]["branch"]=="multiple"
     after.export(tmp_path/"again.h5")
-    assert Result.load(tmp_path/"again.h5").assessment["multiple_solutions"] is True
+    assert Result.load(tmp_path/"again.h5").assessment["verification"]["branch"]=="multiple"
     assert sorted(p.name for p in tmp_path.iterdir())==["again.h5","again.xdmf","case-0.h5"]
 
 
@@ -459,8 +475,8 @@ def test_execute_finalizes_stored_cases(tmp_path):
     study=Sweep(model=Project.from_template("parallel_plate").set_parameters(size=.015).model,axes={"voltage":[50,100]})
     report=execute(study,store=lambda i,r:r.export(tmp_path/f"case-{i}.h5"),
                    finalize=lambda i,meta,info:finalize_case(tmp_path,i,meta,info))
-    assert report["finalized"] and report["assessment"]["recommendation_eligible"] is False
-    assert report["assessment"]["recommendation_eligible_count"]==0
+    assert report["finalized"] and report["assessment"]["scope"]=="study"
+    assert report["assessment"]["converged_count"]==2 and report["assessment"]["branch_checked"] is False
     for case in report["cases"]:
         stored=Result.load(tmp_path/f"case-{case['index']}.h5")
         assert stored.metadata["study"]["finalized"] is True
@@ -470,7 +486,7 @@ def test_execute_finalizes_stored_cases(tmp_path):
     assert [r["file"] for r in rows]==["case-0.h5","case-1.h5"] and all(r["branch_checked"] is False for r in rows)
     # Finalized flags win over the state at storage time.
     seen=[]
-    fake=dict(cases=[dict(index=0,solution=1,solution_id="x",assessment=dict(branch_checked=True,multiple_solutions=True)),
+    fake=dict(cases=[dict(index=0,solution=1,solution_id="x",assessment=dict(verification=dict(branch="multiple"))),
                      dict(index=1,error="failed")])
     finalize_cases(fake,lambda i,meta,info:seen.append((i,meta,info)))
     assert seen[0]==(0,dict(branch_checked=True,multiple_solutions=True),
@@ -486,7 +502,6 @@ def test_mcp_sweep_branch_status_persisted(mcp):
                                      "paths":[{"ne_initial":1e17},{"ne_initial":1.3e17}]})
     assert not error,out
     assert out["branch_checked"] is True and out["assessment"]["branch_checked"] is True
-    assert out["recommendation_eligible"] is False and out["assessment"]["recommendation_eligible"] is False
     assert out["max_nodes"]==5000 and out["solves"]==2
     folder=job_dir(mcp,out["job_id"])
     request=json.loads((folder/"request.json").read_text(encoding="utf8"))
@@ -494,17 +509,16 @@ def test_mcp_sweep_branch_status_persisted(mcp):
     listed=json.loads((folder/"manifest.json").read_text(encoding="utf8"))
     assert listed["finalized"] and len(listed["cases"])==2
     for case,row in zip(out["cases"],listed["cases"]):
-        assert case["branch_checked"] is True and case["assessment"]["branch_checked"] is True
-        assert case["multiple_solutions"]==out["multiple_solutions"]==row["multiple_solutions"]
-        assert case["recommendation_eligible"] is False and "solution" in case
+        branch=case["assessment"]["verification"]["branch"]
+        assert branch!="unchecked" and row["branch_checked"] is True and "solution" in case
+        assert (branch=="multiple")==out["multiple_solutions"]==row["multiple_solutions"]
         stored=Result.load(folder/f"case-{case['index']}.h5")
         assert stored.metadata["branch_checked"] is True
-        assert stored.metadata["multiple_solutions"]==case["multiple_solutions"]
+        assert stored.metadata["multiple_solutions"]==(branch=="multiple")
         assert stored.metadata["study"]["finalized"] and stored.metadata["study"]["solution_id"]==row["solution_id"]
-        assert stored.assessment["branch_checked"] is True
-        assert stored.assessment["multiple_solutions"]==case["multiple_solutions"]
+        assert stored.assessment["verification"]["branch"]==branch
         error,seen=mcp.tool("efem_inspect_result",{"job_id":out["job_id"],"case":case["index"],"include":["assessment"]})
-        assert not error and seen["assessment"]==stored.assessment
+        assert not error and seen["assessment"]==clean(stored.assessment)
 
 
 @pytest.mark.slow
@@ -516,14 +530,14 @@ def test_mcp_optimize_reports_branch_status(mcp):
     assert out["best"] and out["pareto"] and len(out["designs"])==out["design_count"]==3
     for d in entries:
         assert d["branch_checked"] is False and d["multiple_solutions"] is False
-        assert "branch_unchecked" in d["diagnostics"] and d["recommendation_eligible"] is False
-    assert out["branch_checked"] is False and out["recommendation_eligible"] is False
+        assert "branch_unchecked" in d["diagnostics"]
+    assert out["branch_checked"] is False
     assert "branch_unchecked" in out["diagnostics"] and "not branch checked" in out["note"]
     case=out["best"]["case"]
-    assert case["branch_checked"] is False and case["recommendation_eligible"] is False
+    assert case["assessment"]["verification"]["branch"]=="unchecked"
     stored=Result.load(job_dir(mcp,out["job_id"])/f"case-{case['index']}.h5")
     assert stored.metadata["study"]["finalized"] and stored.metadata["study"]["design"]==out["best"]["design"]
-    assert stored.assessment["recommendation_eligible"] is False
+    assert stored.assessment["verification"]["branch"]=="unchecked"
 
 
 # H2 ---------------------------------------------------------------------------

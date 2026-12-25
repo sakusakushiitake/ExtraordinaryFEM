@@ -1,17 +1,17 @@
-"""Phase 3B-4: lightweight GUI / REST / MCP parity and the five-stage decision display.
+"""Phase 3B-4: lightweight GUI / REST / MCP parity and the canonical assessment display.
 
 Two coarse r1_physical icp_sih4_ar cases (mesh size 9 mm) are solved once through the
 REST job queue, in parallel:
 
   X  the C4c-2 research scenario: explicit H2+ transport, Maxwell-Stefan neutral
      transport, a prescribed film H fraction (a-Si:H thickness basis) and half of the
-     unassigned electronic loss thermalized into the gas (research_only=true)
+     unassigned electronic loss thermalized into the gas (sensitivity settings)
   W  the standard QSSA profile with wafer_only deposition (passive walls: SiH_flux)
 
 Pillars covered: REST field metadata and result_status, the read-only registered
 collision list (REST and MCP, never local paths), the shared wafer quadrature with
-std / underflow in the MCP server, verification_scope, the five-stage decision and
-the enriched diagnostics.pecvd_r1 block, and a Playwright run of the GUI on X.
+std / underflow in the MCP server, verification_scope, the assessment and the
+enriched diagnostics.pecvd_r1 block, and a Playwright run of the GUI on X.
 """
 import json
 import math
@@ -32,10 +32,12 @@ import numpy as np
 import pytest
 
 from extraordinaryfem import result as result_module
-from extraordinaryfem.api import create_app, field_metadata, wafer_series_names
+from extraordinaryfem.api import create_app
+from extraordinaryfem.field_metadata import field_metadata, wafer_series_names
 from extraordinaryfem.jobs import TERMINAL, read_json
-from extraordinaryfem.mcp_server import (DECISION_KEYS, STAGE_KEYS, Server, aggregate_decision, certification_summary,
-                                         clean, decision, gauss_uniformity, registered_collisions, validate)
+from extraordinaryfem.mcp_diagnostics import gauss_uniformity, registered_collisions
+from extraordinaryfem.mcp_schemas import clean, validate
+from extraordinaryfem.mcp_server import Server
 from extraordinaryfem.project import Project
 from extraordinaryfem.result import Result
 
@@ -117,11 +119,11 @@ def test_scenario(cases):
     assert (p.h2_plus_model,p.neutral_transport,p.film_hydrogen_fraction,p.hydrogenated_density,p.electron_heat_fraction)==(
         "explicit","maxwell_stefan",.1,2200.,.5)
     a=x.assessment
-    assert a["research_only"] is True and a["operating_point_valid"] is False and "research_only" in a["blocking_reasons"]
-    assert a["recommendation_eligible"] is False and a["numerical_certified"] is True
+    assert a["converged"] and x.metadata["r1_audit"]["passed"]
+    assert a["provenance"]["data_source"]=="synthetic_demo" and not a["provenance"]["experimentally_validated"]
     assert x.metadata["r1_audit"]["h2_plus_qssa"]["intermediate_transported"] is True
     assert x.metadata["formation_audit"]["thermalized_W"]>0
-    assert w.assessment["research_only"] is False and "SiH_flux" in w.surface
+    assert w.metadata["r1_audit"]["passed"] and "SiH_flux" in w.surface
 
 
 # ------------------------------------------------------------------ Pillar 1: REST
@@ -152,19 +154,9 @@ def test_result_status(client,cases,summary):
     key,file,ref=cases["X"]
     body=client.get(f"/v1/results/{key}",params={"summary":"true"} if summary else {}).json()
     status=body["result_status"]
-    a=ref.assessment
     assert status["wafer_discretization"]=="boundary_gauss_quadrature"
-    assert status["stages"]=={k:a[k] for k in STAGE_KEYS}|{"operating_point_valid":False}
-    # The stored summary carries the solver-run checks; Result.load (full result) adds the
-    # solution_id content-hash check. Each response is compared with its own basis.
-    stored=read_json(file.parent/"summary.json")["metadata"]
-    cert=(stored if summary else ref.metadata)["certification_status"]
-    assert ("solution_id" in cert) is (not summary)
-    counts={k:sum(v==k for v in cert.values()) for k in ("passed","failed","not_evaluated","error")}
-    assert status["certification"]["counts"]==counts and status["certification"]["total"]==len(cert)
-    assert status["certification"]["not_passed"]=={k:v for k,v in cert.items() if v!="passed"}
-    assert status["witness_unavailable"] is ("witness_unavailable" in ref.warnings)
-    assert status["rate_cache_accuracy"] is ("rate_cache_accuracy" in ref.warnings)
+    assert status["assessment"]==body["assessment"]
+    assert set(status)>={"assessment","wafer_discretization","film","collision_library"}
     film=status["film"]
     wd=ref.metadata["wafer_deposition"]
     assert film["pure_Si_equivalent_A_min"]==pytest.approx(wd["full"]["mean_A_min"],rel=1.e-12)
@@ -303,35 +295,33 @@ def test_mcp_response_limits(cases,tmp_path):
 def test_mcp_verification_scope(cases,tmp_path):
     key,file,ref=cases["X"]
     server=workspace(tmp_path,file)
-    stored=inspect(server,["deposition"])["decision"]
+    stored=inspect(server,["deposition"])
     assert stored["verification_scope"]=="stored_summary"
     assert stored["verification"]["certificate_recomputed"] is False and stored["verification"]["content_hash_verified"] is None
-    hashed=inspect(server,["deposition"],verify="content_hash")["decision"]
+    hashed=inspect(server,["deposition"],verify="content_hash")
     assert hashed["verification_scope"]=="content_hash_verified" and hashed["verification"]["content_hash_verified"] is True
     assert hashed["verification"]["solution_id_short"]==ref.metadata["solution_id"][:12]
     full=inspect(server,["deposition","assessment"],verify="full")
-    d=full["decision"]
-    assert d["verification_scope"]=="full_certificate_recomputed" and d["verification"]["certificate_recomputed"] is True
-    assert d["verification"]["content_hash_verified"] is True and d["verification"]["changed_from_stored"]==[]
-    assert {k:d[k] for k in STAGE_KEYS}=={k:stored[k] for k in STAGE_KEYS}
-    assert full["assessment"]["numerical_certified"] is True
+    assert full["verification_scope"]=="full_certificate_recomputed" and full["verification"]["certificate_recomputed"] is True
+    assert full["verification"]["content_hash_verified"] is True and full["verification"]["changed_from_stored"]==[]
+    assert full["assessment"]["converged"] and full["assessment"]["balances"]["passed"] is True
     # The stored summary and the solve response agree on their (stored) basis.
     compact=Server.compact(read_json(file.parent/"summary.json"))
-    assert compact["decision"]["verification_scope"]=="stored_summary"
-    assert {k:compact["decision"][k] for k in DECISION_KEYS}=={k:stored[k] for k in DECISION_KEYS}
+    assert compact["assessment"]==stored["assessment"]
     # Tampered arrays: the stored summary still claims a certificate; only the
     # content hash and the recomputed certificate reveal it.
     tampered=tmp_path/"runs"/"t.h5"
     shutil.copyfile(file,tampered)
     with h5py.File(tampered,"r+") as h:h["nodes"]["Te"][0]*=1.001
-    assert inspect(server,["deposition"],"t.h5")["decision"]["verification_scope"]=="stored_summary"
-    assert inspect(server,["deposition"],"t.h5")["decision"]["numerical_certified"] is True
-    bad=inspect(server,["deposition"],"t.h5",verify="content_hash")["decision"]
+    claimed=inspect(server,["deposition"],"t.h5")
+    assert claimed["verification_scope"]=="stored_summary" and claimed["assessment"]["balances"]["passed"] is True
+    bad=inspect(server,["deposition"],"t.h5",verify="content_hash")
     assert bad["verification_scope"]=="stored_summary" and bad["verification"]["content_hash_verified"] is False
     assert "mismatch" in bad["verification"]["note"]
-    rerun=inspect(server,["deposition"],"t.h5",verify="full")["decision"]
+    rerun=inspect(server,["deposition"],"t.h5",verify="full")
     assert rerun["verification_scope"]=="full_certificate_recomputed" and rerun["verification"]["content_hash_verified"] is False
-    assert rerun["numerical_certified"] is False and "numerical_certified" in rerun["verification"]["changed_from_stored"]
+    assert "solution_id" in rerun["assessment"]["balances"]["failed"]
+    assert "balances" in rerun["verification"]["changed_from_stored"]
     with pytest.raises(Exception):
         validate({"file":"runs/r.h5","verify":"guess"},next(t for t in server.tools() if t["name"]=="efem_inspect_result")["inputSchema"])
 
@@ -342,7 +332,7 @@ def test_mcp_verification_scope_other_models(tmp_path):
     r.save(tmp_path/"runs"/"plate.h5")
     server=Server(tmp_path,tmp_path/"runs")
     out=inspect(server,["summary"],"plate.h5")
-    assert "decision" not in out and out["verification_scope"]=="stored_summary"
+    assert out["verification_scope"]=="stored_summary" and out["assessment"]["provenance"]["data_source"]=="not_applicable"
     # Non-discharge models archive no solution_id: nothing to compare, so the scope stays stored_summary.
     hashed=inspect(server,["summary"],"plate.h5",verify="content_hash")
     assert "solution_id" not in r.metadata
@@ -354,25 +344,17 @@ def test_mcp_verification_scope_other_models(tmp_path):
 
 
 @pytest.mark.slow
-def test_mcp_decision_and_pecvd_r1(cases,tmp_path):
+def test_mcp_assessment_and_pecvd_r1(cases,tmp_path):
     key,file,ref=cases["X"]
     server=workspace(tmp_path,file)
-    a=ref.assessment;m=ref.metadata
+    m=ref.metadata
     dep=inspect(server,["deposition"])
-    assert set(dep)=={"file","name","mode","decision","deposition"}
-    d=dep["decision"]
-    assert set(DECISION_KEYS)<=set(d)
-    for k in STAGE_KEYS:assert d[k] is a[k],k
-    assert (d["numerical_certified"],d["boundary_valid"],d["research_only"],d["recommendation_eligible"])==(True,True,True,False)
-    assert d["operating_point_valid"] is False and "research_only" in d["blocking_reasons"]
-    assert d["within_model_applicability"] is (not a["model_limitations"])
-    cert=read_json(file.parent/"summary.json")["metadata"]["certification_status"]      # the stored basis
-    assert "solution_id" not in cert and m["certification_status"]["solution_id"]=="passed"
-    summary=d["certification_status_summary"]
-    assert summary["total"]==len(cert) and sum(summary["counts"].values())==len(cert)
-    assert summary["witness_pairs"]==cert.get("witness_pairs")
-    assert d["witness_unavailable"] is ("witness_unavailable" in ref.warnings)
-    assert d["rate_cache_accuracy"] is ("rate_cache_accuracy" in ref.warnings)
+    assert set(dep)=={"file","name","mode","assessment","verification_scope","verification","deposition"}
+    stored=read_json(file.parent/"summary.json")["metadata"]["r1_audit"]      # the stored basis
+    assert "solution_id" not in stored["checks"] and m["r1_audit"]["checks"]["solution_id"]
+    codes=set(dep["assessment"]["warnings"]["numerical_invalid"]+dep["assessment"]["warnings"]["model_applicability"]
+              +dep["assessment"]["warnings"]["advisory"])
+    assert ("witness_unavailable" in codes) is ("witness_unavailable" in ref.warnings)
     r1=dep["deposition"]["r1"]
     q=m["r1_audit"]["h2_plus_qssa"]
     assert r1["H2_plus_model"]=="explicit" and r1["H2_plus_transported"] is True
@@ -397,47 +379,23 @@ def test_mcp_decision_and_pecvd_r1(cases,tmp_path):
     assert (lib["id"],lib["version"],lib["raw_sha256_short"],lib["hybrid"])==(
         m["collision_library"]["dataset_id"],m["collision_library"]["version"],m["collision_library"]["sha256"][:12],False)
     assert set(lib)>={"id","version","raw_sha256_short","coverage","hybrid"}
-    # efem_solve (compact): the same five stages and diagnostics.pecvd_r1.
+    # efem_solve (compact): the same assessment and diagnostics.pecvd_r1.
     out=clean(Server.compact(read_json(file.parent/"summary.json")))
-    assert {k:out["decision"][k] for k in STAGE_KEYS}=={k:d[k] for k in STAGE_KEYS}
+    assert out["assessment"]["converged"]==dep["assessment"]["converged"]
     p=out["diagnostics"]["pecvd_r1"]
     assert p["H2_plus_model"]=="explicit" and p["film"]["film_H_atomic_fraction_assumed"]==.1
     assert p["thermalized_W"]==pytest.approx(f["thermalized_W"],rel=1.e-5) and out["wafer_discretization"]=="boundary_gauss_quadrature"
-    # The standard QSSA case is a normal operating point candidate, not research.
+    # The standard QSSA case.
     key,file,w=cases["W"]
     other=inspect(workspace(tmp_path,file,"w.h5"),["deposition"],"w.h5")
-    assert other["decision"]["research_only"] is False and other["deposition"]["r1"]["H2_plus_model"]=="qssa"
+    assert other["deposition"]["r1"]["H2_plus_model"]=="qssa"
     assert other["deposition"]["r1"]["H2_plus_wall_fraction"] is None
     assert other["deposition"]["r1"]["thermalized_W"]==0 and other["deposition"]["r1"]["electron_heat_fraction"]==0
 
 
-def test_decision_helpers():
-    meta={"plasma_model":"CoupledDriver","certification_status":{"a":"passed","b":"failed","witness_pairs":"not_evaluated",
-          "c":"error","d":"weird"},"numerical_certified":True,"research_only":False}
-    s=certification_summary(meta)
-    assert s["counts"]=={"passed":1,"failed":1,"not_evaluated":1,"error":2} and s["total"]==5
-    assert s["not_passed"]=={"b":"failed","c":"error","d":"error","witness_pairs":"not_evaluated"} and s["witness_pairs"]=="not_evaluated"
-    assert certification_summary({})is None
-    base={"assessment":{"operating_point_valid":False,"numerical_converged":True,"stationary_residual_passed":True,
-                        "element_balance_passed":True,"conservation_passed":True,"numerical_certified":False},"metadata":meta}
-    unavailable=decision(base|{"warnings":[{"code":"witness_unavailable"}]})
-    assert unavailable["witness_unavailable"] is True and unavailable["rate_cache_accuracy"] is False
-    failed=decision(base|{"warnings":[{"code":"rate_cache_accuracy"}]})
-    assert failed["witness_unavailable"] is False and failed["rate_cache_accuracy"] is True
-    # The solver certificate and the split flags must both hold.
-    assert unavailable["numerical_certified"] is False
-    assert decision(base|{"assessment":base["assessment"]|{"numerical_certified":True}})["numerical_certified"] is True
-    legacy=decision({"assessment":{"operating_point_valid":True},"metadata":{}})
-    assert legacy["research_only"] is None and legacy["boundary_valid"] is False and legacy["witness_unavailable"] is None
-    rows=[{"operating_point_valid":True,"research_only":True,"boundary_valid":True,"within_model_applicability":True},
-          {"operating_point_valid":True,"research_only":False,"boundary_valid":False,"within_model_applicability":True}]
-    agg=aggregate_decision(rows)
-    assert agg["research_only"] is True and agg["boundary_valid"] is False and agg["within_model_applicability"] is True
-
-
 # ------------------------------------------------------------------ Pillar 3: GUI (Playwright)
 @pytest.mark.slow
-def test_gui_five_stage_and_c4c2(cases,client,tmp_path,monkeypatch):
+def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
     sync_api=pytest.importorskip("playwright.sync_api")
     import uvicorn
     assert (ROOT/"gui"/"dist"/"index.html").is_file(),"gui/dist is not built"
@@ -478,29 +436,15 @@ def test_gui_five_stage_and_c4c2(cases,client,tmp_path,monkeypatch):
             assert page.locator(".green").count()==1
             panel=page.locator(".pecvdPanel")
             expect(panel).to_be_visible()
-            # ---- research_only is never a normal operating point.
-            box=panel.locator(".pecvdDecision")
-            expect(box).to_contain_text("研究・感度設定（通常運転対象外）")
-            expect(box).to_have_class(re.compile(r"\bpecvdResearch\b"))
-            expect(box.locator("[data-operating]")).to_have_attribute("data-operating","research")
-            assert "通常運転有効" not in panel.inner_text()
-            expect(panel.locator(".pecvdReasons code")).to_have_text(["research_only"])
-            expect(panel.locator(".pecvdReasons")).to_contain_text("研究・感度設定（通常運転対象外）")
+            # ---- the five independent assessment groups; no verdict pill.
             bar=page.locator(".assessBar")
-            expect(bar.locator("[data-assess='運転点']")).to_contain_text("研究・感度設定（通常運転対象外）")
-            assert "通常運転有効" not in bar.inner_text()
-            for label,state in (("数値認証","認証"),("境界成立","成立"),("研究・感度設定","研究用（通常運転対象外）"),
-                                ("モデル適用性","要注意" if m["model_limitations"] else "範囲内"),("設計推奨適格","不適格")):
-                expect(bar.locator(f"[data-assess='{label}']")).to_contain_text(state)
+            expect(bar.locator("[data-assess='converged']")).to_contain_text("合格")
+            expect(bar.locator("[data-assess='source']")).to_contain_text("合成データ")
+            expect(bar.locator("[data-assess='experiment']")).to_contain_text("未検証")
+            for gone in ("運転点","数値認証","設計推奨適格"):
+                expect(bar.locator(f"[data-assess='{gone}']")).to_have_count(0)
             assert bar.locator(".green").count()==0 and panel.locator(".green").count()==0
-            stages=panel.locator(".pecvdStages .row")
-            expect(stages).to_have_count(5)
-            assert stages.evaluate_all("r=>r.map(x=>x.dataset.stage)")==list(STAGE_KEYS)
-            expect(panel.locator("[data-stage=research_only] b")).to_have_text("研究用（通常運転対象外）")
-            expect(panel.locator("[data-stage=numerical_certified] b")).to_have_text("認証")
-            expect(panel.locator("[data-stage=recommendation_eligible] b")).to_have_text("不適格")
-            cert=read_json(cases["X"][1].parent/"summary.json")["metadata"]["certification_status"]   # the GUI shows the stored summary
-            expect(panel.locator(".pecvdCertification")).to_contain_text(f"合格 {sum(v=='passed' for v in cert.values())}")
+            expect(panel.locator(".pecvdDecision,.pecvdStages,.pecvdCertification,.pecvdFlags")).to_have_count(0)
             # ---- explicit H2+: never labelled as "explicit transport required".
             h2=panel.locator(".pecvdQssa")
             expect(h2).to_have_count(1)
@@ -559,7 +503,7 @@ def test_gui_five_stage_and_c4c2(cases,client,tmp_path,monkeypatch):
                 return project["parameters"]
             assert valid(saved())["neutral_transport"]=="maxwell_stefan"
             page.get_by_role("button",name="感度・膜厚仮定・研究設定").click()
-            expect(page.locator(".researchNote")).to_contain_text("research_only")
+            expect(page.locator(".researchNote")).to_contain_text("感度評価用")
             expect(page.get_by_label("SiH₃ 非成長損失の分岐",exact=True)).to_have_value("coverage_split")
             share=page.get_by_label("膜中 H 比率（仮定）",exact=True)
             expect(share).to_have_value("10")
@@ -606,12 +550,10 @@ def test_gui_five_stage_and_c4c2(cases,client,tmp_path,monkeypatch):
             assert reference["electron_heat_fraction"]==0 and reference["film_hydrogen_fraction"]==0
             assert reference["silyl_non_growth_branch"]=="coverage_split" and reference["neutral_transport"]=="chapman_enskog"
             expect(page.get_by_role("button",name="感度・膜厚仮定・研究設定")).to_have_count(0)
-            # ---- the QSSA case keeps the QSSA wording and is not research.
+            # ---- the QSSA case keeps the QSSA wording.
             page.get_by_role("button",name="ジョブ履歴",exact=True).first.click()
             page.locator("tr").filter(has_text=cases["W"][0][:6]).get_by_role("button",name="開く").click()
             expect(page.locator(".pecvdQssa")).to_contain_text("QSSA の妥当性",timeout=30000)
-            expect(page.locator("[data-stage=research_only] b")).to_have_text("通常設定")
-            expect(page.locator(".pecvdDecision")).not_to_contain_text("研究・感度設定")
             expect(page.locator(".pecvdEnergy")).to_contain_text("行き先未確定の損失")
             expect(page.locator("[data-energy]")).to_have_count(0)
             assert page.locator(".green").count()==1

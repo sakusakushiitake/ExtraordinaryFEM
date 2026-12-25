@@ -166,4 +166,4 @@ def catalog(model):
             external[filename]=dict(source=PROVENANCE[gas],database=DATABASES[gas],sha256=digest,status=status)
     return dict(**extra,schema="species-v1",driver=driver,scope=scope,mode=model.parameters.mode,sources=sources,
                 external=external,species=species,reactions=reactions,mechanism_digest=network.digest,
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)

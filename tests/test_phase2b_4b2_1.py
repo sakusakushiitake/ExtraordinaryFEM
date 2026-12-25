@@ -7,6 +7,7 @@ import pytest
 from extraordinaryfem import Project, Result, silane
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4b2_1 import maxwell_stefan
+from tests.support.r1 import r1_checks
 
 
 def project(**options):
@@ -37,9 +38,10 @@ def test_contract(actual):
     assert variable_class("outlet_backflow_policy")=="uncertainty"
     assert variable_class("r1_linear_tolerance")=="numerical"
     assert m["surface_growth_species"]["growth_9"]=="SiH3" and m["port_species"]["port_14"]=="Si2H6"
-    assert m["stationary_residual_passed"] and m["element_balance_passed"] and m["operating_point_valid"]
-    assert m["strict_utilization_passed"] and m["utilization_bound_resolved"]
-    assert not actual.assessment["recommendation_eligible"]
+    audit=m["r1_audit"]
+    assert audit["passed"] and audit["stationary_ok"] and audit["element_ok"]
+    assert audit["checks"]["strict_utilization"] and audit["bound_resolved"]
+    assert not actual.assessment["provenance"]["experimentally_validated"]
     assert actual.stats["witness_net_electron_growth_error"]==actual.stats["witness_growth_error"]
     assert m["knudsen"]["maxima"]["inlet"]==pytest.approx(actual.stats["Kn_gap_max"]*.085/.009)
     assert "knudsen_transition" in actual.warnings
@@ -92,7 +94,7 @@ def test_wall_energy(actual):
     old=m["thermochemistry_complete"]
     try:
         m["thermochemistry_complete"]=True
-        assert silane.certification(actual)["formation_audit"]
+        assert r1_checks(actual)["formation_audit"]
     finally:m["thermochemistry_complete"]=old
 
 
@@ -111,7 +113,7 @@ def test_recheck(actual,tmp_path,field):
         else:meta["metadata"]["wafer_deposition"]["edge_excluded"]["cv"]+=.1
         h.attrs["summary"]=json.dumps(meta)
     r=Result.load(file)
-    assert not r.convergence["converged"] and not r.assessment["operating_point_valid"]
+    assert "post_finish_check_failed" in r.assessment["warnings"]["numerical_invalid"]
     failure=dict(theta="coverage_bounds",deposition_cv="deposition_cv",element="element_projection",
                  port="ports",edge="stored_deposition")
     assert r.stats["post_finish_failed_"+failure[field]]==1.
@@ -123,8 +125,9 @@ def test_policy_is_separate():
     a=project(**fixed).solve()
     b=project(**fixed,outlet_backflow_policy="inert_reservoir").solve()
     assert a.stats["exhaust_forward"]==0 and a.stats["exhaust_reverse"]>0
-    assert a.assessment["stationary_residual_passed"] and not a.convergence["converged"]
-    assert b.convergence["converged"] and not b.assessment["operating_point_valid"]
+    # A reverse flow through a rejecting outlet fails only the policy check.
+    assert a.metadata["r1_audit"]["stationary_ok"] and "reverse_policy" in a.metadata["r1_audit"]["failed"]
+    assert b.convergence["converged"] and "reverse_policy" not in b.metadata["r1_audit"]["failed"]
     for r in (a,b):
         assert r.stats["outlet_backflow"] and not r.stats["inlet_backflow"]
         assert "outlet_backflow" in r.warnings and "feed_flux_mismatch" in r.warnings
@@ -148,9 +151,9 @@ def test_one_sided_limit_is_not_a_tolerance(actual,tmp_path):
     # with a relative tolerance must not grant this strict bound.
     raw=float(np.nextafter(1.,2.))
     r.metadata["ledger"]["Si"]["eta_actual"]=raw
-    silane.certify(r)
-    assert not r.convergence["converged"] and "silicon_budget" in r.warnings
-    assert not r.assessment["strict_utilization_passed"]
+    silane.audit(r)
+    assert "post_finish_check_failed" in r.assessment["warnings"]["numerical_invalid"] and "silicon_budget" in r.warnings
+    assert not r.metadata["r1_audit"]["checks"]["strict_utilization"]
     assert r.metadata["ledger"]["Si"]["eta_actual"]==raw
 
 

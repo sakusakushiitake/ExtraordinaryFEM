@@ -232,7 +232,7 @@ def test_mcp_tools_in_process(store, plate):
     listed = server.tool_physics_db_list({"target": "He"}, STATE, None)
     assert listed["count"] == len(listed["datasets"]) and all("He" in r["targets"] for r in listed["datasets"])
     report = server.tool_physics_provenance({"template": "swp_he_n2"}, STATE, None)
-    assert report["driver"] == "GeneralPlasma" and report["recommendation_eligible"] is False
+    assert report["driver"] == "GeneralPlasma" and report["experimentally_validated"] is False
     assert server.tool_physics_provenance({}, STATE, None)["driver"] == "catalog"
     stored = server.tool_physics_provenance({"result_path": "plate.h5"}, STATE, None)
     assert stored["reconstructed_from_legacy_metadata"] is True

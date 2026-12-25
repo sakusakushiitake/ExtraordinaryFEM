@@ -28,7 +28,7 @@ def run(root):
     path=root/"drive/hot"
     path.mkdir(exist_ok=True,parents=True)
     base=Result.load(root/"helium-hydrogen-averaged/base.h5")
-    if not (base.assessment["numerical_converged"] and base.assessment["conservation_passed"]):
+    if not (base.assessment["converged"] and base.assessment["balances"]["passed"]):
         raise ValueError("Invalid base model")
     accepted={"base":base}
     rows=[]
@@ -75,8 +75,7 @@ def run(root):
         rows.append(row)
         print(label,row["converged"],row.get("metrics",{}).get("absorbed"),row.get("verified"),
               row.get("error"),flush=True)
-        (path/"cutoff.json").write_text(json.dumps(dict(rows=rows,experimentally_validated=False,
-            recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+        (path/"cutoff.json").write_text(json.dumps(dict(rows=rows,experimentally_validated=False),allow_nan=False),encoding="utf-8")
 
 
 if __name__=="__main__":

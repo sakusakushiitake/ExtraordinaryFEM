@@ -23,7 +23,7 @@ def case(name,mm):
 
 def accepted(r):
     a=r.assessment
-    return bool(a["numerical_converged"] and a["conservation_passed"] and not r.convergence["extinct"])
+    return bool(a["converged"] and a["balances"]["passed"] and not r.convergence["extinct"])
 
 
 def reference(folder,name,mm,previous,reuse):
@@ -127,7 +127,7 @@ def run(folder,resume):
                           data.get("harmonic_outgoing_W"),data.get("discarded_harmonics"),flush=True)
                     tmp=path.with_suffix(".tmp")
                     tmp.write_text(json.dumps(dict(schema="maxwell-harmonics-v1",rows=rows,
-                        experimentally_validated=False,recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+                        experimentally_validated=False),allow_nan=False),encoding="utf-8")
                     tmp.replace(path)
                 del system
 

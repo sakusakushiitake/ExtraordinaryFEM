@@ -106,11 +106,13 @@ def test_failures_do_not_count_as_sustained(tmp_path):
     report = json.loads(output.read_text(encoding="utf8"))
     assert report["counts"] == dict(passed=0,failed=1,error=0)
     assert report["cases"][0]["reversible"]["stats"]["iterations"] == 1
-    audit = dict(numerical_converged=True, conservation_passed=True, excluded_warnings=[])
+    audit = dict(converged=True, balances=dict(passed=True, failed=[], residuals={}),
+                 warnings=dict(numerical_invalid=[], model_applicability=[], advisory=[]))
     energy = dict(local_passed=True)
     assert rotation_passed(audit,{},energy)
     for bad in (dict(extinct=True),dict(unpowered=True)):
         assert not rotation_passed(audit,bad,energy)
-    for bad in (dict(conservation_passed=False),dict(numerical_converged=False),dict(excluded_warnings=["rate_range"])):
+    for bad in (dict(balances=dict(passed=False, failed=["energy_error"], residuals={})),dict(converged=False),
+                dict(warnings=dict(numerical_invalid=["rate_range"], model_applicability=[], advisory=[]))):
         assert not rotation_passed(audit|bad,{},energy)
     assert not rotation_passed(audit,{},dict(local_passed=False))

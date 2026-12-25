@@ -5,7 +5,7 @@ from extraordinaryfem import Project,Result,_core
 from extraordinaryfem.chemistry import CrossSections,EV,KB
 from extraordinaryfem.vibration import (charge_transfer,mean_energy,populations,
     temperature,vt_coefficients,transitions)
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 
 
 def test_quantum_ladder():

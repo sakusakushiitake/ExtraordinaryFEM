@@ -181,7 +181,7 @@ def main():
                     panel.get_by_role("button",name="JSON 保存").click()
                 saved=json.loads(download.value.path().read_text(encoding="utf-8"))
                 assert saved["input"]["energy_grid"]=="refined" and saved["input"]["gas"]["NH3"]==.03
-                assert saved["converged"] and not saved["recommendation_eligible"] and saved["timestep_verified"]
+                assert saved["converged"] and saved["timestep_verified"] and not saved.get("recommendation_eligible")
                 assert saved["surface_NH3_m3"]>0. and saved["history"][-1]["density_m3"]["NH4_plus"]>0.
                 assert max(saved["inventory_errors"].values())<1.e-9 and saved["exposure"]["initial_coverage"]["H"]==.1
                 page.get_by_label("新規モデル").click()
@@ -255,7 +255,7 @@ def main():
                 with page.expect_download() as download:
                     page.locator(".localResults").get_by_text("JSON 保存").click()
                 saved=json.loads(download.value.path().read_text(encoding="utf-8"))
-                assert saved["transport_verified"] and not saved["recommendation_eligible"]
+                assert saved["transport_verified"] and not saved.get("recommendation_eligible")
                 assert saved["rates"]["arn_plus_dr_m3_s"]==1.e-13 and saved["volume_mean_m3"]["ArN_plus"]>0.
                 page.get_by_label("局所診断の対象").select_option("axis_harmonics")
                 page.get_by_label("電場倍率").select_option("0.01")

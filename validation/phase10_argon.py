@@ -39,11 +39,11 @@ def inspect(r):
     keys = ("residual","particle_error","energy_error","gas_energy_error","em_error","poisson_error",
             "charge_newton_error","Ar_meta_balance_error","Ar_res4_balance_error","Ar_res2_balance_error")
     errors = {k:s[k] for k in keys if k in s}
-    accepted = bool(a["numerical_converged"] and a["conservation_passed"] and not r.convergence["extinct"]
+    accepted = bool(a["converged"] and a["balances"]["passed"] and not r.convergence["extinct"]
                     and all(abs(errors[k+"_balance_error"]) < .001 for k in Problem.keys[3:]))
     out = dict(solution_id=r.solution_id(),converged=accepted,iterations=r.convergence["iterations"],
-               warnings=r.warnings,errors=errors,conservation=a["conservation_passed"],
-               failed_balances=a["failed_balances"])
+               warnings=r.warnings,errors=errors,conservation=a["balances"]["passed"],
+               failed_balances=a["balances"]["failed"])
     if accepted:
         metrics = {k:s[k] for k in ("ne_avg","Te_max","Te_volume_average","absorbed")}
         ids = r.mesh.kernel.gas_nodes
@@ -149,7 +149,7 @@ def run(folder, *, resume=False):
             rows.append(data)
             tmp=path.with_suffix(".tmp")
             tmp.write_text(json.dumps(dict(schema="argon-corrector-v1",rows=rows,
-                           experimentally_validated=False,recommendation_eligible=False),
+                           experimentally_validated=False),
                            allow_nan=False,indent=2),encoding="utf-8")
             tmp.replace(path)
 

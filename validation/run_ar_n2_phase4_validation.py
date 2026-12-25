@@ -47,21 +47,20 @@ SCOPE_GAPS = {
 
 
 def evaluate_gate(data, required_labels=REQUIRED_LABELS) -> dict:
-    """Check required rows only. Legacy v1 lacks assessments, so conservation is unchecked."""
+    """Check required rows only."""
     required = set(required_labels)
     rows = [r for r in data.get("rows", []) if r.get("label") in required and r.get("tier") != "exploratory"]
-    legacy = data.get("schema") == "arn2-phase4-final-v1"
     failures = dict(
         missing=sorted(required - {r["label"] for r in rows}),
         unconverged=sorted({r["label"] for r in rows if not r.get("converged")}),
         post_finish_failed=sorted({r["label"] for r in rows if r.get("post_finish_failed")}),
         conservation_failed=sorted({r["label"] for r in rows
-                                    if (r.get("assessment") or {}).get("conservation_passed", legacy) is not True}),
+                                    if (r.get("assessment") or {}).get("conservation_passed") is not True}),
     )
     reasons = [f"{key} ({len(labels)})" for key, labels in failures.items() if labels]
     if len(rows) != len({r["label"] for r in rows}):
         reasons.append("duplicate required labels")
-    if not legacy and data.get("schema") != SCHEMA:
+    if data.get("schema") != SCHEMA:
         reasons.append("unknown schema")
     return dict(passed=not reasons, **failures, reasons=reasons)
 
@@ -93,8 +92,10 @@ def metrics(label, group, r, probe=None, *, template, preset, tier="required"):
         mode=p.mode, pressure_Pa=p.pressure, gas=dict(p.gas), mesh_size_m=r.model.mesh.size,
         preset=preset, tier=tier,
         warnings=sorted(w["code"] if isinstance(w, dict) else w for w in r.warnings),
-        assessment={k: assessment[k] for k in ("numerical_converged", "conservation_passed",
-                                              "failed_balances", "within_model_applicability", "design_eligible")},
+        assessment=dict(numerical_converged=assessment["converged"],
+                        conservation_passed=assessment["balances"]["passed"],
+                        failed_balances=assessment["balances"]["failed"],
+                        within_model_applicability=not assessment["warnings"]["model_applicability"]),
         converged=bool(r.convergence["converged"]),
         iterations=int(r.convergence["iterations"]),
         post_finish_failed=bool(s.get("post_finish_check_failed", 0.0)),
@@ -269,8 +270,6 @@ def main():
     data = json.loads(args.check_existing.read_text(encoding="utf-8"))
     report = evaluate_gate(data)
     report["schema"] = data.get("schema")
-    if report["schema"] == "arn2-phase4-final-v1":
-        report["note"] = "Legacy v1 has no assessment. Conservation was not checked."
     print(json.dumps(report))
     if not report["passed"]:
         raise SystemExit(1)

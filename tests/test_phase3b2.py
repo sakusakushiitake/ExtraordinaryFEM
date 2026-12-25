@@ -22,11 +22,13 @@ import h5py
 import numpy as np
 import pytest
 
-from extraordinaryfem.api import (SURFACE_PATCHES, create_app, field_metadata, is_wafer_name, species_label,
-                                  wafer_series_names)
+from extraordinaryfem.api import SURFACE_PATCHES, create_app
+from extraordinaryfem.field_metadata import field_metadata, is_wafer_name, species_label, wafer_series_names
 from extraordinaryfem.jobs import TERMINAL
-from extraordinaryfem.mcp_server import (COUPLED_DRIVER_CALIBRATION, PECVD_STATS, Server, ToolError, clean, estimate,
-                                         is_wafer_series, plasma_diagnostics)
+from extraordinaryfem.mcp_diagnostics import PECVD_STATS, plasma_diagnostics
+from extraordinaryfem.mcp_results import deposition
+from extraordinaryfem.mcp_schemas import COUPLED_DRIVER_CALIBRATION, clean, estimate
+from extraordinaryfem.mcp_server import Server, ToolError
 from extraordinaryfem.pecvd import PATCH
 from extraordinaryfem.project import Project
 from extraordinaryfem.result import Result
@@ -96,7 +98,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
     names=set(fields["nodes"])|set(fields["cells"])|set(fields["surface"])|set(summary["wafer"])|set(WAFER_SERIES)
     assert names<=set(meta)
     for name,entry in meta.items():
-        assert set(entry)==META_KEYS,name                                 # unchanged key set (Phase 3B-1 contract)
+        assert set(entry)==(META_KEYS|{"discretization"} if entry["location"]=="wafer" else META_KEYS),name                                 # unchanged key set (Phase 3B-1 contract)
         assert entry["preferred_scale"] in ("log","linear") and entry["domain"] in ("plasma_gas","all","wafer","boundary")
     # Species densities: formula labels, log scale, gas domain.
     for name in DENSITIES[1:]:
@@ -265,8 +267,7 @@ def test_mcp_pecvd_inspect_and_policy(silane,tmp_path,monkeypatch):
     assert d["pecvd"]==pytest.approx({k:ref.stats[k] for k in PECVD_STATS},rel=1.e-5)
     assert d["active_collision_partners"]==ref.metadata["active_collision_partners"]
     assert d["excluded_reactions"]["count"]==len(ref.metadata["excluded_reactions"])>0
-    assert s["discharge_state"]=="sustained" and s["recommendation_eligible"] is False
-    assert s["experimentally_validated"] is False and s["assessment"]["experimentally_validated"] is False
+    assert s["discharge_state"]=="sustained" and not s["assessment"]["provenance"]["experimentally_validated"]
     # Non-flux wafer series: discovered and summarized.
     assert {"deposition_rate","Si_atoms_m2_s","theta_H_ads","theta_vacant"}<=set(out["wafer_series"]["other"])
     assert {"ion_flux","SiH3_flux","SiH2_flux","H_flux","SiH3_minus_flux"}<=set(out["wafer_series"]["flux"])
@@ -285,7 +286,7 @@ def test_mcp_pecvd_inspect_and_policy(silane,tmp_path,monkeypatch):
     assert si["fractions"]["wafer"]==pytest.approx(ref.stats["Si_utilization"],rel=1.e-5)
     assert set(dep["ledger"])=={"Ar","Si","H"}
     assert dep["collision_manifest_sha256"]==ref.metadata["collision_manifest_sha256"]
-    assert dep["recommendation_eligible"] is False and dep["experimentally_validated"] is False
+    assert dep["experimentally_validated"] is False
     patches=dep["patches"]
     assert {"wafer","side","window"}<=set(patches)
     w=patches["wafer"]
@@ -299,16 +300,16 @@ def test_mcp_pecvd_inspect_and_policy(silane,tmp_path,monkeypatch):
         v=w[name]
         assert v["min"]<=v["mean"]<=v["max"],name
     # Bounded: no quadrature arrays, no local paths, no raw cross sections.
-    assert len(text)<30000 and "sigma" not in text and "energy_ev" not in text
+    assert len(text)<35000 and "sigma" not in text and "energy_ev" not in text
     assert str(tmp_path) not in text and str(ROOT) not in text and "\\\\" not in text
     for row in patches.values():
         assert all(not isinstance(v,list) for v in row.values())
     # Results without PECVD data report that plainly.
-    assert Server.deposition({"metadata":{},"stats":{}},None)["available"] is False
+    assert deposition({"metadata":{},"stats":{}},None)["available"] is False
     assert plasma_diagnostics({"ne_avg":1.},{})=={}
     assert "pecvd" not in plasma_diagnostics({"element_error":1.e-9},{"plasma_model":"GeneralPlasma"})
-    assert is_wafer_series("theta_H_ads") and is_wafer_series("theta_vacant") and is_wafer_series("Si_atoms_m2_s")
-    assert not is_wafer_series("history_rate") and not is_wafer_series("ring_theta_H_ads") and not is_wafer_series("area")
+    assert is_wafer_name("theta_H_ads") and is_wafer_name("theta_vacant") and is_wafer_name("Si_atoms_m2_s")
+    assert not is_wafer_name("history_rate") and not is_wafer_name("ring_theta_H_ads") and not is_wafer_name("area")
     # Link safety applies to the surface group as well.
     for kind in ("soft","external"):
         bad=root/"runs"/f"{kind}.h5"
@@ -388,7 +389,7 @@ def test_mcp_stdio_icp_sih4_ar(tmp_path):
             assert "icp_sih4_ar" in tools[name]["inputSchema"]["properties"]["template"]["enum"],name
         include=tools["efem_inspect_result"]["inputSchema"]["properties"]["include"]["items"]["enum"]
         assert "deposition" in include and "wafer_profile" in include
-        assert "CoupledDriver" in tools["efem_estimate_cost"]["description"] and "pecvd" in tools["efem_solve"]["description"]
+        assert "CoupledDriver" in tools["efem_estimate_cost"]["description"] and "PECVD" in tools["efem_solve"]["description"]
         rows=json.loads(session.request("resources/read",{"uri":"efem://templates"})["result"]["contents"][0]["text"])["templates"]
         row=next(r for r in rows if r["name"]=="icp_sih4_ar")
         assert row["mode"]=="icp" and row["discharge"]
@@ -409,8 +410,7 @@ def test_mcp_stdio_icp_sih4_ar(tmp_path):
         assert d["plasma_model"]=="CoupledDriver" and d["data_fidelity"]=="synthetic" and d["thermochemistry_complete"] is False
         assert set(d["pecvd"])==set(PECVD_STATS) and len(d["active_collision_partners"])>=3
         assert {"synthetic_plasma"}<={w["code"] for w in out["warnings"]}
-        assert out["recommendation_eligible"] is False and out["assessment"]["recommendation_eligible"] is False
-        assert out["experimentally_validated"] is False
+        assert not out["assessment"]["provenance"]["experimentally_validated"]
         assert "nodes" not in out and len(json.dumps(out))<30000 and out["result_file"]=="runs/pecvd/coarse.h5"
         error,seen=session.tool("efem_inspect_result",{"file":out["result_file"],
                                                          "include":["summary","wafer","deposition","wafer_profile"]})
@@ -418,7 +418,7 @@ def test_mcp_stdio_icp_sih4_ar(tmp_path):
         dep=seen["deposition"]
         assert dep["available"] and dep["wafer_deposition"]["full"]["mean_A_min"]>0
         assert dep["ledger"]["Si"]["fractions"]["wafer"]==pytest.approx(out["stats"]["Si_utilization"],rel=1.e-5)
-        assert {"wafer","side","window"}<=set(dep["patches"]) and dep["recommendation_eligible"] is False
+        assert {"wafer","side","window"}<=set(dep["patches"]) and dep["experimentally_validated"] is False
         assert "theta_H_ads" in seen["wafer_series"]["other"] and "theta_H_ads" in seen["wafer_profile"]
         text=json.dumps(seen,ensure_ascii=False)
         assert str(tmp_path) not in text and "sigma" not in text and len(text)<60000

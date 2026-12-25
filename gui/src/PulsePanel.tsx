@@ -141,7 +141,7 @@ export function PulsePanel({result:r,busy,submit}:Props){
    {p.transport_model==="poisson"&&p.charge_solver==="mixed"&&p.charge_stage_reuse&&
      flag("reuse_preconditioner","前処理行列を再利用")}
    {biasCapable&&<label><input type="checkbox" checked={biasEnabled} onChange={e=>enableBias(e.target.checked)}/>RF バイアス同期変調</label>}
-   <button className="border" disabled={busy||!compatible||!valid||nominal>options.max_steps||!r.assessment?.numerical_converged||!r.assessment?.conservation_passed}
+   <button className="border" disabled={busy||!compatible||!valid||nominal>options.max_steps||!r.assessment?.converged||r.assessment.balances.passed!==true}
     onClick={()=>submit("results/"+r.id+"/pulse"+(r.case==null?"":"?case="+r.case),body)}>パルス計算</button>
    {!!report&&<button className="border" onClick={download}>時系列 CSV</button>}
   </div>

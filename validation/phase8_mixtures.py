@@ -14,7 +14,7 @@ def run(directory, output, incident=None):
              {"Ar":.9,"H2":.1}, {"Ar":.9,"O2":.1}, {"He":.5,"Ar":.4,"N2":.1}]
     data = dict(schema="phase8-mixtures-v1", reference="incident", frequency_Hz=915e6,
                 pressure_Pa=30.,temperature_K=400.,field_Td=2500., ne_m3=5e16,swarm=[],global_He=[],
-                experimentally_validated=False, recommendation_eligible=False, sources={})
+                experimentally_validated=False, sources={})
     output.parent.mkdir(exist_ok=True,parents=True)
     for gas in gases:
         for bins in (1600,3200):

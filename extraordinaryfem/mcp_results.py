@@ -2,25 +2,19 @@
 
 Structure checks (hard links only, no external or virtual storage, bounded
 size), surface patch aggregation, the PECVD deposition report, general wafer
-uniformity, the content hash and the verification scopes. Server keeps thin
-static delegations with the original names and signatures.
+uniformity, the content hash and the verification scopes.
 """
 from __future__ import annotations
 import json
 import math
 
 from .mcp_diagnostics import (
-    DECISION_FLAGS,
     MAX_PATCHES,
     MAX_SURFACE_POINTS,
     PECVD_STATS,
-    STAGE_KEYS,
     SURFACE_QUANTITIES,
     _plain,
-    decision,
     gauss_uniformity,
-    is_pecvd,
-    is_wafer_series,
     pecvd_r1,
     short_digest,
     stored_verification,
@@ -41,7 +35,8 @@ def inspect_structure(file):
     any 2D node or cell array."""
     import h5py
     import numpy as np
-    from .result import assessment
+    from .result import RESULT_VERSION, assessment
+    from .field_metadata import is_wafer_name
     count=0
     def walk(group,depth):
         nonlocal count
@@ -61,7 +56,7 @@ def inspect_structure(file):
             else:raise ToolError("Unsupported HDF5 object")
     try:
         with h5py.File(file,"r") as h:
-            if h.attrs.get("version")!=1:raise ToolError("Unsupported result version")
+            if h.attrs.get("version")!=RESULT_VERSION:raise ToolError("Unsupported result version")
             walk(h,0)
             for section in ("mesh","nodes","cells","series"):
                 if not isinstance(h.get(section,getlink=True),h5py.HardLink) or not isinstance(h[section],h5py.Group):
@@ -75,7 +70,7 @@ def inspect_structure(file):
             group=h["series"]
             if "r" in group:
                 for name in group:
-                    if name not in ("r","area") and not is_wafer_series(name):continue
+                    if name not in ("r","area") and not is_wafer_name(name):continue
                     data=group[name]
                     if data.ndim!=1 or data.shape!=group["r"].shape or data.size>1_000_000:continue
                     series[name]=np.asarray(data[:],dtype=float)
@@ -84,7 +79,7 @@ def inspect_structure(file):
     if not isinstance(summary,dict) or not isinstance(summary.get("convergence"),dict):
         raise ToolError("Result summary is malformed")
     summary["assessment"]=assessment(summary["convergence"],summary.get("warnings",[]),
-                                     summary.get("stats",{}),summary.get("metadata") or {})
+                                     summary.get("stats",{}),summary.get("metadata") or {},summary.get("mode"))
     return summary,model,series
 
 
@@ -178,8 +173,7 @@ def deposition(summary,patches):
                collision_library={k:_plain(library[k]) for k in ("dataset_id","version","origin","license","doi")
                                   if library.get(k) is not None},
                active_collision_partners=[_plain(str(x)) for x in (meta.get("active_collision_partners") or [])[:32]],
-               excluded_reactions=len(meta.get("excluded_reactions") or []),
-               recommendation_eligible=(summary.get("assessment") or {}).get("recommendation_eligible") is True)
+               excluded_reactions=len(meta.get("excluded_reactions") or []))
     r1=pecvd_r1(stats,meta)
     if r1:out["r1"]=r1
     if patches:out["patches"]=patches
@@ -231,29 +225,14 @@ def general_wafer(series,edge,known,quadrature=False):
 def content_hash(file):
     """(stored solution_id, recomputed solution_id) of a result file. Rebuilds
     the Result from the stored arrays without re-running its certification."""
-    import h5py
-    from .config import Model
-    from .mesh import Mesh
     from .result import Result
-    with h5py.File(file,"r") as h:
-        data=json.loads(h.attrs["summary"])
-        def read(section):return {k:a[:] for k,a in h[section].items()}
-        r=Result(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
-                 dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),
-                      surface=read("surface") if "surface" in h else {},stats=data["stats"],
-                      warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
-    stored=(data.get("metadata") or {}).get("solution_id")
+    r=Result._decode(file)
+    stored=r.metadata.get("solution_id")
     return (stored if isinstance(stored,str) else None),r.solution_id()
 
 
-def verification(file,summary,mode,hasher=None):
-    """(summary to report, verification block). The scope names what the
-    reported summary, assessment and decision rest on, so a lightweight
-    stored summary is never mistaken for an independently recomputed
-    certificate.
-
-    hasher: replaces content_hash(file) when given (Server passes its own
-    content_hash so the delegation keeps the original method lookup)."""
+def verification(file,summary,mode):
+    """Recompute only the checks requested by the inspection mode."""
     if mode=="full":
         from .result import Result
         loaded=Result.load(file)
@@ -262,14 +241,13 @@ def verification(file,summary,mode,hasher=None):
         gas=loaded.model.parameters.gas
         out=dict(scope="full_certificate_recomputed",content_hash_verified=bool(stored) and stored==actual,
                  certificate_recomputed=True,solution_id_short=short_digest(actual))
-        if "SiH4" not in gas and "O2" not in gas:
+        if not ({"SiH4","O2","He","H2"} & gas.keys()):
             out["note"]="this model has no independent certification checks; summary and assessment recomputed from the loaded arrays"
-        if is_pecvd(summary):
-            before,after=decision(summary),decision(fresh)
-            out["changed_from_stored"]=sorted(k for k in (*STAGE_KEYS,*DECISION_FLAGS) if before[k]!=after[k])
+        out["changed_from_stored"]=sorted(k for k,v in fresh["assessment"].items()
+                                          if summary["assessment"].get(k)!=v)
         return fresh,out
     if mode=="content_hash":
-        stored,actual=(hasher or content_hash)(file)
+        stored,actual=content_hash(file)
         ok=bool(stored) and stored==actual
         return summary,dict(scope="content_hash_verified" if ok else "stored_summary",content_hash_verified=ok,
                             certificate_recomputed=False,solution_id_short=short_digest(actual),

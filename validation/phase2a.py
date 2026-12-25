@@ -14,6 +14,7 @@ from statistics import median
 import time
 
 from extraordinaryfem import Project, SwarmStudy
+from extraordinaryfem.studies import selectable
 from . import drift, icp
 
 BASE = Path(__file__).resolve().parent
@@ -132,12 +133,12 @@ def icp_case(experiment,label,params,*,ramp=False):
             item["seed"] = dict(settings=seed_settings)
             seed = Project.from_template(name).set_parameters(**seed_settings).solve()
             item["seed"].update(convergence=seed.convergence, warnings=seed.warnings)
-            if not seed.assessment["design_eligible"]:
+            if not selectable(seed.assessment,seed.convergence):
                 raise ValueError("Pressure ramp initialization failed")
         result = project.solve(initial=seed)
         s = result.stats
         item.update(converged=result.convergence["converged"],nodes=len(result.mesh.points),
-                    warnings=result.warnings,eligible=result.assessment["design_eligible"],
+                    warnings=result.warnings,eligible=selectable(result.assessment,result.convergence),
                     convergence=result.convergence, balance=ledger(s).get('microwave_or_coil'),
                     stats={k:s[k] for k in ("generator_net_power","coil_terminal_power","field_drive_power",
                         "coil_current_rms","absorbed","efficiency","em_error","wall_loss","coil_loss",

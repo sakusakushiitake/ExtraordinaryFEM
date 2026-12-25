@@ -10,6 +10,8 @@ from extraordinaryfem import Project,Result
 from extraordinaryfem import silane as si
 from extraordinaryfem.collision_data import CollisionDataset
 from extraordinaryfem.studies import variable_class
+from tests.support.r1 import r1_checks
+from extraordinaryfem.studies import selectable
 
 
 def case(**options):
@@ -39,7 +41,7 @@ def test_catalogue():
 @pytest.mark.slow
 def test_graded_and_steady(solution):
     r=solution
-    assert r.convergence["converged"] and all(si.certification(r).values())
+    assert r.convergence["converged"] and all(r1_checks(r).values())
     assert len(set(r.mesh.material))>=4
     ids=r.mesh.kernel.gas_nodes
     assert len(ids)<len(r.mesh.points)
@@ -53,7 +55,7 @@ def test_graded_and_steady(solution):
     assert s["charge_factor_precision"]==32
     assert set(r.surface["patch"])=={2,3,6}
     assert np.all(r.surface["ion_energy_eV"]>=r.surface["drop"])
-    assert not any(r.assessment[k] for k in ("design_eligible","experimentally_validated","recommendation_eligible"))
+    assert r.assessment["provenance"]["data_source"]=="synthetic_demo" and not r.assessment["provenance"]["experimentally_validated"]
     assert r.metadata["data_fidelity"]=="synthetic"
     assert r.metadata["plasma_model"]=="CoupledDriver"
     assert r.stats["Si_utilization"]>0.
@@ -67,7 +69,7 @@ def test_certificate_invalidation(solution):
     for key in ("witness_growth_error","Si_ledger_error","neutral_residual","continuity_residual"):
         s=solution.stats
         previous=s.pop(key)
-        try:assert not si.certification(solution)[key]
+        try:assert not r1_checks(solution)[key]
         finally:s[key]=previous
 
 
@@ -82,7 +84,13 @@ def test_integral_and_archive(solution,tmp_path):
     with h5py.File(path,"r+") as h:
         assert set(("surface","nodes","series","cells"))<=h.keys()
         h["surface/Si_atoms_m2_s"][0]*=2.
-    assert not Result.load(path).convergence["converged"]
+    corrupted=Result.load(path)
+    assert corrupted.convergence["converged"] is True
+    assert corrupted.metadata["r1_audit"]["passed"] is False
+    assert corrupted.assessment["balances"]["passed"] is False
+    assert "post_finish_check_failed" in corrupted.assessment["warnings"]["numerical_invalid"]
+    assert corrupted.solution_id()!=r.solution_id()
+    with pytest.raises(ValueError):corrupted.initial_state()
 
 
 @pytest.mark.slow
@@ -120,5 +128,5 @@ def test_argon_limit():
 
 def test_budget_is_not_success():
     r=case(max_iterations=1).solve()
-    assert not r.convergence["converged"] and not r.assessment["design_eligible"]
+    assert not r.convergence["converged"] and not selectable(r.assessment,r.convergence)
     assert r.stats["reconstruction_solves"]==0.

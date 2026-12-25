@@ -67,9 +67,9 @@ def collect(r, name, arm):
             row[k] = float(s[k])
     if s.get("N_production_s", 0.) > 0:
         row["vibration_N_share"] = s.get("vibration_N_source_s", 0.)/s["N_production_s"]
-    row["passed"] = bool(row["converged"] and row["assessment"]["conservation_passed"]
+    row["passed"] = bool(row["converged"] and r.assessment["balances"]["passed"]
                          and not row["post_finish_failed"] and not r.convergence["extinct"]
-                         and not r.assessment["excluded_warnings"]
+                         and not r.assessment["warnings"]["numerical_invalid"]
                          and s["vibration_cold_fraction"] <= 1e-10 and not s.get("floor_nodes")
                          and s["vibration_newton_residual"] <= 1e-9
                          and all(abs(s[k]) < .001 for k in

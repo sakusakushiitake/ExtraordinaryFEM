@@ -66,12 +66,12 @@ def run():
             summarize(row)
 
     def save():
-        data.update(extension_seconds=monotonic()-start,experimentally_validated=False,recommendation_eligible=False)
+        data.update(extension_seconds=monotonic()-start,experimentally_validated=False)
         path.write_text(json.dumps(data,allow_nan=False))
 
     def ladder(name,order,levels):
         source=Result.load(root/"maxwell"/name)
-        if not all(source.assessment[k] for k in ("numerical_converged","conservation_passed")):
+        if not (source.assessment["converged"] and source.assessment["balances"]["passed"]):
             raise ValueError(name)
         system=DiagnosticTM(source,AxisStudy(solver="maxwell",harmonics=order))
         system.restart,system.restarts=24,1

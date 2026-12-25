@@ -160,8 +160,6 @@ def resolve(r,additional_levels,changes):
         "additional_levels":additional_levels,"history":diagnostic}
     if changes["wave_pressure_levels"]:
         result.metadata["frozen_wave"]["wave_pressure_levels"]=changes["wave_pressure_levels"]
-    if r.assessment.get("research_only"):
-        result.metadata["frozen_wave"]["research_only"]=True
     return result
 
 

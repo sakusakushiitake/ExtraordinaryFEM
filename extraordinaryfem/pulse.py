@@ -11,7 +11,7 @@ from pydantic import Field, model_validator
 
 from .chemistry import EV
 from .config import Strict, changed
-from .result import Result, Wafer
+from .result import Result, Wafer, usable_for_step
 
 
 class Pulse(Strict):
@@ -210,8 +210,7 @@ def response_times(spec, time_s, ne, initial_ne):
 
 
 def _usable(r):
-    return (r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
-            and not r.convergence["extinct"] and not r.convergence["unpowered"])
+    return usable_for_step(r)
 
 
 def _drive(power,bp):
@@ -544,8 +543,8 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
                   charge_blocks_reused=reused,charge_factorizations=factorizations,
                   carrier_frequency_hz=p.microwave_frequency,steps=len(history),attempts=attempts,retries=failed,
                   periodic=periodic>=3 or equilibrated, cycle_errors=changes,
-                  timestep_verified=False, rise90_s=rise, fall10_s=None if fall is None else fall-t_on,
-                  residual_ne_m3=float(curve[-1]), experimentally_validated=False, recommendation_eligible=False)
+                  timestep_verified=None, rise90_s=rise, fall10_s=None if fall is None else fall-t_on,
+                  residual_ne_m3=float(curve[-1]), experimentally_validated=False)
     report.update(response_times(spec,last.series["pulse_time_s"],last.series["pulse_ne"],initial_state["ne"]))
     report.update(cycle_ion_dose_m2=dose,mean_bias_dc_V=averages["bias_dc"],
                   mean_bias_power_W=averages["bias_power"],mean_bias_setpoint_W=averages["bias_setpoint_W"],

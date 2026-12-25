@@ -48,17 +48,21 @@ def test_required_failure(change, reason):
 
 
 def test_case_metadata():
-    assessment = dict(numerical_converged=True, conservation_passed=True, failed_balances=[],
-                      within_model_applicability=False, design_eligible=False)
+    assessment = dict(converged=True, balances=dict(passed=True, failed=[], residuals={}),
+                      warnings=dict(numerical_invalid=[], model_applicability=["thick_sheath"], advisory=[]),
+                      verification=dict(mesh="unchecked", timestep="unchecked", branch="unchecked"),
+                      provenance=dict(data_source="verified_literature", experimentally_validated=False, datasets=[]))
     params = SimpleNamespace(mode="swp", pressure=30., gas={"Ar": .8, "N2": .2})
     model = SimpleNamespace(parameters=params, mesh=SimpleNamespace(size=.008))
     r = SimpleNamespace(model=model, stats={"Tg_max": 420.}, warnings=["thick_sheath", "ion_mix"],
-                        assessment=assessment | {"mesh_verified": False},
+                        assessment=assessment,
                         convergence=dict(converged=True, iterations=37))
     row = phase4.metrics("test", "swp", r, template="swp_300mm", preset="high_pressure")
     assert row == dict(label="test", group="swp", template="swp_300mm", mode="swp",
                        pressure_Pa=30., gas=params.gas, mesh_size_m=.008, preset="high_pressure",
-                       tier="required", warnings=["ion_mix", "thick_sheath"], assessment=assessment,
+                       tier="required", warnings=["ion_mix", "thick_sheath"],
+                       assessment=dict(numerical_converged=True, conservation_passed=True, failed_balances=[],
+                                       within_model_applicability=False),
                        Tg_max=420., converged=True, iterations=37, post_finish_failed=False)
 
 
@@ -66,9 +70,7 @@ def test_check_existing(tmp_path):
     cmd = [sys.executable, phase4.__file__, "--check-existing"]
     saved = phase4.OUT.read_bytes()
     report = json.loads(subprocess.check_output(cmd, cwd=tmp_path))
-    assert report["passed"]
-    if report["schema"] == "arn2-phase4-final-v1":
-        assert "Legacy" in report["note"]
+    assert report["passed"] and report["schema"] == phase4.SCHEMA
     assert phase4.OUT.read_bytes() == saved
     data = campaign()
     last = data["rows"].pop()

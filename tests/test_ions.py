@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from extraordinaryfem import _core,Project,Result,ions
 from extraordinaryfem.chemistry import EV
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 
 
 def trace(pressure=0.,exponent=1.,samples=1000,species=0):

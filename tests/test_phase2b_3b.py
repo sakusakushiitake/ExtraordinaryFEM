@@ -7,6 +7,7 @@ from extraordinaryfem import Project
 from extraordinaryfem.result import Result
 from extraordinaryfem.oxygen import reduced_mobility, MOBILITY_SOURCES
 from extraordinaryfem.studies import variable_class
+from extraordinaryfem.studies import selectable
 
 
 def model(**kw):
@@ -42,7 +43,7 @@ def test_mobility():
 @pytest.mark.slow
 def test_steady(discharge):
     r=discharge
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     s=r.stats
     for k,limit in dict(element_error=1.e-5,element_local_error=1.e-5,charge_error=1.e-6,
                         current_error=1.e-6,species_error=1.e-5,electron_residual=1.e-5,
@@ -87,4 +88,4 @@ def test_short_budget():
     r=model(max_iterations=1).solve()
     assert not r.convergence["converged"]
     assert r.metadata["discharge_state"]=="not_converged"
-    assert not r.assessment["design_eligible"] and not r.stats["reconstruction_solves"]
+    assert not selectable(r.assessment,r.convergence) and not r.stats["reconstruction_solves"]

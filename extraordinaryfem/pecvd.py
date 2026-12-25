@@ -287,15 +287,17 @@ class DepositionResult:
             site_error=float(diags[:,0].max()),history_dependent=bool(diags[:,3].any()),
             outlet_kg_s=float(raw["outlet"].sum()),inlet_kg_s=float(raw["inlet"].sum()))
         a=self.stats
-        passed=(max(a["momentum_residual"],a["continuity_residual"])<1.e-6 and
-                max(a["species_residual"],a["mass_error"],a["element_error"],a["energy_local_residual"])<1.e-8
-                and a["site_error"]<1.e-11 and a["surface_mass_error"]<1.e-10
-                and abs(a["gas_energy_error"] or 0.)<1.e-8 and "surface_nonunique" not in self.warnings)
+        from .result import assessment
+        limits=dict(momentum_residual=1.e-6,continuity_residual=1.e-6,species_residual=1.e-8,
+                    mass_error=1.e-8,element_error=1.e-8,energy_local_residual=1.e-8,
+                    site_error=1.e-11,surface_mass_error=1.e-10,gas_energy_error=1.e-8)
+        checks={k:bool(abs(a[k])<limit) for k,limit in limits.items() if a[k] is not None}
+        failed=sorted(k for k,v in checks.items() if not v)
+        self.metadata["pecvd_audit"]=dict(checks=checks,failed=failed,residuals={k:float(a[k]) for k in checks})
+        passed=not failed and "surface_nonunique" not in self.warnings
         self.convergence=dict(converged=passed,iterations=int(step),residual=float(res))
         if not passed:self.warnings.append("not_converged")
-        self.assessment=dict(numerical_converged=passed,conservation_passed=passed,
-            within_model_applicability=False,design_eligible=False,experimentally_validated=False,
-            recommendation_eligible=False,data_fidelity="synthetic",thermochemistry_complete=s.thermo_complete)
+        self.assessment=assessment(self.convergence,self.warnings,self.stats,self.metadata)
 
     def _silicon(self,s,pts,normal):
         model=self.model

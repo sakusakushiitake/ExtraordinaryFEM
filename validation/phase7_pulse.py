@@ -70,7 +70,7 @@ def main():
     for name in args.cases:
         p = make_project(name)
         settings = CASES[name] | dict(verify_timestep=True,stop_when_periodic=True,compare_cw=True)
-        row = dict(case=name,settings=settings,experimentally_validated=False,recommendation_eligible=False)
+        row = dict(case=name,settings=settings,experimentally_validated=False)
         try:
             r = p.solve_pulsed(**settings, progress=lambda n,v:print(name,n,v["time_s"],flush=True) if n%64==0 else None)
             archive = r.export(args.path/f"{name}.h5")

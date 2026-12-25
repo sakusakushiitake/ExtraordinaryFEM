@@ -53,7 +53,7 @@ def run_one(tool, source, depth):
     cfg=source.model.native()
     if (cfg["discharge"]!=2 or cfg["icp_plane"]!=0 or cfg["wall_sigma"] or cfg["coil_resistance"]
             or cfg["matching_resistance"] or cfg.get("nonlocal_broadening") or
-            not source.assessment["numerical_converged"] or not source.assessment["conservation_passed"]):
+            not source.assessment["converged"] or not source.assessment["balances"]["passed"]):
         raise ValueError("Require a balanced ICP at the input plane with PEC walls and no circuit loss")
     m=source.mesh
     x,tri,bd=m.points,m.triangles,m.boundary.copy()
@@ -122,7 +122,7 @@ def run(root, skip_build=False):
             print(key,data["native_heat_L2"],data["native_coil_change"],[v["heat_L2"] for v in data["rows"]],flush=True)
             records.append(data)
             (folder/"orders.json").write_text(json.dumps(dict(schema="argon-frozen-te-v1",cases=records,
-                experimentally_validated=False,recommendation_eligible=False),indent=2,allow_nan=False),encoding="utf-8")
+                experimentally_validated=False),indent=2,allow_nan=False),encoding="utf-8")
 
 
 if __name__=="__main__":

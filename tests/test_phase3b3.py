@@ -3,15 +3,15 @@
 Three coarse r1_physical icp_sih4_ar cases (mesh size 9 mm, ~1.1k nodes) are
 solved once through the REST job queue, in parallel:
 
-  A1  total_species_flux inlet, pressure outlet rejecting backflow (valid operating point)
+  A1  total_species_flux inlet, pressure outlet rejecting backflow (nominal boundary conditions)
   B1  fixed_mole_fraction inlet, inert_reservoir outlet, wafer_and_chamber deposition
-  B2  as B1 with wafer_only deposition (converged, but never a valid operating point:
+  B2  as B1 with wafer_only deposition (converged, with comparison boundary conditions:
       utilization above the nominal supply, outlet backflow, feed flux mismatch)
 
 Pillars covered: exact wafer Gauss-quadrature integration in the MCP server,
 field metadata (C4b-2/2.1 fields, boundary domain, signed residuals, growth
-labels), the anti-hiding PECVD panel, R1 controls in the GUI, the mandatory
-MCP decision block and the --strict-design-only policy for R1 parameters.
+labels), the anti-hiding PECVD panel, R1 controls in the GUI, the MCP
+assessment and R1 diagnostics, and the --strict-design-only policy for R1 parameters.
 """
 import json
 import math
@@ -31,10 +31,12 @@ import h5py
 import numpy as np
 import pytest
 
-from extraordinaryfem.api import create_app, field_metadata, is_wafer_name, wafer_series_names
+from extraordinaryfem.api import create_app
+from extraordinaryfem.field_metadata import field_metadata, is_wafer_name, wafer_series_names
 from extraordinaryfem.jobs import TERMINAL
-from extraordinaryfem.mcp_server import (DECISION_KEYS, KEY_STATS, PECVD_STATS, Server, ToolError, aggregate_decision,
-                                         clean, decision, gauss_uniformity, is_wafer_series, pecvd_r1)
+from extraordinaryfem.mcp_diagnostics import KEY_STATS, PECVD_STATS, gauss_uniformity, pecvd_r1
+from extraordinaryfem.mcp_schemas import clean
+from extraordinaryfem.mcp_server import Server, ToolError
 from extraordinaryfem.pecvd import uniformity
 from extraordinaryfem.project import Project
 from extraordinaryfem.result import Result
@@ -102,12 +104,15 @@ def test_operating_points(cases):
     for r in (a1,b1,b2):
         assert r.metadata["chemistry_profile"]=="r1_physical" and r.metadata["plasma_model"]=="CoupledDriver"
         assert r.metadata["effective_parameters"]["neutral_transport"]=="chapman_enskog"
-    assert a1.convergence["converged"] and a1.assessment["operating_point_valid"] is True
-    assert b2.convergence["converged"] and b2.assessment["operating_point_valid"] is False
-    assert not b1.assessment["operating_point_valid"]
+    # The nominal inlet (A1) passes every R1 check without supply or backflow warnings.
+    assert a1.convergence["converged"] and a1.metadata["r1_audit"]["passed"]
+    assert not {"feed_flux_mismatch","outlet_backflow","inlet_backflow"}&set(a1.warnings)
+    assert b2.convergence["converged"]
     for r in (b1,b2):
-        reasons=set(r.assessment["blocking_reasons"])
-        assert {"comparison_inlet","comparison_reservoir","feed_flux_mismatch","outlet_backflow"}<=reasons,reasons
+        # Comparison boundary conditions are reported as warnings, never hidden.
+        p=r.model.parameters
+        assert (p.inlet_bc,p.outlet_backflow_policy)==("fixed_mole_fraction","inert_reservoir")
+        assert {"feed_flux_mismatch","outlet_backflow"}<=set(r.warnings),r.warnings
         assert r.stats["outlet_backflow"]==1. and r.stats["feed_flux_mismatch"]==1.
     # B2: wafer Si above the nominal supply, actual utilization within 1 % of unity.
     si=b2.metadata["ledger"]["Si"]
@@ -201,9 +206,9 @@ def test_wafer_name_filters():
     for name in ("link_flux_6","link_flux_14","link_mass","link_charged","link_weight","link_i","port_6","port_14",
                  "inlet_flow","inlet_node","exhaust_flow","exhaust_node","link_SiH3_flux","port_SiH3_flux",
                  "inlet_mass_rate","exhaust_Si_m2_s","inlet_theta","r","area"):
-        assert not is_wafer_name(name) and not is_wafer_series(name),name
+        assert not is_wafer_name(name),name
     for name in ("ion_flux","SiH3_flux","deposition_rate","Si_atoms_m2_s","theta_H_ads","theta_vacant"):
-        assert is_wafer_name(name) and is_wafer_series(name),name
+        assert is_wafer_name(name),name
 
 
 # ------------------------------------------------------------------ Pillar 2: field metadata
@@ -214,7 +219,7 @@ def test_field_metadata_r1(client,cases):
     meta=summary["field_metadata"]
     assert list(meta)==sorted(meta)
     for name,entry in meta.items():
-        assert set(entry)==META_KEYS,name
+        assert set(entry)==(META_KEYS|{"discretization"} if entry["location"]=="wafer" else META_KEYS),name
         assert entry["domain"] in ("plasma_gas","all","wafer","boundary"),name
         if entry["location"]=="surface_quadrature":assert entry["domain"]=="boundary" and entry["is_boundary"],name
         if entry["location"]=="wafer":assert entry["domain"]=="wafer",name
@@ -261,14 +266,14 @@ def test_field_metadata_r1(client,cases):
     assert field_metadata(Result.load(file).summary(),names)==meta
 
 
-# ------------------------------------------------------------------ Pillar 5: MCP decision and diagnostics
+# ------------------------------------------------------------------ Pillar 5: MCP assessment and diagnostics
 def inspect(server,include):
     return server.tool_inspect_result({"file":"runs/r.h5","include":include},{"cancelled":False,"jobs":set()},None)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name",["A1","B2"])
-def test_mcp_decision_and_r1_diagnostics(cases,tmp_path,name):
+def test_mcp_assessment_and_r1_diagnostics(cases,tmp_path,name):
     key,file,ref=cases[name]
     (tmp_path/"runs").mkdir()
     shutil.copyfile(file,tmp_path/"runs"/"r.h5")
@@ -276,17 +281,11 @@ def test_mcp_decision_and_r1_diagnostics(cases,tmp_path,name):
     a=ref.assessment
     for include in (["deposition"],["wafer"],["stats"],["fields"],["assessment"],["summary","wafer","deposition","wafer_profile"]):
         out=inspect(server,include)
-        d=out["decision"]
-        assert set(DECISION_KEYS)<=set(d),include
-        for k in ("stationary_residual_passed","element_balance_passed","strict_utilization_passed",
-                  "utilization_bound_resolved","operating_point_valid"):
-            assert d[k] is (a[k] is True),(include,k)
-        assert d["blocking_reasons"]==a["blocking_reasons"] and d["model_limitations"]==a["model_limitations"]
-        assert d["recommendation_eligible"] is False and d["physics_validated"] is False and d["comparison_level"]=="L0"
-        assert d["numerical_certified"] is bool(a["numerical_converged"] and a["stationary_residual_passed"]
-                                                and a["element_balance_passed"])
+        seen=out["assessment"]
+        assert seen["converged"]==a["converged"] and seen["balances"]["passed"]==a["balances"]["passed"],include
+        assert seen["provenance"]["data_source"]=="synthetic_demo" and not seen["provenance"]["experimentally_validated"],include
     dep=inspect(server,["deposition"])
-    assert set(dep)=={"file","name","mode","decision","deposition"}                    # standalone deposition request
+    assert set(dep)=={"file","name","mode","assessment","verification_scope","verification","deposition"}
     r1=dep["deposition"]["r1"]
     si=ref.metadata["ledger"]["Si"]
     supply=r1["silicon_supply"]
@@ -321,7 +320,7 @@ def test_mcp_decision_and_r1_diagnostics(cases,tmp_path,name):
     from extraordinaryfem.jobs import read_json
     summary=read_json(file.parent/"summary.json")
     out=clean(Server.compact(summary))
-    assert set(DECISION_KEYS)<=set(out["decision"])
+    assert out["assessment"]==clean(summary["assessment"])
     assert set(PECVD_STATS)<=set(KEY_STATS) and set(out["diagnostics"]["pecvd"])==set(PECVD_STATS)
     assert all(not isinstance(v,(dict,list)) for v in out["diagnostics"]["pecvd"].values())
     assert out["diagnostics"]["pecvd_r1"]["silicon_supply"]["eta_actual"]==pytest.approx(si["eta_actual"],rel=1.e-5)
@@ -329,53 +328,14 @@ def test_mcp_decision_and_r1_diagnostics(cases,tmp_path,name):
     assert out["diagnostics"]["pecvd_r1"]["silicon_supply"]["eta_actual_excess"]==pytest.approx(si["eta_actual"]-1,rel=1.e-5)
     text=json.dumps(clean(inspect(server,["summary","wafer","deposition","wafer_profile"])),ensure_ascii=False)
     assert len(text)<60000 and str(tmp_path) not in text and str(ROOT) not in text and "\\\\" not in text
+    codes={w["code"] for w in out["warnings"]}
     if name=="B2":
-        assert out["decision"]["operating_point_valid"] is False
-        assert {"comparison_inlet","feed_flux_mismatch","outlet_backflow"}<=set(out["decision"]["blocking_reasons"])
+        assert {"feed_flux_mismatch","outlet_backflow"}<=codes
         assert supply["overdraw"] is True and supply["eta_nominal_excess"]>0 and supply["feed_flux_mismatch"] is True
         assert flow["outlet_backflow"] is True
     else:
-        assert out["decision"]["operating_point_valid"] is True and out["decision"]["blocking_reasons"]==[]
-    # Path-like strings never leave the server.
-    leaky={"metadata":{"plasma_model":"CoupledDriver","blocking_reasons":["C:\\secret\\x"],"model_limitations":["/home/x"],
-                       "validation_level":"..\\up"},"assessment":{"operating_point_valid":False}}
-    assert decision(leaky)["blocking_reasons"]==[None] and decision(leaky)["model_limitations"]==[None]
-    assert decision(leaky)["comparison_level"] is None
+        assert not {"feed_flux_mismatch","outlet_backflow"}&codes
     assert pecvd_r1({},{"plasma_model":"GeneralPlasma"})=={}
-
-
-class StubJobs:
-    def __init__(self,folder):self.folder=folder
-    def directory(self,key):return self.folder
-    def close(self):pass
-
-
-@pytest.mark.slow
-def test_mcp_study_decisions(cases,tmp_path,monkeypatch):
-    a1,b2=cases["A1"][2],cases["B2"][2]
-    (tmp_path/"runs").mkdir()
-    folder=tmp_path/"job";folder.mkdir()
-    server=Server(tmp_path,tmp_path/"runs",strict_design_only=True)
-    server._jobs=StubJobs(folder)
-    rows=[dict(index=i,parameters={"microwave_power":w},assessment=r.assessment,convergence=r.convergence,eligible=False,
-               stats={k:float(r.stats[k]) for k in ("absorbed","deposition_A_min","Si_utilization")})
-          for i,(w,r) in enumerate(((50,a1),(60,b2)))]
-    report=dict(assessment={"scope":"study"},cases=rows,designs=[dict(design=0,parameters={"microwave_power":50},indices=[0],
-                eligible=False,feasible=True)],best_design=0,best_index=1,pareto=[0])
-    (folder/"summary.json").write_text(json.dumps(report,allow_nan=False),encoding="utf8")
-    monkeypatch.setattr(server,"run_job",lambda spec,args,state,token:("0"*32,{"elapsed":1.}))
-    state={"cancelled":False,"jobs":set()}
-    common={"template":"icp_sih4_ar","parameters":COARSE,"max_nodes":20000}
-    sweep=server.tool_sweep(common|{"axes":{"microwave_power":[50,60]}},state,None)
-    d=sweep["decision"]
-    assert d["operating_point_valid"] is False and d["operating_point_valid_cases"]==1 and d["cases"]==2
-    assert {"comparison_inlet","outlet_backflow"}<=set(d["blocking_reasons"])
-    assert sweep["cases"][0]["decision"]["operating_point_valid"] is True
-    assert sweep["cases"][1]["decision"]["operating_point_valid"] is False
-    best=server.tool_optimize(common|{"bounds":{"microwave_power":[40.,60.]},"budget":3},state,None)
-    assert best["decision"]["operating_point_valid"] is False and best["best_decision"]["operating_point_valid"] is False
-    assert aggregate_decision([a1.assessment,None])["blocking_reasons"][-1]=="case_failed"
-    assert aggregate_decision([])["operating_point_valid"] is False
 
 
 def test_strict_design_only_rejects_r1_parameters(tmp_path,monkeypatch):
@@ -438,22 +398,22 @@ def test_mcp_stdio_r1(tmp_path):
         assert session.request("initialize",{"protocolVersion":"2025-06-18","capabilities":{},
                                              "clientInfo":{"name":"pytest","version":"1"}})["result"]
         tools={t["name"]:t for t in session.request("tools/list")["result"]["tools"]}
-        assert "decision" in tools["efem_solve"]["description"] and "pecvd_r1" in tools["efem_solve"]["description"]
-        assert "decision" in tools["efem_inspect_result"]["description"]
+        assert "assessment" in tools["efem_solve"]["description"] and "PECVD" in tools["efem_solve"]["description"]
+        assert "assessment" in tools["efem_inspect_result"]["description"]
         error,out=session.tool("efem_solve",{"template":"icp_sih4_ar","parameters":COARSE,"output":"r1/a1.h5"})
         assert not error,out
-        assert out["convergence"]["converged"] and set(DECISION_KEYS)<=set(out["decision"])
-        assert out["decision"]["operating_point_valid"] is True and out["decision"]["recommendation_eligible"] is False
+        assert out["convergence"]["converged"] and out["assessment"]["converged"]
+        assert not out["assessment"]["provenance"]["experimentally_validated"] and "outlet_backflow" not in {w["code"] for w in out["warnings"]}
         r1=out["diagnostics"]["pecvd_r1"]
         assert r1["chemistry_profile"]=="r1_physical" and r1["inlet_bc"]=="total_species_flux"
         assert {"valid","ratio_max","source_weighted_violation"}<=set(r1["h2_plus_qssa"])
         assert {"Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","pair_wall_fraction"}<=set(r1["higher_silane"])
         assert set(PECVD_STATS)==set(out["diagnostics"]["pecvd"])
         error,seen=session.tool("efem_inspect_result",{"file":out["result_file"],"include":["deposition"]})
-        assert not error and set(seen)=={"file","name","mode","decision","deposition"}
-        assert seen["decision"]==out["decision"] and seen["deposition"]["r1"]["silicon_supply"]["eta_actual"]>0
+        assert not error and set(seen)=={"file","name","mode","assessment","verification_scope","verification","deposition"}
+        assert seen["assessment"]["converged"] and seen["deposition"]["r1"]["silicon_supply"]["eta_actual"]>0
         error,wafer=session.tool("efem_inspect_result",{"file":out["result_file"],"include":["wafer","wafer_profile"]})
-        assert not error and "decision" in wafer
+        assert not error and "assessment" in wafer
         dep=Result.load(tmp_path/"runs"/"r1"/"a1.h5").metadata["wafer_deposition"]
         assert wafer["wafer"]["general"]["deposition_rate"]["full"]["mean"]==pytest.approx(dep["full"]["mean_m_s"],rel=1.e-5)
         assert not any(FLOW_SERIES.match(k) for k in wafer["wafer_series"]["flux"]+wafer["wafer_series"]["other"])
@@ -507,24 +467,11 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             expect=sync_api.expect
             expect(page.locator(".green")).to_have_text("収束")
             assert page.locator(".green").count()==1 and page.locator(".rightPanel .tag.green").count()==1
-            # ---- Pillar 3: the B2 operating point is never shown as a normal one.
+            # ---- Pillar 3: the B2 comparison boundary conditions stay visible.
             panel=page.locator(".pecvdPanel")
             expect(panel).to_be_visible()
-            decision_box=panel.locator(".pecvdDecision")
-            expect(decision_box).to_contain_text("通常運転対象外")
-            expect(decision_box).to_have_class(re.compile(r"\bpecvdInvalid\b"))
-            reasons=b2.assessment["blocking_reasons"]
-            expect(panel.locator(".pecvdReasons li")).to_have_count(len(reasons))
-            codes=panel.locator(".pecvdReasons code").all_inner_texts()
-            assert codes==reasons
-            expect(panel.locator(".pecvdReasons")).to_contain_text("固定モル分率入口（比較用の境界条件）")
-            expect(panel.locator(".pecvdLimits")).to_contain_text("synthetic_plasma")
-            flags=panel.locator(".pecvdFlags")
-            for title,key in (("定常残差","stationary_residual_passed"),("元素収支","element_balance_passed"),
-                              ("Si 利用率の厳密上限","strict_utilization_passed"),("上限の分解能","utilization_bound_resolved")):
-                row=flags.locator(".row").filter(has_text=title)
-                expect(row).to_contain_text("合格" if b2.assessment[key] else "不合格")
-                if not b2.assessment[key]:expect(row.locator("b")).to_have_text("不合格")
+            expect(page.locator("[data-assess='source']")).to_contain_text("合成データ")
+            expect(page.locator("[data-assess='experiment']")).to_contain_text("未検証")
             supply=panel.locator(".pecvdSupply")
             for text in ("公称 Si 供給上限","実 Si 流入換算上限","公称利用率","実利用率","入口流束の不一致"):
                 expect(supply).to_contain_text(text)
@@ -552,7 +499,6 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             for text in ("電子衝突","重粒子反応","表面反応","中性輸送","検証水準","合成データ（設計適用外）"):
                 expect(panel.locator(".pecvdNotice")).to_contain_text(text)
             assert panel.locator(".green").count()==0
-            expect(page.locator("[data-assess='運転点']")).to_contain_text("通常運転対象外")
             # Effective parameters in the full metrics modal.
             page.get_by_role("button",name="全指標・モデル情報").click()
             eff=page.locator(".dialog .effectiveParameters")
@@ -641,11 +587,9 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             page.get_by_role("button",name="ジョブ履歴",exact=True).first.click()
             row=page.locator("tr").filter(has_text=cases["A1"][0][:6])
             row.get_by_role("button",name="開く").click()
-            expect(page.locator(".pecvdDecision")).to_contain_text("通常運転有効",timeout=30000)
-            expect(page.locator("[data-assess='運転点']")).to_contain_text("通常運転有効")
             a1=cases["A1"][2].metadata["ledger"]["Si"]["eta_actual"]
-            expect(page.locator(".pecvdSupply .row").filter(has_text="実利用率")).to_contain_text(f"{a1*100:.2f}%")
-            expect(page.locator(".pecvdReasons")).to_have_count(0)
+            expect(page.locator(".pecvdSupply .row").filter(has_text="実利用率")).to_contain_text(f"{a1*100:.2f}%",timeout=30000)
+            expect(page.locator(".pecvdFlow .row").filter(has_text="出口の逆流")).to_contain_text("なし")
             assert page.locator(".green").count()==1
             browser.close()
     finally:

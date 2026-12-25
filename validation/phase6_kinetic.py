@@ -9,8 +9,7 @@ from extraordinaryfem.nonlinear import extract_layer
 
 def run(path, reference, extended=False, scale=None, velocity_limit=None):
     path.mkdir(exist_ok=True, parents=True)
-    report = dict(schema="phase6-kinetic-v1", experimentally_validated=False,
-                  recommendation_eligible=False, rows=[])
+    report = dict(schema="phase6-kinetic-v1", experimentally_validated=False, rows=[])
     source = Result.load(reference)
     for name, layer in (("control",Layer(nu_s=1.8e9, drive_v_m=1500.)),
                         *((str(x),extract_layer(source, LayerStudy(field_scale=x))[0])

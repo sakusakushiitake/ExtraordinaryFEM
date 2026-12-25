@@ -92,7 +92,7 @@ def test_swp_915_cold_pure_nitrogen(template):
         gas={"N2": 1.}, pressure=200., microwave_power=50., microwave_reference="net",
         cold_rates="extended", triplet_solver="coupled", tolerance=.001).solve()
     assert r.convergence["converged"]
-    assert r.assessment["conservation_passed"]
+    assert r.assessment["balances"]["passed"]
     assert "rate_range" not in r.warnings
     assert r.stats["energy_local_residual"] < 2.e-6
     assert r.stats["triplet_local_residual"] < .001
@@ -128,25 +128,3 @@ def test_effective_defaults_and_explicit_legacy():
     saved = project.set_parameters(**legacy).model.model_dump_json()
     assert Model.model_validate_json(saved).kinetic_options() == legacy
 
-
-@pytest.mark.slow
-def test_pre_upgrade_results_keep_legacy_semantics(tmp_path):
-    import h5py
-    import json
-    p = Project.from_template("swp_50ohm").set_parameters(size=.009, **{
-        "triplet_solver": "scalar", "cold_rates": "legacy"})
-    r = p.solve()
-    path = tmp_path/"prior.h5"
-    r.save(path)
-    with h5py.File(path, "r+") as h:
-        model = json.loads(h.attrs["model"])
-        for name in ("cold_rates", "triplet_solver"):
-            model["parameters"].pop(name, None)
-        h.attrs["model"] = json.dumps(model)
-        summary = json.loads(h.attrs["summary"])
-        summary["metadata"].pop("ar_n2_kinetics", None)
-        h.attrs["summary"] = json.dumps(summary)
-    old = Result.load(path)
-    assert old.model.kinetic_options() == p.model.kinetic_options()
-    assert old.power_ledger == r.power_ledger
-    assert old.solution_id() == r.solution_id()

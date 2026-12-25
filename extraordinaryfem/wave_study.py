@@ -71,10 +71,10 @@ def describe(result):
                 values["strong_heat_fraction"] = float(power[strong].sum()/power.sum())
     if not all(np.isfinite(v) for v in values.values()):
         raise ValueError("Non-finite wave diagnostic")
-    issues = set(a["excluded_warnings"])
-    if not a["numerical_converged"] or result.convergence.get("extinct"):
+    issues = set(a["warnings"]["numerical_invalid"])
+    if not a["converged"] or result.convergence.get("extinct"):
         issues.add("no_sustained_solution")
-    if a["conservation_passed"] is not True:
+    if a["balances"]["passed"] is not True:
         issues.add("conservation")
     if values.get("pressure_coarse_fraction", 0) > .01:
         issues.add("longitudinal_resolution")
@@ -85,7 +85,7 @@ def describe(result):
     if "resonance_thin" in result.warnings:
         issues.add("resonance_thin")
     return dict(values=values, mesh=result.mesh.digest, nodes=int(s.get("wave_nodes", len(result.mesh.points))),
-                converged=bool(a["numerical_converged"]), conservation=a["conservation_passed"],
+                converged=bool(a["converged"]), conservation=a["balances"]["passed"],
                 iterations=int(result.convergence.get("iterations") or 0),
                 warnings=sorted(set(result.warnings)), issues=sorted(issues))
 
@@ -153,8 +153,7 @@ def run(project, spec, progress=None, initial=None):
         raise ValueError("Disable electron trajectory mesh refinement for paired studies")
     rows = []
     report = dict(schema="wave-sensitivity-v1", config=spec.model_dump(mode="json"),
-                  input=model.model_dump(mode="json"), rows=rows, experimentally_validated=False,
-                  recommendation_eligible=False)
+                  input=model.model_dump(mode="json"), rows=rows, experimentally_validated=False)
     base = Project(changed(model, dict(**settings("local"), wave_refinements=0,wave_pressure_levels=0))).solve(initial=initial)
     if initial is not None:
         report["initialization"] = base.metadata.get("initialization")

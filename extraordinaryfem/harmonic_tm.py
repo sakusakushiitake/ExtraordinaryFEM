@@ -537,10 +537,10 @@ def coupled(project, *, progress=None, initial=None, pulse=None, shared=None):
                           mesh_override=mesh,pulse=pulse,shared=shared)
         total+=int(r.convergence["iterations"])
         collect_history(traces,r,outer+1)
-        record=dict(iterations=r.convergence["iterations"],inner_converged=r.assessment["numerical_converged"],
+        record=dict(iterations=r.convergence["iterations"],inner_converged=r.assessment["converged"],
                     transport_tolerance=carrier.model.parameters.tolerance)
         history.append(record)
-        if not record["inner_converged"] or r.convergence["extinct"] or not r.assessment["conservation_passed"]:
+        if not record["inner_converged"] or r.convergence["extinct"] or not r.assessment["balances"]["passed"]:
             reason="transport_not_converged"
             break
         system=DrivenTM(r,spec)
@@ -584,7 +584,7 @@ def coupled(project, *, progress=None, initial=None, pulse=None, shared=None):
             r.metadata["harmonic_tm"]=dict(response=response,linear_incident_W=r.stats["incident"],
                                             linear_absorbed_W_at_input=linear[3][0]["plasma_work"]*p.microwave_power/r.stats["incident"])
             _publish(r,system,seed,response)
-            if not r.assessment["conservation_passed"]:reason="power_balance"
+            if not r.assessment["balances"]["passed"]:reason="power_balance"
             break
         if previous is not None:
             change=difference-previous
@@ -627,7 +627,7 @@ def analyze(original,source,spec,*,fields=False):
              source=original.origin(),source_warnings=original.warnings,carrier_warnings=source.warnings,
              carrier_absorbed_W=source.stats["absorbed"],configuration=spec.model_dump(),
              projection_error=abs(linear["absorbed_W"]/spec.field_scale**2/source.stats["absorbed"]-1.),
-             linear=linear,nonlinear=actual,experimentally_validated=False,recommendation_eligible=False)
+             linear=linear,nonlinear=actual,experimentally_validated=False)
     if actual["converged"]:
         out["relative_absorption"]=actual["absorbed_W"]/linear["absorbed_W"]-1.
     out["numerically_verified"]=bool(actual["converged"] and not actual["warnings"] and actual["unresolved_drag_fraction"]<=.01

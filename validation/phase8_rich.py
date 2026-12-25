@@ -20,7 +20,7 @@ def sweep(root):
             name=f"{diluent}-{level}"
             source=root/(diluent+"-hydrogen-averaged")/f"cold5-{level}.h5"
             seed=Result.load(source)
-            if not seed.assessment["numerical_converged"] or not seed.assessment["conservation_passed"]:
+            if not seed.assessment["converged"] or not seed.assessment["balances"]["passed"]:
                 raise ValueError("Invalid initial hydrogen state")
             lo,hi=None,10.
             for attempt in range(7):
@@ -48,8 +48,7 @@ def sweep(root):
                 if not row["converged"]:hi=pressure
                 rows.append(row)
                 print(name,pressure,row["converged"],row.get("min_potential_V"),row.get("error"),flush=True)
-                (folder/"pressure.json").write_text(json.dumps(dict(rows=rows,experimentally_validated=False,
-                    recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+                (folder/"pressure.json").write_text(json.dumps(dict(rows=rows,experimentally_validated=False),allow_nan=False),encoding="utf-8")
                 if lo is None or lo==10.:break
 
 

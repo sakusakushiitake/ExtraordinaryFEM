@@ -48,16 +48,14 @@ def refine(root,name,resume=False):
             result=p.solve_pulsed(initial=r,**inputs,progress=lambda i,v:print(
                 key,i,v["cycle"],v.get("time_grid"),flush=True) if i%200==0 else None)
         except PulseStepError as exc:
-            data=dict(case=key,settings=inputs,parent=parent,error=str(exc),reached_s=exc.time_s,
-                      recommendation_eligible=False,experimentally_validated=False)
+            data=dict(case=key,settings=inputs,parent=parent,error=str(exc),reached_s=exc.time_s,experimentally_validated=False)
             record.write_text(json.dumps(data,allow_nan=False),encoding="utf-8")
             print(key,str(exc),flush=True)
             break
         r=Result.load(result.export(folder/(key+".h5")))
         if r.solution_id()!=result.solution_id():
             raise AssertionError("HDF5 changed the transient solution")
-        data=report(r)|dict(case=key,settings=inputs,parent=parent,solution=r.solution_id(),
-                            recommendation_eligible=False,experimentally_validated=False)
+        data=report(r)|dict(case=key,settings=inputs,parent=parent,solution=r.solution_id(),experimentally_validated=False)
         record.write_text(json.dumps(data,allow_nan=False),encoding="utf-8")
         print(key,data["cycles"],data["periodic"],data["grid"],max(data["grid_change"].values()),flush=True)
 

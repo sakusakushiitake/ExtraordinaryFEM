@@ -37,10 +37,8 @@ def evaluate(base,options,*,save=None,initial=None):
     p=Project(base.model).set_parameters(arn_ions=options)
     out=p.solve(initial=initial if initial is not None else base)
     assessed=out.assessment
-    if not assessed["research_only"] or assessed["recommendation_eligible"]:
-        raise ValueError("Unexpected applicability of conditional rates")
-    row=dict(converged=bool(assessed["numerical_converged"] and not out.convergence["extinct"]),
-             conservation=assessed["conservation_passed"],failed_balances=assessed["failed_balances"],
+    row=dict(converged=bool(assessed["converged"] and not out.convergence["extinct"]),
+             conservation=assessed["balances"]["passed"],failed_balances=assessed["balances"]["failed"],
              warnings=out.warnings,iterations=out.convergence["iterations"],parent=base.solution_id(),
              solution=out.solution_id(),nodes=len(out.mesh.points))
     s=out.stats
@@ -83,13 +81,13 @@ def run(directory,resume=False):
             raise ValueError("The earlier study uses different rates")
         prior={(r["index"],r["case"]):r for r in archive["rows"]}
     data=dict(schema="arn-feedback-v1",assumptions={k:v.model_dump() for k,v in inputs.items()},
-              experimentally_validated=False,recommendation_eligible=False,rows=[])
+              experimentally_validated=False,rows=[])
     for idx,(shape,pressure,fraction) in enumerate(cases()):
         base=Result.load(directory/f"arn-{idx:02d}.h5")
         p=base.model.parameters
         if (p.arn_ions is not None or p.cluster_ions!="n3_n4" or p.gas["N2"]!=fraction or
-            abs(p.pressure-pressure)>1.e-6 or not base.assessment["conservation_passed"] or
-            not base.assessment["numerical_converged"]):
+            abs(p.pressure-pressure)>1.e-6 or not base.assessment["balances"]["passed"] or
+            not base.assessment["converged"]):
             raise ValueError("Unusable parent discharge")
         for label,options in inputs.items():
             row=dict(index=idx,case=label,template=shape,pressure_Pa=pressure,N2=fraction)
@@ -106,7 +104,7 @@ def run(directory,resume=False):
                     lower=out/f"{idx:02d}-k1e-43.h5"
                     if label=="k1e-41" and pressure>200. and shape=="swp_50ohm" and lower.is_file():
                         candidate=Result.load(lower)
-                        if candidate.assessment["numerical_converged"] and candidate.assessment["conservation_passed"]:
+                        if candidate.assessment["converged"] and candidate.assessment["balances"]["passed"]:
                             seed=candidate
                             row["continuation"]=[]
                             for value in (3.e-43,1.e-42,3.e-42):

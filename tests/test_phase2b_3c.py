@@ -45,7 +45,9 @@ def test_downgrade(hot):
     r=SimpleNamespace(stats=hot.stats|dict(witness_growth_error=.02),nodes=nodes,
                       model=hot.model,metadata={},warnings=[])
     o.certify(r)
-    assert r.stats["converged"]==0 and r.stats["post_finish_failed_O_minus"]==1.
+    # Failed post-finish checks are reported separately; the solver outcome is kept.
+    assert r.stats["converged"]==hot.stats["converged"] and r.stats["post_finish_failed_O_minus"]==1.
+    assert not r.metadata["oxygen_audit"]["passed"] and "O_minus" in r.metadata["oxygen_audit"]["failed"]
     assert r.stats["post_finish_failed_witness_growth_error"]==1.
     assert "rate_cache_accuracy" in r.warnings and "post_finish_check_failed" in r.warnings
     assert "gas_energy_error" not in o.certification(r.stats,r.nodes,False)
@@ -59,7 +61,7 @@ def test_isothermal_continuation(hot,tmp_path):
     assert cold.metadata["effective_initial"]=="continuation"
     assert cold.metadata["requested_initial"]["parent_solution_id"]==hot.solution_id()
     assert not cold.metadata["parent_discarded"]
-    assert Result.load(cold.save(tmp_path/"cold.h5")).assessment["numerical_converged"]
+    assert Result.load(cold.save(tmp_path/"cold.h5")).assessment["converged"]
 
 
 @pytest.mark.slow

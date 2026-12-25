@@ -44,8 +44,7 @@ def case(power, size=.005, order=5):
 def snapshot(r):
     s = r.stats
     result = dict(converged=r.convergence["converged"], warnings=r.warnings,
-                  conservation=r.assessment["conservation_passed"],
-                  recommendation_eligible=r.assessment["recommendation_eligible"],
+                  conservation=r.assessment["balances"]["passed"],
                   iterations=r.convergence["iterations"], reason=r.metadata["nonlinear_swp"]["reason"])
     if result["converged"] and result["conservation"]:
         for k in ("ne_avg","Te_max","Tg_max","nonlinear_peak_modulation","nonlinear_heat_residual",
@@ -55,8 +54,6 @@ def snapshot(r):
         for k in ("N_flux","ion_flux"):
             result[k] = r.wafer.uniformity(k)["mean"]
         result["spectrum"] = r.series["nonlinear_density_peak"].tolist()
-        if result["recommendation_eligible"]:
-            raise AssertionError("Research-only response")
         if abs(result["absorbed"]/r.model.parameters.microwave_power-1) > 1.e-8:
             raise AssertionError("Absorbed power mismatch")
     return result

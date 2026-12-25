@@ -230,7 +230,7 @@ def run(path,reference=REFERENCE):
                      "drift mobility at low field","Maxwellian electron gas in cooling tests"],
         omissions=["axial transport","4s stepwise processes and cascades","recombination heating",
                    "full discharge geometry","RF and microwave fields"],
-        measurements=points,rows=results,experimentally_validated=False,recommendation_eligible=False),
+        measurements=points,rows=results,experimentally_validated=False),
         allow_nan=False),encoding="utf-8")
 
 

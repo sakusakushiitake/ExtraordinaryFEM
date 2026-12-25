@@ -205,27 +205,6 @@ def test_end_to_end_solve(solutions):
 
 
 @pytest.mark.slow
-def test_legacy_header_matches(solutions, monkeypatch):
-    """The native reader accepts the pre-Phase-1B 8-float header with vib_ev=0."""
-    m = Mechanism()
-    r9 = kang(m).solve(initial=solutions["b052"])
-    compile9 = Mechanism.compile
-
-    def compile8(self):
-        n = 9+2*len(self.elements)
-        return {k: (v[:8]+v[9:] if k.startswith("rx_event_") and len(v) == n else v)
-                for k, v in compile9(self).items()}
-    monkeypatch.setattr(Mechanism, "compile", compile8)
-    assert all(len(v) == 8+2*len(m.elements) for k, v in m.compile().items() if k.startswith("rx_event_"))
-    r8 = kang(m).solve(initial=solutions["b052"])
-    assert r8.convergence["converged"] and r9.convergence["converged"]
-    assert r8.stats["reaction_vib_W"] == r9.stats["reaction_vib_W"] == 0.
-    for k in ("reaction_heat_W", "reaction_radiation_W", "event_Ar_to_C_s", "Tg_max", "ne_avg"):
-        if k in r9.stats:
-            assert r8.stats[k] == pytest.approx(r9.stats[k], rel=1e-10), k
-
-
-@pytest.mark.slow
 def test_fixed_n_plus_continuation(solutions):
     r = kang(ar_n2_mechanism()).solve(initial=solutions["b052"])
     assert r.convergence["converged"] and not r.convergence.get("extinct")

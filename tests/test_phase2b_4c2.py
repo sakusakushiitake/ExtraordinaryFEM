@@ -8,6 +8,7 @@ import pytest
 from extraordinaryfem import Project,Result,silane as si,silane_physics as ph
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4c2 import ms_checks,PRECISE,MS
+from tests.support.r1 import r1_checks
 
 
 def project(**kw):
@@ -24,8 +25,8 @@ def baseline():
 
 def certified(r):
     assert r.convergence["converged"],r.assessment
-    assert all(si.certification(r).values())
-    assert not r.assessment["design_eligible"]
+    assert all(r1_checks(r).values())
+    assert r.assessment["provenance"]["data_source"]=="synthetic_demo"
     for key in ("mass_error","element_error","element_local_error","mass_flux_closure"):
         assert abs(r.stats[key])<1.e-5
     assert abs(r.stats["combined_energy_error"])<1.e-3
@@ -77,7 +78,7 @@ def test_film(baseline,tmp_path):
     assert r.stats["a_Si_H_A_min"]>r.stats["deposition_A_min"]
     assert Result.load(r.save(tmp_path/"film.h5")).convergence["converged"]
     f["H_film_atoms_m2_s"][0]*=2.
-    assert not si.certification(r)["film_atoms"]
+    assert not r1_checks(r)["film_atoms"]
 
 
 def test_ms_face():
@@ -138,7 +139,7 @@ def test_extended_field_grid(baseline):
     assert len(r.series["energy_ev"])==960
     assert r.metadata["effective_parameters"]["field_scan_Td"][0]==.05
     r.surface["drop"][0]=-1.e-12
-    assert not si.certification(r)["sheath_domain"]
+    assert not r1_checks(r)["sheath_domain"]
     with pytest.raises(ValueError):project(energy_cells=960,h2_plus_model="qssa")
 
 

@@ -34,7 +34,7 @@ def summary(directory):
     primary = [r for r in data if r["group"] == "paired"]
     if {r["index"] for r in primary} != set(range(13)):
         raise ValueError("Missing primary cases")
-    out = dict(schema="phase5-v1", experimentally_validated=False, recommendation_eligible=False,
+    out = dict(schema="phase5-v1", experimentally_validated=False,
                core_sha256=pressure["core_sha256"],
                primary=dict(cases=13, rows=sum("closure" in r for r in primary),
                             numerical_pass=sum(bool(r.get("converged") and r.get("conservation")) for r in primary),

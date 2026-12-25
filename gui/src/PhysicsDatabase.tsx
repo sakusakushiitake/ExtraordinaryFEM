@@ -224,7 +224,7 @@ function Overrides({config,set,report}:Props){
  const text=(o:PhysicsOverride)=>(o.op==="scale"?"× "+fmt(o.scale??1):o.op==="disable"?"無効化":o.op)
  const ready=!!source.trim()&&!!rationale.trim()&&(kind==="channel"?!!binding.trim()&&gases.length>0:!!reactionId.trim())
  return <div className="controls">
-  <p className="note">断面積と反応速度の感度解析用の上書きです。出典と理由は引用・来歴に記録されます。上書きした結果は設計推奨の対象外です。</p>
+  <p className="note">断面積と反応速度の感度解析用の上書きです。出典と理由は引用・来歴に記録されます。上書きした結果は感度評価用で、設計の判断には使えません。</p>
   <h4>断面積の上書き {channel.length} 件</h4>
   {channel.map((o,i)=><div className="row dbOverride" key={i}><span><b>{gas(o.target)} {o.binding??"#"+o.block_index}</b>　{text(o)}<small>{o.source} · {o.rationale}</small></span>
    <button className="link" aria-label={"断面積の上書き "+(i+1)+" を削除"} onClick={()=>remove("channel_overrides",i)}>削除</button></div>)}

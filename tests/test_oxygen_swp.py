@@ -47,8 +47,8 @@ def test_coupled_and_frozen(template,tmp_path):
         pytest.skip("External He file absent")
     p=Project.from_template(template)
     r=p.solve()
-    assert r.assessment["conservation_passed"] and r.assessment["numerical_converged"],r.summary()
-    assert not r.assessment["design_eligible"] and r.assessment["research_only"]
+    assert r.assessment["balances"]["passed"] and r.assessment["converged"],r.summary()
+    assert not r.assessment["provenance"]["experimentally_validated"]
     assert r.stats["tm_fraction"]==1. and r.stats["pseudo_inverse_dt"]==0.
     assert r.stats["absorbed"]==pytest.approx(p.model.parameters.microwave_power,rel=1e-10)
     assert 0.<r.stats["alpha_inventory"] and r.stats["R_att_s"]>0.
@@ -80,7 +80,7 @@ def test_coupled_and_frozen(template,tmp_path):
 def test_incident_recovery():
     p=Project.from_template("swp_ar_o2").set_parameters(microwave_reference="incident")
     r=p.solve(auto_continue=True)
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     assert r.model.parameters.microwave_reference=="incident"
     assert r.stats["incident"]==pytest.approx(500.)
     meta=r.metadata["auto_continuation"]

@@ -7,6 +7,7 @@ from extraordinaryfem import Project,Result,Model,silane as si,silane_physics as
 from extraordinaryfem.collision_registry import CollisionRegistry,Pin
 from extraordinaryfem.studies import variable_class,compatible
 from validation.phase2b_4c1 import setup,fixture,outside,registry_run
+from tests.support.r1 import r1_checks
 
 
 def project(**kw):
@@ -58,7 +59,7 @@ def discharge():
 @pytest.mark.slow
 def test_discharge(discharge,tmp_path):
     r=discharge
-    assert r.convergence["converged"] and all(si.certification(r).values())
+    assert r.convergence["converged"] and all(r1_checks(r).values())
     assert r.stats["charge_block_size"]==8 and r.stats["full_block_size"]==9
     m=r.metadata
     assert m["effective_parameters"]["h2_plus_model"]=="explicit"
@@ -133,5 +134,5 @@ def test_registry_roundtrip(tmp_path,monkeypatch):
             assert data[key]["study_cases"]==2 and data[key]["refinement"]["converged"]
             assert data[key]["no_export"]
     r=Result.load(tmp_path/"hybrid_0.h5")
-    assert r.convergence["converged"] and not r.assessment["design_eligible"]
+    assert r.convergence["converged"] and r.assessment["provenance"]["data_source"]=="synthetic_demo"
     assert r.metadata["data_fidelity"]=="hybrid_unvalidated"

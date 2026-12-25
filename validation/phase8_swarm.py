@@ -120,7 +120,7 @@ def compare(reference=REFERENCE,energy_grid="refined"):
         panels.append(summary)
         print(panel,len(points),len(valid),len(stable),summary["median_abs_relative"],summary["max_grid_change"],flush=True)
     return dict(schema="phase8-swarm-v1",paper=PAPER,pdf_sha256=SHA,Tg_K=300.,frequency_Hz=0.,
-                pressure_Pa=100.,energy_grid=energy_grid,panels=panels,experimentally_validated=False,recommendation_eligible=False)
+                pressure_Pa=100.,energy_grid=energy_grid,panels=panels,experimentally_validated=False)
 
 
 if __name__=="__main__":

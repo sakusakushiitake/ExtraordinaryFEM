@@ -61,7 +61,7 @@ def main():
     dest = args.output
     dest.mkdir(exist_ok=True, parents=True)
     data = dict(schema="phase6-arn-v1", scenarios={k:v.model_dump(exclude_none=True) for k,v in scenarios()},
-                experimentally_validated=False, recommendation_eligible=False,
+                experimentally_validated=False,
                 assumptions="Frozen background. Only the reference uses no hypothetical formation coefficients.",
                 rows=[])
     for number, case in enumerate(cases()):
@@ -77,7 +77,7 @@ def main():
             else:
                 r = solve_case(*case)
                 r.export(file)
-            if r.assessment["numerical_converged"] and r.assessment["conservation_passed"]:
+            if r.assessment["converged"] and r.assessment["balances"]["passed"]:
                 row.update(study(r))
             else:
                 row.update(error="invalid baseline", assessment=r.assessment, warnings=r.warnings)

@@ -1401,18 +1401,7 @@ def data_source(report):
     origins = set()
     for d in report.get("effective_datasets", []):
         if d.get("category") == "electron_collisions":
-            if "origin" not in d:
-                # Reports from before the per-dataset origin field.
-                key = d.get("key", "")
-                found = [
-                    s.get("origin")
-                    for s in report.get("sources", [])
-                    if s.get("id") in (key, key.partition("@")[0])
-                ]
-                if not found:
-                    return None
-                d = {"origin": _origin(found)}
-            origins.add(d["origin"])
+            origins.add(d.get("origin"))
     if origins & {"user_registered", "externally_computed", "proxy"}:
         return "user_supplied"
     if "synthetic" in origins:
@@ -1679,7 +1668,6 @@ def provenance_report(target=None, *, db=None):
                 [sources, [o["source"] for group in overrides.values() for o in group]]
             ),
             "experimentally_validated": False,
-            "recommendation_eligible": False,
             "reconstructed_from_legacy_metadata": legacy,
         }
     )

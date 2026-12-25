@@ -8,10 +8,8 @@ import json
 import math
 import os
 from pathlib import Path
-import runpy
 import subprocess
 import sys
-import tempfile
 import time
 
 import numpy as np
@@ -273,10 +271,8 @@ print(hashlib.sha256(json.dumps(v,sort_keys=True,allow_nan=False).encode()).hexd
 
 
 def native_audit():
-    with tempfile.TemporaryDirectory() as tmp:
-        build = runpy.run_path(str(ROOT/"tests/test_phase0.py"))["build_native"]
-        exe = build(Path(tmp)/"phase0.exe")
-        line = subprocess.check_output([exe,"saved_state"],text=True)
+    from validation.helpers import phase0_exe
+    line = subprocess.check_output([phase0_exe(),"saved_state"],text=True)
     _,clean,perturbed,cancel,invalid,unchanged,repeat = line.split()
     return dict(clean=measure(clean,0.,1.e-12),perturbation=measure(int(float(perturbed)>2.e-6),1,0),
                 cancellation=measure(cancel,1,0),invalid=measure(invalid,44,0),

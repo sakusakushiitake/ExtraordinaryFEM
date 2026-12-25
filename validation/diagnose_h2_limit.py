@@ -9,14 +9,14 @@ def run():
     root=Path("runs/phase8")
     rows=[]
     def attempt(seed,gas,target,path,**options):
-        if not all(seed.assessment[k] for k in ("numerical_converged","conservation_passed")):
+        if not (seed.assessment["converged"] and seed.assessment["balances"]["passed"]):
             raise ValueError("Invalid continuation state")
         p=Project(seed.model).set_parameters(pressure=target,gas_heat=True,max_iterations=1000,**options)
         r=p.solve(initial=seed)
         stages=[{k:v for k,v in stage.items() if k!="timing"} for stage in r.metadata["continuation_stages"]]
         rows.append(dict(path=path,diluent=gas,H2=.9,initial_pressure_Pa=seed.model.parameters.pressure,pressure_Pa=target,
                          anderson=p.model.parameters.anderson,
-                         converged=r.assessment["numerical_converged"],conservation=r.assessment["conservation_passed"],
+                         converged=r.assessment["converged"],conservation=r.assessment["balances"]["passed"],
                          initial=seed.solution_id(),warnings=r.warnings,stages=stages))
         print(gas,target,path,stages[-1].get("limiter_kind"),flush=True)
         return r
@@ -40,8 +40,7 @@ def run():
             if stage["limiter_area_inlet"]>0 and stage["limiter_grounded_drop"]<1.e-3:
                 conclusion="boundary_model_applicability_limit"
         break
-    (root/"h2_limit_diagnosis.json").write_text(json.dumps(dict(rows=rows,conclusion=conclusion,experimentally_validated=False,
-        recommendation_eligible=False),allow_nan=False),encoding="utf8")
+    (root/"h2_limit_diagnosis.json").write_text(json.dumps(dict(rows=rows,conclusion=conclusion,experimentally_validated=False),allow_nan=False),encoding="utf8")
 
 
 if __name__=="__main__":

@@ -16,7 +16,19 @@ export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}
 export type Mesh={xy:Float32Array,tri:Uint32Array,material:Int32Array,boundary:Int32Array,bcols:number,nodes:number,elements:number,quality:Numbers,hash:string,bounds:Bounds}
 export type JsonMesh={points:Point[],triangles:number[][],boundary:number[][],material:number[],quality:Numbers,hash:string}
 export type Warning={code:string,message:string,category?:string}
-export type Assessment={numerical_certified?:boolean|null,boundary_valid?:boolean|null,research_only?:boolean|null,operating_point_valid?:boolean|null,blocking_reasons?:string[],model_limitations?:string[],stationary_residual_passed?:boolean|null,element_balance_passed?:boolean|null,strict_utilization_passed?:boolean|null,utilization_bound_resolved?:boolean|null,numerical_converged:boolean,conservation_passed:boolean|null,failed_balances:string[],mesh_verified:boolean,within_model_applicability:boolean,branch_checked:boolean,multiple_solutions?:boolean,experimentally_validated:boolean,design_eligible:boolean,recommendation_eligible?:boolean,excluded_warnings:string[],applicability_warnings:string[],advisory_warnings:string[]}
+// Canonical result assessment (Result.assessment). Five independent groups; the
+// GUI shows each one as reported and never merges them into a single verdict.
+export type VerificationState="passed"|"failed"|"unchecked"
+export type BranchState="unique"|"multiple"|"unchecked"
+export type Assessment={
+ converged:boolean
+ // passed is null when no balance check applies (e.g. electrostatics).
+ balances:{passed:boolean|null,failed:string[],residuals:Record<string,number>}
+ warnings:{numerical_invalid:string[],model_applicability:string[],advisory:string[]}
+ verification:{mesh:VerificationState,timestep:VerificationState,branch:BranchState}
+ // data_source: verified_literature | user_supplied | external_pinned | synthetic_demo | not_applicable | unknown
+ provenance:{data_source:string,experimentally_validated:boolean,datasets:unknown[]|Record<string,unknown>}
+}
 export type ExecutionProfile={charge_solver:string|null,factor_precision:number|null,charge_double_fallbacks:number,schur_fallbacks:number,ordering:string,ordering_used:Labels,parallel_front:boolean,front_workers:Numbers,fmg_requested:boolean,fmg:boolean,avx2:boolean,transport_relaxed_iters:number}
 export type Metadata=Record<string,any>&{execution_profile?:ExecutionProfile,backend?:string}
 type Ledger=Record<string,{input_W:Numbers,output_W:Numbers,incoming_W:number,outgoing_W:number,residual_W:number,relative_error:number}>
@@ -34,7 +46,7 @@ export type FieldData=Record<string,Float32Array|number[]>
 export type Result=Omit<Summary,"mesh">&{id:string,case?:number,mesh:Mesh,project:Config,series:Data,nodes:FieldData,cells:FieldData}
 export type Job={id:string,state:string,kind:string,elapsed:number,created:number,checkpoint:boolean,peak_rss_bytes:number,error?:{message:string},progress?:{case:number,cases:number,iteration:number,metrics:Numbers}}
 export type StudyCase={rotation_passed?:boolean,ar_n2_kinetics?:Metadata["ar_n2_kinetics"],scenario?:string,design?:number,wafer_full?:Record<string,Numbers>,excluded?:string[],path?:number,seed_nodes?:number,start?:{ne_initial?:number,seed_mesh?:number,reverse?:boolean},solution?:number,solutions?:number,continued_from?:number,cold_retry?:string,convergence?:Result['convergence'],index:number,parameters:Numbers,stats?:Numbers,error?:string,wafer?:Record<string,Numbers>,eligible:boolean,feasible?:boolean,value?:number}
-export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean,branch_checked?:boolean,multiple_solutions?:boolean,diagnostics?:string[],recommendation_eligible?:boolean}
+export type Design={design:number,parameters:Numbers,indices:number[],objectives?:Numbers,limiting_case?:Numbers,score?:number,eligible:boolean,feasible:boolean,branch?:BranchState,branch_checked?:boolean,multiple_solutions?:boolean,diagnostics?:string[]}
 export type Study={designs?:Design[],goals?:{metric:string,direction:string}[],pareto?:number[],best_design?:number|null,feasible_design_count?:number,solves?:number,multiple_solutions?:boolean,secants?:{axis:string,path:number,start:number,end:number,first:number,last:number,derivative:Numbers,elasticity:Numbers}[],cases:StudyCase[],best_index:number|null,eligible_count:number}
 export const templates:Labels={swp_300mm:"表面波 · SWP 300 mm",swp_nested:"二重同軸 · 300 mm",swp_50ohm:"二重同軸 · 50 Ω · 915 MHz",swp_he:"純 He SWP · 915 MHz",swp_he_n2:"He/N₂ SWP · 915 MHz",swp_ar_o2:"Ar/O₂ SWP · 915 MHz",swp_he_o2:"He/O₂ SWP · 915 MHz",swp_he_h2:"He/H₂ SWP · 915 MHz",swp_ar_h2:"Ar/H₂ SWP · 915 MHz",swp_sih4_ar:"Ar/SiH₄ SWP · 研究用 915 MHz",swp_915_ring:"915 MHz · 8 mm リング",swp_2ghz:"2 GHz · 3 スロット＋リング",nagatsu_1999:"Ar · Nagatsu 1999 条件",yasaka_2013:"二重同軸 · Yasaka 2013",icp_300mm:"誘導結合 · ICP 300 mm",icp_ar_o2:"Ar/O₂ ICP · 電気陰性プラズマ",icp_sih4_ar:"SiH₄/Ar ICP · PECVD 成膜",kang_2011_ar:"純 Ar ICP · Kang 2011 · 大域 Newton",kang_2011:"Ar・N₂ ICP · Kang 2011",shin_2022:"N₂ ICP · Shin 2022",ccp_300mm:"容量結合 · CCP 300 mm",dc_glow:"DC グロー放電",magnetic:"磁場・渦電流",parallel_plate:"平行平板",coax:"短絡同軸線路",circular:"円形導波管 · TM₀₁",cavity:"円筒共振器",rf_argon_1torr:"Ar · 周期分解流体 · 1 Torr",rf_becker_20pa:"Ar · 流体比較 · 20 Pa",rf_becker_40pa:"Ar · 流体比較 · 40 Pa",rf_becker_80pa:"Ar · 流体比較 · 80 Pa",pic_ar_20pa:"平行平板 · Ar 20 Pa",pic_ar_40pa:"平行平板 · Ar 40 Pa",pic_ar_80pa:"平行平板 · Ar 80 Pa"}
 export const modes:Labels={rf_fluid:"1D · RF 流体",pic:"1D3V · PIC/MCC",surface_mode:"表面波・固有密度",cavity_tm:"共振器・TM 固有値",cavity_te:"共振器・TE 固有値",swp:"マイクロ波プラズマ",microwave:"マイクロ波電磁場",edge:"辺要素・電磁場",icp:"誘導結合プラズマ",ccp:"容量結合プラズマ",dc_glow:"DC グロー放電",electrostatic:"静電場",conduction:"DC 導電",magnetic:"静磁場・渦電流"}
@@ -83,22 +95,6 @@ export const R1_OPTIONS:Record<string,Labels>={
  silyl_non_growth_branch:{coverage_split:"被覆率で分配（標準）",all_abstraction:"すべて H 引き抜き",all_recombination:"すべて対再結合"},
  collision_profile:{reference:"参照（共通弾性）",distinct:"化学種別（distinct）"},
  abstraction_rate:{arthur_miles:"Arthur–Miles（測定）",de_bleecker:"De Bleecker（モデル）"}}
-// Server blocking_reasons (silane.decisions) and failed certification checks.
-export const BLOCKING_NAMES:Labels={research_only:"研究・感度設定（通常運転対象外）",boundary_invalid:"境界条件の契約が不成立",
- witness_unavailable:"電子衝突モーメントの直接照合が未実施（未評価・不合格ではない）",rate_cache_accuracy:"電子衝突モーメントの直接照合が基準外",
- witness:"検証点の照合",witness_pairs:"検証点ペアの照合",witness_extrema:"検証点の極値配置",h2_balance:"H₂⁺ 明示輸送の収支",
- qssa:"H₂⁺ QSSA の収支",H2_wall:"H₂⁺ 壁面損失の照合",formation_audit:"生成エンタルピー監査",thermal_transfer:"電子損失の気体加熱移行",
- electron_heat:"気体加熱移行の照合",channel_ledger:"電子損失チャネルの収支",pinned_collision:"登録衝突データの照合",
- manifest:"衝突データの識別",solution_id:"保存解の内容ハッシュ",sheath_domain:"符号付き電位のシース領域",
- film_atoms:"膜中 H 原子数",film_volume:"a-Si:H 膜体積",film_mean:"a-Si:H 平均成膜速度",film_series:"a-Si:H 分布",film_mass:"膜中 H の元素収支",
- non_growth:"SiH₃ 非成長損失",non_growth_branch:"SiH₃ 非成長分岐",effective_sticking:"SiH₃ 実効付着",ports:"ポート流量",
- port_directions:"ポートの流れ方向",real_flow:"流れの指標",flow_mass_error:"流れの質量収支",
- feed_flux_mismatch:"入口の実 Si 流束が公称供給と不一致",outlet_backflow:"圧力出口で逆流",
- inlet_backflow:"入口で逆流",comparison_inlet:"固定モル分率入口（比較用の境界条件）",comparison_reservoir:"不活性リザーバ出口（比較用の境界条件）",
- utilization_bound_unresolved:"Si 利用率の上限を残差の範囲内で分解できない",stationary_residual:"定常残差が基準外",
- element_balance:"元素収支が基準外",strict_utilization:"Si 利用率が実 Si 流入を超過",feed:"入口 Si 流束の照合",
- raw_feed:"公称・実 Si 流入の照合",utilization:"Si 利用率と全 Si 収支",total_si_balance:"全 Si 収支",
- reverse_policy:"出口逆流の扱い（reject）",solver:"ソルバーの収束",power:"電力収支",complete:"検証データの欠落"}
 export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
 export function fmt(x:number|undefined,digits=3){
  if(x==null||!Number.isFinite(x))return "—"
@@ -148,20 +144,6 @@ export function waferKeys(res:{wafer:Record<string,Numbers>,field_metadata?:Reco
 }
 export const waferLabel=(key:string,res?:HasMeta)=>species[key]??fieldMeta(res,key)?.label??(key.endsWith("_flux")&&formula(key.slice(0,-5))?formula(key.slice(0,-5)):key)
 export const waferUnit=(key:string,res?:HasMeta)=>fieldMeta(res,key)?.unit||(key==="ion_heat_flux"?"W/m²":key.endsWith("_flux")||key==="N_recombined"||key.endsWith("_atoms_m2_s")?"m⁻² s⁻¹":RATE_SERIES.includes(key)?"m/s":key.startsWith("theta_")?"1":"")
-// Stage 0 five-stage decision of a PECVD (CoupledDriver) result, each stage on its own
-// (silane.decisions). value: the server flag; good: the value that passes the stage.
-// research_only=true is a research / sensitivity setting, never a normal operating point.
-export type DecisionStage={key:string,label:string,value:boolean|null,good:boolean,pass:string,miss:string,hint:string}
-export function decisionStages(a:Record<string,any>|undefined,meta:Record<string,any>|undefined):DecisionStage[]{
- if(!a&&!meta)return []
- const v=(k:string)=>{const x=a&&k in a?a[k]:meta?.[k];return typeof x==="boolean"?x:null}
- return [
-  {key:"numerical_certified",label:"数値認証",value:v("numerical_certified"),good:true,pass:"認証",miss:"未認証",hint:"numerical_certified · 独立した全認証チェック・収束・定常残差・元素収支"},
-  {key:"boundary_valid",label:"境界成立",value:v("boundary_valid"),good:true,pass:"成立",miss:"不成立",hint:"boundary_valid · 全化学種流束入口・逆流拒否出口・ポート照合"},
-  {key:"research_only",label:"研究・感度設定",value:v("research_only"),good:false,pass:"通常設定",miss:"研究用（通常運転対象外）",hint:"research_only · 感度・研究用の設定（膜中 H、気体加熱移行、すべり、符号付き電位、非成長分岐など）を含むか"},
-  {key:"within_model_applicability",label:"モデル適用性",value:v("within_model_applicability"),good:true,pass:"範囲内",miss:"要注意",hint:"within_model_applicability · モデルの適用範囲（model_limitations）"},
-  {key:"recommendation_eligible",label:"設計推奨適格",value:v("recommendation_eligible"),good:true,pass:"適格",miss:"不適格",hint:"recommendation_eligible · 設計適格・適用範囲・格子検証・分岐確認・実験検証をすべて満たすか"}]
-}
 export const errText=(e:unknown)=>e instanceof Error?e.message:String(e)
 export const finalStates=["completed","cancelled","failed","memory_limit","timeout","interrupted"]
 export const stateNames:Labels={completed:"完了",queued:"待機中",running:"計算中",cancelled:"停止",failed:"失敗",timeout:"時間超過",memory_limit:"メモリ超過",interrupted:"中断"}
@@ -247,12 +229,13 @@ export function rgb(t:number){
  const a=Math.max(0,Math.min(1,t))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(a))
  return colors[i].map((v,k)=>Math.round(v+(colors[i+1][k]-v)*(a-i)))
 }
+// Plasma-gas-only quantity: masked to the gas region in the colour range. The API
+// field metadata decides; a result without it falls back to species densities.
 export function gasOnly(field:string,res:Result|null){
  const meta=fieldMeta(res,field)
  if(meta)return meta.domain==="plasma_gas"
- return legacyGas(field,res)||(hasNode(res,field)&&res?.fields.nodes[field]==="m⁻³"&&!!formula(field))||["alpha","alpha_s","ion_z2_density","O2_equivalent","sheath_drop"].includes(field)
+ return (hasNode(res,field)&&res?.fields.nodes[field]==="m⁻³"&&!!formula(field))||field==="Te"
 }
-function legacyGas(field:string,res:Result|null){return (field==='potential'&&hasNode(res,'ne'))||field.endsWith('_ur')||field.endsWith('_uz')||field.startsWith('rate_')|| field.startsWith("mc_")||field.startsWith("kin_")||field.startsWith("bias_")||["Tv","vibration_energy","N2_vibrational","q_vt","q_ev","k_Ar_charge","eedf_extrapolation","nu_ac","ac_inertia","space_charge","electron_divergence","ion_divergence","q_pressure","ne","Te","Tg","q_mw","N","N2","Ar","N_plus","Ar_plus","N2_plus","N4_plus","N3_plus","ArN_plus","ArN2_plus","Ar2_plus","Ar_meta","N2_A","N2_B","N2_C","q_bias_bulk","q_radiation","N2_equivalent","ground_N2_fraction","element_divergence","ionization_fraction","nu_ei","eedf_field_td","nu_m","mfp","lambda_D","q_rf","q_loss","q_gas","dissociation","energy_relaxation","pressure_delta","velocity_r","velocity_z"].includes(field)}
 // Normalized colour coordinate in [0, 1]. A constant field, or a span that has
 // no width at this precision (|min| ~ 1e17 in float32), maps to 0.5, never NaN.
 export function normalize(v:number,min:number,max:number,log:boolean,constant=false){

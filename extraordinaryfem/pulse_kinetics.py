@@ -120,4 +120,4 @@ def compare(result, *, cycle=None, substeps=1):
                 area_m2=area,volume_m3=volume,inventory_errors=errors,
                 balances_passed=max(errors.values())<1.e-7,
                 prescribed=["Te_mean","Tg","wall_ions_s/electron_count"],
-                experimentally_validated=False,recommendation_eligible=False)
+                experimentally_validated=False)

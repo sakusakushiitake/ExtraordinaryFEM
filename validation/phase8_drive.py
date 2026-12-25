@@ -18,14 +18,14 @@ def run(root):
     rows=[]
     for name,filename in CASES.items():
         source=Result.load(root/(filename+".h5"))
-        if not source.assessment["numerical_converged"] or not source.assessment["conservation_passed"]:
+        if not source.assessment["converged"] or not source.assessment["balances"]["passed"]:
             raise ValueError("Invalid reference discharge")
         row=dict(template=name,source=source.solution_id(),gas=source.model.parameters.gas,
                  required_incident_W=source.stats["incident"],reference_absorbed_W=source.stats["absorbed"])
         try:
             for mode in ("off","automatic"):
                 wave=source.wave_solution(microwave_reference="incident",microwave_power=500.,matching=mode)
-                if not wave.assessment["conservation_passed"]:
+                if not wave.assessment["balances"]["passed"]:
                     raise ValueError("TM balance failed")
                 row[mode]=dict(absorbed=wave.stats["absorbed"],reflected=wave.stats["reflected"],
                                incident=wave.stats["incident"],feed_forward=wave.stats.get("feed_forward"),
@@ -33,7 +33,7 @@ def run(root):
             p=Project(source.model).set_parameters(microwave_reference="incident",microwave_power=500.,
                                                     matching="automatic")
             r=p.solve(initial=source)
-            if not r.assessment["numerical_converged"]:
+            if not r.assessment["converged"]:
                 row["first_attempt"]=evaluate(r)
                 row["retry_relaxation"]=.06
                 r=p.set_parameters(relaxation=.06).solve(initial=source)
@@ -52,8 +52,7 @@ def run(root):
               row.get("retuned",{}).get("metrics",{}).get("absorbed"),row.get("error"),flush=True)
         rows.append(row)
         (path/"power.json").write_text(json.dumps(dict(
-            schema="tm-retuned-v1",rows=rows,experimentally_validated=False,
-            recommendation_eligible=False),allow_nan=False),encoding="utf-8")
+            schema="tm-retuned-v1",rows=rows,experimentally_validated=False),allow_nan=False),encoding="utf-8")
 
 
 if __name__=="__main__":

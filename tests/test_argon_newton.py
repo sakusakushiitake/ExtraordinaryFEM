@@ -6,6 +6,7 @@ from extraordinaryfem import Project, Result
 from extraordinaryfem.argon_newton import ArgonCorrector
 from validation.phase10_argon import change, project
 from validation.phase10_orders import split, restrict
+from extraordinaryfem.studies import selectable
 
 
 def test_domain_and_compatibility():
@@ -28,7 +29,7 @@ def test_common_fixed_point_and_restart(tmp_path):
     def record(i, metrics):
         progress.append((i,metrics["residual"]))
     r=p.solve(progress=record)
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"]
     n=r.metadata["ar_newton"]
     assert n["reason"]=="converged" and n["startup_iterations"]==40
     assert n["map_calls"]>len(n["trace"]) and n["trace"][-1]["residual"]<=1.e-6
@@ -55,7 +56,7 @@ def test_work_budget_and_cancellation():
     assert "ar_newton_fallback" in result.warnings and not result.convergence["converged"]
     assert result.metadata["ar_newton"]["reason"]=="budget"
     assert result.stats["argon_evaluations"]==48
-    assert not result.assessment["design_eligible"]
+    assert not selectable(result.assessment,result.convergence)
     def stop(i,metrics):
         if i>40:raise RuntimeError("user cancellation")
     with pytest.raises(RuntimeError,match="user cancellation"):

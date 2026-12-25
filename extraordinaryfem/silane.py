@@ -16,15 +16,13 @@ from .collision_data import (CollisionCatalogue, BranchMap, CollisionDataset, Co
 from .local_rates import AdaptiveMomentCache, RateState, _curve, _digest
 from .chemistry import KB
 from .pecvd import Feed, uniformity
-from .silane_certification import certification, certify, decisions, same_measure
+from .r1_audit import audit
 
-# Public interface. AMU and the silane_certification names are compatibility
-# re-exports (silane.certify, silane.certification, ... are used by callers).
 __all__ = [
-    "AMU", "EVENTS", "EXCLUDED", "IONS", "NEUTRALS", "SOURCE", "SPECIES", "SilaneCache", "SpeciesLayout",
-    "assemble_result", "certification", "certify", "collision_library", "compile_catalogue", "decisions",
+    "EVENTS", "EXCLUDED", "IONS", "NEUTRALS", "SOURCE", "SPECIES", "SilaneCache", "SpeciesLayout",
+    "assemble_result", "audit", "collision_library", "compile_catalogue",
     "deposition", "effective_parameters", "hydrogenated", "inlet_silicon", "loss_roles", "mechanism",
-    "run_native", "same_measure", "seed", "solve", "start_id", "synthetic_dataset",
+    "run_native", "seed", "solve", "start_id", "synthetic_dataset",
 ]
 # Private, call-local ablation switch. No process-wide solver setting.
 _solver_stage=ContextVar("r1_solver_stage",default=4)
@@ -861,10 +859,11 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
             expected=initial.model.model_copy(deep=True)
             expected.parameters.tolerance=p.tolerance
             expected.parameters.r1_linear_tolerance=p.r1_linear_tolerance
+            previous=initial.metadata["r1_audit"]
             if (expected!=model or initial.mesh.digest!=mesh.digest or
                 initial.metadata.get("collision_manifest_sha256")!=library["sha256"] or
-                not initial.metadata.get("stationary_residual_passed") or
-                not initial.metadata.get("element_balance_passed") or
+                not previous["stationary_ok"] or
+                not previous["element_ok"] or not previous["checks"].get("power") or
                 p.tolerance>=old.tolerance or p.r1_linear_tolerance>=old.r1_linear_tolerance):
                 raise ValueError("Residual retry requires identical equations and tighter tolerances")
             init=seed(initial.nodes,mesh,layout)
@@ -984,16 +983,16 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
     # Gross electronic loss not resolved into chemical states/partitions.
     # Unknown neutral, surface and solid formation terms remain unknown.
     s["unassigned_energy_W"]=s["cost_inelastic_W"]+s["cost_attachment_W"]+s["cost_recombination_W"]
-    audit=phys.energy_audit(net,rates,s["unassigned_energy_W"])
-    phys.channel_audit(audit,net,cache,s)
+    formation=phys.energy_audit(net,rates,s["unassigned_energy_W"])
+    phys.channel_audit(formation,net,cache,s)
     heat=s.get("electronic_to_gas_W",0.)
-    audit.update(transfer_fraction=p.electron_heat_fraction,thermalized_W=heat,
-        remaining_unassigned_W=audit["unassigned_energy_W"]-heat)
+    formation.update(transfer_fraction=p.electron_heat_fraction,thermalized_W=heat,
+        remaining_unassigned_W=formation["unassigned_energy_W"]-heat)
     if "H_out" in rates:
-        audit["surface_and_excitation"].update(H2_recombination_events_s=rates["H_out"]*6.02214076e23,
+        formation["surface_and_excitation"].update(H2_recombination_events_s=rates["H_out"]*6.02214076e23,
             H2_recombination_free_atom_reference_W=2.*217999.4*rates["H_out"])
     s["Tg_max"]=float(max(raw["nodes"]["Tg"][mesh.kernel.gas_nodes]))
-    s["unassigned_energy_W"]=audit["unassigned_energy_W"]
+    s["unassigned_energy_W"]=formation["unassigned_energy_W"]
     diagnostics={}
     if physical:
         diagnostics=phys.diagnostics(model,mesh,raw,net,event_sources,ion_data,ledger,rates)
@@ -1026,13 +1025,12 @@ def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,register
         heavy_chemistry_fidelity="literature_with_synthetic_remainders" if physical else "synthetic",
         knudsen=kn,chemistry_profile=p.chemistry_profile,inlet_bc=p.inlet_bc,deposition_wall=p.deposition_wall,
         geometry_fidelity="mapped_axisymmetric_surrogate",validation_level="L0",
-        design_eligible=False,recommendation_eligible=False,
         feed_flux_mismatch=bool(s["feed_flux_mismatch"]),unassigned_energy_W=s["unassigned_energy_W"],
         thickness_basis="deposition_rate = pure Si equivalent at film_density; a_Si_H_rate includes retained H at hydrogenated_density",
         film=dict(hydrogen_atomic_fraction=p.film_hydrogen_fraction,H_per_Si=p.film_hydrogen_fraction/(1.-p.film_hydrogen_fraction),
                   pure_density=p.film_density,hydrogenated_density=p.hydrogenated_density,
                   closure="one H retained in a fraction of incorporation events; not a measured H stoichiometry"),
-        r1_audit=diagnostics,formation_audit=audit,
+        r1_audit=diagnostics,formation_audit=formation,
         surface_kinetics_fidelity=("user_override_with_model_branches" if (p.silyl_sticking,p.silyl_loss)!=(.09,.26)
             else "measured_s_beta_with_model_branches") if physical else "synthetic",transport_fidelity="literature_with_explicit_proxies" if properties else "synthetic",
         transport_records=provenance,thermochemistry_audit=thermal,extent_mol_s=rates,

@@ -50,7 +50,7 @@ def cases(he):
 def run(output,template,reuse=False):
     output.mkdir(exist_ok=True,parents=True)
     info=dict(schema="phase8-hydrogen-v1",template=template,rows=[],collisions=collisions(template),
-              experimentally_validated=False,recommendation_eligible=False)
+              experimentally_validated=False)
     results={}
     for label,parent,options in cases(template=="swp_he_h2"):
         row=dict(case=label,requested_parent=parent,options=options)

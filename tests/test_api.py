@@ -271,7 +271,7 @@ def test_local_physics_workers(app):
         wait(app,child)
         data=app.get("/v1/results/"+child).json()
         assert data["source"]==key and data["kind"]==action.replace("-","_")
-        assert not data["report"]["recommendation_eligible"]
+        assert data["report"]["experimentally_validated"] is False
         if action=="nonlinear-layer":
             assert data["report"]["solutions"]["balance"]["converged"]
         elif action=="axis-harmonics":
@@ -284,7 +284,7 @@ def test_local_physics_workers(app):
     record=app.get(f"/v1/results/{child}?summary=true").json()
     assert not record["metadata"]["pulse"]["periodic"]
     assert record["stats"]["pulse_steps"]==4
-    assert not record["assessment"]["recommendation_eligible"]
+    assert not record["assessment"]["provenance"]["experimentally_validated"]
 
 
 @pytest.mark.slow

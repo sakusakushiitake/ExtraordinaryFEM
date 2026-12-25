@@ -53,7 +53,7 @@ def snapshot(r):
     def avg(key):return float(vol@r.nodes[key][ids]/vol.sum())
     key="H2_plus" if "H2_plus" in r.nodes else "H2_plus_qssa"
     return dict(solution_id=r.solution_id(),nodes=len(r.mesh.points),gas_nodes=len(ids),assessment=r.assessment,
-        checks=si.certification(r),converged=r.convergence["converged"],warnings=r.warnings,
+        checks=si.audit(r)["checks"],converged=(r.assessment["converged"] and r.metadata["r1_audit"]["passed"]),warnings=r.warnings,
         collision_manifest_sha256=m["collision_manifest_sha256"],initial_hash=m["effective_initial_hash"],
         statistics=s,observables=dict(deposition_A_min=s["deposition_A_min"],cv=s.get("deposition_cv"),
             ne=avg("ne"),Te=avg("Te"),H2_plus=avg(key),H3_plus=avg("H3_plus"),SiH3_plus=avg("SiH3_plus"),
@@ -74,7 +74,7 @@ def worker(folder,tag,opts):
         d.update(snapshot(result))
         loaded=Result.load(result.save(folder/(tag+".h5")))
         d["archive_match"]=(result.solution_id()==loaded.solution_id() and
-                           result.convergence["converged"]==loaded.convergence["converged"])
+                           (result.assessment["converged"] and result.metadata["r1_audit"]["passed"])==(loaded.assessment["converged"] and loaded.metadata["r1_audit"]["passed"]))
     except Exception as exc:
         d.update(error=repr(exc),traceback=traceback.format_exc())
     d.setdefault("seconds",time.perf_counter()-t)
@@ -156,10 +156,10 @@ def registry_run(folder,home):
         def archive(index,r):
             path=r.save(folder/(mode+"_"+str(len(samples))+".h5"))
             loaded=Result.load(path)
-            assert loaded.solution_id()==r.solution_id() and loaded.convergence["converged"]
+            assert loaded.solution_id()==r.solution_id() and (loaded.assessment["converged"] and loaded.metadata["r1_audit"]["passed"])
             meta=r.metadata
             assert meta["collision_preflight"]["pin"]==report.public()["pin"]
-            assert not any(r.assessment[k] for k in ("design_eligible","recommendation_eligible","experimentally_validated"))
+            assert not r.assessment["provenance"]["experimentally_validated"]
             with h5py.File(path) as f:
                 keys=[]
                 f.visit(keys.append)
@@ -200,7 +200,7 @@ def registry(folder):
         else:os.environ["EFEM_COLLISION_REGISTRY"]=prev
     for mode in ("full","hybrid"):
         r=Result.load(folder/(mode+"_0.h5"))
-        assert r.convergence["converged"]
+        assert (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
         data[mode]["offline_archive"]=True
     write(folder/"registry.json",data)
 
@@ -211,7 +211,7 @@ def compare_fields(folder,left,right):
     residuals={k:v for k,v in errors.items() if "residual" in k}
     absolute={k:float(np.max(abs(a.nodes[k]-b.nodes[k]))) for k in residuals}
     physical={k:v for k,v in errors.items() if k not in residuals}
-    return dict(reference=left,candidate=right,both_certified=a.convergence["converged"] and b.convergence["converged"],
+    return dict(reference=left,candidate=right,both_certified=(a.assessment["converged"] and a.metadata["r1_audit"]["passed"]) and (b.assessment["converged"] and b.metadata["r1_audit"]["passed"]),
         field_L2=errors,diagnostic_absolute_max=absolute,max_all=max(errors.values()),
         max_physical=max(physical.values()),worst_physical=max(physical,key=physical.get),
         max_charged=max(physical[k] for k in ("ne","Te","Tg","potential","H2_plus","H3_plus","SiH3_plus")),
@@ -223,7 +223,7 @@ def archive(folder,tag):
     a=json.loads((folder/(tag+".json")).read_text(encoding="utf8"))
     if a.get("error"):return a
     r=Result.load(folder/(tag+".h5"))
-    assert a["solution_id"]==r.solution_id() and a["converged"]==r.convergence["converged"]
+    assert a["solution_id"]==r.solution_id() and a["converged"]==(r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
     # New energy partition view is derived from the actual saved extents.
     # It never contributes a second kinetic or chemical power term.
     if "H2_plus" in r.nodes:
@@ -234,7 +234,7 @@ def archive(folder,tag):
             chemical_release_W={k:-reactions[k]["chemical_W"] for k in
                 ("wall_H2_plus","mutual_H2_plus","H2_transfer_H2","H2_transfer_SiH4")},
             assigned_heat_W=None)
-    a["checks"]=si.certification(r)
+    a["checks"]=si.audit(r)["checks"]
     return a
 
 
@@ -298,14 +298,13 @@ def summarize(folder):
         updated=f.with_name(f.name.replace("base_","reg_",1))
         before,after=Result.load(f),Result.load(updated)
         legacy[f.stem]=dict(before=before.solution_id(),after=after.solution_id(),
-            fields_identical=before.solution_id()==after.solution_id(),converged=after.convergence["converged"])
+            fields_identical=before.solution_id()==after.solution_id(),converged=(after.assessment["converged"] and after.metadata["r1_audit"]["passed"]))
     registry_data=json.loads((folder/"registry.json").read_text())
     explicit=[a for a in rows.values() if a["options"].get("model","explicit")=="explicit"]
     health=dict(trials=len(rows),certified=sum(v["converged"] for v in rows.values()),explicit=len(explicit),
           maximum_C2_bytes=max(v["statistics"]["c2_peak_bytes"] for v in rows.values()),
           H2_relative_balance_max=max(a["H2"]["relative_balance"] for a in explicit),
-          recommendation_eligible=sum(v["assessment"]["recommendation_eligible"] for v in rows.values()),
-          experimentally_validated=sum(v["assessment"]["experimentally_validated"] for v in rows.values()),
+          experimentally_validated=sum(v["assessment"]["provenance"]["experimentally_validated"] for v in rows.values()),
           higher_silane_warning=sum("higher_silane_outflow" in v["warnings"] for v in rows.values()),
           thermochemistry_complete=sum(v["energy"]["thermochemistry_complete"] for v in rows.values()),
           coupled_fallbacks=sum(a["statistics"].get("coupled_fallbacks",0) for a in explicit))

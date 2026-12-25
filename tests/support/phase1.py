@@ -43,8 +43,8 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
     import psutil
     from extraordinaryfem import Project, _core, chemistry
 
-    # Phase 1 compares the exact stored rate-table digest as well as the
-    # fields. Pin the historical solver inputs independently of new defaults.
+    # The gate compares the rate-table digest as well as the fields. Pin the
+    # Phase 1 solver inputs independently of new defaults.
     historical = dict(cold_rates="legacy", triplet_solver="scalar",
                       kinetic_grid="uniform", n2_rotation="forward_only")
     project = Project.from_template(template).set_parameters(**(historical | settings))
@@ -54,16 +54,8 @@ def profile(template, settings, *, inspect_result=None, inspect_stage=None):
     rate_calls = []
 
     def capture(model):
-        # Reproduce the Phase 1 input file format, before the extra
-        # vibrational energy column. Reject unrepresentable reactions. The
-        # solver and the digest below must receive the very same table.
+        # The solver and the digest below receive the very same table.
         rates, u, f = original(model)
-        rates = rates.copy()
-        for key, row in rates.items():
-            if key.startswith("rx_event_"):
-                if len(row) != 9 + 2*len(model.mechanism.elements) or row[8] != 0.:
-                    raise ValueError(f"Reaction {key} cannot be represented in the Phase 1 format")
-                rates[key] = row[:8] + row[9:]
         rate_calls.append(rates)
         return rates, u, f
 

@@ -17,7 +17,7 @@ from extraordinaryfem import Project, becker, chemistry
 from extraordinaryfem.agent import Budget, Case, _prepare, run_plan
 from extraordinaryfem.geometry import check_node_budget
 from extraordinaryfem.mcp_server import Server, ToolError
-from extraordinaryfem.result import WARNING_CATEGORY, WARNINGS, trust_summary
+from extraordinaryfem.result import WARNING_CATEGORY, WARNINGS, assessment
 
 REPO = Path(__file__).resolve().parent.parent
 SLAB = [("pic_ar_20pa", "pic_cells", "PIC slab"), ("rf_becker_20pa", "rf_cells", "RF fluid slab")]
@@ -123,7 +123,11 @@ def test_mcp_study_preflight_checks_each_slab_size(tmp_path):
 # ---------------------------------------------------------------- Item D
 
 def source(result):
-    return result.trust["provenance"]["data_source"]
+    return result.assessment["provenance"]["data_source"]
+
+
+def data_source(metadata, mode):
+    return assessment({"converged": True}, [], {}, metadata, mode)["provenance"]["data_source"]
 
 
 def test_rf_becker_provenance_is_bundled_literature():
@@ -146,7 +150,7 @@ def test_pic_provenance_is_bundled_literature():
 def test_kang_builtin_chemistry_provenance():
     meta = chemistry.metadata()
     assert meta["origin"] == "bundled_literature" and meta["dataset_id"] == chemistry.BUILTIN
-    assert trust_summary({}, {"chemistry": meta}, "icp")["provenance"]["data_source"] == "verified_literature"
+    assert data_source({"chemistry": meta}, "icp") == "verified_literature"
     # Channel selections keep the base origin and identify themselves.
     key = chemistry.select(chemistry.BUILTIN, [128])
     selected = chemistry.metadata(key)
@@ -171,50 +175,36 @@ def test_registered_lxcat_is_user_supplied(tmp_path, monkeypatch):
     assert meta["origin"] == "user_registered" and meta["dataset_id"] == key
     stored = json.loads((chemistry.directory() / (key + ".json")).read_text(encoding="utf8"))
     assert "origin" not in stored and "dataset_id" not in stored   # on-disk JSON is unchanged
-    assert trust_summary({}, {"chemistry": meta}, "icp")["provenance"]["data_source"] == "user_supplied"
+    assert data_source({"chemistry": meta}, "icp") == "user_supplied"
 
 
 def test_synthetic_fidelity_takes_precedence():
     meta = {"data_fidelity": "synthetic", "chemistry": chemistry.metadata()}
-    assert trust_summary({}, meta, "icp")["provenance"]["data_source"] == "synthetic_demo"
+    assert data_source(meta, "icp") == "synthetic_demo"
     meta = {"data_fidelity": "hybrid_unvalidated", "collision_dataset_id": "x" * 64}
-    assert trust_summary({}, meta, "icp")["provenance"]["data_source"] == "synthetic_demo"
+    assert data_source(meta, "icp") == "synthetic_demo"
 
 
 def test_collision_dataset_and_origin_mapping():
-    assert trust_summary({}, {"collision_dataset_id": "a" * 64}, "icp")["provenance"]["data_source"] == "user_supplied"
+    assert data_source({"collision_dataset_id": "a" * 64}, "icp") == "user_supplied"
     for origin, expected in [("bundled_literature", "verified_literature"), ("user_registered", "user_supplied"),
                              ("synthetic", "synthetic_demo"), ("not_applicable", "not_applicable"),
                              ("somewhere_else", "unknown")]:
         meta = {"chemistry": {"origin": origin, "source": "https://doi.org/10.5281/zenodo.8192503"}}
-        assert trust_summary({}, meta, "icp")["provenance"]["data_source"] == expected
+        assert data_source(meta, "icp") == expected
 
 
 def test_missing_discharge_chemistry_is_unknown():
-    assert trust_summary({}, {}, "swp")["provenance"]["data_source"] == "unknown"
+    assert data_source({}, "swp") == "unknown"
 
 
 def test_non_discharge_provenance_not_applicable():
     r = Project.from_template("cavity").solve()
-    t = r.summary()["trust_summary"]
-    assert set(t["provenance"].keys()) == {"data_source", "validation_tier", "advisories"}
+    t = r.summary()["assessment"]
+    assert set(t["provenance"].keys()) == {"data_source", "datasets", "experimentally_validated"}
     assert t["provenance"]["data_source"] == "not_applicable"
     for mode in ("electrostatic", "conduction", "magnetic", "microwave", "edge", "cavity_tm", "cavity_te", "surface_mode"):
-        assert trust_summary({}, {}, mode)["provenance"]["data_source"] == "not_applicable"
-
-
-@pytest.mark.parametrize("src,mode,expected", [
-    ("https://iopscience.iop.org/article/10.1088/1361-6595/aa5cce/data", "rf_fluid", "verified_literature"),
-    ("https://doi.org/10.1088/0963-0252/8/3/201", "pic", "verified_literature"),
-    ("https://doi.org/10.5281/zenodo.8192503", "icp", "verified_literature"),
-    ("https://example.org/my-cross-sections", "icp", "user_supplied"),
-    ("", "icp", "unknown"),
-])
-def test_legacy_metadata_without_origin(src, mode, expected):
-    meta = {"chemistry": {"source": src, "sha256": "0" * 64}}
-    t = trust_summary({}, meta, mode)
-    assert t["provenance"]["data_source"] == expected
-    assert set(t["provenance"].keys()) == {"data_source", "validation_tier", "advisories"}
+        assert data_source({}, mode) == "not_applicable"
 
 
 # ---------------------------------------------------------------- warnings

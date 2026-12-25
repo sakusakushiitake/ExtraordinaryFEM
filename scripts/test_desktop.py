@@ -1,7 +1,6 @@
 """Smoke test of the real Windows WebView2 host with an isolated user profile."""
 from __future__ import annotations
 from pathlib import Path
-from threading import Thread
 import secrets
 import sys
 import time

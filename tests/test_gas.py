@@ -5,7 +5,7 @@ import pytest
 from extraordinaryfem import Project
 from extraordinaryfem.chemistry import KB,for_model
 from extraordinaryfem.local_rates import coordinates,weights
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 
 @pytest.fixture(scope="module")
 def mixture():

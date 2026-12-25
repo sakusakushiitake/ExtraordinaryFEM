@@ -1,6 +1,6 @@
 """Phase S3 verification tests:
 1. Pure Ar forward Landau convergence under adaptive rate_cache + coulomb=ee_ei.
-2. Universal non-blocking two-layer trust_summary across EM and discharge modes.
+2. Canonical five-field assessment across EM and discharge modes.
 3. Project.with_lxcat() local BOLSIG+/LXCat import helper.
 4. Project.solve(auto_continue=True) automatic continuation metadata & convergence.
 5. Strict auto_continue: intermediate stages never stand in for the requested condition.
@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from extraordinaryfem import AutoContinuationError, Project
+from extraordinaryfem.studies import selectable
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -29,28 +30,24 @@ def test_pure_ar_adaptive_coulomb_landau_converges():
     )
     r = p.solve()
     assert r.convergence["converged"] is True
-    t = r.trust
-    assert t["numerical_health"]["converged"] is True
-    assert t["provenance"]["data_source"] == "verified_literature"
-    assert t["provenance"]["validation_tier"] == "L0"
+    a = r.assessment
+    assert a["converged"] is True
+    assert a["provenance"]["data_source"] == "verified_literature"
+    assert a["provenance"]["experimentally_validated"] is False
 
 
-def test_two_layer_trust_summary_em_and_summary_dict():
+def test_assessment_em_and_summary_dict():
     p = Project.from_template("cavity")
     r = p.solve()
     s = r.summary()
-    assert "trust_summary" in s
-    t = s["trust_summary"]
-    assert set(t.keys()) == {"numerical_health", "provenance"}
-    assert set(t["numerical_health"].keys()) == {
-        "converged",
-        "conservation_ok",
-        "mesh_checked",
-        "branch_status",
-    }
-    assert set(t["provenance"].keys()) == {"data_source", "validation_tier", "advisories"}
-    assert t["numerical_health"]["converged"] is True
-    assert t["provenance"]["validation_tier"] == "L1"
+    a = s["assessment"]
+    assert set(a) == {"converged", "balances", "warnings", "verification", "provenance"}
+    assert set(a["balances"]) == {"passed", "failed", "residuals"}
+    assert set(a["warnings"]) == {"numerical_invalid", "model_applicability", "advisory"}
+    assert set(a["verification"]) == {"mesh", "timestep", "branch"}
+    assert set(a["provenance"]) == {"data_source", "datasets", "experimentally_validated"}
+    assert a["converged"] is True
+    assert a["provenance"]["data_source"] == "not_applicable"
 
 
 @pytest.mark.slow
@@ -63,7 +60,7 @@ def test_project_with_lxcat_local_import(tmp_path, monkeypatch):
     assert len(p.model.chemistry) == 64
     r = p.solve()
     assert r.convergence["converged"] is True
-    assert r.trust["provenance"]["data_source"] == "user_supplied"
+    assert r.assessment["provenance"]["data_source"] == "user_supplied"
 
 
 def test_project_auto_continue_on_discharge():
@@ -97,8 +94,8 @@ def test_auto_continue_review_repro_raises_with_partial_result():
     assert meta["requested_pressure_Pa"] == 100.0
     assert meta["reached_pressure_Pa"] == 50.0
     assert meta["stages"] == exc.stages and exc.stages[-1]["pressure_Pa"] == 50.0
-    assert partial.assessment["design_eligible"] is False
-    assert "continuation_incomplete" in partial.assessment["excluded_warnings"]
+    assert "continuation_incomplete" in partial.assessment["warnings"]["numerical_invalid"]
+    assert not selectable(partial.assessment, partial.convergence)
     # The project itself still describes the requested condition.
     assert p.model.parameters.pressure == 100.0
 
@@ -108,6 +105,7 @@ class _Stage:
     def __init__(self, model, converged=True, extinct=False):
         self.model = model
         self.convergence = {"converged": converged, "extinct": extinct, "iterations": 3}
+        self.stats = {}
         self.metadata = {}
         self.warnings = []
 

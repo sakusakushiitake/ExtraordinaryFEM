@@ -51,7 +51,7 @@ def run():
         data=json.loads((folder/"fine.json").read_text(encoding="utf8"))
         r=Result.load(folder/"fine.h5")
         cw=Project(r.model).set_parameters(microwave_power=data["mean_power"]).solve()
-        if not all(cw.assessment[k] for k in ("numerical_converged","conservation_passed")):
+        if not (cw.assessment["converged"] and cw.assessment["balances"]["passed"]):
             raise ValueError("Invalid CW reconstruction")
         row=dict(size_mm=1000*data["mesh_size_m"],
                  pulse=profiles(r,"pulse_avg_ion_flux",data["mean_ion_flux"]),
@@ -65,8 +65,7 @@ def run():
                 print(tag,key,cur["change_pct"],cur["band_percentage_points"],cur["relative_error"])
         rows.append(row)
     report=dict(rows=rows,pulse_fields="end of final cycle; flux is cycle mean",
-                cw_fields="recomputed at saved mean power",fractions="density share of three ions",
-                recommendation_eligible=False)
+                cw_fields="recomputed at saved mean power",fractions="density share of three ions")
     (root/"spatial_ion_flux_diagnosis.json").write_text(json.dumps(report,allow_nan=False),encoding="utf8")
 
 

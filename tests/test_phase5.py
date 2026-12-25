@@ -6,7 +6,7 @@ import pytest
 
 from extraordinaryfem import Project, Result
 from extraordinaryfem.api import field_metadata
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 from extraordinaryfem.vibration import pumping_tables
 from extraordinaryfem.wave_study import WaveSensitivity, classify
 from validation import benchmark_vdf_46level as reference
@@ -98,7 +98,7 @@ def test_frozen_discharge_presets(level, tmp_path):
                     cold_rates="extended", triplet_solver="coupled"))
     p = Project.from_template("swp_50ohm").with_ar_n2_physics(level, max_iterations=600, **options)
     r = p.solve()
-    assert r.convergence["converged"] and r.assessment["conservation_passed"]
+    assert r.convergence["converged"] and r.assessment["balances"]["passed"]
     parent = r.model.model_dump_json()
     frozen = r.wave_solution(wave_pressure=0, tm_basis="radial", additional_levels=1)
     assert r.model.model_dump_json() == parent
@@ -114,8 +114,8 @@ def test_frozen_discharge_presets(level, tmp_path):
         gas = r.mesh.kernel.gas_nodes
         volumes = np.asarray(r.mesh.kernel.volumes)
         s = r.stats
-        assert "vibration_reconstruction" in r.assessment["applicability_warnings"]
-        assert not r.assessment["recommendation_eligible"]
+        assert "vibration_reconstruction" in r.assessment["warnings"]["model_applicability"]
+        assert not r.assessment["provenance"]["experimentally_validated"]
         assert s["vibration_N_share"] == pytest.approx(s["vibration_N_source_s"]/s["N_production_s"])
         assert s["vibration_N2_loss_s"] > 0
         assert s["vibration_N_source_s"] == 2.*s["vibration_N2_loss_s"]

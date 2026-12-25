@@ -8,7 +8,7 @@ from extraordinaryfem import Project, Result
 from extraordinaryfem.axis_harmonics import AxisStudy
 from extraordinaryfem.harmonic_tm import DrivenTM
 from extraordinaryfem.refinement import integrals
-from extraordinaryfem.result import units
+from extraordinaryfem.field_metadata import units
 
 
 def prescribed(gamma=3.,fraction=.65):
@@ -55,7 +55,7 @@ def test_port_problem_and_linear_limit(gamma,fraction):
     # For a weak quadratic response, a 2x amplitude gives 16x second-order power.
     double,_=system.solve(q["incident_W"]*4.)
     assert double["spectrum"][2]["outgoing_W"]/q["spectrum"][2]["outgoing_W"]==pytest.approx(16.,rel=.01)
-    assert r.solution_id()==digest and not result["recommendation_eligible"]
+    assert r.solution_id()==digest and result["experimentally_validated"] is False
 
 
 @pytest.mark.parametrize("gamma",[1.,3.])
@@ -91,8 +91,8 @@ def test_maxwell_iteration_and_saved_fields(tmp_path):
     case=feedback()
     r=case.solve()
     s=r.stats
-    assert r.assessment["numerical_converged"] and r.assessment["conservation_passed"],r.metadata["nonlinear_swp"]
-    assert r.assessment["research_only"] and not r.assessment["design_eligible"]
+    assert r.assessment["converged"] and r.assessment["balances"]["passed"],r.metadata["nonlinear_swp"]
+    assert not r.assessment["provenance"]["experimentally_validated"]
     assert s["nonlinear_passes"]>=2 and len(r.series["history_residual"])==s["outer_iterations"]
     assert s["outer_iterations"]+s["final_energy_corrections"]==s["iterations"]
     assert set(r.series["history_nonlinear_pass"])==set(range(1,int(s["nonlinear_passes"])+1))
@@ -114,7 +114,7 @@ def test_maxwell_iteration_and_saved_fields(tmp_path):
     assert saved.solution_id()==r.solution_id()
     assert saved.metadata["nonlinear_swp"]["harmonic_radiation"]
     linear=saved.wave_solution()
-    assert "Hphi_inner_re" in linear.nodes and not linear.assessment["design_eligible"]
+    assert "Hphi_inner_re" in linear.nodes
     assert linear.stats["absorbed"]==pytest.approx(saved.metadata["harmonic_tm"]["linear_absorbed_W_at_input"],rel=1.e-8)
     assert "Hphi_h2_re" not in linear.nodes
 

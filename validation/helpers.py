@@ -5,8 +5,20 @@ and the R1 verification generator (``phase2b_4a2``). See
 ``validation/historical_phase_summary.json`` for the archived metrics.
 """
 from hashlib import sha256
+import os
+from pathlib import Path
 
 import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def phase0_exe() -> Path:
+    """Return the prebuilt native phase0 executable from Build.cmd."""
+    target = ROOT / "build" / ("phase0.exe" if os.name == "nt" else "phase0")
+    if not target.is_file():
+        raise FileNotFoundError(f"Missing {target}. Run Build.cmd --skip-gui first.")
+    return target
 
 # --------------------------------------------------------------- Phase 1 cases
 RING = dict(gas_model="mixture", rate_model="local", sheath_domain="mean")

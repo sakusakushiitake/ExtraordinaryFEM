@@ -10,8 +10,6 @@ import {Networks,RefinementForm,StudyForm} from "./StudyAndChemistryForms"
 import {applyParameterUpdate,chemistryProfileUpdate,modeChangeUpdate,r1Value,nonlinearAvailable,argonNewtonAvailable} from "./controlTransitions"
 import {IonOptions} from "./ArNIons"
 
-export {gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,DEFAULT_HYDROGENATED_DENSITY,NumberBox}
-
 type Props={config:Config,set:(x:Config)=>void,panel:string,setPanel:(x:string)=>void,mesh:Mesh|null,draft:Point[],tool:string,
  setDraft:(x:Point[])=>void,setTool:(x:string)=>void,rebuild:()=>void,report:(e:string)=>void,busy:boolean,study:(path:string,p:any)=>void}
 const panels=[["physics","物理条件",SlidersHorizontal],["geometry","形状",PencilRuler],["material","材料",Layers],["chemistry","反応",FlaskConical],["mesh","メッシュ",Waypoints],["study","探索",GitBranch]] as const
@@ -250,10 +248,10 @@ export function Controls(props:Props){
     <small>負イオン温度 0 K は局所ガス温度に追従します。R1 は無バイアスの二項近似 ICP で、RF バイアス・電子 MCC・入射イオン MCC・二次電子放出は使用しないため、それらの設定は表示しません。</small>
    </Group>}
    {physical&&<Group name="感度・膜厚仮定・研究設定" icon={<SlidersHorizontal/>} closed>
-    {research&&<small className="r1Hint researchNote" role="note">研究・感度設定が有効です。結果は research_only（通常運転対象外）として扱われ、設計推奨には使えません。</small>}
+    {research&&<small className="r1Hint researchNote" role="note">研究・感度設定が有効です。結果は感度評価用で、通常の運転点や設計の判断には使えません。</small>}
     <Select label="SiH₃ 非成長損失の分岐" value={String(r1("silyl_non_growth_branch"))} options={R1_OPTIONS.silyl_non_growth_branch}
      onChange={x=>update({silyl_non_growth_branch:x})} title="silyl_non_growth_branch · 不確かさ変数（β − s の非成長損失を H 引き抜きと対再結合へ分ける仮定）"/>
-    <small>不確かさ変数です。標準（被覆率で分配）以外は感度評価用で、結果は research_only になります。</small>
+    <small>不確かさ変数です。標準（被覆率で分配）以外は感度評価用の設定です。</small>
     <h4 className="miniTitle">膜厚の換算（膜中 H の仮定）</h4>
     <NumberBox label="膜中 H 比率（仮定）" unit="at.%" factor={.01} min={0} max={50} value={filmH}
      onChange={v=>update(v>0?{film_hydrogen_fraction:v,hydrogenated_density:p.hydrogenated_density??DEFAULT_HYDROGENATED_DENSITY}:{film_hydrogen_fraction:0,hydrogenated_density:null})}/>
@@ -271,7 +269,7 @@ export function Controls(props:Props){
       <small className="r1Hint">気体加熱移行と温度跳躍はガス熱連成（熱・壁面反応）が有効なときのみ使用できます。</small>}
      <Select label="符号付き電位（浮遊窓）" value={String(r1("r1_signed_potential")===true)} options={{"false":"無効（標準）","true":"有効（研究用）"}}
       onChange={x=>update({r1_signed_potential:x==="true"})} title="r1_signed_potential · 誘電体窓を浮遊電位として符号付きの電位を解く研究用設定"/>
-     <small>すべり・温度跳躍は一次の感度評価で、遷移流・自由分子流での妥当性は未検証です。符号付き電位は浮遊窓のシース領域を追加で認証する研究用の設定です（既定は無効）。いずれも結果は research_only になります。</small>
+     <small>すべり・温度跳躍は一次の感度評価で、遷移流・自由分子流での妥当性は未検証です。符号付き電位は浮遊窓のシース領域を追加で認証する研究用の設定です（既定は無効）。いずれも感度評価用の設定です。</small>
     </details>
    </Group>}
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!general&&!silane&&<RotationOptions p={p} update={update}/>}

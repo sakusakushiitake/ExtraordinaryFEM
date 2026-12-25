@@ -12,6 +12,7 @@ from extraordinaryfem.collision_data import CollisionDataset,CollisionCatalogue,
 from extraordinaryfem.chemistry import EV,ME
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4b1 import face_checks,energy_checks,transport_checks,native
+from tests.support.r1 import r1_checks
 
 
 @pytest.mark.slow
@@ -101,7 +102,7 @@ def test_distinct_full_witness(external,tmp_path):
                 origin="user_local",source="https://example.invalid/synthetic-only"))
             p.with_collision_dataset(user,src)
         r=p.solve()
-    assert r.convergence["converged"] and all(si.certification(r).values())
+    assert r.convergence["converged"] and all(r1_checks(r).values())
     s=r.stats
     assert s["analytic_sheath"]==1. and s["c2_peak_bytes"]<=320*2**20
     assert s["momentum_residual"]<1.e-6 and s["continuity_residual"]<1.e-6
@@ -112,8 +113,8 @@ def test_distinct_full_witness(external,tmp_path):
     for row in history[-1]["pairs"].values():
         for key,v in row.items():
             assert v<=dict(mobility=.01,diffusion=.01,conductivity=.01,major=.02,trace=.05,loss=.02,growth=.01)[key]
-    assert not r.metadata["thermochemistry_complete"] and not r.assessment["design_eligible"]
+    assert not r.metadata["thermochemistry_complete"] and r.assessment["provenance"]["data_source"]=="synthetic_demo"
     assert r.metadata["collision_manifest_sha256"]==manifest.sha256
     assert Result.load(r.save(tmp_path/"result.h5")).solution_id()==r.solution_id()
     history[-1]["pairs"]["reduction"]["loss"]=.03
-    assert not si.certification(r)["witness_pairs"]
+    assert not r1_checks(r)["witness_pairs"]

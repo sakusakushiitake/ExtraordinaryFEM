@@ -268,7 +268,7 @@ class PreparedMixture:
             rec["bin_width_ev"] = self.kernel.widths.tolist()
         return dict(schema="mixture-swarm-v1",input=self.spec.model_dump(),sources=self.sources,
                     audit=self.kernel.audit,
-                    solution=rec,channels=channels,experimentally_validated=False,recommendation_eligible=False,
+                    solution=rec,channels=channels,experimentally_validated=False,
                     species={k:species(k) for k in sorted(set(self.spec.gas)|
                               {k for b in self.blocks for k in b.products})})
 
@@ -326,7 +326,7 @@ class PreparedMixture:
                     field_td=field_td, ne=ne, load=load, prescribed_load=True, mesh=wave.mesh.digest,
                     template=project.model.name, warnings=sorted(set(wave.warnings+self.kernel.flags)),audit=self.kernel.audit,
                     power={k:wave.stats[k] for k in ("incident","absorbed","reflected","em_error")},
-                    experimentally_validated=False,recommendation_eligible=False)
+                    experimentally_validated=False)
 
     def helium_balance(self, project, *, initial_ne=5.e16, initial_td=500., penning_m3_s=6.8e-17,
                        momentum_m2=1.e-18, max_evaluations=80):
@@ -387,7 +387,7 @@ class PreparedMixture:
             electron_energy_error=s["energy_error"],demand_W=demand,chemistry=chemistry,
             carrier={k:field.stats[k] for k in ("incident","absorbed","reflected","em_error")},
             converged=converged,warnings=sorted(set(s["flags"]+field.warnings+["uniform_bath","wall_loss_proxy"])),
-            experimentally_validated=False,recommendation_eligible=False)
+            experimentally_validated=False)
 
 
 def _helium(spec,s,ne,radius,gap,kp,sigma,sums=None):

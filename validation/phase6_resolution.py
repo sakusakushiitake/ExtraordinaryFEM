@@ -51,7 +51,7 @@ def profile(r):
 
 
 def track(parent,levels,budget,focus=False):
-    if (not parent.assessment["numerical_converged"] or not parent.assessment["conservation_passed"]
+    if (not parent.assessment["converged"] or not parent.assessment["balances"]["passed"]
         or not np.isclose(parent.stats["absorbed"],400.) or parent.model.parameters.wave_pressure!=3.
         or parent.model.parameters.wave_response!="nonlinear"):
         raise ValueError("Expected a valid 400 W nonlinear discharge")
@@ -86,7 +86,7 @@ def track(parent,levels,budget,focus=False):
         if "wave_budget" in r.warnings or row["grid_verified"]:
             break
     return dict(transport_size_m=parent.model.mesh.size,source=parent.solution_id(),rows=rows,budget=budget,focus=focus,
-                profile=profile(previous),experimentally_validated=False,recommendation_eligible=False)
+                profile=profile(previous),experimentally_validated=False)
 
 
 def main():

@@ -35,7 +35,7 @@ def ring_restart(directory):
     """Record a distinct initialization, retaining the failed local-seed pair."""
     p = project(CASES[1])
     seed = Project(p.model).set_parameters(**settings("adiabatic")).solve()
-    if not seed.assessment["numerical_converged"] or not seed.assessment["conservation_passed"]:
+    if not seed.assessment["converged"] or not seed.assessment["balances"]["passed"]:
         raise ValueError("Invalid adiabatic seed")
     rows = []
     for level in (2, 3):
@@ -87,7 +87,7 @@ def main():
                 p.set_parameters(relaxation=.12)
                 initial = Project(p.model).set_parameters(**settings("local"), microwave_reference="absorbed",
                                                         microwave_power=args.absorbed_seed).solve()
-            if initial is not None and not (initial.assessment["numerical_converged"] and initial.assessment["conservation_passed"]):
+            if initial is not None and not (initial.assessment["converged"] and initial.assessment["balances"]["passed"]):
                 raise ValueError("Invalid continuation seed")
             report = p.wave_sensitivity(**options, progress=progress, initial=initial)
             if initial is not None:

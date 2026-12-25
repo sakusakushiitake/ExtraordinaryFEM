@@ -34,7 +34,7 @@ def read(folder,key):
 def worker(folder,label,parameters,seed):
     p=Project.from_template("icp_sih4_ar").set_parameters(**(BASE|parameters))
     initial=Result.load(folder/(seed+".h5")) if seed else None
-    if initial is not None and not initial.convergence["converged"]:raise ValueError("Rejected seed")
+    if initial is not None and not (initial.assessment["converged"] and initial.metadata["r1_audit"]["passed"]):raise ValueError("Rejected seed")
     entry=identity(p)|dict(tag=label,options=parameters,seed=seed,converged=False,
                             parent=initial.solution_id() if initial else None,
                             collision_manifest_sha256=si.synthetic_dataset(True,qssa=True)[0].sha256)
@@ -188,7 +188,7 @@ def ms_reference(r):
 
 def flow_comparison(folder,tag):
     a,b=[fields(folder,tag+"_"+name) for name in ("CE","MS")]
-    if not (a.convergence["converged"] and b.convergence["converged"] and a.mesh.digest==b.mesh.digest):
+    if not ((a.assessment["converged"] and a.metadata["r1_audit"]["passed"]) and (b.assessment["converged"] and b.metadata["r1_audit"]["passed"]) and a.mesh.digest==b.mesh.digest):
         raise ValueError("Compare only certified solutions on identical grids")
     ids=np.asarray(a.mesh.kernel.gas_nodes)
     vol=np.asarray(a.mesh.kernel.volumes)
@@ -305,7 +305,7 @@ def legacy(d):
         p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,**kw)
         r=p.solve()
         rows[name]=identity(p)|dict(before=before,after=r.solution_id(),same=r.solution_id()==before,
-                                    converged=r.convergence["converged"])
+                                    converged=(r.assessment["converged"] and r.metadata["r1_audit"]["passed"]))
     write(d/"compatibility.json",rows)
 
 
@@ -320,11 +320,11 @@ def summarize(d):
         assert row["git_head"] and row["core_pyd_sha256"] and row["model_hash"]
         if "error" in row:continue
         r=fields(d,tag)
-        assert r.solution_id()==row["solution_id"] and r.convergence["converged"]==row["converged"]
+        assert r.solution_id()==row["solution_id"] and (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])==row["converged"]
         row["archived"]=True
         row["initialization"]={key:r.metadata[key] for key in
             ("requested_initial","effective_initial","effective_initial_hash","parent_discarded","branch_independent")}
-        row["checks"]=si.certification(r)
+        row["checks"]=si.audit(r)["checks"]
         if row["converged"]:row["surface_balance"]=branch_audit(r)
         if tag in probes:
             if tag in ("fine110.0","extend160.0","dense180.0","dense1920_160.0","dense1920_175.0","dense1920_300.0") or tag.startswith(("ladder","signed")):
@@ -383,8 +383,7 @@ def summarize(d):
               highest_certified_Pa=max([r["options"].get("pressure",6.6661) for r in certified]),
               no_higher_silane_warning=sum(not r["higher"]["higher_silane_model_incomplete"] for r in certified),
               thermochemistry_complete=sum(r["energy"]["thermochemistry_complete"] for r in certified),
-              experimentally_validated=sum(r["assessment"]["experimentally_validated"] for r in certified),
-              recommendation_eligible=sum(r["assessment"]["recommendation_eligible"] for r in certified))
+              experimentally_validated=sum(r["assessment"]["provenance"]["experimentally_validated"] for r in certified))
     stats.update(pressure_attempts=len(probes),pressure_certified=sum(cases[k]["converged"] for k in probes),
         pressure_exceptions=sum("error" in cases[k] for k in probes),
         peak_C2_MiB=max(r["statistics"]["c2_peak_bytes"] for r in certified)/2**20,

@@ -45,28 +45,28 @@ def test_silane_swp_and_restart(tmp_path):
     assert loaded.solution_id() == r.solution_id()
     for state in (r, loaded):
         a = state.assessment
-        assert a["numerical_certified"] and a["element_balance_passed"] and a["conservation_passed"], a
-        assert a["research_only"] and not a["design_eligible"] and not a["recommendation_eligible"]
-        assert not a["operating_point_valid"] and not a["experimentally_validated"]
+        assert a["converged"] and a["balances"]["passed"], a
+        assert state.metadata["r1_audit"]["passed"] and state.metadata["r1_audit"]["element_ok"]
+        assert a["provenance"]["data_source"] == "synthetic_demo" and not a["provenance"]["experimentally_validated"]
+        assert "silane_swp" in a["warnings"]["model_applicability"]
         assert state.metadata["electron_collision_fidelity"] == "synthetic"
         diagnostics = describe(state)
         assert all(diagnostics["values"][k] > 0 for k in ("SiH3_flux", "H_flux", "ion_flux"))
     with pytest.raises(ValueError, match="collision manifest"):
         loaded.eedf_at(.04, .05)
     wave = loaded.wave_solution(microwave_power=r.stats["incident"], microwave_reference="incident")
-    assert wave.assessment["conservation_passed"] and wave.assessment["research_only"]
+    assert wave.assessment["balances"]["passed"]
     assert wave.stats["absorbed"] == pytest.approx(100., rel=1.e-8)
     assert "SiH4" not in wave.nodes
     np.testing.assert_allclose(wave.nodes["q_mw"], r.nodes["q_mw"], rtol=1.e-7, atol=1.e-6)
-    assert Result.load(wave.export(tmp_path/"wave.h5")).assessment["research_only"]
+    assert Result.load(wave.export(tmp_path/"wave.h5")).solution_id() == wave.solution_id()
     kinetic = loaded.wave_solution(wave_pressure=3., pressure_poles=4)
     assert "kinetic_pressure" in kinetic.warnings and kinetic.stats["phase_mixing_W"] > 0.
-    assert not kinetic.assessment["design_eligible"]
     refined = loaded.wave_solution(wave_pressure=3., additional_levels=1, wave_pressure_levels=1)
     assert len(refined.mesh.points) > len(loaded.mesh.points)
     assert refined.model.parameters.wave_refinements == refined.model.parameters.wave_pressure_levels == 0
     assert refined.metadata["frozen_wave"]["wave_pressure_levels"] == 1
-    assert not refined.assessment["recommendation_eligible"]
+    assert not refined.assessment["provenance"]["experimentally_validated"]
     assert r.model.parameters.wave_pressure == 0
     with pytest.raises(ValueError, match="same charge layout"):
         Project(r.model).set_parameters(h2_plus_model="qssa").solve(initial=loaded)

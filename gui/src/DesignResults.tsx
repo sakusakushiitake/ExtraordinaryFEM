@@ -1,4 +1,5 @@
 import {Design, Study, fmt, pc} from "./types"
+import {branchState} from "./AssessmentBar"
 import "./DesignResults.css"
 
 type Props={study:Study,show:(index:number,compare:boolean)=>void}
@@ -55,10 +56,11 @@ function Frontier({study,show}:Props) {
 }
 // Branch status of a candidate. An unchecked or multi-branch "最良" is not a
 // verified unique optimum. Uses the assess* tones only (never .green).
+// Study designs report branch, or the older branch_checked / multiple_solutions pair.
 function Status({d}:{d:Design}){
- if(d.multiple_solutions)return <span className="designBadge assessWarn" title="同じ設計で初期条件により別の解に収束しました。評価は解の選び方に依存します">複数解</span>
- if(!d.branch_checked)return <span className="designBadge assessMuted" title="独立した初期条件による解の一意性を確認していません">分岐未確認</span>
- return <span className="designBadge assessPass" title="独立した初期条件で同じ解を確認しました">分岐確認済</span>
+ const branch=d.branch??(d.multiple_solutions?"multiple":d.branch_checked?"unique":"unchecked")
+ const [text,tone,hint]=branchState({branch})
+ return <span className={"designBadge "+tone} title={hint}>{text}</span>
 }
 export function DesignResults({study,show}:Props){
  const goals=study.goals??[]

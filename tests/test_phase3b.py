@@ -21,10 +21,13 @@ import h5py
 import numpy as np
 import pytest
 
-from extraordinaryfem.api import (BOUNDARY_NODE_FIELDS, create_app, field_metadata, species_label,
-                                  wafer_series_names, with_field_metadata)
+from extraordinaryfem.api import create_app, with_field_metadata
+from extraordinaryfem.field_metadata import (BOUNDARY_NODE_FIELDS, field_metadata, is_wafer_name, species_label,
+                                             wafer_series_names)
 from extraordinaryfem.jobs import TERMINAL
-from extraordinaryfem.mcp_server import POLICY_NOTE, Server, ToolError, estimate, is_wafer_series, plasma_diagnostics
+from extraordinaryfem.mcp_diagnostics import plasma_diagnostics
+from extraordinaryfem.mcp_schemas import estimate
+from extraordinaryfem.mcp_server import Server, ToolError
 from extraordinaryfem.project import Project
 from extraordinaryfem.result import Result
 
@@ -78,7 +81,7 @@ def test_summary_field_metadata_icp_ar_o2(client,oxygen):
     names=set(summary["fields"]["nodes"])|set(summary["fields"]["cells"])|set(summary["wafer"])
     assert names<=set(meta)
     for name,entry in meta.items():
-        assert set(entry)==META_KEYS,name
+        assert set(entry)==(META_KEYS|{"discretization"} if entry["location"]=="wafer" else META_KEYS),name
         assert entry["preferred_scale"] in ("log","linear") and entry["domain"] in ("plasma_gas","all","wafer")
     o=meta["O_minus"]
     assert {k:o[k] for k in META_KEYS-{"locations"}}==dict(label="O⁻ 負イオン密度",quantity="number_density",species="O_minus",
@@ -189,7 +192,7 @@ def test_mcp_compact_diagnostics_and_general_wafer(oxygen,tmp_path):
     assert d["electronegativity"]["alpha_inventory"]==ref.stats["alpha_inventory"]
     assert set(d["c2_cache"])>={"witness_error","moment_reconstruction_error","eedf_norm_error","c2_peak_bytes"}
     assert set(d["currents"])>={"ground_current_A","dielectric_current_A","positive_current_A","wall_O2_recombined_s"}
-    assert s["recommendation_eligible"] is False
+    assert not s["assessment"]["provenance"]["experimentally_validated"]
     # Flux and general (non-flux) wafer series side by side.
     assert out["wafer_series"]["other"]==["deposition_rate"]
     assert {"ion_flux","O_minus_flux","O2_plus_flux"}<=set(out["wafer_series"]["flux"])
@@ -207,7 +210,7 @@ def test_mcp_compact_diagnostics_and_general_wafer(oxygen,tmp_path):
             server.tool_inspect_result({"file":f"runs/{kind}.h5"},state,None)
     # Non-electronegative summaries carry no diagnostics block.
     assert plasma_diagnostics({"ne_avg":1.},{})=={}
-    assert is_wafer_series("deposition_rate") and not is_wafer_series("ring_ion_flux") and not is_wafer_series("eedf")
+    assert is_wafer_name("deposition_rate") and not is_wafer_name("ring_ion_flux") and not is_wafer_name("eedf")
 
 
 def test_mcp_cost_estimate_general_plasma():
@@ -219,7 +222,6 @@ def test_mcp_cost_estimate_general_plasma():
         assert e["time_s_range"][0]<=seconds<=e["time_s_range"][1]
         assert "GeneralPlasma" in e["model"] and "±3x" in e["basis"]
     assert "model" not in estimate("icp",15400,{"gas":{"Ar":.9,"N2":.1}})
-    assert "strict_design_only" in POLICY_NOTE and "recommendation_eligible" in POLICY_NOTE
 
 
 # ------------------------------------------------------------------ MCP (stdio)
@@ -258,14 +260,13 @@ def test_mcp_stdio_icp_ar_o2(tmp_path):
                                              "clientInfo":{"name":"pytest","version":"1"}})["result"]
         tools={t["name"]:t for t in session.request("tools/list")["result"]["tools"]}
         assert "icp_ar_o2" in tools["efem_solve"]["inputSchema"]["properties"]["template"]["enum"]
-        assert "recommendation_eligible" in tools["efem_optimize"]["description"]
-        assert "deposition_rate" in tools["efem_inspect_result"]["description"]
+        assert "branch" in tools["efem_optimize"]["description"]
+        assert "deposition" in tools["efem_inspect_result"]["description"]
         rows=json.loads(session.request("resources/read",{"uri":"efem://templates"})["result"]["contents"][0]["text"])["templates"]
         row=next(r for r in rows if r["name"]=="icp_ar_o2")
         assert row["mode"]=="icp" and row["discharge"]
         error,caps=session.tool("efem_capabilities",{})
         assert not error and "icp_ar_o2" in caps["templates"] and caps["strict_design_only"] is True
-        assert caps["policy_note"]==POLICY_NOTE
         error,cost=session.tool("efem_estimate_cost",{"template":"icp_ar_o2","parameters":COARSE})
         assert not error and cost["mode"]=="icp" and cost["within_max_nodes"] and cost["nodes"]>500
         assert "GeneralPlasma" in cost["estimate"]["model"] and len(cost["estimate"]["calibration"])==3
@@ -276,7 +277,7 @@ def test_mcp_stdio_icp_ar_o2(tmp_path):
             assert k in out["stats"],k
         assert out["diagnostics"]["continuation_stages"]>=1 and isinstance(out["diagnostics"]["temperature_ladder_used"],bool)
         assert {"oxygen_transport"}<={w["code"] for w in out["warnings"]}
-        assert out["assessment"]["within_model_applicability"] is False and out["recommendation_eligible"] is False
+        assert "oxygen_transport" in out["assessment"]["warnings"]["model_applicability"]
         assert "nodes" not in out and len(json.dumps(out))<30000
         error,seen=session.tool("efem_inspect_result",{"file":out["result_file"],"include":["summary","wafer","fields"],
                                                          "points":[[.05,.08]],"fields":["O_minus","alpha"]})
@@ -353,8 +354,8 @@ def test_gui_icp_ar_o2(tmp_path,monkeypatch):
             flux.select_option("O_minus_flux")
             expect(panel).to_contain_text("O⁻フラックス")
             # Applicability codes are named but judged by the server assessment only.
-            expect(page.locator(".assessBar")).to_contain_text("モデル適用性")
-            title=page.locator(".assessPill",has_text="モデル適用性").get_attribute("title")
+            expect(page.locator(".assessBar")).to_contain_text("適用性")
+            title=page.locator(".assessPill",has_text="適用性").get_attribute("title")
             assert "oxygen_transport" in title
             # EEDF: volume and electron-density averages, separately and overlaid.
             page.get_by_role("button",name="EEDF",exact=True).click()

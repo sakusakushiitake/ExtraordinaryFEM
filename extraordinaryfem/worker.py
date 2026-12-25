@@ -22,6 +22,12 @@ def write_json(path,value):
             if retry==44:raise
             time.sleep(min(.05,.003*(retry+1)))
 
+def write_result(path,result):
+    """Use Result.summary for every job producing an HDF5 result."""
+    result.export(path/"result.h5")
+    write_json(path/"summary.json",result.summary())
+
+
 def work(path):
     spec=json.loads((path/"request.json").read_text(encoding="utf8"))
     kind=spec["kind"]
@@ -45,15 +51,13 @@ def work(path):
         r=m.solve(progress=lambda i,v:event(0,1,i,v),checkpoint=checkpoint,
                   resume=spec.get("resume",False),initial=initial)
         if initial:r.metadata["initial_job"]=spec["initial"]
-        r.export(path/"result.h5")
-        write_json(path/"summary.json",r.summary())
+        write_result(path,r)
     elif kind=="refinement":
         from .refinement import Refinement,solve
         study=Refinement.model_validate(spec["study"])
         def track(i,v):event(v["refinement_level"],study.levels,i,v)
         r=solve(study,progress=track,store=lambda i,r:r.export(path/f"case-{i}.h5"))
-        r.export(path/"result.h5")
-        write_json(path/"summary.json",r.summary())
+        write_result(path,r)
     elif kind=="swarm":
         from .swarm import SwarmStudy
         write_json(path/"summary.json",SwarmStudy.model_validate(spec["study"]).report())
@@ -124,8 +128,7 @@ def work(path):
             out=Project(model).solve_pulsed(initial=r,progress=lambda i,v:event(0,1,i,dict(v,pulse_steps=total)),
                                             **options.model_dump())
             out.metadata["initial_job"]=origin
-            out.export(path/"result.h5")
-            write_json(path/"summary.json",out.summary())
+            write_result(path,out)
             return
         if kind in ("nonlinear_layer","arn_screen","axis_harmonics","vibration_tail"):
             if len(r.mesh.points)>spec.get("node_limit",500000):
@@ -145,8 +148,7 @@ def work(path):
             options=WaveStudy.model_validate(spec["study"])
             solved=r.wave_solution(**options.model_dump(exclude_none=True))
             solved.metadata["frozen_wave"].update(job_id=origin,case=case)
-            solved.export(path/"result.h5")
-            write_json(path/"summary.json",solved.summary())
+            write_result(path,solved)
             return
         if kind=="launchers":
             options=dict(spec["study"])
