@@ -27,6 +27,137 @@ def compact(obj):
     return obj
 
 
+# Fixed timestamp and attributes keep repeated archives byte-identical.
+ZIP_DATE = (2026,1,1,0,0,0)
+ZIP_MODE = 0o100644 << 16
+AFTERGLOW_LABEL = ("2.45 GHz quartz-tube Ar afterglow benchmark (Carbone et al., 2015) "
+                   "\u2014 NOT a 915 MHz SWP validation")
+MAXWELL_KEYS = ("template size_mm nodes harmonics field_scale incident_W status converged reason iterations residual "
+                "time_budget_exhausted linear_W linear_outgoing_W absorbed_W outgoing_W harmonic_outgoing_W passive_loss_W "
+                "power_error em_balance_error charge_error continuity_residual relative_absorption redistributed "
+                "coarse_fraction carrier_coarse_fraction peak_modulation peak_dc_fraction rectified_voltage_span_V "
+                "min_density_ratio min_density_rz discarded_harmonics true_linear_residual newton_steps warnings "
+                "source_warnings initialization solution_id")
+DIAG_KEYS = ("background order field_scale incident_W width gmres_maxiter continued linear_seed_scale steps status reason "
+             "time_budget_exhausted min_density_ratio min_density_phase min_density_cell min_density_rz "
+             "discarded_harmonics true_linear_residual")
+STEP_KEYS = ("step residual norm true_linear_residual linear_residual krylov linear_flag weight "
+             "min_density_ratio min_density_phase")
+
+
+def maxwell_rows(record):
+    """Keep every harmonic Maxwell row, including failed ones, without per-harmonic tables."""
+    if record.get("recommendation_eligible"):
+        raise ValueError("Maxwell harmonic records cannot be recommendation eligible")
+    rows = []
+    for r in record["rows"]:
+        q = subset(r,MAXWELL_KEYS)
+        q.setdefault("status","converged" if r.get("converged") else "failed")
+        if r.get("spectrum"):
+            q["harmonic_drag_W"] = [s.get("drag_W") for s in r["spectrum"]]
+        q["recommendation_eligible"] = False
+        rows.append(q)
+    return rows
+
+
+def newton_summary(trace):
+    out = []
+    for step in trace:
+        q = subset(step,STEP_KEYS)
+        trials = step.get("trials",[])
+        q.update(trials=len(trials),admissible_trials=sum(bool(t.get("admissible")) for t in trials))
+        out.append(q)
+    return out
+
+
+def diag_rows(rows, comparison=None):
+    out = []
+    for r in rows:
+        q = (dict(comparison=comparison) if comparison else {})|subset(r,DIAG_KEYS)
+        if "newton_trace" in r:
+            q["newton_trace"] = newton_summary(r["newton_trace"])
+        if "density_trace" in r:
+            q["density_trace"] = [subset(d,"min_density_ratio min_density_phase min_density_cell")
+                                  for d in r["density_trace"]]
+        q["recommendation_eligible"] = False
+        out.append(q)
+    return out
+
+
+def maxwell_diag(record):
+    if record.get("recommendation_eligible"):
+        raise ValueError("Maxwell diagnostics cannot be recommendation eligible")
+    return dict(rows=diag_rows(record["rows"]),
+                krylov=diag_rows(record.get("krylov_comparison",[]),"krylov_comparison")
+                + diag_rows(record.get("first_correction",[]),"first_correction"),
+                seconds=record.get("seconds"),recommendation_eligible=False)
+
+
+def flat_diag(r):
+    """CSV form of a diagnostic row: scalar fields plus a compact trace digest."""
+    q = {k:v for k,v in r.items() if k not in ("newton_trace","density_trace")}
+    trace = r.get("newton_trace") or []
+    q["newton_steps"] = len(trace)
+    q["newton_residuals"] = [s.get("residual") for s in trace]
+    q["step_true_linear_residuals"] = [s.get("true_linear_residual") for s in trace]
+    if r.get("density_trace"):
+        q["density_trace_ratios"] = [d.get("min_density_ratio") for d in r["density_trace"]]
+    return q
+
+
+def afterglow(record):
+    """Carbone et al. (2015) afterglow decay: a 2.45 GHz quartz-tube benchmark, not an SWP validation."""
+    if record.get("recommendation_eligible") or record.get("experimentally_validated"):
+        raise ValueError("Afterglow benchmark cannot certify the SWP model")
+    meta = subset(record,"schema source pdf sha256 figure rate_source radius_m carrier_Hz pulse_Hz duty gas "
+                  "gas_temperature_source location density_absolute_accuracy_bound relative_uncertainty_estimate "
+                  "digitization_half_pt initial assumptions omissions measurements")
+    groups = dict(measured_Te=[],predicted_Te=[])
+    for r in record["rows"]:
+        mode = "predicted_Te" if r["predict_temperature"] else "measured_Te"
+        if mode=="measured_Te" and r.get("temperature_error") is not None:
+            raise ValueError("Measured electron temperature cannot be scored as a prediction")
+        q = dict(te_mode=mode)|subset(r,"case mbar Tg_K predict_temperature verified particle_error energy_error "
+                                      "time_change grid_change initial_molecular_fraction gas_density_m3 conversion_s "
+                                      "density_error temperature_error")
+        q["series"] = subset(r,"time_us ne Te")
+        groups[mode].append(q)
+    return meta|groups|dict(benchmark=AFTERGLOW_LABEL,swp_validation=False,
+                            experimentally_validated=False,recommendation_eligible=False)
+
+
+def afterglow_csv(bench):
+    common = subset(bench,"source radius_m carrier_Hz")|dict(benchmark=bench["benchmark"])
+    rows = []
+    for mode in ("measured_Te","predicted_Te"):
+        for r in bench.get(mode,[]):
+            q = {k:v for k,v in r.items() if k not in ("series","density_error","temperature_error")}
+            q["te_mode"] = mode
+            for k in ("density_error","temperature_error"):
+                for m,v in (r.get(k) or {}).items():
+                    q[k+"_"+m] = v
+            rows.append(q|common|subset(bench,"assumptions omissions")|dict(swp_validation=False))
+    return rows
+
+
+def spatial_csv(diag):
+    rows = []
+    for r in diag["rows"]:
+        for mode in ("pulse","cw"):
+            d = r.get(mode)
+            if not d:
+                continue
+            points = d.get("band_percentage_points") or [None]*len(d["bands"])
+            for band,change in zip(d["bands"],points,strict=True):
+                lo,hi = band["mm"]
+                rows.append(dict(size_mm=r["size_mm"],mode=mode,band=f"{lo:g}-{hi:g} mm",band_lo_mm=lo,band_hi_mm=hi)
+                            |{k:v for k,v in band.items() if k!="mm"}|dict(band_percentage_points=change))
+            rows.append(dict(size_mm=r["size_mm"],mode=mode,band=f"total r<={1000*d['reporting_radius_m']:g} mm",
+                             band_lo_mm=0.,band_hi_mm=1000*d["reporting_radius_m"])
+                        |subset(d,"saved reconstructed relative_error reporting_radius_m change_pct"))
+    return rows
+
+
 def phase6(root):
     waves = read(root/"waves/waves.json")
     harmonics=read(root/"harmonics.json")
@@ -106,6 +237,12 @@ def phase6(root):
     if len(ion_grids)!=8:
         raise ValueError("Incomplete spatial controls for eight-ion transport")
     tail = read(root/"tail-native.json")
+    maxwell = {}
+    for key,file in (("maxwell_frozen","maxwell/fixed.json"),("maxwell_coupled","maxwell/driven.json")):
+        if (root/file).exists():
+            maxwell[key] = maxwell_rows(read(root/file))
+    if (root/"maxwell_diag/results.json").exists():
+        maxwell["maxwell_diag"] = maxwell_diag(read(root/"maxwell_diag/results.json"))
     if len(rows)!=9 or len(kinetic)!=24 or len(axis)!=40 or len(tracers)!=12 or len(tail["chamber"])!=6:
         raise ValueError("Missing Phase 6 cases")
     return dict(schema="phase6-v2",source=waves["source"],source_warnings=waves["source_warnings"],
@@ -113,7 +250,7 @@ def phase6(root):
                 feedback=feedback,controls=controls,spatial=spatial,initial_grid=initial_grid,
                 spectra=spectra,resolution=resolution,ions=ions,ion_grids=ion_grids,
                 tracers=tracers,scenarios=gas["scenarios"],
-                tail=subset(tail,"score chamber_score chamber"),
+                tail=subset(tail,"score chamber_score chamber"),**maxwell,
                 experimentally_validated=False,recommendation_eligible=False)
 
 
@@ -202,7 +339,15 @@ def phase7(root):
             wafer[row["case"]] = dict(radius_mm=(r.series["r"]*1000.).tolist(),
                 ion_flux=r.series["pulse_avg_ion_flux"].tolist(),N_flux=r.series["pulse_avg_N_flux"].tolist())
         curves[row["case"]] = series
-    return dict(schema="phase7-v2",rows=rows,failures=failures,wafer=wafer,
+    extra = {}
+    if (root/"experiment/decay.json").exists():
+        extra["afterglow_benchmark"] = afterglow(read(root/"experiment/decay.json"))
+    if (root/"spatial_ion_flux_diagnosis.json").exists():
+        diag = read(root/"spatial_ion_flux_diagnosis.json")
+        if diag.get("recommendation_eligible"):
+            raise ValueError("Spatial diagnosis cannot be recommendation eligible")
+        extra["spatial_diagnosis"] = diag|dict(recommendation_eligible=False)
+    return dict(schema="phase7-v2",rows=rows,failures=failures,wafer=wafer,**extra,
                 experimentally_validated=False,recommendation_eligible=False),curves
 
 
@@ -394,6 +539,21 @@ def main():
         write_csv(args.out,template,[{k:v for k,v in r.items() if k!="metrics"}|r.get("metrics",{}) for r in rows])
     for name,record in series.items():
         write_csv(args.out,"time-"+name,[dict(zip(record,x)) for x in zip(*record.values())])
+    optional = []
+    for key in ("maxwell_frozen","maxwell_coupled"):
+        if waves.get(key) is not None:
+            write_csv(args.out,key,waves[key])
+            optional.append(key)
+    if waves.get("maxwell_diag") is not None:
+        write_csv(args.out,"maxwell_diag",[flat_diag(r) for r in waves["maxwell_diag"]["rows"]])
+        write_csv(args.out,"maxwell_krylov",[flat_diag(r) for r in waves["maxwell_diag"]["krylov"]])
+        optional += ["maxwell_diag","maxwell_krylov"]
+    if pulses.get("afterglow_benchmark") is not None:
+        write_csv(args.out,"phase7_afterglow",afterglow_csv(pulses["afterglow_benchmark"]))
+        optional.append("phase7_afterglow")
+    if pulses.get("spatial_diagnosis") is not None:
+        write_csv(args.out,"pulse_spatial_diagnosis",spatial_csv(pulses["spatial_diagnosis"]))
+        optional.append("pulse_spatial_diagnosis")
     write_csv(args.out,"argon",[subset(case,"case pressure_mTorr size_m gas_nodes power_W threads")|
         dict(method=method)|{k:v for k,v in case[method].items() if k not in ("metrics","trace")}|
         case[method].get("metrics",{}) for case in solvers["argon"] for method in ("anderson","restart","newton")])
@@ -409,10 +569,17 @@ def main():
                   "measurements","hot","rich","ammonia","silane","nhx_history","argon","newton","orders",
                  *gas["discharges"],*("time-"+n for n in series)]
         if pulses["failures"]:members.append("pulse_failures")
+        members += optional
         args.zip.parent.mkdir(exist_ok=True,parents=True)
+        # Fixed member order, timestamps and attributes: identical inputs
+        # give a byte-identical archive.
         with zipfile.ZipFile(args.zip,"w",compression=zipfile.ZIP_DEFLATED) as archive:
             for name in ["index.html",*(n+".csv" for n in members)]:
-                archive.write(args.out/name,name)
+                info = zipfile.ZipInfo(name,date_time=ZIP_DATE)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = ZIP_MODE
+                info.create_system = 3
+                archive.writestr(info,(args.out/name).read_bytes(),compresslevel=6)
     print("Saved", args.out, len(pulses["rows"]), "pulse cases")
 
 
