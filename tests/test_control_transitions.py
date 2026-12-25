@@ -44,16 +44,15 @@ function literal(name){
   if(!m)throw new Error("Cannot read "+name+" from controlWidgets.tsx")
   return Function("return ("+m[1]+")")()
 }
-const defaults=literal("R1_DEFAULTS"),physicalOnly=literal("R1_PHYSICAL_ONLY")
+const defaults=literal("R1_DEFAULTS")
 const scenarios=JSON.parse(fs.readFileSync(0,"utf8"))
-const out={defaults,physicalOnly,results:{}}
+const out={defaults,results:{}}
 for(const [id,s] of Object.entries(scenarios)){
   let p=s.start
   const states=[]
   for(const step of s.steps){
     if(step.op==="update")p=t.applyParameterUpdate(p,step.v)
     else if(step.op==="mode")p=t.applyModeChange(p,step.mode)
-    else if(step.op==="chemistry")p=t.applyChemistryProfile(p,step.profile,defaults,physicalOnly)
     else throw new Error("Unknown step "+step.op)
     states.push(p)
   }
@@ -105,9 +104,9 @@ def mix(gas, ar):
 @pytest.mark.slow
 def test_r1_defaults_come_from_control_widgets(runner):
     out = runner({})
-    assert out["defaults"]["chemistry_profile"] == "reference"
-    assert out["defaults"]["neutral_transport"] == "common"
-    assert out["physicalOnly"]["energy_cells"] == 480 and out["physicalOnly"]["collision_dataset_id"] is None
+    assert out["defaults"]["neutral_transport"] == "chapman_enskog"
+    assert not {"chemistry_profile", "h2_plus_model", "collision_profile"} & out["defaults"].keys()
+    assert (out["defaults"]["silyl_sticking"], out["defaults"]["silyl_loss"]) == (.09, .26)
 
 
 def test_mode_changes_across_templates(runner, bases):
@@ -264,12 +263,11 @@ def test_pure_argon_dimer_transitions(runner):
 def test_gas_heat_off_clears_heat_settings(runner, bases):
     start = bases["icp_sih4_ar"]["parameters"]
     out = runner({"r1": {"start": start, "steps": [
-        {"op": "chemistry", "profile": "r1_physical"},
         {"op": "update", "v": {"electron_heat_fraction": .5}},
         {"op": "update", "v": {"temperature_jump_mfp": 1.}},
         {"op": "update", "v": {"gas_heat": False}},
         {"op": "update", "v": {"gas_heat": True}}]}})["results"]["r1"]
-    heated, off, on = out[2], out[3], out[4]
+    heated, off, on = out[1], out[2], out[3]
     assert (heated["electron_heat_fraction"], heated["temperature_jump_mfp"], heated["gas_heat"]) == (.5, 1., True)
     model(bases["icp_sih4_ar"], heated)
     assert (off["gas_heat"], off["electron_heat_fraction"], off["temperature_jump_mfp"]) == (False, 0, 0)
@@ -316,39 +314,3 @@ def test_transport_eedf_and_vibration_rules(runner, bases):
         for p in states:
             model(base, p)
 
-
-def test_chemistry_profile_switch(runner, bases):
-    base = bases["icp_sih4_ar"]
-    start = base["parameters"]
-    out = runner({
-        "roundtrip": {"start": start, "steps": [
-            {"op": "chemistry", "profile": "r1_physical"},
-            {"op": "update", "v": {"neutral_transport": "maxwell_stefan", "silyl_sticking": .2, "silyl_loss": .3,
-                                   "film_hydrogen_fraction": .1, "hydrogenated_density": 2200.,
-                                   "h2_plus_model": "explicit", "energy_cells": 960}},
-            {"op": "chemistry", "profile": "reference"}]},
-        "common": {"start": start, "steps": [
-            {"op": "chemistry", "profile": "r1_physical"},
-            {"op": "update", "v": {"neutral_transport": "common"}},
-            {"op": "chemistry", "profile": "reference"}]},
-    })
-    physical_only = out["physicalOnly"]
-    physical, tuned, reference = out["results"]["roundtrip"]
-    assert (physical["chemistry_profile"], physical["neutral_transport"], physical["collision_profile"],
-            physical["binary_diffusion"]) == ("r1_physical", "chapman_enskog", "distinct", 2e-5)
-    model(base, physical)
-    assert tuned["neutral_transport"] == "maxwell_stefan"
-    model(base, tuned)
-    # Leaving r1_physical: reference silyl / abstraction values, r1_physical-only
-    # settings reset and Maxwell–Stefan downgraded to Chapman–Enskog.
-    assert reference["chemistry_profile"] == "reference"
-    assert reference["neutral_transport"] == "chapman_enskog"
-    assert (reference["abstraction_rate"], reference["silyl_sticking"], reference["silyl_loss"],
-            reference["h2_plus_model"]) == ("arthur_miles", .09, .26, "qssa")
-    for k, v in physical_only.items():
-        assert reference[k] == v, k
-    assert reference["collision_profile"] == "distinct"   # not reset by the switch
-    model(base, reference)
-    # Other neutral transport choices are kept.
-    assert out["results"]["common"][2]["neutral_transport"] == "common"
-    model(base, out["results"]["common"][2])

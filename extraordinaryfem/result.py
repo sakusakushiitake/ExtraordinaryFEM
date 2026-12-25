@@ -131,7 +131,6 @@ WARNINGS={
     "synthetic_plasma":"合成断面積・縮約機構を含む数値検証用の解です。設計・実験予測には使用できません。",
     "r1_extrapolation":"R1 の温度・圧力が出典条件から外れています。",
     "higher_silane_outflow":"ジシラン流出または未解像の高次シラン反応が有意です。",
-    "h2_plus_transport":"H₂⁺ の反応長が無視できず明示輸送が必要です。",
     "feed_flux_mismatch":"入口の実元素流束が公称供給と一致しません。",
     "utilization_bound_unresolved":"シリコン利用率と上下限との差が数値分解能以下です。",
     "silicon_budget":"定常シリコン利用率を認証できません。",
@@ -159,7 +158,7 @@ WARNING_GROUPS = {
         ion_species_omitted continuation_incomplete electron_floor_residual nonlinear_incomplete pulse_timestep potential_limit
     """.split()),
     "model_applicability": frozenset("""
-        utilization_bound_unresolved r1_extrapolation higher_silane_outflow h2_plus_transport
+        utilization_bound_unresolved r1_extrapolation higher_silane_outflow
         knudsen_transition knudsen_invalid knudsen_slip
         nonlocal thick_sheath low_pressure flow_inertia resonance_thin transit_kick helium_oxygen helium_nitrogen hydrogen_transport hydrogen_excitation
         synthetic_plasma silane_swp electronegative_edge oxygen_transport strong_matching powered_ring sheath_displaced cold_eedf high_frequency_ccp
@@ -587,7 +586,7 @@ class Result:
         cols={k:k for k in ("Ar_plus","N2_plus","N_plus","Te","Tg","N","Ar_meta","N2_A")}
         if "SiH4" in self.model.parameters.gas:
             from .silane import SpeciesLayout
-            layout=SpeciesLayout(self.model.parameters)
+            layout=SpeciesLayout()
             cols={k:k for k in (*layout.fields,"potential","Te","Tg",*(f"Y{i}" for i in layout.neutral))}
         if "O2" in self.model.parameters.gas:
             noble="He" if "He" in self.model.parameters.gas else "Ar"

@@ -18,8 +18,9 @@ struct Cell {
     C sigma;
 };
 
-// K counts potential and all charged species. Only K+1 <= 9 is instantiated.
+// K counts potential and all charged species. R1 has seven charged species.
 template<int K> struct Charge {
+    static_assert(K==8);
     using Matrix=Blocks<K+1>;
     using State=typename Matrix::Vector;
     const Gas& g;

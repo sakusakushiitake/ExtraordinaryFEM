@@ -107,7 +107,7 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const A=(x?:number|null)=>x==null?"—":fmt(x,4)+" Å/min"
  const eff=(meta.effective_parameters||{}) as Record<string,any>
  const audit=(meta.r1_audit||{}) as Record<string,any>
- const qssa=audit.h2_plus_qssa as Record<string,any>|undefined
+ const h2=audit.h2_plus_balance as Record<string,any>|undefined
  const higher=audit.higher_silane as Record<string,any>|undefined
  const formation=(meta.formation_audit||{}) as Record<string,any>
  const grouped=Object.entries((formation.grouped_W||{}) as Record<string,number|null>).filter(([,v])=>v!=null)
@@ -115,9 +115,8 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
  const hydrogenated=((dep as Record<string,any>).a_Si_H?.full||{}) as Deposition
  const filmH=num(film.hydrogen_atomic_fraction)
  const library=(meta.collision_library||{}) as Record<string,any>
- // H₂⁺: explicit transport (a transported charged species) or local QSSA.
- const explicit=eff.h2_plus_model==="explicit"||qssa?.intermediate_transported===true
- const production=num(qssa?.production_s),wallLoss=num(qssa?.wall_s)
+ // H₂⁺ is a transported charged species: production, wall loss and the balance closure.
+ const production=num(h2?.production_s),wallLoss=num(h2?.wall_s)
  const thermalized=num(formation.thermalized_W),remaining=num(formation.remaining_unassigned_W)
  const heatFraction=num(eff.electron_heat_fraction)??num(formation.transfer_fraction)
  const heated=(thermalized!=null&&thermalized>0)||(heatFraction!=null&&heatFraction>0)
@@ -174,7 +173,6 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
     {si.residual!=null&&<div className="row" title="ledger.Si.residual">Si 収支残差<b>{fmt(si.residual,2)}</b></div>}</div></>}
   <h4>入口・排気と境界条件</h4>
   <div className="values pecvdFlow">
-   {meta.chemistry_profile&&<div className="row" title="chemistry_profile">反応系<b>{R1_OPTIONS.chemistry_profile[meta.chemistry_profile]??meta.chemistry_profile}</b></div>}
    {meta.inlet_bc&&<div className={"row"+(meta.inlet_bc==="fixed_mole_fraction"?" pecvdAlertRow":"")} title="inlet_bc">入口条件<b>{R1_OPTIONS.inlet_bc[meta.inlet_bc]??meta.inlet_bc}</b></div>}
    {meta.deposition_wall&&<div className="row" title="deposition_wall">成膜する境界<b>{R1_OPTIONS.deposition_wall[meta.deposition_wall]??meta.deposition_wall}</b></div>}
    {eff.outlet_backflow_policy&&<div className="row" title="outlet_backflow_policy">出口逆流の扱い<b>{R1_OPTIONS.outlet_backflow_policy[eff.outlet_backflow_policy]??eff.outlet_backflow_policy}</b></div>}
@@ -185,17 +183,10 @@ function PecvdPanel({r}:{r:Omit<Summary,"mesh">}){
    {s.Kn_inlet_max!=null&&<div className="row" title="Kn_inlet_max">最大 Kn（入口高さ基準）<b>{fmt(s.Kn_inlet_max,3)}</b></div>}
    {s.element_local_error!=null&&<div className="row" title="element_local_error · 局所元素残差 / 入口交換量">局所元素残差<b>{fmt(s.element_local_error,3)}</b></div>}
   </div>
-  {qssa&&explicit&&<><h4>H₂⁺ 明示輸送</h4><div className="values pecvdQssa pecvdH2Explicit">
-   <div className="row" data-h2-model="explicit" title="h2_plus_model=explicit · H₂⁺ を荷電種として輸送（壁面損失を含む）">使用モデル<b>H₂⁺ 明示輸送</b></div>
-   <div className="row" title="r1_audit.h2_plus_qssa.wall_s / production_s · 生成した H₂⁺ のうち壁で失われる割合">壁面損失割合<b>{production&&wallLoss!=null?pc(wallLoss/production):"—"}</b></div>
-   <div className="row" title="r1_audit.h2_plus_qssa.relative_balance · 生成 − (H₃⁺ + SiH₃⁺ + 相互 + 壁) の相対誤差">H₂⁺ 収支誤差<b>{fmt(num(qssa.relative_balance),3)}</b></div>
-   <div className="row" title="r1_audit.h2_plus_qssa.valid · 参考: 局所 QSSA で近似した場合の妥当性（反応長 / 分解長 < 0.1）。明示輸送の結果には影響しません">QSSA 近似の適用性（参考）<b>{qssa.valid==null?"未評価":qssa.valid?"適用可":"不適用"}</b></div>
-   {qssa.ratio_max!=null&&<div className="row" title="r1_audit.h2_plus_qssa.ratio_max · 参考指標">反応長比の最大値（参考）<b>{fmt(qssa.ratio_max,3)}</b></div>}
-  </div></>}
-  {qssa&&!explicit&&<><h4>H₂⁺ 局所 QSSA</h4><div className="values pecvdQssa">
-   <div className={"row"+(qssa.valid===false?" pecvdAlertRow":"")} title="r1_audit.h2_plus_qssa.valid · 反応長 / 分解長 < 0.1">QSSA の妥当性<b>{qssa.valid==null?"未評価":qssa.valid?"有効":"無効（明示輸送が必要）"}</b></div>
-   {qssa.ratio_max!=null&&<div className="row" title="r1_audit.h2_plus_qssa.ratio_max">反応長比の最大値<b>{fmt(qssa.ratio_max,3)}</b></div>}
-   {qssa.source_weighted_violation!=null&&<div className="row" title="r1_audit.h2_plus_qssa.source_weighted_violation · 基準外の生成率の割合">基準外の生成率割合<b>{pc(qssa.source_weighted_violation)}</b></div>}
+  {h2&&<><h4>H₂⁺ 明示輸送</h4><div className="values pecvdH2">
+   {production!=null&&<div className="row" title="r1_audit.h2_plus_balance.production_s · H₂⁺ の総生成率">H₂⁺ 生成率<b>{fmt(production,4)} s⁻¹</b></div>}
+   <div className="row" title="r1_audit.h2_plus_balance.wall_s / production_s · 生成した H₂⁺ のうち壁で失われる割合">壁面損失割合<b>{production&&wallLoss!=null?pc(wallLoss/production):"—"}</b></div>
+   <div className="row" title="r1_audit.h2_plus_balance.relative_balance · 生成 − (H₃⁺ + SiH₃⁺ + 相互 + 壁) の相対誤差">H₂⁺ 収支誤差<b>{fmt(num(h2.relative_balance),3)}</b></div>
   </div></>}
   {higher&&<><h4>高次シラン（個別の指標）</h4><div className="values pecvdHigher">
    <div className="row" title="r1_audit.higher_silane.Si2H6_exhaust_Si_fraction · 2 × Si₂H₆ 排気 / 実 Si 流入">Si₂H₆ 排気の Si 割合<b>{higher.Si2H6_exhaust_Si_fraction==null?"—":pc(higher.Si2H6_exhaust_Si_fraction)}</b></div>
@@ -233,7 +224,7 @@ export function EffectiveParameters({meta}:{meta:Record<string,any>}){
  const nested=Object.entries(eff as Record<string,any>).filter(([,v])=>v!==null&&typeof v==="object")
  return <section className="effectiveParameters" aria-label="実効パラメータ">
   <h4>実効パラメータ（ソルバー記録 · effective_parameters）</h4>
-  <p className="note">ソルバーが実際に使用した値です。null は無効な設定（例: r1_physical 以外の silyl_*、Chapman–Enskog 時の binary_diffusion）を表します。</p>
+  <p className="note">ソルバーが実際に使用した値です。null は無効な設定（例: 化学種別の中性輸送での binary_diffusion）を表します。</p>
   <div className="values">{scalar.map(([k,v])=><div className="row" key={k}><span>{k}</span><b>{v===null?"null（無効）":typeof v==="number"?fmt(v,7):String(v)}</b></div>)}</div>
   {nested.map(([k,v])=><details key={k}><summary>{k}</summary><pre>{JSON.stringify(v,null,1)}</pre></details>)}
  </section>

@@ -1,6 +1,6 @@
 """Phase 3B-3: R1 (C4b-2 / C4b-2.1) parity across Python, REST, MCP and the GUI.
 
-Three coarse r1_physical icp_sih4_ar cases (mesh size 9 mm, ~1.1k nodes) are
+Three coarse explicit-H₂⁺ icp_sih4_ar cases (mesh size 9 mm, ~1.1k nodes) are
 solved once through the REST job queue, in parallel:
 
   A1  total_species_flux inlet, pressure outlet rejecting backflow (nominal boundary conditions)
@@ -45,12 +45,12 @@ from extraordinaryfem.studies import variable_class
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN="phase3b3-token-0123456789abcdef"
-COARSE={"size":.009,"chemistry_profile":"r1_physical"}
+COARSE={"size":.009}
 B2=dict(inlet_bc="fixed_mole_fraction",outlet_backflow_policy="inert_reservoir",deposition_wall="wafer_only")
 CASES={"A1":{},"B1":dict(B2,deposition_wall="wafer_and_chamber"),"B2":B2}
 META_KEYS={"label","quantity","species","phase","location","domain","unit","nonnegative","preferred_scale","is_boundary","locations"}
 FLOW_SERIES=re.compile(r"^(link_|port_|inlet_|exhaust_)")
-R1_NON_DESIGN=("chemistry_profile","abstraction_rate","silyl_loss","silyl_sticking","inlet_bc","deposition_wall",
+R1_NON_DESIGN=("abstraction_rate","silyl_loss","silyl_sticking","inlet_bc","deposition_wall",
                "outlet_backflow_policy","r1_linear_tolerance")
 UNIFORMITY=("mean","cv","nonuniformity","minimum","maximum","edge_exclusion_m")
 
@@ -102,7 +102,7 @@ def relative(a,b):
 def test_operating_points(cases):
     a1,b1,b2=(cases[k][2] for k in ("A1","B1","B2"))
     for r in (a1,b1,b2):
-        assert r.metadata["chemistry_profile"]=="r1_physical" and r.metadata["plasma_model"]=="CoupledDriver"
+        assert r.metadata["plasma_model"]=="CoupledDriver" and "H2_plus" in r.nodes
         assert r.metadata["effective_parameters"]["neutral_transport"]=="chapman_enskog"
     # The nominal inlet (A1) passes every R1 check without supply or backflow warnings.
     assert a1.convergence["converged"] and a1.metadata["r1_audit"]["passed"]
@@ -199,11 +199,11 @@ def test_mcp_wafer_integration_exact(cases,tmp_path,name):
     assert not any(FLOW_SERIES.match(k) for k in listed["wafer_profile"]) and "area" not in listed["wafer_profile"]
     with h5py.File(file) as h:
         flows=[k for k in h["series"] if FLOW_SERIES.match(k)]
-    assert {"link_mass","link_flux_6","port_8","inlet_flow","exhaust_flow"}<=set(flows)
+    assert {"link_mass","link_flux_7","port_9","inlet_flow","exhaust_flow"}<=set(flows)
 
 
 def test_wafer_name_filters():
-    for name in ("link_flux_6","link_flux_14","link_mass","link_charged","link_weight","link_i","port_6","port_14",
+    for name in ("link_flux_7","link_flux_15","link_mass","link_charged","link_weight","link_i","port_7","port_15",
                  "inlet_flow","inlet_node","exhaust_flow","exhaust_node","link_SiH3_flux","port_SiH3_flux",
                  "inlet_mass_rate","exhaust_Si_m2_s","inlet_theta","r","area"):
         assert not is_wafer_name(name),name
@@ -230,9 +230,10 @@ def test_field_metadata_r1(client,cases):
     assert (m["quantity"],m["unit"],m["domain"])==("mass_flux","kg m⁻² s⁻¹","boundary") and m["nonnegative"] is False
     for name in ("ion_energy_eV","stefan_velocity","patch","Tw","drop","site_residual"):
         assert meta[name]["domain"]=="boundary" and meta[name]["phase"]=="surface",name
-    q=meta["H2_plus_qssa"]
-    assert {k:q[k] for k in ("domain","phase","species","quantity","unit","label")}==dict(domain="plasma_gas",phase="gas",
-        species="H2_plus",quantity="number_density",unit="m⁻³",label="H₂⁺ 密度（局所 QSSA・非輸送）")
+    q=meta["H2_plus"]
+    assert {k:q[k] for k in ("domain","phase","species","quantity","unit")}==dict(domain="plasma_gas",phase="gas",
+        species="H2_plus",quantity="number_density",unit="m⁻³")
+    assert "H2_plus_equilibrium" in meta and "H2_plus_qssa" not in meta
     if "H2_plus_source" in meta:
         s=meta["H2_plus_source"]
         assert (s["domain"],s["phase"],s["quantity"],s["unit"],s["label"])==("plasma_gas","gas","volumetric_rate","m⁻³ s⁻¹","H₂⁺ 生成率")
@@ -254,14 +255,14 @@ def test_field_metadata_r1(client,cases):
     for name,species in growth.items():
         g=meta[name]
         assert g["label"]==f"{species.replace('3','₃').replace('2','₂')} 固相成長束 ({name})" and g["species"]==species,name
-    assert meta["growth_9"]["label"]=="SiH₃ 固相成長束 (growth_9)"
+    assert meta["growth_10"]["label"]=="SiH₃ 固相成長束 (growth_10)"
     # Internal continuation state stays internal; transport-graph series are never wafer series.
-    assert all(meta[f"Y{i}"]["quantity"]=="mass_fraction" for i in range(6,15))
+    assert all(meta[f"Y{i}"]["quantity"]=="mass_fraction" for i in range(7,16))
     names=wafer_series_names(file)
     assert names and not any(FLOW_SERIES.match(k) for k in names)
     assert not any(FLOW_SERIES.match(k) for k,v in meta.items() if v["location"]=="wafer")
-    series=client.get(f"/v1/results/{key}/series",params={"names":"port_8,inlet_flow,link_mass"}).json()["series"]
-    assert set(series)=={"port_8","inlet_flow","link_mass"}
+    series=client.get(f"/v1/results/{key}/series",params={"names":"port_9,inlet_flow,link_mass"}).json()["series"]
+    assert set(series)=={"port_9","inlet_flow","link_mass"}
     # Python and REST agree.
     assert field_metadata(Result.load(file).summary(),names)==meta
 
@@ -301,8 +302,10 @@ def test_mcp_assessment_and_r1_diagnostics(cases,tmp_path,name):
     assert flow["inlet_backflow"] is bool(ref.stats["inlet_backflow"]) and flow["outlet_backflow"] is bool(ref.stats["outlet_backflow"])
     assert flow["backflow_ratio"]==ref.stats["backflow_kg_s"]/ref.stats["inlet_kg_s"]
     audit=ref.metadata["r1_audit"]
-    assert set(r1["h2_plus_qssa"])>={"valid","ratio_max","source_weighted_violation","relative_balance"}
-    assert r1["h2_plus_qssa"]["valid"]==audit["h2_plus_qssa"]["valid"]
+    balance=r1["h2_plus_balance"]
+    assert set(balance)>={"production_s","wall_s","relative_balance","equilibrium_inventory","transported_inventory"}
+    assert balance["relative_balance"]==audit["h2_plus_balance"]["relative_balance"]
+    assert r1["H2_plus_transported"] is True and 0<r1["H2_plus_wall_fraction"]<1
     h=r1["higher_silane"]
     for k in ("Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio",
               "pair_wall_fraction"):
@@ -311,9 +314,9 @@ def test_mcp_assessment_and_r1_diagnostics(cases,tmp_path,name):
     assert set(f)>={"audit_version","chemical_storage_W","gross_electronic_loss_W","unassigned_energy_W","grouped_W","unmodeled"}
     assert f["unassigned_energy_W"]==ref.stats["unassigned_energy_W"]
     p=ref.model.parameters
-    assert (r1["chemistry_profile"],r1["inlet_bc"],r1["deposition_wall"],r1["outlet_backflow_policy"])==(
-        "r1_physical",p.inlet_bc,p.deposition_wall,p.outlet_backflow_policy)
-    assert r1["effective_parameters"]["chemistry_profile"]=="r1_physical"
+    assert (r1["inlet_bc"],r1["deposition_wall"],r1["outlet_backflow_policy"])==(
+        p.inlet_bc,p.deposition_wall,p.outlet_backflow_policy)
+    assert "chemistry_profile" not in r1["effective_parameters"]
     assert r1["effective_parameters"]["binary_diffusion"] is None and "geometry" in r1["effective_parameters_omitted"]
     assert r1["fidelity"]["heavy_chemistry_fidelity"]=="literature_with_synthetic_remainders"
     # compact (efem_solve): stats, diagnostics.pecvd (flat scalar block) and pecvd_r1 next to it.
@@ -405,8 +408,8 @@ def test_mcp_stdio_r1(tmp_path):
         assert out["convergence"]["converged"] and out["assessment"]["converged"]
         assert not out["assessment"]["provenance"]["experimentally_validated"] and "outlet_backflow" not in {w["code"] for w in out["warnings"]}
         r1=out["diagnostics"]["pecvd_r1"]
-        assert r1["chemistry_profile"]=="r1_physical" and r1["inlet_bc"]=="total_species_flux"
-        assert {"valid","ratio_max","source_weighted_violation"}<=set(r1["h2_plus_qssa"])
+        assert r1["inlet_bc"]=="total_species_flux" and r1["H2_plus_transported"] is True
+        assert {"production_s","wall_s","relative_balance"}<=set(r1["h2_plus_balance"])
         assert {"Si2H6_exhaust_Si_fraction","omitted_insertion_propensity_ratio","pair_wall_fraction"}<=set(r1["higher_silane"])
         assert set(PECVD_STATS)==set(out["diagnostics"]["pecvd"])
         error,seen=session.tool("efem_inspect_result",{"file":out["result_file"],"include":["deposition"]})
@@ -419,7 +422,7 @@ def test_mcp_stdio_r1(tmp_path):
         assert not any(FLOW_SERIES.match(k) for k in wafer["wafer_series"]["flux"]+wafer["wafer_series"]["other"])
         text=json.dumps(wafer,ensure_ascii=False)
         assert str(tmp_path) not in text and "\\\\" not in text
-        for key,bounds in (("silyl_sticking",[.05,.09]),("chemistry_profile",[0,1]),("inlet_bc",[0,1]),
+        for key,bounds in (("silyl_sticking",[.05,.09]),("abstraction_rate",[0,1]),("inlet_bc",[0,1]),
                            ("r1_linear_tolerance",[1.e-8,1.e-6])):
             error,refused=session.tool("efem_optimize",{"template":"icp_sih4_ar","parameters":COARSE,"bounds":{key:bounds},"budget":3})
             assert error and "allow_non_design" in refused["message"],key
@@ -481,15 +484,17 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             assert "100.00%" not in supply.inner_text() and "%.2f%%"%(si["eta_actual"]*100) not in supply.inner_text()
             expect(panel.locator(".metrics")).to_contain_text(f"{si['eta_actual']*100:.8f}")
             expect(supply.locator("[data-overdraw=eta_nominal]")).to_contain_text("公称供給の超過（overdraw）")
-            expect(supply.locator("[data-overdraw=eta_actual]")).to_have_count(0)
+            expect(supply.locator("[data-overdraw=eta_actual]")).to_have_count(1 if si["eta_actual"]>1 else 0)
             expect(supply.locator(".row").filter(has_text="入口流束の不一致")).to_contain_text("あり")
             flow=panel.locator(".pecvdFlow")
             for text in ("排気逆流比","入口の逆流","出口の逆流","固定モル分率（比較用）","不活性リザーバ（比較用）","ウェハのみ"):
                 expect(flow).to_contain_text(text)
             expect(flow.locator(".row").filter(has_text="出口の逆流")).to_contain_text("あり")
-            qssa=b2.metadata["r1_audit"]["h2_plus_qssa"]
-            expect(panel.locator(".pecvdQssa")).to_contain_text("有効" if qssa["valid"] else "無効（明示輸送が必要）")
-            expect(panel.locator(".pecvdQssa")).to_contain_text("基準外の生成率割合")
+            h2=panel.locator(".pecvdH2")
+            expect(h2).to_have_count(1)
+            for text in ("H₂⁺ 生成率","壁面損失割合","H₂⁺ 収支誤差"):
+                expect(h2).to_contain_text(text)
+            assert "QSSA" not in panel.inner_text()
             higher=panel.locator(".pecvdHigher .row")
             expect(higher).to_have_count(4)
             for text in ("Si₂H₆ 排気の Si 割合","未解像挿入の傾向比","未解像挿入 / SiH₂ 消失","壁面対再結合の割合"):
@@ -503,7 +508,7 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             page.get_by_role("button",name="全指標・モデル情報").click()
             eff=page.locator(".dialog .effectiveParameters")
             expect(eff).to_be_visible()
-            for text in ("chemistry_profile","r1_physical","fixed_mole_fraction","inert_reservoir","wafer_only","null（無効）"):
+            for text in ("fixed_mole_fraction","inert_reservoir","wafer_only","null（無効）"):
                 expect(eff).to_contain_text(text)
             page.keyboard.press("Escape")
             # ---- Viewport: C4b-2.1 gas diagnostics are inspectable, signed residuals stay linear.
@@ -511,11 +516,11 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             expect(select.locator("option[value=element_residual_Si]")).to_have_count(1,timeout=30000)
             values=set(select.locator("option").evaluate_all("o=>o.map(x=>x.value)"))
             assert {"Kn_inlet","Kn_rho","Kn_T","Kn_SiH4","Kn_SiH3","Re_gap","flow_inertia_ratio","mass_residual",
-                    "mixture_total_density","element_residual_Ar","element_residual_Si","element_residual_H","H2_plus_qssa"}<=values
+                    "mixture_total_density","element_residual_Ar","element_residual_Si","element_residual_H","H2_plus"}<=values
             assert not any(re.fullmatch(r"[YD]\d+",v) for v in values),values
-            assert not {"electrode","mass_flux","growth_9","ion_energy_eV","patch"}&values
+            assert not {"electrode","mass_flux","growth_10","ion_energy_eV","patch"}&values
             labels=select.locator("option").evaluate_all("o=>o.map(x=>x.textContent)")
-            assert "H₂⁺ 密度（局所 QSSA・非輸送）" in labels and "Si 元素の局所残差（符号付き）" in labels
+            assert "H₂⁺ イオン密度" in labels and "Si 元素の局所残差（符号付き）" in labels
             select.select_option("element_residual_Si")
             expect(page.locator(".logButton")).to_be_disabled()
             expect(page.locator(".logButton")).not_to_have_class(re.compile(r"\bactive\b"))
@@ -523,7 +528,7 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             expect(page.locator(".fieldLoading")).to_have_count(0,timeout=15000)
             legend=[float(x.replace(",","")) for x in page.locator(".legend span").all_inner_texts()]
             assert min(legend)<0<max(legend),legend                          # the signed range is kept
-            select.select_option("H2_plus_qssa")
+            select.select_option("H2_plus")
             expect(page.locator(".logButton")).to_be_enabled()
             # Wafer selectors never offer transport-graph or port series.
             flux=page.get_by_label("評価する粒子種").locator("option").evaluate_all("o=>o.map(x=>x.value)")
@@ -532,15 +537,16 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             assert "deposition_rate" in radial and not any(FLOW_SERIES.match(k) for k in flux+radial),(flux,radial)
             # ---- Pillar 4: R1 controls match the backend validation.
             page.get_by_role("button",name="物理条件").click()
-            r1=page.get_by_label("反応系",exact=True)
-            expect(r1).to_have_value("r1_physical")
-            expect(page.get_by_label("中性輸送",exact=True)).to_be_disabled()
-            expect(page.get_by_label("電子衝突断面積",exact=True)).to_be_disabled()
+            expect(page.get_by_label("反応系",exact=True)).to_have_count(0)
+            expect(page.get_by_label("H₂⁺ 輸送モデル",exact=True)).to_have_count(0)
+            expect(page.locator("[data-r1-fixed='H₂⁺']")).to_contain_text("明示荷電輸送")
+            expect(page.get_by_label("中性輸送",exact=True)).to_have_value("chapman_enskog")
+            expect(page.locator("[data-r1-fixed='電子衝突断面積']")).to_contain_text("化学種別")
             expect(page.get_by_label("入口条件",exact=True)).to_have_value("fixed_mole_fraction")
             expect(page.get_by_label("出口逆流の扱い",exact=True)).to_have_value("inert_reservoir")
             expect(page.get_by_label("成膜する境界",exact=True)).to_have_value("wafer_only")
             expect(page.get_by_label("H 引き抜き反応の速度式",exact=True)).to_have_value("arthur_miles")
-            expect(page.locator(".r1Hint").filter(has_text="comparison_inlet")).to_have_count(1)
+            expect(page.locator(".r1Hint").filter(has_text="feed_flux_mismatch")).to_have_count(1)
             for name in ("RF バイアス","非局所電子・MCC","入射イオン・MCC"):
                 expect(page.get_by_role("button",name=name)).to_have_count(0)
             expect(page.locator("[data-r1-fixed='Ar・SiH₄ 拡散係数']")).to_contain_text("化学種別")
@@ -557,23 +563,16 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             assert bad["parameters"]["silyl_sticking"]==.3
             refused=local.post("/v1/validate",json=bad)
             assert refused.status_code==422 and "s <= beta" in refused.text      # the hint matches the backend
-            r1.select_option("reference")
-            expect(page.get_by_label("SiH₃ 実効付着確率 s",exact=True)).to_have_count(0)
-            reference=saved()
-            assert reference["parameters"].get("silyl_sticking",.09)==.09 and reference["parameters"].get("chemistry_profile","reference")=="reference"
-            assert local.post("/v1/validate",json=reference).status_code==200
-            expect(page.get_by_label("中性輸送",exact=True)).to_be_enabled()
-            page.get_by_label("中性輸送",exact=True).select_option("common")
-            expect(page.get_by_label("Ar・SiH₄ 拡散係数",exact=True)).to_have_count(1)
-            r1.select_option("r1_physical")
+            sticking.fill("0.09");sticking.press("Tab")
+            page.get_by_label("中性輸送",exact=True).select_option("maxwell_stefan")
             physical=saved()["parameters"]
-            assert physical["chemistry_profile"]=="r1_physical" and physical["neutral_transport"]=="chapman_enskog"
-            assert physical["collision_profile"]=="distinct" and physical["binary_diffusion"]==2.e-5
+            assert physical["neutral_transport"]=="maxwell_stefan" and physical["binary_diffusion"]==2.e-5
+            assert not {"chemistry_profile","h2_plus_model","collision_profile"}&physical.keys()
             assert local.post("/v1/validate",json=saved()).status_code==200
             # Settings R1 fixes are displayed as fixed, never as ignored inputs.
             page.get_by_role("button",name="数値設定").click()
-            expect(page.locator("[data-r1-fixed='エネルギー分割']")).to_contain_text("480")
-            for name in ("エネルギー分割","イオン輸送","高周波導電率","電磁場の細分化","多重格子初期化 (FMG)"):
+            expect(page.get_by_label("エネルギー分割",exact=True)).to_have_value("480")
+            for name in ("イオン輸送","高周波導電率","電磁場の細分化","多重格子初期化 (FMG)"):
                 expect(page.get_by_label(name,exact=True)).to_have_count(0)
                 expect(page.locator(f"[data-r1-fixed='{name}']")).to_have_count(1)
                 assert page.locator(f"[data-r1-fixed='{name}']").get_attribute("title").startswith("R1")

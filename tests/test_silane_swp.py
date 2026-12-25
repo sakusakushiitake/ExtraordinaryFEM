@@ -22,7 +22,7 @@ def test_r1_driver_contract():
     project = Project.from_template("swp_sih4_ar")
     p = project.model.parameters
     assert p.mode == "swp" and p.microwave_frequency == 915e6
-    assert p.h2_plus_model == "explicit" and p.chemistry_profile == "r1_physical"
+    assert p.neutral_transport == "chapman_enskog"
     assert Project(project.model).set_parameters(**{"gas.SiH4": .2}).model.parameters.gas == {"Ar": .8, "SiH4": .2}
     for kw in (dict(bias_mode="power"), dict(wave_refinements=1), dict(energy_cells=600),
                dict(secondary_emission=.01), dict(wave_response="nonlinear"), dict(mode="icp"),
@@ -68,5 +68,3 @@ def test_silane_swp_and_restart(tmp_path):
     assert refined.metadata["frozen_wave"]["wave_pressure_levels"] == 1
     assert not refined.assessment["provenance"]["experimentally_validated"]
     assert r.model.parameters.wave_pressure == 0
-    with pytest.raises(ValueError, match="same charge layout"):
-        Project(r.model).set_parameters(h2_plus_model="qssa").solve(initial=loaded)

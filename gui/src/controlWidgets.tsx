@@ -29,18 +29,13 @@ export function Fixed({label,value,why}:{label:string,value:string,why:string}){
 
 // Schema defaults of the R1 controls (config.py Controls): the API omits them from
 // the project JSON while they hold their default value.
-export const R1_DEFAULTS:Record<string,string|number|boolean|null>={chemistry_profile:"reference",h2_plus_model:"qssa",abstraction_rate:"arthur_miles",silyl_sticking:.09,
+export const R1_DEFAULTS:Record<string,string|number|boolean|null>={abstraction_rate:"arthur_miles",silyl_sticking:.09,
  silyl_loss:.26,inlet_bc:"total_species_flux",deposition_wall:"wafer_and_chamber",outlet_backflow_policy:"reject",
- neutral_transport:"common",collision_profile:"reference",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329,
+ neutral_transport:"chapman_enskog",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329,
  silyl_non_growth_branch:"coverage_split",film_hydrogen_fraction:0,hydrogenated_density:null,electron_heat_fraction:0,
  slip_length_mfp:0,temperature_jump_mfp:0,r1_signed_potential:false}
 
-// C4c-2 settings that only r1_physical accepts (config.py): reset whenever the profile
-// leaves r1_physical, so the saved project always passes the backend validation.
 // r1_min_field_td and h2_plus_rate_scale are research knobs kept out of the GUI (Advisor #5 §9.3).
-export const R1_PHYSICAL_ONLY={silyl_non_growth_branch:"coverage_split",film_hydrogen_fraction:0,hydrogenated_density:null,
- electron_heat_fraction:0,slip_length_mfp:0,temperature_jump_mfp:0,r1_signed_potential:false,energy_cells:480,
- collision_dataset_id:null,collision_dataset_version:null,collision_raw_sha256:null,collision_normalized_sha256:null}
 
 // Default a-Si:H density paired with a nonzero film H fraction (the backend requires both or neither).
 export const DEFAULT_HYDROGENATED_DENSITY=2200

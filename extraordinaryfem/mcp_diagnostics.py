@@ -144,7 +144,7 @@ def film_summary(meta,stats):
 def pecvd_r1(stats,meta):
     """C4b-2 / C4b-2.1 R1 diagnostics of a CoupledDriver result (metadata only,
     no recomputation): Si supply limits and utilization (nominal and actual),
-    port flows and backflow, H2+ QSSA, higher-silane metrics, formation audit,
+    port flows and backflow, H2+ balance, higher-silane metrics, formation audit,
     multi-axis fidelity and the effective parameters. Empty for other models."""
     if meta.get("plasma_model")!="CoupledDriver":return {}
     audit=meta.get("r1_audit") if isinstance(meta.get("r1_audit"),dict) else {}
@@ -170,26 +170,26 @@ def pecvd_r1(stats,meta):
               outlet_backflow=bool(stats.get("outlet_backflow")),gas_re=s("gas_re"),flow_inertia_max=s("flow_inertia_max"),
               pressure_variation_ratio=s("pressure_variation_ratio"),flow_mass_error=s("flow_mass_error"),
               Kn_inlet_max=s("Kn_inlet_max"),element_local_error=s("element_local_error"))
-    q=audit.get("h2_plus_qssa") if isinstance(audit.get("h2_plus_qssa"),dict) else None
+    q=audit.get("h2_plus_balance") if isinstance(audit.get("h2_plus_balance"),dict) else None
     h=audit.get("higher_silane") if isinstance(audit.get("higher_silane"),dict) else None
     f=meta.get("formation_audit") if isinstance(meta.get("formation_audit"),dict) else {}
     production=_number(q.get("production_s")) if q else None
     wall=_number(q.get("wall_s")) if q else None
-    model=_plain(effective.get("h2_plus_model"))
-    if model is None and q is not None:model="explicit" if q.get("intermediate_transported") is True else "qssa"
     heat=effective.get("electron_heat_fraction",f.get("transfer_fraction"))
-    return dict(chemistry_profile=_plain(meta.get("chemistry_profile")),inlet_bc=_plain(meta.get("inlet_bc")),
+    return dict(inlet_bc=_plain(meta.get("inlet_bc")),
                 deposition_wall=_plain(meta.get("deposition_wall")),
                 outlet_backflow_policy=_plain(effective.get("outlet_backflow_policy")),
-                h2_plus_model=model,
-                H2_plus_model=model,H2_plus_transported=q.get("intermediate_transported") is True if q else None,
+                H2_plus_transported=q.get("intermediate_transported") is True if q else None,
                 H2_plus_wall_fraction=wall/production if production and wall is not None else None,
                 H2_plus_relative_balance=_number(q.get("relative_balance")) if q else None,
                 thermalized_W=_number(f.get("thermalized_W")),remaining_unassigned_W=_number(f.get("remaining_unassigned_W")),
                 electron_heat_fraction=_number(heat),
                 silicon_supply=supply,flow=flow,
-                h2_plus_qssa=None if q is None else ({k:q.get(k) for k in ("valid","ratio_max","source_weighted_violation",
-                    "relative_balance","gap_ratio_max","lifetime_s_max","production_s")}|{k:q[k] for k in ("intermediate_transported","wall_s") if k in q}),
+                h2_plus_balance=None if q is None else {k:_plain(q[k]) for k in (
+                    "valid","ratio_max","source_weighted_violation","relative_balance","gap_ratio_max",
+                    "lifetime_s_max","reaction_length_m_max","damkohler_min","production_s","H3_s",
+                    "SiH3_plus_s","intermediate_transported","wall_s","mutual_s","k_H2","k_SiH4",
+                    "equilibrium_inventory","transported_inventory") if k in q},
                 higher_silane=None if h is None else {k:h.get(k) for k in ("Si2H6_exhaust_Si_fraction",
                     "omitted_insertion_propensity_ratio","omitted_insertion_to_SiH2_loss_ratio","pair_wall_fraction",
                     "threshold_fraction","higher_silane_model_incomplete","omitted_Si2H5_s","omitted_Si3H8_s",

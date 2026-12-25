@@ -13,7 +13,7 @@ from tests.support.r1 import r1_checks
 
 def project(**kw):
     return Project.from_template("icp_sih4_ar").set_parameters(**(
-        dict(size=.009,chemistry_profile="r1_physical",h2_plus_model="explicit",max_iterations=640)|kw))
+        dict(size=.009,max_iterations=640)|kw))
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +62,6 @@ def test_contract():
                dict(film_hydrogen_fraction=.51,hydrogenated_density=2200.),
                dict(electron_heat_fraction=1.1),dict(gas_heat=False,temperature_jump_mfp=1.)):
         with pytest.raises(ValueError):project(**kw)
-    with pytest.raises(ValueError):Project.from_template("icp_sih4_ar").set_parameters(neutral_transport=MS)
 
 
 @pytest.mark.slow
@@ -140,7 +139,6 @@ def test_extended_field_grid(baseline):
     assert r.metadata["effective_parameters"]["field_scan_Td"][0]==.05
     r.surface["drop"][0]=-1.e-12
     assert not r1_checks(r)["sheath_domain"]
-    with pytest.raises(ValueError):project(energy_cells=960,h2_plus_model="qssa")
 
 
 @pytest.mark.slow
@@ -149,7 +147,7 @@ def test_reproducibility(tmp_path):
     for t in (1,6):
         name=tmp_path/f"ms{t}.h5"
         code=("from extraordinaryfem import Project; r=Project.from_template('icp_sih4_ar').set_parameters("
-              "size=.009,chemistry_profile='r1_physical',h2_plus_model='explicit',neutral_transport='maxwell_stefan').solve(); "
+              "size=.009,neutral_transport='maxwell_stefan').solve(); "
               "assert r.convergence['converged']; r.save("+repr(str(name))+")")
         subprocess.run([sys.executable,"-c",code],cwd=Path(__file__).resolve().parents[1],check=True,
             env=dict(os.environ,OMP_NUM_THREADS=str(t),OPENBLAS_NUM_THREADS="1",PYTHONHASHSEED=str(t)))

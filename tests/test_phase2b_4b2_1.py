@@ -12,7 +12,7 @@ from tests.support.r1 import r1_checks
 
 def project(**options):
     return Project.from_template("icp_sih4_ar").set_parameters(**(
-        dict(size=.009,chemistry_profile="r1_physical")|options))
+        dict(size=.009)|options))
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +37,7 @@ def test_contract(actual):
     assert p["energy_cells"]==480 and p["outlet_backflow_policy"]=="reject"
     assert variable_class("outlet_backflow_policy")=="uncertainty"
     assert variable_class("r1_linear_tolerance")=="numerical"
-    assert m["surface_growth_species"]["growth_9"]=="SiH3" and m["port_species"]["port_14"]=="Si2H6"
+    assert m["surface_growth_species"]["growth_10"]=="SiH3" and m["port_species"]["port_15"]=="Si2H6"
     audit=m["r1_audit"]
     assert audit["passed"] and audit["stationary_ok"] and audit["element_ok"]
     assert audit["checks"]["strict_utilization"] and audit["bound_resolved"]
@@ -90,7 +90,7 @@ def test_wall_energy(actual):
     assert a["grouped_W"]["H2_dissociation"] is None
     assert a["grouped_W"]["H2_ionization"]==a["channels_W"]["H2/2"]
     assert a["grouped_W"]["Ar_excitation"]>a["channels_W"]["Ar/8"]
-    assert a["channels_W"]["H2/2"]>0 and a["secondary_available_W"]["qssa_H2"]>0
+    assert a["channels_W"]["H2/2"]>0 and a["explicit_h2"]["ionization_storage_W"]>0
     old=m["thermochemistry_complete"]
     try:
         m["thermochemistry_complete"]=True

@@ -1,9 +1,9 @@
 #pragma once
-// Private template definitions included after CoupledDriver.
+// Private definitions included after CoupledDriver.
 // Multisecant mixing on the full accepted state. Preserve positivity,
 // carrier closure and rate domain. Changing the active collision basis
 // creates a new driver, including its Krylov and nonlinear histories.
-template<int Cn> Vec CoupledDriver<Cn>::pack_all()const{
+Vec CoupledDriver::pack_all()const{
     int stride=net.gas+3;
     Vec z;z.reserve(stride*n);
     for(int i=0;i<n;++i){
@@ -13,7 +13,7 @@ template<int Cn> Vec CoupledDriver<Cn>::pack_all()const{
     }
     return z;
 }
-template<int Cn> void CoupledDriver<Cn>::accelerate_all(const Vec& x){
+void CoupledDriver::accelerate_all(const Vec& x){
     int stride=net.gas+3;
     auto y=pack_all();
     Vec r(x.size());
@@ -66,8 +66,7 @@ template<int Cn> void CoupledDriver<Cn>::accelerate_all(const Vec& x){
                     for(int k:gas->layout.neutral)total+=z[k+2];
                     for(int k:gas->layout.neutral)z[k+2]/=total;
                 }
-                if constexpr(staged)pending=std::move(trial);
-                else{unpack_all(trial);++report["anderson_accepted"];}
+                pending=std::move(trial);
             }
         }
     }
@@ -75,7 +74,7 @@ template<int Cn> void CoupledDriver<Cn>::accelerate_all(const Vec& x){
     images.push_back(std::move(y));residuals.push_back(std::move(r));
 }
 
-template<int Cn> void CoupledDriver<Cn>::anchor_time(){
+void CoupledDriver::anchor_time(){
     anchor=state;
     ptc_density.resize(n);
     for(int i=0;i<n;++i){
@@ -84,7 +83,7 @@ template<int Cn> void CoupledDriver<Cn>::anchor_time(){
     }
 }
 
-template<int Cn> void CoupledDriver<Cn>::unpack_all(const Vec& data){
+void CoupledDriver::unpack_all(const Vec& data){
     for(int i=0;i<n;++i){
         auto z=data.data()+size_t(net.gas+3)*i;
         for(int j=0;j<width;++j)state[i][j]=z[j];
@@ -95,7 +94,7 @@ template<int Cn> void CoupledDriver<Cn>::unpack_all(const Vec& data){
 
 // History belongs to one active species layout and frozen C2 branch.
 // A change of mechanism, branch or active basis constructs a new driver.
-template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec& fraction,double& previous){
+int CoupledDriver::track_front(std::vector<bool>& front,Vec& fraction,double& previous){
     bool first=fraction.empty();
     if(first)fraction.resize(n);
     int flips=0;
@@ -104,8 +103,8 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     for(int i=0;i<n;++i){
         double e=state[i][1],m=state[i][Cn],f=m/(m+e);
         bool inside=m>=e;
-        if constexpr(staged)for(int j=0;j<net.gas;++j)if(cells[i].n[j]>0.)active|=1u<<j;
-        if(staged && !first)inside=front[i]?m>=.95*e:m>1.05*e;
+        for(int j=0;j<net.gas;++j)if(cells[i].n[j]>0.)active|=1u<<j;
+        if(!first)inside=front[i]?m>=.95*e:m>1.05*e;
         if(inside!=front[i]){++flips;moved+=g.vol[i];}
         negative+=g.vol[i]*m;
         total+=g.vol[i];
@@ -114,7 +113,6 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     }
     report["front_flips"]+=flips;
     report["front_reset_steps"]+=double(flips!=0);
-    if constexpr(!staged)return flips?2:0;
     double change=std::abs(negative-previous)/std::max({1.e-60,negative,previous});
     previous=negative;
     bool changed=last_active!=active || previous_branch!=view->branch;
@@ -135,7 +133,7 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     return 0;
 }
 
-template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::vector<Vec>& next,bool fixed,bool solve_update){
+double CoupledDriver::evaluate(double inv,double ramp,std::vector<Vec>& next,bool fixed,bool solve_update){
     Stopwatch timer;
     freeze(fixed);
     report["seconds_prepare"]+=timer.lap();
@@ -167,7 +165,7 @@ template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::
 // vertices reject a proposal, never extend the view within a line search.
 // Residual-only evaluation skips redundant neutral/energy linear solves
 // during trial screening and runs them once for the winning state.
-template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::vector<Vec>& next){
+double CoupledDriver::guarded(double inv,double ramp,std::vector<Vec>& next){
     if(pending.empty())return evaluate(inv,ramp,next,false,true);
     auto plain=pack_all();
     auto ur=gas->ur,uz=gas->uz,pressure0=gas->pressure,vol=gas->volume_flow;

@@ -98,8 +98,9 @@ def test_silane_scan_order():
 
     p = Project.from_template("icp_sih4_ar").model.parameters
     net = silane.mechanism().compile()
-    blocks, library = silane.collision_library(net, None, False, bins=p.energy_cells)
-    cache = silane.SilaneCache(p, net, blocks, library["manifest_digest"])
+    blocks, library = silane.collision_library(net, bins=p.energy_cells)
+    catalogue = library.pop("products")
+    cache = silane.SilaneCache(p, net, blocks, library["manifest_digest"], catalogue)
     args = (0, (.9, .5, 300.)), 3., 4., None
     serial, calls, topology = cache.build(*args)
     batch, batch_calls, batch_topology = cache.build(*args, slots=7)

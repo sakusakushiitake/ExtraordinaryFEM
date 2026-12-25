@@ -17,7 +17,7 @@ from tests.support.r1 import r1_checks, r1_states
 
 def project(**kw):
     return Project.from_template("icp_sih4_ar").set_parameters(
-        chemistry_profile="r1_physical", h2_plus_model="explicit", size=.009, **kw)
+        size=.009, **kw)
 
 
 @pytest.fixture(scope="module")
@@ -113,10 +113,11 @@ def test_ground_tags(result):
 def test_conflicting_full_model():
     data=project().model.model_dump()
     p=data["parameters"]
-    del p["neutral_transport"],p["collision_profile"]
-    clean=Model.model_validate(data).parameters
-    assert (clean.neutral_transport,clean.collision_profile)==("chapman_enskog","distinct")
-    for key,value in (("neutral_transport","common"),("collision_profile","reference")):
+    p.pop("neutral_transport",None)
+    assert Model.model_validate(data).parameters.neutral_transport=="chapman_enskog"
+    # Retired R1 switches and the common diffusion coefficient are rejected.
+    for key,value in (("neutral_transport","common"),("chemistry_profile","r1_physical"),
+                      ("h2_plus_model","qssa"),("collision_profile","distinct")):
         with pytest.raises(ValueError,match=key):
             Model.model_validate(data|{"parameters":p|{key:value}})
 

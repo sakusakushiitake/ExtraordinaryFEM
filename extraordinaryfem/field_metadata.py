@@ -62,7 +62,7 @@ def units(name):
     if name=="H2_plus":return "m⁻³"
     if name=="H2_plus_energy_eV":return "eV"
     if name=="H2_plus_source":return "m⁻³ s⁻¹"
-    if name=="H2_plus_qssa":return "m⁻³"
+    if name=="H2_plus_equilibrium":return "m⁻³"
     if name.startswith("growth_"):return "m⁻² s⁻¹"
     if name.startswith("port_") and name[5:].isdigit() or name=="inlet_flow":return "kg/s"
     if name=="mixture_conductivity":return "W/(m K)"
@@ -118,7 +118,7 @@ _SUB=str.maketrans("0123456789","₀₁₂₃₄₅₆₇₈₉")
 _ELEMENT=r"(?:He|Ne|Ar|Kr|Xe|Si|Cl|Ge|Br|H|C|N|O|F|B|P|S|I)\d*"
 _SPECIES=re.compile(rf"(?:{_ELEMENT})+(?:_(?:plus|minus|2plus|meta|[A-Za-z]))?")
 _STATES={"plus":"⁺","minus":"⁻","2plus":"²⁺","meta":"*","D":"(¹D)","a":"(a¹Δg)","b":"(b¹Σg⁺)"}
-# Internal continuation state of the C4a driver (species mass fractions Y6..Y14
+# Internal continuation state of the C4a driver (species mass fractions Y7..Y15
 # by solver index). Stored for restarts, never a display quantity.
 INTERNAL_FIELD=re.compile(r"Y\d+")
 INTERNAL_DIFFUSIVITY=re.compile(r"D\d+")
@@ -134,7 +134,7 @@ GAS_FIELDS=frozenset("""Tv vibration_energy N2_vibrational q_vt q_ev q_ev_hi q_v
  q_loss q_gas q_energy_defect q_N2_rotation dissociation energy_relaxation pressure_delta velocity_r velocity_z alpha alpha_s ion_z2_density
  sheath_drop window_drop ground_drop Kn_gap rho mean_free_path mixture_conductivity mixture_viscosity
  Kn_inlet Kn_rho Kn_T Kn_SiH4 Kn_SiH3 Re_gap flow_inertia_ratio mass_residual mixture_total_density
- element_residual_Ar element_residual_Si element_residual_H H2_plus_qssa H2_plus_source""".split())
+ element_residual_Ar element_residual_Si element_residual_H H2_plus_equilibrium H2_plus_source""".split())
 # C4b-2.1 signed nodal element residuals (atoms/s per control volume): never log, never clipped at zero.
 SIGNED_FIELDS=frozenset({"element_residual_Ar","element_residual_Si","element_residual_H","mass_residual",
                          "wave_density_dc",
@@ -170,7 +170,7 @@ _LABELS={
     "patch":"境界パッチ番号","material":"材料番号","edge":"境界辺番号","electrode":"電極電荷移行束",
     "r":"半径位置 r","z":"軸位置 z",
     # C4b-2 / C4b-2.1 R1 gas diagnostics (CoupledDriver).
-    "H2_plus":"H₂⁺ イオン密度","H2_plus_energy_eV":"H₂⁺ 入射エネルギー","H2_plus_qssa":"H₂⁺ 密度（局所 QSSA・非輸送）","H2_plus_source":"H₂⁺ 生成率",
+    "H2_plus":"H₂⁺ イオン密度","H2_plus_energy_eV":"H₂⁺ 入射エネルギー","H2_plus_equilibrium":"H₂⁺ 密度（局所反応平衡・参考値）","H2_plus_source":"H₂⁺ 生成率",
     "Kn_inlet":"クヌーセン数 Kn（入口高さ基準）","Kn_rho":"クヌーセン数 Kn（密度勾配）",
     "Kn_T":"クヌーセン数 Kn（温度勾配）","Kn_SiH4":"クヌーセン数 Kn（SiH₄ モル分率勾配）",
     "Kn_SiH3":"クヌーセン数 Kn（SiH₃ モル分率勾配）","Re_gap":"レイノルズ数 Re（ギャップ基準）",
@@ -194,7 +194,7 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
                    "site_residual":"residual","patch":"index","material":"index","edge":"index",
                    "electrode":"charge_transfer_flux","mass_flux":"mass_flux",
                    "drop":"sheath_voltage","ion_energy_eV":"energy","H2_plus_energy_eV":"energy",
-                   "H2_plus_qssa":"number_density","H2_plus_source":"volumetric_rate",
+                   "H2_plus_equilibrium":"number_density","H2_plus_source":"volumetric_rate",
                    "Kn_inlet":"knudsen_number","Kn_rho":"knudsen_number","Kn_T":"knudsen_number",
                    "Kn_SiH4":"knudsen_number","Kn_SiH3":"knudsen_number","Re_gap":"reynolds_number",
                    "flow_inertia_ratio":"ratio","mass_residual":"mass_residual","mixture_total_density":"mass_density",
@@ -203,12 +203,12 @@ _SPECIAL_QUANTITY={"Te":"electron_temperature","alpha":"electronegativity","alph
                    "H_film_atoms_m2_s":"particle_flux","SiH_flux":"particle_flux"}
 # Units for datasets stored without one (dimensionless ratios, coordinates).
 _UNIT_FALLBACK={"z":"m","Tw":"K","theta_vacant":"1","theta_H_ads":"1","site_residual":"1","Kn_gap":"1",
-                "rho":"kg/m³","electrode":"m⁻² s⁻¹","H2_plus_qssa":"m⁻³","H2_plus_source":"m⁻³ s⁻¹",
+                "rho":"kg/m³","electrode":"m⁻² s⁻¹","H2_plus_equilibrium":"m⁻³","H2_plus_source":"m⁻³ s⁻¹",
                 "Re_gap":"1","flow_inertia_ratio":"1","mass_residual":"kg/s","mixture_total_density":"kg/m³",
                 "element_residual_Ar":"atoms/s","element_residual_Si":"atoms/s","element_residual_H":"atoms/s",
                 "a_Si_H_rate":"m/s","H_film_atoms_m2_s":"m⁻² s⁻¹"}
 # Fixed (unit-independent) species of derived C4b-2 fields whose key is not a plain species name.
-_FIELD_SPECIES={"H2_plus_qssa":"H2_plus","H2_plus_source":"H2_plus","H_film_atoms_m2_s":"H"}
+_FIELD_SPECIES={"H2_plus_equilibrium":"H2_plus","H2_plus_source":"H2_plus","H_film_atoms_m2_s":"H"}
 # Boundary quantities whose primary description is the boundary Gauss quadrature
 # (domain "boundary") even when a wafer subset is also stored as a radial series:
 # film H uptake is defined on every depositing patch, SiH arrives at every wall.

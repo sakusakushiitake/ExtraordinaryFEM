@@ -524,13 +524,14 @@ def phase9(root):
     silane=read(root/"r1/verified/results.json")
     if len({(r["feed"],r["case"],r["energy_grid"]) for r in exposure["rows"]})!=50:
         raise ValueError("Missing NHx cases")
-    expected=set("base seed qssa energy960 energy1920 grid6 grid45 incident pressure poles five twenty zero matched "
+    expected=set("base seed energy960 energy1920 grid6 grid45 incident pressure poles five twenty zero matched "
                  "zero6 zero45 zero45cold trace45 grid3375 zero3375 grid4 zero4 grid5 zero5".split())
-    if {r["case"] for r in silane["rows"]}!=expected or len(silane["rows"])!=len(expected):
+    cases={r["case"] for r in silane["rows"]}
+    if cases not in (expected,expected|{"qssa"}) or len(silane["rows"])!=len(cases):
         raise ValueError("Missing R1 microwave cases")
     for r in silane["rows"]:
         r["parameters"]=subset(r.pop("model"),"pressure gas microwave_power microwave_reference matching "
-            "chemistry_profile energy_cells h2_plus_model wave_pressure pressure_poles")
+            "energy_cells wave_pressure pressure_poles")
         if r.get("deposition_prediction") or bool(r.get("metrics"))!=r["converged"]:
             raise ValueError("Uncertified process result")
     return dict(schema="phase9-v1",ammonia=exposure["rows"],silane=silane["rows"],deposition_prediction=False,

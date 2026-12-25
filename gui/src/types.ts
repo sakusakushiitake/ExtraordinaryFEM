@@ -85,15 +85,12 @@ export const RATE_SERIES=["deposition_rate","a_Si_H_rate"]
 // C4b-2 / C4b-2.1 R1 controls (extraordinaryfem/config.py Controls). Shared by the
 // physics controls and the PECVD panel so both name every option identically.
 export const R1_OPTIONS:Record<string,Labels>={
- chemistry_profile:{reference:"参照（合成 R1 検証）",r1_physical:"R1 物理（文献係数・H₂⁺ QSSA/明示輸送）"},
- h2_plus_model:{qssa:"局所 QSSA（近似）",explicit:"明示荷電輸送（7 荷電種）"},
  inlet_bc:{total_species_flux:"全化学種流束（公称供給）",fixed_mole_fraction:"固定モル分率（比較用）"},
  deposition_wall:{wafer_and_chamber:"ウェハ＋チャンバー壁",wafer_only:"ウェハのみ"},
  outlet_backflow_policy:{reject:"逆流を拒否",inert_reservoir:"不活性リザーバ（比較用）"},
- neutral_transport:{common:"共通拡散係数",chapman_enskog:"Chapman–Enskog（化学種別）",maxwell_stefan:"Maxwell–Stefan（化学種別・自己無撞着）"},
+ neutral_transport:{chapman_enskog:"Chapman–Enskog（化学種別）",maxwell_stefan:"Maxwell–Stefan（化学種別・自己無撞着）"},
  // C4c-2 uncertainty / research controls (config.py Controls).
  silyl_non_growth_branch:{coverage_split:"被覆率で分配（標準）",all_abstraction:"すべて H 引き抜き",all_recombination:"すべて対再結合"},
- collision_profile:{reference:"参照（共通弾性）",distinct:"化学種別（distinct）"},
  abstraction_rate:{arthur_miles:"Arthur–Miles（測定）",de_bleecker:"De Bleecker（モデル）"}}
 export const boundaryNames:Labels={wafer:"ウェハ / 駆動電極",ground:"接地壁",inlet:"ガス入口",exhaust:"排気口",insulator:"絶縁境界",terminal:"端子",floating:"浮遊電極",inner:"内側ポート",outer:"外側ポート"}
 export function fmt(x:number|undefined,digits=3){

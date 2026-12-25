@@ -112,11 +112,11 @@ VARIABLE_GROUPS = {
         sheath_material sheath_model sheath_domain ion_transport rf_electron_model rf_wall rf_drag
         rf_blocking pic_ion_fit pic_cross_sections pic_blocking ion_collisions dc_model dc_ionization
         dielectric_charging rate_model n2_rotation vibration_model vibration_vdf vibration_pumping vibration_products vv_rate_model vv_heating gas_model transport_model electron_transport wave_response
-        h2_plus_model h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
+        h2_plus_rate_scale collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
         silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
         electron_heat_fraction slip_length_mfp temperature_jump_mfp
-        chemistry_profile abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall outlet_backflow_policy
-        collision_profile neutral_transport conductivity_model coulomb eedf gas_heat n2_predissociation sr_dissociation
+        abstraction_rate silyl_loss silyl_sticking inlet_bc deposition_wall outlet_backflow_policy
+        neutral_transport conductivity_model coulomb eedf gas_heat n2_predissociation sr_dissociation
     """,
     "calibration": """
         vib_ct_v4_rate n2_plus_k_rc n2_plus_k_rh n2_plus_k_hc n2_plus_k_ch_eff
@@ -331,7 +331,7 @@ def summarize_paths(study,records):
 
 def compatible(a,b):
     if any(getattr(a.parameters,k)!=getattr(b.parameters,k) for k in
-           ("h2_plus_model","collision_dataset_id","collision_dataset_version",
+           ("collision_dataset_id","collision_dataset_version",
             "collision_raw_sha256","collision_normalized_sha256")):return False
     if a.parameters.mode not in ("swp","icp","ccp") or a.parameters.mode!=b.parameters.mode:return False
     if ("He" in a.parameters.gas)!=("He" in b.parameters.gas):return False

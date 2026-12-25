@@ -145,7 +145,7 @@ class CollisionRegistry:
 
     @staticmethod
     def _resolve(info,*,bins=480):
-        from . import silane as si,silane_physics as phys
+        from . import silane as si
         manifest=CollisionDataset.model_validate(info["manifest"])
         if info["bundled_ar"] and info["bundled_sha256"]!=DIGEST:raise ValueError("Bundled Ar changed")
         for text in (manifest.source,manifest.doi or "",manifest.license):
@@ -157,7 +157,7 @@ class CollisionRegistry:
         missing=[target+"/"+k for target,row in audit.items()
                  for k in MANDATORY.get(target,("momentum",)) if row[k]=="missing"]
         if missing:raise ValueError("Missing collision processes: "+", ".join(missing))
-        net=phys.verification_network(si.mechanism())
+        net=si.mechanism().compile()
         try:
             _,rows=manifest.register_local(info["file"],net,with_levels=True)
         except OSError:raise ValueError("Cannot read external collision source") from None
@@ -175,7 +175,7 @@ class CollisionRegistry:
         kinds=set(info["classes"].values())
         hybrid=bool(info["proxies"] or "explicit_proxy" in kinds or
                     (info["synthetic"] and kinds.intersection(("measured","evaluated_review"))))
-        synthetic=info["synthetic"] or manifest.sha256==si.synthetic_dataset(True,qssa=True)[0].sha256
+        synthetic=info["synthetic"] or manifest.sha256==si.synthetic_dataset()[0].sha256
         meta=dict(sha256=pin.raw_sha256,manifest_digest=key,source=manifest.source,origin="user_local",
                   dataset_id=pin.dataset_id,version=pin.version,doi=manifest.doi,license=manifest.license,
                   retrieved=info["retrieved"],normalized_sha256=key,Ar_sha256=info["bundled_sha256"] or manifest.sha256,

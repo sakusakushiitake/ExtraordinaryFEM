@@ -24,7 +24,7 @@ from validation.helpers import SIZES
 from validation.phase2b_4b2 import write
 OUT=Path(__file__).with_name("phase2b_4b2_1_results.json")
 U=6.02214076e23
-DEFAULT=dict(size=.005,chemistry_profile="r1_physical",max_iterations=640)
+DEFAULT=dict(size=.005,max_iterations=640)
 STRICT=dict(tolerance=1.e-9,r1_linear_tolerance=1.e-8)
 B2=dict(inlet_bc="fixed_mole_fraction",outlet_backflow_policy="inert_reservoir",deposition_wall="wafer_only")
 
@@ -38,7 +38,7 @@ def worker(folder,label,opts,seed):
     project=Project.from_template("icp_sih4_ar").set_parameters(**(DEFAULT|opts))
     model=project.model
     initial=Result.load(folder/(seed+".h5")) if seed else None
-    manifest,_=si.synthetic_dataset(True,qssa=True)
+    manifest,_=si.synthetic_dataset()
     t=time.perf_counter()
     d=dict(tag=label,git_head=head,core_pyd_sha256=digest(Path(_core.__file__).read_bytes()),
            model_hash=digest(model.model_dump_json().encode()),parameters=opts,
@@ -68,7 +68,7 @@ def worker(folder,label,opts,seed):
              profile=m["effective_parameters"],knudsen=m["knudsen"],channels=m["formation_audit"],
              stages=m["continuation_stages"],limits=r.assessment["warnings"]["model_applicability"],
              transport=m["r1_audit"]["transport_assumptions"],higher=m["r1_audit"]["higher_silane"],
-             qssa=m["r1_audit"]["h2_plus_qssa"],thermochemistry_complete=m["thermochemistry_complete"],
+             h2_balance=m["r1_audit"]["h2_plus_balance"],thermochemistry_complete=m["thermochemistry_complete"],
              resolution_atoms_s=m["r1_audit"]["bound_resolution_atoms_s"],
              silicon_species_signed_s={x:s[f"Si_species_signed_s_{i}"] for i,x in enumerate(si.SPECIES) if i},
              rejected_by_gate=m["r1_audit"]["failed"])
@@ -140,12 +140,12 @@ def maxwell_stefan(r):
     jc=charged-(wind-neutral)
     adv=y*neutral[:,None]
     correction=-y*jc[:,None]
-    sg=np.stack([d[f"link_flux_{k}"] for k in range(6,15)],axis=1)
+    sg=np.stack([d[f"link_flux_{k}"] for k in si.SpeciesLayout().neutral],axis=1)
     diff=sg-adv
     ref=np.empty_like(diff);raw=np.empty_like(diff)
     for begin in range(0,len(i),1024):
         q=slice(begin,begin+1024)
-        a=x[q];W=a@molar
+        a=x[q]
         Tq=temp[q,None,None]
         t=Tq/np.sqrt(epsilon[:,None]*epsilon)
         omega=1.06036*t**(-.15610)+.193*np.exp(-.47635*t)+1.03587*np.exp(-1.52996*t)+1.76474*np.exp(-3.89411*t)
@@ -227,7 +227,7 @@ def summarize(folder):
         assert all(d[k] for k in ("git_head","core_pyd_sha256","model_hash","collision_manifest_sha256",
                                   "audit_version","threads","initial_state"))
         return d
-    library,meta=si.collision_library(phys.verification_network(si.mechanism()),None,True,physical=True)
+    library,meta=si.collision_library(si.mechanism().compile())
     catalogue=meta["products"]
     roles=si.loss_roles(list(catalogue),{f"{b.target}/{b.index}":b.multiplicity for b in library},catalogue)
     for k in labels:
@@ -259,7 +259,7 @@ def summarize(folder):
     counts=dict(trials=len(labels),stationary=sum(v["audit"]["stationary_ok"] for v in measured),
                 numerically_certified=len(eligible))
     def quality(rows):
-        return dict(n=len(rows),qssa_valid=sum(r["qssa"]["valid"] is True for r in rows),
+        return dict(n=len(rows),equilibrium_valid=sum(r["h2_balance"]["valid"] is True for r in rows),
             no_higher_silane_warning=sum(not r["higher"]["higher_silane_model_incomplete"] for r in rows),
             thermochemistry_complete=sum(r["thermochemistry_complete"] for r in rows),
             experimentally_validated=sum(r["assessment"]["provenance"]["experimentally_validated"] for r in rows))

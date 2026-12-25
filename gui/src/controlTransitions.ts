@@ -78,15 +78,3 @@ export function applyModeChange(p:Params,mode:string):Params{
  return applyParameterUpdate(p,modeChangeUpdate(p,mode))
 }
 
-/** The change for the SiH4 chemistry profile. r1_physical forces Chapman–Enskog
- *  and distinct cross sections (config.py); the reference profile rejects
- *  non-default silyl / abstraction parameters and the r1_physical-only settings. */
-export function chemistryProfileUpdate(p:Params,profile:string,defaults:Defaults,physicalOnly:Params):Params{
- return profile==="r1_physical"?{chemistry_profile:profile,neutral_transport:"chapman_enskog",collision_profile:"distinct",binary_diffusion:2e-5}:
-  {chemistry_profile:profile,abstraction_rate:"arthur_miles",silyl_sticking:.09,silyl_loss:.26,h2_plus_model:"qssa",...physicalOnly,
-   ...(r1Value(p,defaults,"neutral_transport")==="maxwell_stefan"?{neutral_transport:"chapman_enskog"}:{})}
-}
-
-export function applyChemistryProfile(p:Params,profile:string,defaults:Defaults,physicalOnly:Params):Params{
- return applyParameterUpdate(p,chemistryProfileUpdate(p,profile,defaults,physicalOnly))
-}

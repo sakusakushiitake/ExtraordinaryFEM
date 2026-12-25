@@ -101,3 +101,17 @@ def all_fields(a, b):
     for k, u in a.cells.items():
         output["cells."+k] = L2(u, b.cells[k], volume)
     return output
+
+
+def solve_registered_fixture(project, home, initial=None):
+    """Use a temporary pinned R1 fixture, including the production preflight."""
+    from extraordinaryfem.collision_registry import CollisionRegistry
+    from validation.phase2b_4c1 import fixture
+    previous=os.environ.get("EFEM_COLLISION_REGISTRY")
+    try:
+        os.environ["EFEM_COLLISION_REGISTRY"]=str(home/"registry")
+        pin=fixture(CollisionRegistry(),home,"full")
+        return project.with_registered_collisions(pin).solve(initial=initial)
+    finally:
+        if previous is None:os.environ.pop("EFEM_COLLISION_REGISTRY",None)
+        else:os.environ["EFEM_COLLISION_REGISTRY"]=previous

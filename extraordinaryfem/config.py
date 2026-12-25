@@ -138,12 +138,12 @@ R1_CONTROLS=frozenset("""
     wall_conductivity gas pressure gas_temperature wall_temperature flow_sccm gas_heat edge_exclusion
     silyl_non_growth_branch film_hydrogen_fraction hydrogenated_density
     electron_heat_fraction slip_length_mfp temperature_jump_mfp r1_min_field_td r1_signed_potential
-    film_density chemistry_profile neutral_transport collision_profile charge_solver ordering parallel_front compute_device
+    film_density neutral_transport charge_solver ordering parallel_front compute_device
     gas_model ion_transport negative_ion_temperature transport_model rate_cache rate_model eedf
     electron_transport conductivity_model energy_cells tolerance relaxation r1_linear_tolerance
     max_iterations ne_initial te_initial inlet_bc deposition_wall outlet_backflow_policy
     anderson secondary_emission bias_mode fmg coulomb sheath_domain binary_diffusion
-    abstraction_rate silyl_sticking silyl_loss h2_plus_model h2_plus_rate_scale
+    abstraction_rate silyl_sticking silyl_loss h2_plus_rate_scale
     collision_dataset_id collision_dataset_version collision_raw_sha256 collision_normalized_sha256
 """.split())
 R1_TM_CONTROLS=frozenset("""
@@ -301,13 +301,11 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
-    h2_plus_model: Literal["qssa","explicit"]=Field(default="qssa",exclude_if=lambda x:x=="qssa")
     h2_plus_rate_scale: float=Field(default=1.,ge=1.,le=1000.,exclude_if=lambda x:x==1.)
     collision_dataset_id: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$",exclude_if=lambda x:x is None)
     collision_dataset_version: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$",exclude_if=lambda x:x is None)
     collision_raw_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
     collision_normalized_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
-    chemistry_profile: Literal["reference","r1_physical"]=Field(default="reference",exclude_if=lambda x:x=="reference")
     abstraction_rate: Literal["arthur_miles","de_bleecker"]=Field(default="arthur_miles",exclude_if=lambda x:x=="arthur_miles")
     silyl_non_growth_branch: Literal["coverage_split","all_abstraction","all_recombination"]=Field(
         default="coverage_split",exclude_if=lambda x:x=="coverage_split")
@@ -324,8 +322,7 @@ class Controls(Strict):
     r1_linear_tolerance: float=Field(default=1.e-5,ge=1.e-10,le=1.e-5,exclude_if=lambda x:x==1.e-5)
     inlet_bc: Literal["total_species_flux","fixed_mole_fraction"]=Field(default="total_species_flux",exclude_if=lambda x:x=="total_species_flux")
     deposition_wall: Literal["wafer_and_chamber","wafer_only"]=Field(default="wafer_and_chamber",exclude_if=lambda x:x=="wafer_and_chamber")
-    collision_profile: Literal["reference","distinct"]=Field(default="reference",exclude_if=lambda x:x=="reference")
-    neutral_transport: Literal["common","chapman_enskog","maxwell_stefan"]=Field(default="common",exclude_if=lambda x:x=="common")
+    neutral_transport: Literal["chapman_enskog","maxwell_stefan"]=Field(default="chapman_enskog",exclude_if=lambda x:x=="chapman_enskog")
     film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
     n2_predissociation: Literal["legacy", "core4", "iaa_full"] = Field(default="legacy", exclude_if=lambda x: x == "legacy")
     n2_plus_closure: Literal["off", "two_group"] = Field(default="off", exclude_if=lambda x: x == "off")
@@ -478,49 +475,35 @@ class Controls(Strict):
                 raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
         if "SiH4" not in self.gas:
             if self.energy_cells<600:raise ValueError("At least 600 energy cells required outside R1")
-            if self.outlet_backflow_policy!="reject" or self.r1_linear_tolerance!=1.e-5:
-                raise ValueError("R1-specific boundary and solver controls require silane")
+            for key in ("neutral_transport","inlet_bc","outlet_backflow_policy","deposition_wall",
+                        "film_density","film_hydrogen_fraction","hydrogenated_density","r1_linear_tolerance",
+                        "r1_signed_potential","r1_min_field_td","silyl_non_growth_branch","silyl_sticking",
+                        "silyl_loss","abstraction_rate","h2_plus_rate_scale","electron_heat_fraction",
+                        "temperature_jump_mfp","slip_length_mfp","collision_dataset_id"):
+                if getattr(self,key)!=type(self).model_fields[key].default:
+                    raise ValueError(f"{key} requires a silane project")
         ref=(self.collision_dataset_id,self.collision_dataset_version,
              self.collision_raw_sha256,self.collision_normalized_sha256)
         if any(ref) and not all(ref):raise ValueError("Pin the dataset ID, version and both digests")
-        if (any(ref) or self.h2_plus_model=="explicit" or self.h2_plus_rate_scale!=1.) and self.chemistry_profile!="r1_physical":
-            raise ValueError("H2+ and registered collision controls require r1_physical")
         if self.silyl_sticking>self.silyl_loss:raise ValueError("Require 0 <= s <= beta <= 1")
-        if self.chemistry_profile=="reference" and (self.abstraction_rate!="arthur_miles" or self.silyl_sticking!=.09 or self.silyl_loss!=.26):
-            raise ValueError("Silyl and abstraction parameters require r1_physical")
-        if "SiH4" not in self.gas and (self.chemistry_profile!="reference" or self.inlet_bc!="total_species_flux" or self.deposition_wall!="wafer_and_chamber"):
-            raise ValueError("R1 parameters require a silane project")
         if bool(self.film_hydrogen_fraction)!=(self.hydrogenated_density is not None):
             raise ValueError("Supply hydrogenated_density (kg/m3) with a nonzero atomic film H fraction")
         if (self.temperature_jump_mfp or self.electron_heat_fraction) and not self.gas_heat:
             raise ValueError("Thermal sensitivities require gas_heat")
-        if self.chemistry_profile!="r1_physical" and (self.r1_signed_potential or self.r1_min_field_td!=.85 or self.neutral_transport=="maxwell_stefan" or
-                self.silyl_non_growth_branch!="coverage_split" or self.film_hydrogen_fraction or
-                self.electron_heat_fraction or self.temperature_jump_mfp or self.slip_length_mfp):
-            raise ValueError("C4c sensitivities require r1_physical")
-        if self.chemistry_profile=="r1_physical":
-            if "neutral_transport" in self.model_fields_set and self.neutral_transport=="common":
-                raise ValueError("r1_physical requires species-dependent neutral_transport")
-            if "collision_profile" in self.model_fields_set and self.collision_profile!="distinct":
-                raise ValueError("r1_physical requires collision_profile=distinct")
-            if self.neutral_transport=="common":self.neutral_transport="chapman_enskog"
-            self.collision_profile="distinct"
-        if (self.neutral_transport!="common" or self.collision_profile!="reference") and "SiH4" not in self.gas:raise ValueError("CE transport requires R1")
         if self.sr_dissociation!="off" and "O2" not in self.gas:
             raise ValueError("SR sensitivity requires an oxygen plasma")
         if "SiH4" in self.gas and self.mode=="microwave":
             if (set(self.gas)-{"Ar","SiH4"} or self.ne_initial or self.bias_mode!="off" or self.rate_cache!="off"):
                 raise ValueError("R1 requires a prescribed TM load with ne_initial=0 and no discharge")
         elif "SiH4" in self.gas:
-            if self.energy_cells!=480 and not (self.energy_cells in (960,1920) and
-                    self.h2_plus_model=="explicit"):
-                raise ValueError("R1 uses 480 bins; explicit R1 also supports 960 or 1920")
+            if self.energy_cells not in (480,960,1920):
+                raise ValueError("R1 requires 480, 960 or 1920 energy cells")
             required=dict(ion_transport="drift_diffusion",conductivity_model="eedf",
                 rate_cache="adaptive",electron_transport="eedf",gas_model="mixture",rate_model="local",
                 vibration_model="off",linear_solver="direct",wave_refinements=0,fmg=False,nonlocal_broadening=0.,
                 collision_frequency=0.,charge_iterations=5,wave_pressure=0.,rate_tg_grid=[],
                 rate_fraction_grid=[],rate_dissociation_grid=[])
-            if self.neutral_transport!="common":required["binary_diffusion"]=2.e-5
+            required["binary_diffusion"]=2.e-5
             if self.mode=="swp":required.pop("wave_pressure")
             controls=R1_CONTROLS|R1_TM_CONTROLS if self.mode=="swp" else R1_CONTROLS
             for key,value in required.items():
@@ -985,14 +968,6 @@ def changed(model: Model, params):
     if params.get("vibration_model")=="off" or params.get("vibration_vdf")=="boltzmann":
         data["parameters"].pop("vibration_pumping",None)
         data["parameters"].pop("vibration_products",None)
-    if params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical":
-        for key,expected in (("neutral_transport","chapman_enskog"),("collision_profile","distinct")):
-            if key=="neutral_transport" and params.get(key)=="maxwell_stefan":continue
-            if key in params and params[key]!=expected:raise ValueError(f"r1_physical requires {key}={expected}")
-    if "SiH4" in model.parameters.gas and "binary_diffusion" in params and (
-        params.get("neutral_transport",model.parameters.neutral_transport)!="common" or
-        params.get("chemistry_profile",model.parameters.chemistry_profile)=="r1_physical"):
-        raise ValueError("binary_diffusion is inactive under Chapman-Enskog")
     for key,value in params.items():
         if key=="arn_ions":continue
         if key.startswith("arn_ions."):

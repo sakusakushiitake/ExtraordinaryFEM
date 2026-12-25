@@ -3,11 +3,11 @@ import {RotationOptions} from "./Rotation"
 import {Antenna,Atom,CirclePlus,FlaskConical,GitBranch,Layers,Orbit,PencilRuler,Plus,Settings2,SlidersHorizontal,Trash2,Triangle,Undo2,Upload,Waypoints,Zap} from "lucide-react"
 import {api,Config,Point,Region,Material,fmt,modes,errText,boundaryNames,Mesh,R1_OPTIONS} from "./types"
 import {
- gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,R1_PHYSICAL_ONLY,
+ gasNames,partnerGas,mixGas,Select,Fixed,R1_DEFAULTS,
  DEFAULT_HYDROGENATED_DENSITY,RegisteredCollisions,NumberBox,Group,ComputeDeviceControl
 } from "./controlWidgets"
 import {Networks,RefinementForm,StudyForm} from "./StudyAndChemistryForms"
-import {applyParameterUpdate,chemistryProfileUpdate,modeChangeUpdate,r1Value,nonlinearAvailable,argonNewtonAvailable} from "./controlTransitions"
+import {applyParameterUpdate,modeChangeUpdate,r1Value,nonlinearAvailable,argonNewtonAvailable} from "./controlTransitions"
 import {IonOptions} from "./ArNIons"
 
 type Props={config:Config,set:(x:Config)=>void,panel:string,setPanel:(x:string)=>void,mesh:Mesh|null,draft:Point[],tool:string,
@@ -42,13 +42,10 @@ export function Controls(props:Props){
  const hydrogen="H2" in p.gas,general=oxygen||hydrogen||diluent==="He"
  // R1 controls with their schema defaults (omitted from the JSON while unchanged).
  const r1=(k:string)=>r1Value(p,R1_DEFAULTS,k)
- const physical=silane&&r1("chemistry_profile")==="r1_physical"
- const silylBad=physical&&Number(r1("silyl_sticking"))>Number(r1("silyl_loss"))
- // Profile switch rules: controlTransitions.chemistryProfileUpdate.
- const chemistry=(x:string)=>update(chemistryProfileUpdate(p,x,R1_DEFAULTS,R1_PHYSICAL_ONLY))
- const explicitH2=physical&&r1("h2_plus_model")==="explicit"
+ // Every SiH4 project is the explicit-H₂⁺ R1 physical model.
+ const silylBad=silane&&Number(r1("silyl_sticking"))>Number(r1("silyl_loss"))
  const filmH=Number(r1("film_hydrogen_fraction"))||0
- const research=physical&&(r1("silyl_non_growth_branch")!=="coverage_split"||filmH>0||Number(r1("electron_heat_fraction"))>0||
+ const research=silane&&(r1("silyl_non_growth_branch")!=="coverage_split"||filmH>0||Number(r1("electron_heat_fraction"))>0||
   Number(r1("slip_length_mfp"))>0||Number(r1("temperature_jump_mfp"))>0||r1("r1_signed_potential")===true||Number(p.h2_plus_rate_scale??1)!==1)
  return <aside className="leftPanel">
   <nav>{panels.map(([id,title,Icon])=><button key={id} aria-label={title} title={title} className={id===panel?"active":""} onClick={()=>{setPanel(id);end()}}><Icon/><span>{title}</span></button>)}</nav>
@@ -179,8 +176,7 @@ export function Controls(props:Props){
     </>}
     {silane&&<>
       <Fixed label="元素輸送" value="混合・拡散" why="R1 は gas_model=mixture を要求します（変更すると検証で拒否されます）"/>
-      {r1("neutral_transport")==="common"?number("binary_diffusion","Ar・SiH₄ 拡散係数","cm²/s",1e-4):
-       <Fixed label="Ar・SiH₄ 拡散係数" value="化学種別 (CE)" why="Chapman–Enskog 輸送では binary_diffusion を使用しません（バックエンドは 2e-5 m²/s 固定を要求し、実効値は null）"/>}
+      <Fixed label="Ar・SiH₄ 拡散係数" value="化学種別" why="化学種別の中性輸送では binary_diffusion を使用しません（バックエンドは 2e-5 m²/s 固定を要求し、実効値は null）"/>
       <Fixed label="電子衝突係数" value="局所温度・組成" why="R1 は rate_model=local・適応 EEDF キャッシュを強制します"/>
     </>}
    </Group>}
@@ -207,35 +203,24 @@ export function Controls(props:Props){
     <small>堆積速度 [Å/min] と Si 供給上限の換算に使う膜の質量密度です（結晶 Si は 2329 kg/m³）。校正変数で、設計最適化の対象外です。SiH₄/Ar の反応系と断面積は合成データで、結果は設計に使用できません。</small>
    </Group>}
    {silane&&<Group name="R1 反応系・境界条件" icon={<FlaskConical/>}>
-    <Select label="反応系" value={String(r1("chemistry_profile"))} options={R1_OPTIONS.chemistry_profile} onChange={chemistry}
-     title="chemistry_profile · r1_physical では Chapman–Enskog 輸送と化学種別の断面積が自動で有効になります"/>
-    {physical&&<>
-     <Select label="H₂⁺ 輸送モデル" value={String(r1("h2_plus_model"))} options={R1_OPTIONS.h2_plus_model} onChange={x=>update(x==="explicit"?{h2_plus_model:x}:{h2_plus_model:x,energy_cells:480})} title="h2_plus_model · 明示輸送では EEDF のエネルギー分割 960・1920 も選べます（数値設定）"/>
+    <Fixed label="H₂⁺" value="明示荷電輸送" why="H₂⁺ は荷電種として輸送します（壁面損失を含む）"/>
      <Select label="H 引き抜き反応の速度式" value={String(r1("abstraction_rate"))} options={R1_OPTIONS.abstraction_rate} onChange={x=>update({abstraction_rate:x})} title="abstraction_rate · H + SiH₄ → SiH₃ + H₂"/>
      <NumberBox label="SiH₃ 実効付着確率 s" value={Number(r1("silyl_sticking"))} min={0} max={1} onChange={v=>update({silyl_sticking:v})}/>
      <NumberBox label="SiH₃ 損失確率 β" value={Number(r1("silyl_loss"))} min={0} max={1} onChange={v=>update({silyl_loss:v})}/>
      <small className={silylBad?"r1Hint":""} role={silylBad?"alert":undefined}>{silylBad?"0 ≤ s ≤ β ≤ 1 を満たしていません（s > β）。このままでは検証で拒否されます。":"0 ≤ s ≤ β ≤ 1。s は成膜する実効付着確率、β は全損失確率（測定値 s = 0.09、β = 0.26）。不確かさ変数で、設計最適化の対象外です。"}</small>
-    </>}
-    {!physical&&<small>参照反応系では H 引き抜き速度と SiH₃ の s・β は使用しません（r1_physical のみ）。</small>}
     <Select label="入口条件" value={String(r1("inlet_bc"))} options={R1_OPTIONS.inlet_bc} onChange={x=>update({inlet_bc:x})} title="inlet_bc"/>
-    {r1("inlet_bc")==="fixed_mole_fraction"&&<small className="r1Hint">固定モル分率は比較用の境界条件です。実 Si 流入が公称供給と一致しないため、結果は常に通常運転対象外（comparison_inlet）になります。</small>}
+    {r1("inlet_bc")==="fixed_mole_fraction"&&<small className="r1Hint">固定モル分率は比較用の境界条件です。実 Si 流入は公称供給と一致しません（feed_flux_mismatch）。</small>}
     <Select label="成膜する境界" value={String(r1("deposition_wall"))} options={R1_OPTIONS.deposition_wall} onChange={x=>update({deposition_wall:x})} title="deposition_wall"/>
     <Select label="出口逆流の扱い" value={String(r1("outlet_backflow_policy"))} options={R1_OPTIONS.outlet_backflow_policy} onChange={x=>update({outlet_backflow_policy:x})} title="outlet_backflow_policy"/>
-    {r1("outlet_backflow_policy")==="inert_reservoir"&&<small className="r1Hint">不活性リザーバは比較用の出口条件です。結果は通常運転対象外（comparison_reservoir）になります。</small>}
-    <Select label="中性輸送" value={physical?"species":String(r1("neutral_transport"))} disabled={physical}
-     options={physical?{species:"化学種別（r1_physical で必須）"}:{common:R1_OPTIONS.neutral_transport.common,chapman_enskog:R1_OPTIONS.neutral_transport.chapman_enskog}}
-     onChange={x=>update(x==="chapman_enskog"?{neutral_transport:x,binary_diffusion:2e-5}:{neutral_transport:x})}
-     title={physical?"r1_physical では共通拡散係数は使えず、化学種別の中性輸送が必須です（輸送式は下で選択）":"neutral_transport"}/>
-    {physical&&<Select label="化学種別の輸送式" value={String(r1("neutral_transport"))}
-     options={{chapman_enskog:R1_OPTIONS.neutral_transport.chapman_enskog,maxwell_stefan:R1_OPTIONS.neutral_transport.maxwell_stefan}}
+    {r1("outlet_backflow_policy")==="inert_reservoir"&&<small className="r1Hint">不活性リザーバは比較用の出口条件です。</small>}
+    <Select label="中性輸送" value={String(r1("neutral_transport"))} options={R1_OPTIONS.neutral_transport}
      onChange={x=>update({neutral_transport:x,binary_diffusion:2e-5})}
-     title="neutral_transport · Chapman–Enskog（補正速度）または Maxwell–Stefan（多成分の自己無撞着な拡散）"/>}
-    <Select label="電子衝突断面積" value={String(r1("collision_profile"))} options={R1_OPTIONS.collision_profile} disabled={physical}
-     onChange={x=>update({collision_profile:x})} title={physical?"r1_physical ではバックエンドが化学種別（distinct）に固定します":"collision_profile"}/>
+     title="neutral_transport · Chapman–Enskog（補正速度）または Maxwell–Stefan（多成分の自己無撞着な拡散）"/>
+    <Fixed label="電子衝突断面積" value="化学種別" why="R1 は化学種別の電子衝突断面積を使用します"/>
     <NumberBox label="負イオン温度" unit="K" value={Number(r1("negative_ion_temperature"))} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
     <small>負イオン温度 0 K は局所ガス温度に追従します。R1 は無バイアスの二項近似 ICP で、RF バイアス・電子 MCC・入射イオン MCC・二次電子放出は使用しないため、それらの設定は表示しません。</small>
    </Group>}
-   {physical&&<Group name="感度・膜厚仮定・研究設定" icon={<SlidersHorizontal/>} closed>
+   {silane&&<Group name="感度・膜厚仮定・研究設定" icon={<SlidersHorizontal/>} closed>
     {research&&<small className="r1Hint researchNote" role="note">研究・感度設定が有効です。結果は感度評価用で、通常の運転点や設計の判断には使えません。</small>}
     <Select label="SiH₃ 非成長損失の分岐" value={String(r1("silyl_non_growth_branch"))} options={R1_OPTIONS.silyl_non_growth_branch}
      onChange={x=>update({silyl_non_growth_branch:x})} title="silyl_non_growth_branch · 不確かさ変数（β − s の非成長損失を H 引き抜きと対再結合へ分ける仮定）"/>
@@ -349,9 +334,8 @@ export function Controls(props:Props){
     <ComputeDeviceControl value={String(p.compute_device??"auto")} onChange={v=>update({compute_device:v})}/>
     {silane&&<>
       <Fixed label="EEDF" value="二項近似" why="R1 は eedf=two_term を要求します"/>
-      {explicitH2?<Select label="エネルギー分割" value={String(p.energy_cells)} options={{480:"480",960:"960",1920:"1920"}}
-        onChange={x=>update({energy_cells:Number(x)})} title="energy_cells · H₂⁺ 明示輸送の R1 では 480・960・1920 を選択できます"/>:
-       <Fixed label="エネルギー分割" value="480（固定）" why="R1 の EEDF キャッシュは energy_cells=480 に固定されます（960・1920 は H₂⁺ 明示輸送の r1_physical のみ。他の値は検証で拒否）"/>}
+      <Select label="エネルギー分割" value={String(p.energy_cells)} options={{480:"480",960:"960",1920:"1920"}}
+        onChange={x=>update({energy_cells:Number(x)})} title="energy_cells · R1 では 480・960・1920 を選択できます"/>
       <Fixed label="クーロン衝突" value="無効" why="R1 は coulomb=off を要求します"/>
       <Fixed label="荷電粒子輸送" value="Poisson 連成" why="R1 は transport_model=poisson を要求します"/>
       <Fixed label="イオン輸送" value="ドリフト拡散" why="R1 は ion_transport=drift_diffusion を要求します（運動量式は拒否）"/>

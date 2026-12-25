@@ -23,10 +23,8 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from extraordinaryfem import Project,Result,silane as si,silane_physics as phys
-from extraordinaryfem.chemistry import KB
-from extraordinaryfem.collision_data import CollisionDataset
 from extraordinaryfem.transport_data import r1_properties,MixtureTransport,R
-from validation.helpers import SIZES,all_fields
+from validation.helpers import SIZES,all_fields,solve_registered_fixture
 
 OUT=Path(__file__).with_name("phase2b_4b2_results.json")
 MATRIX=("A1","A2","B1","B2")
@@ -86,19 +84,22 @@ def observations(r):
     density3,density2=trace("SiH3"),trace("SiH2")
     fraction=r.model.parameters.gas["SiH4"]
     depletion=1.-s["SiH4_avg"]/(fraction*sum(s[k+"_avg"] for k in si.NEUTRALS))
+    growth=si.SpeciesLayout().growth
     return dict(wafer=m["wafer_deposition"],ledger=m["ledger"],energy=r.power_ledger,
         surface_r_m=f["r"][ids],normalized_profile=f["deposition_rate"][ids]/v if v else None,
         density_ratio_profile=[ratio(a,b) for a,b in zip(density3,density2)],
         density_ratio=ratio(area@density3,area@density2),
         arrival_ratio=ratio(integral("SiH3_flux"),integral("SiH2_flux")),
-        growth_ratio=ratio(integral("growth_9"),integral("growth_10")),
-        growth_atoms_s={k:integral("growth_"+str(i)) for i,k in [(9,"SiH3"),(10,"SiH2"),(11,"SiH")]},
+        growth_ratio=ratio(integral(growth["SiH3"]),integral(growth["SiH2"])),
+        growth_atoms_s={k:integral(field) for k,field in growth.items()},
         SiH4_depletion_inventory=depletion,theta_H=float(integral("theta_H_ads")/sum(area)),
         mass_action_events_s={k:a*U for k,a in t.items()},
+        impact_ionization_s=sum(t[k]*U for k,event in m["r1_audit"]["reactions"].items()
+                                if k.startswith("impact_") and event["products"].get("e")==2),
         attachment_s=sum(t[k]*U for k,row in m["r1_audit"]["reactions"].items()
                          if "SiH3_minus" in row["products"] and row["temperature_axis"]=="Tg"),
         detachment_s=t["detach"]*U,mutual_s=sum(a*U for k,a in t.items() if k.startswith("mutual_")),
-        qssa=m["r1_audit"]["h2_plus_qssa"],silane=m["r1_audit"]["higher_silane"],
+        h2_balance=m["r1_audit"]["h2_plus_balance"],silane=m["r1_audit"]["higher_silane"],
         witness=m["witness_comparisons"],thermal=m["formation_audit"],checks=si.audit(r)["checks"])
 
 
@@ -109,16 +110,13 @@ def worker(folder,tag,options):
     entry=dict(options=options,seed=seed,threads=int(os.environ["OMP_NUM_THREADS"]),tag=tag,certified=False)
     start=time.perf_counter()
     try:
-        project=Project.from_template("icp_sih4_ar").set_parameters(chemistry_profile="r1_physical",**options)
+        project=Project.from_template("icp_sih4_ar").set_parameters(**options)
         if external:
             import h5py
-            data,raw=si.synthetic_dataset(True,qssa=True)
-            manifest=CollisionDataset.model_validate(data.model_dump()|dict(origin="user_local",
-                       source="https://example.invalid/synthetic-qssa-ci"))
+            _,raw=si.synthetic_dataset()
             home=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
             with tempfile.TemporaryDirectory(dir=home) as temp:
-                path=Path(temp)/"synthetic.txt";path.write_bytes(raw)
-                r=project.with_collision_dataset(manifest,path).solve(initial=initial)
+                r=solve_registered_fixture(project,Path(temp),initial)
         else:r=project.solve(initial=initial)
         entry.update(seconds=time.perf_counter()-start,peak_MiB=psutil.Process().memory_info().peak_wset/2**20,
             nodes=len(r.mesh.points),gas_nodes=len(r.mesh.kernel.gas_nodes),id=r.solution_id(),stats=r.stats,
@@ -223,7 +221,7 @@ def mechanisms(row):
     g=row["growth_atoms_s"]
     s=row["ledger"]["Si"]
     t=row["stats"]
-    return dict(impact_ionization_s=v["impact_0"]+v["impact_1"]+v["impact_10"]+v["qssa_H2"]+v["qssa_SiH4"],
+    return dict(impact_ionization_s=row["impact_ionization_s"],
         silane_dissociation_s=sum(v["impact_"+str(i)] for i in (2,3,4)),
         incorporation_s=g,Si2H6_net_s=v["insert"]+v["pair_wall"]-v["disilane_H"],
         abstraction_s=v["H_abstraction"],wall_reemission_s=v["abstract_wall"],
@@ -276,8 +274,8 @@ def summarize(folder):
     # Repeat the formation-energy audit on the stored event extents.
     # This also supports archived samples predating new ATcT entries.
     base=si.mechanism()
-    _,lib=si.collision_library(phys.verification_network(base),None,True,physical=True)
-    p=Project.from_template("icp_sih4_ar").set_parameters(chemistry_profile="r1_physical").model.parameters
+    _,lib=si.collision_library(base.compile())
+    p=Project.from_template("icp_sih4_ar").model.parameters
     chemistry,sources,_=phys.compile_physical(base,lib["products"],p,lib)
     for row in trials.values():
         if "thermal" not in row:continue
@@ -289,9 +287,9 @@ def summarize(folder):
         # the native mass and element ledgers (outward-positive convention).
         weights=restored.series
         atom_row=chemistry.A[chemistry.elements.index("Si")]
-        species={chemistry.gas[i]:float(-sum(weights[f"port_{i}"])) for i in range(6,15)}
+        species={chemistry.gas[i]:float(-sum(weights[f"port_{i}"])) for i in si.SpeciesLayout().neutral}
         inlet=sum(weights["inlet_flow"])
-        atoms=sum(species[chemistry.gas[i]]*atom_row[i]/chemistry.masses[i] for i in range(6,15))
+        atoms=sum(species[chemistry.gas[i]]*atom_row[i]/chemistry.masses[i] for i in si.SpeciesLayout().neutral)
         row["reintegrated"]=dict(species_kg_s=species,Si_atoms_s=atoms,
             relative_mass=abs(sum(species.values())/inlet-1),
             relative_silicon=abs(atoms-row["ledger"]["Si"]["actual"])/max(abs(atoms),1.))
@@ -311,7 +309,8 @@ def summarize(folder):
         archived=all(all(a["rechecked"].values()) for a in accepted),
         threads=v["id"]==rows["E1_1"]["id"] and v["certified"] and rows["E1_1"]["certified"],
         E2_threads=u["id"]==rows["E2_1"]["id"] and u["certified"] and rows["E2_1"]["certified"],
-        external=rows["external"]["certified"] and rows["external"]["id"]==rows["A1_P50"]["id"],
+        external=rows["external"]["certified"] and max(all_fields(
+            Result.load(folder/"external.h5"),Result.load(folder/"A1_P50.h5")).values())<1.e-12,
         synthetic=all(a["assessment"]["provenance"]["data_source"]=="synthetic_demo"
                 and not a["assessment"]["provenance"]["experimentally_validated"] for a in accepted),
         physical_budget=all(a["stats"]["c2_peak_bytes"]<=320*2**20 for a in accepted),
@@ -341,7 +340,7 @@ def summarize(folder):
         "Concurrent campaigns; timing is descriptive, not an isolated speed benchmark.",
         "thermal and stats retain original snapshots. formation_reaudit uses the complete updated ATcT ion list on the same extents.",
         "Recovery after record-budget failures retains the local Newton knot band. Original failures are kept. No retry can reverse an overdraw rejection.",
-        "QSSA validity is a transport diagnostic. Net H can be zero under fixed composition, so gross exchange normalizes the H residual."],
+        "Local equilibrium validity is a transport diagnostic. Net H can be zero under fixed composition, so gross exchange normalizes the H residual."],
         reaction_sources=sources,matrix=curves,composition={k:[rows[f"{k}_X{round(100*x)}" if x!=.9 else k+"_P50"]["tag"] for x in X] for k in ("A1","A2")},
         conditions=dict(silane_fractions=X,pressure_Pa=6.6661,sccm=5.,mesh_m=SIZE,wall_temperature_K=300.),
         comparisons=dict(E1_E2=grid_data,cold_vs_transfer=cold,return_sweep=returned),

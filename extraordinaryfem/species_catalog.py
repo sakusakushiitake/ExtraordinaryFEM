@@ -110,8 +110,15 @@ def _mechanism(model):
         return (oxygen.mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation),
                 "GeneralPlasma","compiled",{"source":oxygen.IAA,"sha256":oxygen.DIGEST})
     if "SiH4" in p.gas:
-        from . import silane
-        return silane.mechanism(),"CoupledDriver","reference_topology",{"source":silane.SOURCE}
+        from . import silane, silane_physics
+        chemistry=silane.mechanism()
+        if p.collision_dataset_id:
+            from .collision_registry import CollisionRegistry,Pin
+            _,library,_=CollisionRegistry().resolve(Pin.from_model(p),bins=p.energy_cells)
+        else:
+            _,library=silane.collision_library(chemistry.compile(),bins=p.energy_cells)
+        silane_physics.compile_physical(chemistry,library["products"],p,library)
+        return chemistry,"CoupledDriver","compiled",{"source":library["source"],"sha256":library["sha256"]}
     from .physics_db import mechanism as resolved
     mechanism=legacy_network(resolved(model))
     sources={"dataset":model.chemistry}|_cluster_inventory(mechanism,p)

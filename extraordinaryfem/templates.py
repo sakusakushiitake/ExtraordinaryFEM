@@ -25,8 +25,6 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
                  energy_cells=480,tolerance=4.e-7,relaxation=.2,rate_cache="adaptive",
                  electron_transport="eedf",gas_model="mixture",rate_model="local",
                  charge_solver="mixed",secondary_emission=0.,ne_initial=1.e16,te_initial=2.5,
-                 chemistry_profile="r1_physical",h2_plus_model="explicit",
-                 neutral_transport="chapman_enskog",collision_profile="distinct",
                  gas_temperature=300.,wall_temperature=300.,fmg=False,rf_harmonics=1,
                  sheath_model="composite",max_iterations=900)
         obj["mesh"].update(size=.008,generator="mapped",interface_spacing=.001,wafer_spacing=.001)

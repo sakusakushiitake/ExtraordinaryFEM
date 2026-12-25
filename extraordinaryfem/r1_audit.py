@@ -63,7 +63,7 @@ def _checks(r):
             ok[key]=bool(ok.get(key,False))
 
     history=m.get("witness_comparisons")
-    unavailable=not history and ("witness_comparisons" in m or p.collision_profile=="distinct")
+    unavailable=not history
     # A witness from an earlier continuation stage cannot certify the last one.
     stages=m.get("continuation_stages")
     if stages and "witness" not in stages[-1]:unavailable=True
@@ -77,26 +77,24 @@ def _checks(r):
             ok[k]=abs(s[k])<=limit if k in CACHE_LIMITS else abs(s[k])<limit
     for k,v in (("eta",1.),("pseudo_inverse_dt",0.),("inductive_fraction",1.)):
         with group(k):ok[k]=s[k]==v
-    layout=SpeciesLayout(p)
-    if layout.explicit:
-        with group("ptc_final","anderson_guard"):
-            ok["ptc_final"]=s["ptc_charge_storage_s"]==0.
-            ok["anderson_guard"]=0.<=s.get("anderson_worst_ratio",0.)<=1.
-        with group("linear_exact"):
-            ok["linear_exact"]=(s["linear_exact_at_exit"]==1 and s["strict_linear_steps"]>0
-                and s["linear_target"]==p.r1_linear_tolerance and 0<=s["linear_defect"]<=p.r1_linear_tolerance)
+    layout=SpeciesLayout()
+    with group("ptc_final","anderson_guard"):
+        ok["ptc_final"]=s["ptc_charge_storage_s"]==0.
+        ok["anderson_guard"]=0.<=s.get("anderson_worst_ratio",0.)<=1.
+    with group("linear_exact"):
+        ok["linear_exact"]=(s["linear_exact_at_exit"]==1 and s["strict_linear_steps"]>0
+            and s["linear_target"]==p.r1_linear_tolerance and 0<=s["linear_defect"]<=p.r1_linear_tolerance)
     for k in layout.fields:
         with group(k):
             ok[k]=len(r.nodes[k])==len(r.mesh.points) and np.isfinite(r.nodes[k]).all() and (r.nodes[k]>=0.).all()
     with group("witness"):
         if not unavailable:
             ok["witness"]=s["witness_checks"]>0 and s["witness_checks"]==s["witness_regions"] and bool(m["moment_witness_worst"])
-    if "witness_comparisons" in m or p.collision_profile=="distinct":
-        with group("witness_pairs"):
-            if not unavailable:
-                last=history[-1]["pairs"]
-                ok["witness_pairs"]=all(0.<=last[pair][k]<=lim for pair in
-                    ("interpolation","reduction","total") for k,lim in WITNESS_LIMITS.items())
+    with group("witness_pairs"):
+        if not unavailable:
+            last=history[-1]["pairs"]
+            ok["witness_pairs"]=all(0.<=last[pair][k]<=lim for pair in
+                ("interpolation","reduction","total") for k,lim in WITNESS_LIMITS.items())
     with group("witness_extrema"):
         if not unavailable:
             ok["witness_extrema"]={"omitted_min","omitted_max","ionization","attachment","deposition",
@@ -112,43 +110,42 @@ def _checks(r):
                 lib["sha256"]==pin["raw_sha256"]==p.collision_raw_sha256 and
                 lib["normalized_sha256"]==r.metadata["collision_normalized_sha256"]==pin["normalized_sha256"]==p.collision_normalized_sha256
                 and r.metadata["collision_preflight"]["passed"] and m["collision_preflight"].get("energy_cells",480)==p.energy_cells and lib["collision_coverage"]==r.metadata["collision_coverage"])
-    if p.chemistry_profile=="r1_physical":
-        with group("h2_balance" if layout.explicit else "qssa"):
-            qssa=r.metadata["r1_audit"]["h2_plus_qssa"]
-            losses=qssa["H3_s"]+qssa["SiH3_plus_s"]+qssa.get("wall_s",0.)+qssa.get("mutual_s",0.)
-            tol=1.e-5 if layout.explicit else 1.e-10
-            ok["h2_balance" if layout.explicit else "qssa"]=(
-                qssa["intermediate_transported"]==layout.explicit and qssa["relative_balance"]<tol and
-                abs(qssa["production_s"]-losses)<tol*max(1.,qssa["production_s"]))
-        if layout.explicit:
-            with group("H2_wall"):
-                ok["H2_wall"]=bool(same_measure(f["area"]@f["H2_plus_flux"],s["H2_plus_wall_s"]) and
-                    same_measure(EV*(f["area"]@(f["H2_plus_flux"]*f["H2_plus_energy_eV"])),s["H2_plus_wall_kinetic_W"]) and
-                    np.all(f["H2_plus_flux"]>=0.) and np.all(f["H2_plus_energy_eV"]>=f["drop"]))
-        with group("formation_audit"):
-            audit=r.metadata["formation_audit"]
-            ok["formation_audit"]=(
-                abs(audit["gross_electronic_loss_W"]-audit["chemical_storage_W"]-s["unassigned_energy_W"])
-                <1.e-10*max(1.,audit["gross_electronic_loss_W"]) and
-                set(audit["qssa"])==(set() if layout.explicit else {"qssa_H2","qssa_SiH4"}) and
-                all(abs(x["residual_J_mol"])<1.e-9 for x in audit["qssa"].values()))
-        with group("growth","scope"):
-            solids=sum(f[v] for v in layout.growth.values())
-            ok["growth"]=np.allclose(solids,f["Si_atoms_m2_s"],rtol=1.e-12,atol=0.)
-            active=f["patch"]==2 if p.deposition_wall=="wafer_only" else np.ones(len(solids),bool)
-            ok["scope"]=not np.any(solids[~active])
-        with group("non_growth","non_growth_branch"):
-            extent=r.metadata["extent_mol_s"]
-            counted=(extent["abstract_wall"]+2.*extent["pair_wall"])*6.02214076e23
-            arrived=float(f["area"]@f["SiH3_flux"])
-            ok["non_growth"]=bool(abs(counted-(p.silyl_loss-p.silyl_sticking)*arrived)<=1.e-12*max(1.,arrived))
-            ok["non_growth_branch"]=bool(
-                (p.silyl_non_growth_branch!="all_abstraction" or extent["pair_wall"]==0.) and
-                (p.silyl_non_growth_branch!="all_recombination" or extent["abstract_wall"]==0.))
-        with group("effective_sticking"):
-            active=f["patch"]==2 if p.deposition_wall=="wafer_only" else slice(None)
-            ok["effective_sticking"]=np.allclose(f[layout.growth["SiH3"]][active],
-                p.silyl_sticking*f["SiH3_flux"][active],rtol=1.e-12,atol=0.)
+    with group("h2_balance"):
+        balance=r.metadata["r1_audit"]["h2_plus_balance"]
+        losses=balance["H3_s"]+balance["SiH3_plus_s"]+balance["wall_s"]+balance["mutual_s"]
+        tol=1.e-5
+        ok["h2_balance"]=(
+            balance["intermediate_transported"] and balance["relative_balance"]<tol and
+            abs(balance["production_s"]-losses)<tol*max(1.,balance["production_s"]))
+    with group("H2_wall"):
+        ok["H2_wall"]=bool(same_measure(f["area"]@f["H2_plus_flux"],s["H2_plus_wall_s"]) and
+            same_measure(EV*(f["area"]@(f["H2_plus_flux"]*f["H2_plus_energy_eV"])),s["H2_plus_wall_kinetic_W"]) and
+            np.all(f["H2_plus_flux"]>=0.) and np.all(f["H2_plus_energy_eV"]>=f["drop"]))
+    with group("formation_audit"):
+        audit=r.metadata["formation_audit"]
+        ok["formation_audit"]=(
+            abs(audit["gross_electronic_loss_W"]-audit["chemical_storage_W"]-s["unassigned_energy_W"])
+            <1.e-10*max(1.,audit["gross_electronic_loss_W"]) and
+            same_measure(audit["explicit_h2"]["ionization_storage_W"],audit["reactions"]["impact_H2"]["chemical_W"]) and
+            all(same_measure(audit["explicit_h2"]["release_W"][k],-audit["reactions"][k]["chemical_W"])
+                for k in ("H2_transfer_H2","H2_transfer_SiH4","mutual_H2_plus","wall_H2_plus")))
+    with group("growth","scope"):
+        solids=sum(f[v] for v in layout.growth.values())
+        ok["growth"]=np.allclose(solids,f["Si_atoms_m2_s"],rtol=1.e-12,atol=0.)
+        active=f["patch"]==2 if p.deposition_wall=="wafer_only" else np.ones(len(solids),bool)
+        ok["scope"]=not np.any(solids[~active])
+    with group("non_growth","non_growth_branch"):
+        extent=r.metadata["extent_mol_s"]
+        counted=(extent["abstract_wall"]+2.*extent["pair_wall"])*6.02214076e23
+        arrived=float(f["area"]@f["SiH3_flux"])
+        ok["non_growth"]=bool(abs(counted-(p.silyl_loss-p.silyl_sticking)*arrived)<=1.e-12*max(1.,arrived))
+        ok["non_growth_branch"]=bool(
+            (p.silyl_non_growth_branch!="all_abstraction" or extent["pair_wall"]==0.) and
+            (p.silyl_non_growth_branch!="all_recombination" or extent["abstract_wall"]==0.))
+    with group("effective_sticking"):
+        active=f["patch"]==2 if p.deposition_wall=="wafer_only" else slice(None)
+        ok["effective_sticking"]=np.allclose(f[layout.growth["SiH3"]][active],
+            p.silyl_sticking*f["SiH3_flux"][active],rtol=1.e-12,atol=0.)
     if p.r1_signed_potential:
         with group("sheath_domain"):ok["sheath_domain"]=_sheath_domain(r)
     with group("coverage_bounds"):
@@ -299,7 +296,7 @@ def audit(r, loading=False):
     resolved=False
     uncertainty=None
     try:
-        supply=inlet_silicon(r.series,SpeciesLayout(p))
+        supply=inlet_silicon(r.series,SpeciesLayout())
         wafer=deposition(r.surface,p)["full"]["integral_atoms_s"]
         # Distance to the nearest bound versus the CV L1 defect. This is
         # a diagnostic resolution estimate, never an additive allowance.

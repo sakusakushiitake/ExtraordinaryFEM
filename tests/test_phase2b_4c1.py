@@ -3,9 +3,9 @@ from pathlib import Path
 import tempfile
 import numpy as np
 import pytest
-from extraordinaryfem import Project,Result,Model,silane as si,silane_physics as ph
+from extraordinaryfem import Result,Model,silane as si,silane_physics as ph
 from extraordinaryfem.collision_registry import CollisionRegistry,Pin
-from extraordinaryfem.studies import variable_class,compatible
+from extraordinaryfem.studies import compatible
 from validation.phase2b_4c1 import setup,fixture,outside,registry_run
 from tests.support.r1 import r1_checks
 
@@ -15,25 +15,21 @@ def project(**kw):
 
 
 def test_contract():
-    p=Project.from_template("icp_sih4_ar")
-    assert p.model.parameters.h2_plus_model=="qssa"
-    assert "h2_plus_model" not in p.model.parameters.model_dump()
-    with pytest.raises(ValueError):p.set_parameters(h2_plus_model="explicit")
     with pytest.raises(ValueError):project(collision_dataset_id="missing")
     with pytest.raises(ValueError):project(h2_plus_rate_scale=0.)
-    assert variable_class("h2_plus_model")=="uncertainty"
-    assert not compatible(project().model,setup("A1_P50","qssa").model)
+    assert compatible(project().model,project(microwave_power=60.).model)
 
 
 def test_explicit_network():
     m=si.mechanism()
-    _,lib=si.collision_library(ph.verification_network(m),None,True,physical=True)
+    _,lib=si.collision_library(m.compile())
+    catalogue=lib.pop("products")
     p=project().model.parameters
-    net,events,idx=ph.compile_physical(m,lib["products"],p,lib)
-    layout=si.SpeciesLayout(p)
+    net,events,idx=ph.compile_physical(m,catalogue,p,lib)
+    layout=si.SpeciesLayout()
     layout.validate(net)
-    assert layout.gas[5:7]==("H2_plus","SiH3_minus")
-    assert net.reactions[idx]=="impact_H2" and not any(k.startswith("qssa") for k in events)
+    assert layout.gas[5:7]==("H2_plus","SiH3_minus") and layout.y("Ar")=="Y7" and layout.y("Si2H6")=="Y15"
+    assert net.reactions[idx]=="impact_H2"
     S=(np.array(net.plus)-net.minus).T
     assert not np.any(net.A@S) and not np.any(net.B@S)
     assert not np.any(net.z@S+net.electrode)
@@ -62,9 +58,7 @@ def test_discharge(discharge,tmp_path):
     assert r.convergence["converged"] and all(r1_checks(r).values())
     assert r.stats["charge_block_size"]==8 and r.stats["full_block_size"]==9
     m=r.metadata
-    assert m["effective_parameters"]["h2_plus_model"]=="explicit"
     assert m["port_species"]["port_7"]=="Ar" and m["surface_growth_species"]["growth_10"]=="SiH3"
-    assert m["formation_audit"]["qssa"]=={}
     assert m["formation_audit"]["reactions"]["wall_H2_plus"]["chemical_W"]<0
     assert m["formation_audit"]["channel_balance"]<1.e-10
     assert r.stats["element_local_error"]<1.e-5 and r.stats["H2_plus_residual"]<1.e-5
@@ -73,7 +67,7 @@ def test_discharge(discharge,tmp_path):
     assert m["formation_audit"]["explicit_h2"]["wall_heat_W"] is None
     f=r.surface
     assert np.all(f["H2_plus_energy_eV"]>=f["drop"])
-    a=m["r1_audit"]["h2_plus_qssa"]
+    a=m["r1_audit"]["h2_plus_balance"]
     assert a["intermediate_transported"] and a["relative_balance"]<1.e-5
     assert sum(a[k] for k in ("H3_s","SiH3_plus_s","mutual_s","wall_s"))==pytest.approx(a["production_s"],rel=1.e-5)
     assert f["area"]@f["H2_plus_flux"]==pytest.approx(a["wall_s"],rel=1.e-12)
@@ -81,21 +75,6 @@ def test_discharge(discharge,tmp_path):
     assert si.inlet_silicon(r.series)==r.metadata["ledger"]["Si"]["actual"]
     b=Result.load(r.save(tmp_path/"explicit.h5"))
     assert b.convergence["converged"] and b.solution_id()==r.solution_id()
-
-
-@pytest.mark.slow
-def test_fast_limit(discharge):
-    a=setup("A1_P50","qssa").set_parameters(size=.009).solve()
-    errors=[]
-    ids=a.mesh.kernel.gas_nodes
-    for ratio in (1.,10.,100.):
-        r=discharge if ratio==1 else project(h2_plus_rate_scale=ratio).solve()
-        assert r.convergence["converged"]
-        errors.append([np.linalg.norm(r.nodes[k][ids]*(ratio if k=="H2_plus" else 1.)-a.nodes[src][ids])/
-                       np.linalg.norm(a.nodes[src][ids]) for k,src in (("H2_plus","H2_plus_qssa"),
-                       ("H3_plus","H3_plus"),("SiH3_plus","SiH3_plus"),("ne","ne"))]+[
-                       abs(r.stats["deposition_A_min"]/a.stats["deposition_A_min"]-1)])
-    assert (np.diff(errors,axis=0)<0).all(),errors
 
 
 def test_pinning_and_missing(monkeypatch):

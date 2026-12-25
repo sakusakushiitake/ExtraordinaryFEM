@@ -29,7 +29,6 @@ def test_transport():
     assert all(abs(sum(t["maxwell_stefan"]))<1.e-18 for t in data["cases"])
     assert data["cases"][0]["D_H2_over_SiH4"]!=data["cases"][-1]["D_H2_over_SiH4"]
     assert variable_class("neutral_transport")=="uncertainty"
-    assert variable_class("collision_profile")=="uncertainty"
 
 
 def test_ce_rejects_extrapolation():
@@ -60,7 +59,7 @@ def test_thermochemical_audit():
 
 def test_branch_probabilities_inside_quadrature():
     net=si.mechanism().compile()
-    manifest,raw=si.synthetic_dataset(True)
+    manifest,raw=si.synthetic_dataset()
     digest,rows=manifest.compile(net).verify(raw)
     cat=CollisionCatalogue(manifest,rows,net)
     c=next(c for c in manifest.channels if c.id=="SiH4/3")
@@ -90,10 +89,9 @@ def test_branch_gap_and_fold():
 @pytest.mark.slow
 @pytest.mark.parametrize("external",[False,True])
 def test_distinct_full_witness(external,tmp_path):
-    p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,neutral_transport="chapman_enskog",
-                                                          collision_profile="distinct")
+    p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,neutral_transport="chapman_enskog")
     home=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
-    manifest,raw=si.synthetic_dataset(True)
+    manifest,raw=si.synthetic_dataset()
     with tempfile.TemporaryDirectory(dir=home) as folder:
         if external:
             src=Path(folder)/"collisions.txt"
@@ -101,6 +99,9 @@ def test_distinct_full_witness(external,tmp_path):
             user=CollisionDataset.model_validate(manifest.model_dump()|dict(
                 origin="user_local",source="https://example.invalid/synthetic-only"))
             p.with_collision_dataset(user,src)
+            with pytest.raises(ValueError,match="Register external H2\\+ data"):
+                p.solve()
+            return
         r=p.solve()
     assert r.convergence["converged"] and all(r1_checks(r).values())
     s=r.stats
@@ -108,7 +109,7 @@ def test_distinct_full_witness(external,tmp_path):
     assert s["momentum_residual"]<1.e-6 and s["continuity_residual"]<1.e-6
     assert s["mass_error"]<1.e-5 and s["combined_energy_error"]<1.e-3
     history=r.metadata["witness_comparisons"]
-    assert {"SiH3","H"}<=set(r.metadata["active_collision_partners"])
+    assert {"Ar","SiH4","H2"}<=set(r.metadata["active_collision_partners"])<=set(si.NEUTRALS)
     assert set(history[-1]["pairs"])=={"interpolation","reduction","total"}
     for row in history[-1]["pairs"].values():
         for key,v in row.items():

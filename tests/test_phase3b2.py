@@ -37,7 +37,7 @@ ROOT=Path(__file__).resolve().parents[1]
 TOKEN="phase3b2-token-0123456789abcdef"
 COARSE={"size":.008}
 META_KEYS={"label","quantity","species","phase","location","domain","unit","nonnegative","preferred_scale","is_boundary","locations"}
-INTERNAL=[f"Y{i}" for i in range(6,15)]
+INTERNAL=[f"Y{i}" for i in range(7,16)]
 BOUNDARY=("alpha_s","sheath_drop","window_drop","ground_drop")
 DENSITIES=("ne","Ar","Ar_meta","Ar_plus","SiH4","SiH3","SiH2","SiH","Si2H6","H2","H","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus")
 WAFER_SERIES=("ion_flux","SiH3_flux","SiH2_flux","H_flux","SiH3_minus_flux","deposition_rate","Si_atoms_m2_s",
@@ -154,7 +154,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
 @pytest.mark.slow
 def test_field_streams_pecvd_species(client,silane):
     key,file,ref=silane
-    for name in ("SiH3_minus","SiH3","SiH2","Si2H6","Kn_gap","rho","Y6"):
+    for name in ("SiH3_minus","SiH3","SiH2","Si2H6","Kn_gap","rho","Y7"):
         response=client.get(f"/v1/results/{key}/field/nodes/{name}.bin")
         assert response.status_code==200,name
         assert response.headers["content-type"]=="application/octet-stream"

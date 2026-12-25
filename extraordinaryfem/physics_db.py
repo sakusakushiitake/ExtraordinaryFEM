@@ -494,8 +494,9 @@ def _builtin_rows(g, directory=None):
     if g == "H":
         return hydrogen.atom_blocks()
     if g == "SiH4":
+        _, raw = silane.synthetic_dataset()
         classes = {(g, i): name for name, indices in SLOTS[g].items() for i in indices}
-        return cd.parse(silane.synthetic_dataset()[1].decode(), [g], classes)
+        return cd.parse(raw.decode(), [g], classes)
     rows = tuple(m._external(directory or m.data_directory(), g))
     return rows + (hydrogen.ground_attachment(),) if g == "H2" else rows
 
@@ -1551,7 +1552,6 @@ def provenance_report(target=None, *, db=None):
                 library = local[0].model_dump()
             raw = library.get("sha256") or p.collision_raw_sha256
             normalized = library.get("manifest_digest") or p.collision_normalized_sha256 or raw
-            content["profile"] = [p.collision_profile, p.h2_plus_model]
             if raw and raw != db.get(DEFAULT["SiH4"]).raw_sha256:
                 keys.discard(DEFAULT["SiH4"])
                 if library.get("Ar_sha256") == raw:

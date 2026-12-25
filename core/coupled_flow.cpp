@@ -157,10 +157,8 @@ void ReactingGas::scatter_surface(){
         // Expose the extra passive-wall diagnostic without changing the
         // saved field set for fully depositing chambers.
         if(wafer_only && sih>=0)save("SiH_flux",w.arrival[sih]);
-        if(layout.h2ion>=0){
-            save("H2_plus_flux",w.arrival[layout.h2ion]);
-            save("H2_plus_energy_eV",v.h2_energy);
-        }
+        save("H2_plus_flux",w.arrival[layout.h2ion]);
+        save("H2_plus_energy_eV",v.h2_energy);
         save("H_flux",w.arrival[layout.hydrogen_atom]);save("SiH3_minus_flux",w.arrival[layout.negative.front()]);
     }
     for(int i=0;i<n;++i)for(int a=batch.begin[i];a<batch.begin[i+1];++a){
@@ -456,8 +454,9 @@ std::vector<Vec> ReactingGas::advance(const std::vector<Cell>& cells,const Vec& 
                     rhs[i]=-balance[i];
                     // Positive pseudo-capacitance in the preconditioner only.
                     // The certified stationary residual remains unmodified.
-                    if(get(p,"qssa_h2")){
-                        double rate=get(p,"neutral_ptc",4000.)*std::exp(-.18*get(s,"iterations"));
+                    double ptc=get(p,"neutral_ptc",4000.);
+                    if(ptc>0.){
+                        double rate=ptc*std::exp(-.18*get(s,"iterations"));
                         diagonal[i]+=rho[i]*g.vol[i]*rate;
                     }
                 }
@@ -793,16 +792,14 @@ void ReactingGas::finish(Output& o,const Vec& charge)const{
     o.nodes["rho"]=m.extend(rho);
     o.nodes["mixture_total_density"]=m.extend(total_rho);
     o.nodes["mixture_viscosity"]=m.extend(properties?mu_field:Vec(n,2.1e-5));
-    if(layout.h2ion>=0){
-        const auto& f=surface.at("H2_plus_flux");
-        double particles=0.,energy=0.;
-        for(size_t j=0;j<f.size();++j){
-            double rate=f[j]*surface.at("area")[j];
-            particles+=rate;energy+=q*rate*surface.at("H2_plus_energy_eV")[j];
-        }
-        o.stats["H2_plus_wall_s"]=particles;
-        o.stats["H2_plus_wall_kinetic_W"]=energy;
+    const auto& f=surface.at("H2_plus_flux");
+    double particles=0.,energy=0.;
+    for(size_t j=0;j<f.size();++j){
+        double rate=f[j]*surface.at("area")[j];
+        particles+=rate;energy+=q*rate*surface.at("H2_plus_energy_eV")[j];
     }
+    o.stats["H2_plus_wall_s"]=particles;
+    o.stats["H2_plus_wall_kinetic_W"]=energy;
     if(properties){
         o.nodes["mixture_conductivity"]=m.extend(conductivity);
 

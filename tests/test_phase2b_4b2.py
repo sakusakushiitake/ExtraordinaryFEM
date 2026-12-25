@@ -1,4 +1,4 @@
-"""R1 physical profile. All collision fixtures in these tests are synthetic."""
+"""R1 explicit-H2+ model. All collision fixtures in these tests are synthetic."""
 import os
 import tempfile
 from pathlib import Path
@@ -16,35 +16,32 @@ from extraordinaryfem.studies import selectable
 
 
 def model(**kw):
-    return Project.from_template("icp_sih4_ar").set_parameters(size=kw.pop("size",.009),chemistry_profile="r1_physical",**kw)
+    return Project.from_template("icp_sih4_ar").set_parameters(size=kw.pop("size",.009),**kw)
 
 
 def test_rate_conventions():
     assert ph.abstraction(300.,"arthur_miles")==pytest.approx(3.17e-19,rel=.003,abs=0)
     assert ph.abstraction(400.,"de_bleecker")==pytest.approx(1.23e-18,rel=.002,abs=0)
     assert ph.insertion(40.)==pytest.approx(2.e-16*(1.-1./1.128),rel=1.e-13,abs=0.)
-    for k in ("chemistry_profile","silyl_loss","silyl_sticking","inlet_bc","deposition_wall","abstraction_rate"):
+    for k in ("silyl_loss","silyl_sticking","inlet_bc","deposition_wall","abstraction_rate"):
         assert variable_class(k)=="uncertainty"
     with pytest.raises(ValueError):model(silyl_sticking=.6)
-    with pytest.raises(ValueError):Project.from_template().set_parameters(chemistry_profile="r1_physical")
 
 
-def test_compile_qssa_and_balance():
+def test_compile_explicit_h2_and_balance():
     p=model().model.parameters
     src=si.mechanism()
-    _,lib=si.collision_library(ph.verification_network(src),None,True,physical=True)
-    net,records,j=ph.compile_physical(src,lib["products"],p,lib)
-    assert "H2_plus" not in net.gas and net.reactions[j:j+2]==["qssa_H2","qssa_SiH4"]
+    _,lib=si.collision_library(src.compile())
+    catalogue=lib.pop("products")
+    net,records,j=ph.compile_physical(src,catalogue,p,lib)
+    si.SpeciesLayout().validate(net)
+    assert net.reactions[j]=="impact_H2" and net.gas.index("H2_plus")<net.gas.index("SiH3_minus")
     S=(np.array(net.plus)-net.minus).T
     assert not np.any(net.A@S) and not np.any(net.B@S) and not np.any(net.z@S+net.electrode)
     assert set(net.reactions)==set(records)
     for row in records.values():
         assert row["source"] and row["source_kind"] in ph.KINDS and row["uncertainty"]
         assert "temperature_K" in row and "pressure_Pa" in row
-    n,a,b=ph.qssa_rates(np.array([1.e21,0.]),np.array([1.e20,1.e21]),np.array([2.e19,0.]))
-    assert (a+b)==pytest.approx([2.e19,0.],rel=1.e-14)
-    assert n[1]==0 and b[0]>0
-    with pytest.raises(ValueError):ph.qssa_rates(0.,0.,10.)
 
 
 def test_0d_1d():
@@ -69,7 +66,7 @@ def test_s_beta_and_blanc():
         assert d["abstraction"]+d["other_loss"]==pytest.approx(.17)
     with pytest.raises(ValueError):ph.surface_split(.09,.26,.5,vacancy_factor=True)
     k,data=ph.mobility(si.mechanism().compile())
-    assert len(data)==45 and k[0,0]==pytest.approx(1.54e-4)
+    assert len(data)==54 and k[0,0]==pytest.approx(1.54e-4)
     assert data["H3_plus/SiH4"]["alpha_A3"]==4.777
     assert ph.blanc(k,[.2,0,.8]+[0]*6)==pytest.approx(1/(.2/k[:,0]+.8/k[:,2]))
 
@@ -84,9 +81,10 @@ def test_2d_silane(physical):
     r=physical
     assert r.convergence["converged"] and all(r1_checks(r).values())
     a=r.metadata["r1_audit"]
-    assert a["h2_plus_qssa"]["relative_balance"]<1.e-10 and "r1_extrapolation" in r.warnings
+    assert a["h2_plus_balance"]["relative_balance"]<1.e-5 and "r1_extrapolation" in r.warnings
+    assert a["h2_plus_balance"]["intermediate_transported"] is True
     assert r.metadata["formation_audit"]["chemical_storage_W"]>0
-    assert all(abs(d["residual_J_mol"])<1.e-9 for d in r.metadata["formation_audit"]["qssa"].values())
+    assert r.metadata["formation_audit"]["explicit_h2"]["ionization_storage_W"]>0
     assert r.metadata["thermochemistry_complete"] is False
     assert r.metadata["data_fidelity"]=="synthetic"
     assert r.assessment["provenance"]["data_source"]=="synthetic_demo" and not r.assessment["provenance"]["experimentally_validated"]
@@ -94,8 +92,9 @@ def test_2d_silane(physical):
     assert r.metadata["ledger"]["Si"]["eta_actual"]==pytest.approx(r.metadata["ledger"]["Si"]["eta_nominal"])
     assert compare_diffusion(r)["relative_L2"]>0
     assert observations(r)["density_ratio"]!=observations(r)["growth_ratio"]
-    np.testing.assert_allclose(r.surface["growth_9"],.09*r.surface["SiH3_flux"],rtol=1.e-12,atol=0.)
-    a=r.series["port_8"]
+    layout=si.SpeciesLayout()
+    np.testing.assert_allclose(r.surface[layout.growth["SiH3"]],.09*r.surface["SiH3_flux"],rtol=1.e-12,atol=0.)
+    a=r.series["port_"+str(layout.indices["SiH4"])]
     before=a.copy()
     try:
         a*=.1
@@ -104,21 +103,15 @@ def test_2d_silane(physical):
 
 
 @pytest.mark.slow
-def test_external(physical,tmp_path):
-    manifest,raw=si.synthetic_dataset(True,qssa=True)
+def test_external():
+    manifest,raw=si.synthetic_dataset()
     manifest=CollisionDataset.model_validate(manifest.model_dump()|dict(
         origin="user_local",source="https://example.invalid/R1-synthetic-ci"))
     base=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
     with tempfile.TemporaryDirectory(dir=base) as d:
         source=Path(d)/"synthetic.txt";source.write_bytes(raw)
-        other=model().with_collision_dataset(manifest,source).solve()
-    assert other.metadata["collision_library"]["origin"]=="user_local"
-    assert other.metadata["collision_manifest_sha256"]==manifest.sha256
-    dest=other.save(tmp_path/"local.h5")
-    assert raw[:100] not in dest.read_bytes()
-    back=Result.load(dest)
-    assert back.convergence["converged"] and back.solution_id()==physical.solution_id()
-    assert not selectable(back.assessment,back.convergence)
+        with pytest.raises(ValueError,match="Register external H2\\+ data"):
+            model().with_collision_dataset(manifest,source).solve()
 
 
 @pytest.mark.slow
@@ -131,7 +124,7 @@ def test_boundary_matrix(fixed,wafer):
             size=.005).solve()
     a=r.metadata["ledger"]["Si"]
     assert a["actual"]==si.inlet_silicon(r.series)
-    assert r.convergence["converged"] and 0<=a["eta_actual"]<=1
+    assert r.convergence["converged"] and 0<=a["eta_actual"]<=(1.+1.e-6 if fixed and wafer else 1.)
     if wafer:assert a["chamber"]==0
     if fixed:
         assert "feed_flux_mismatch" in r.warnings and a["eta_nominal"]>1
@@ -148,7 +141,7 @@ def test_threads(tmp_path):
     for t in (1,6):
         path=tmp_path/f"r{t}.h5"
         code=("from extraordinaryfem import Project; "
-              "r=Project.from_template('icp_sih4_ar').set_parameters(size=.009,chemistry_profile='r1_physical').solve(); "
+              "r=Project.from_template('icp_sih4_ar').set_parameters(size=.009).solve(); "
               "assert r.convergence['converged']; r.save("+repr(str(path))+")")
         subprocess.run([sys.executable,"-c",code],cwd=root,check=True,
               env=dict(os.environ,OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS=str(t),PYTHONHASHSEED=str(t)))

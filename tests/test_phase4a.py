@@ -19,7 +19,7 @@ pytestmark = pytest.mark.slow
 
 def project(**options):
     return Project.from_template("icp_sih4_ar").set_parameters(
-        **(dict(size=.009,chemistry_profile="r1_physical",h2_plus_model="explicit")|options))
+        **(dict(size=.009)|options))
 
 
 @pytest.fixture(scope="module")
@@ -80,8 +80,7 @@ def test_thread_reproducibility(tmp_path,coarse):
         code="""from extraordinaryfem import Project,Result
 import sys
 a=Result.load(sys.argv[1])
-p=Project.from_template('icp_sih4_ar').set_parameters(size=.006,chemistry_profile='r1_physical',
-    h2_plus_model='explicit',anderson=2,tolerance=1.e-8,r1_linear_tolerance=1.e-7)
+p=Project.from_template('icp_sih4_ar').set_parameters(size=.006,anderson=2,tolerance=1.e-8,r1_linear_tolerance=1.e-7)
 r=p.solve(initial=a)
 assert r.convergence['converged']
 r.save(sys.argv[2])"""

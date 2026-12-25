@@ -19,7 +19,7 @@ from pydantic import Field
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from extraordinaryfem import Project,Result,Model,_core,silane as si
-from validation.helpers import all_fields,SIZES
+from validation.helpers import all_fields,SIZES,solve_registered_fixture
 OUT=Path(__file__).with_name("phase2b_4b1_results.json")
 
 
@@ -48,19 +48,11 @@ def worker(path,label,mesh,options):
     m=Project.from_template("icp_sih4_ar").set_parameters(size=SIZES[mesh],**{"gas.SiH4":.9}).model
     origin=options.pop("catalogue",None)
     project=Project(Variant(**m.model_dump(),options=options)) if options else Project(m)
-    if origin:
-        project.set_parameters(neutral_transport="chapman_enskog",collision_profile="distinct")
     if origin=="user_local":
-        from extraordinaryfem.collision_data import CollisionDataset
         home=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
         with tempfile.TemporaryDirectory(dir=home) as folder:
-            manifest,raw=si.synthetic_dataset(True)
-            user=CollisionDataset.model_validate(manifest.model_dump()|dict(origin=origin,
-                  source="https://example.invalid/c4b1-synthetic-loader"))
-            f=Path(folder)/"input.txt";f.write_bytes(raw)
-            project.with_collision_dataset(user,f)
             t=time.perf_counter()
-            result=project.solve()
+            result=solve_registered_fixture(project,Path(folder))
     else:
         t=time.perf_counter()
         result=project.solve()
@@ -252,7 +244,10 @@ def e2e(path):
             samples[label]=row
             write(path/"gate3.json",report)
         samples["deterministic"]=samples["one"]["id"]==samples["six"]["id"]
-        samples["external_equal"]=samples["six"]["id"]==samples["external"]["id"]
+        # The pin changes the model hash, so compare the fields directly.
+        baseline=Result.load(path/("distinct_"+mesh+"_six.h5"))
+        external=Result.load(path/("distinct_"+mesh+"_external.h5"))
+        samples["external_equal"]=max(all_fields(baseline,external).values())<1.e-12
         samples["passed"]=samples["deterministic"] and samples["external_equal"] and all(
             samples[k]["passed"] for k in ("one","six","external"))
         write(path/"gate3.json",report)

@@ -23,7 +23,7 @@ OUT=Path(__file__).with_name("phase2b_4c2_results.json")
 U=6.02214076e23
 MS="maxwell_stefan"
 PRECISE=dict(anderson=2,tolerance=1.e-8,r1_linear_tolerance=1.e-7)
-BASE=dict(size=.005,max_iterations=900,chemistry_profile="r1_physical",h2_plus_model="explicit")
+BASE=dict(size=.005,max_iterations=900)
 PRESSURES=[6.6661,26.7,100.,300.]
 
 
@@ -37,7 +37,7 @@ def worker(folder,label,parameters,seed):
     if initial is not None and not (initial.assessment["converged"] and initial.metadata["r1_audit"]["passed"]):raise ValueError("Rejected seed")
     entry=identity(p)|dict(tag=label,options=parameters,seed=seed,converged=False,
                             parent=initial.solution_id() if initial else None,
-                            collision_manifest_sha256=si.synthetic_dataset(True,qssa=True)[0].sha256)
+                            collision_manifest_sha256=si.synthetic_dataset()[0].sha256)
     trace=[]
     def progress(i,s):
         trace.append(dict(iteration=i,**{k:s[k] for k in ("residual","species_error","neutral_residual",
@@ -267,8 +267,8 @@ def cold_limit(r):
     """Independently recover the lowest accessible hot-arc knot at coldest node."""
     from extraordinaryfem import silane_physics as ph
     p=r.model.parameters
-    net=ph.verification_network(si.mechanism())
-    blocks,lib=si.collision_library(net,None,True,physical=True,bins=p.energy_cells)
+    net=si.mechanism().compile()
+    blocks,lib=si.collision_library(net,bins=p.energy_cells)
     products=lib.pop("products")
     net,_,_=ph.compile_physical(si.mechanism(),products,p,lib)
     cache=si.SilaneCache(p,net,blocks,lib["manifest_digest"],products)
@@ -291,22 +291,6 @@ def cold_limit(r):
     lower=max(cache.records[0,tuple(q[:-2])].knots[0] for q in req)
     return dict(T_eV=t,energy_cell_limit_eV=120./(3.*p.energy_cells),hot_arc_lower_eV=lower,
                 remaining_margin_eV=t-lower,native_scan_min_Td=p.r1_min_field_td,rz=r.mesh.points[idx])
-
-
-def legacy(d):
-    # Archived solution hashes measured on the clean cfc7b9f checkout
-    # with 6 threads, AVX2/MinGW and .009 m template mesh.
-    expected=dict(reference="2a8db163c49063e5a3cca2c30ef905eaf8061050248b96c36cc2b7c9fe65ce32",
-        qssa="e67136d6a238a2110d61b1457255e7c145273ba028193088366d0a1723ea4426",
-        explicit="01cca2ba555460fde072dadcdf8434ed4450fef8102ab5bce3dca8ebce9702bc")
-    rows={}
-    for name,before in expected.items():
-        kw={} if name=="reference" else dict(chemistry_profile="r1_physical",h2_plus_model=name)
-        p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,**kw)
-        r=p.solve()
-        rows[name]=identity(p)|dict(before=before,after=r.solution_id(),same=r.solution_id()==before,
-                                    converged=(r.assessment["converged"] and r.metadata["r1_audit"]["passed"]))
-    write(d/"compatibility.json",rows)
 
 
 def summarize(d):
@@ -349,7 +333,7 @@ def summarize(d):
                 alpha_ge_one_nodes=int(np.sum(r.nodes["alpha"][idx]>=1.)),
                 anderson_resets=r.stats.get("anderson_resets"))
             row["depleted_ions"]={}
-            for ion in (*si.IONS,"H2_plus"):
+            for ion in si.IONS:
                 i=idx[np.argmin(r.nodes[ion][idx])]
                 row["depleted_ions"][ion]=dict(minimum_m3=r.nodes[ion][i],rz_m=r.mesh.points[i])
     coupled={t:flow_comparison(d,t) for t in ("A1","X10","P500","E1","E2")}
@@ -405,9 +389,6 @@ def summarize(d):
                  "Numerical certification does not validate chemistry or continuum assumptions.",
         stopping_158={k:next((v for v in cases["stop_"+k]["tail"] if v["iteration"]==158),None)
                       for k in ("mixed","krylov")})
-    if (d/"compatibility.json").exists():
-        out["unchanged"]=read(d,"compatibility")
-        checks["legacy"]=all(r["same"] and r["converged"] for r in out["unchanged"].values())
     for ref in ("A1_MS","signed175.0"):
         test=read(d,"replay_"+ref)
         out.setdefault("clean_build_replay",{})[ref]=test
@@ -423,7 +404,6 @@ def main(argv):
     if (ROOT/"runs").resolve() not in d.resolve().parents:raise ValueError("Use isolated scratch folder")
     d.mkdir(parents=True,exist_ok=True)
     if group=="worker":return worker(d,argv[2],json.loads(argv[3]),argv[4])
-    if group in ("all","legacy"):legacy(d)
     if group in ("all","seed"):
         for tag,kw in [("A1",{}),("X10",{"gas.SiH4":.1})]:
             for tr,opts in [("CE",{}),("MS",dict(neutral_transport=MS))]:

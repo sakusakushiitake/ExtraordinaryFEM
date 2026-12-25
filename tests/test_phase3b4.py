@@ -1,12 +1,12 @@
 """Phase 3B-4: lightweight GUI / REST / MCP parity and the canonical assessment display.
 
-Two coarse r1_physical icp_sih4_ar cases (mesh size 9 mm) are solved once through the
+Two coarse explicit-H₂⁺ icp_sih4_ar cases (mesh size 9 mm) are solved once through the
 REST job queue, in parallel:
 
-  X  the C4c-2 research scenario: explicit H2+ transport, Maxwell-Stefan neutral
+  X  the C4c-2 research scenario: Maxwell-Stefan neutral
      transport, a prescribed film H fraction (a-Si:H thickness basis) and half of the
      unassigned electronic loss thermalized into the gas (sensitivity settings)
-  W  the standard QSSA profile with wafer_only deposition (passive walls: SiH_flux)
+  W  the standard settings with wafer_only deposition (passive walls: SiH_flux)
 
 Pillars covered: REST field metadata and result_status, the read-only registered
 collision list (REST and MCP, never local paths), the shared wafer quadrature with
@@ -43,9 +43,9 @@ from extraordinaryfem.result import Result
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN="phase3b4-token-0123456789abcdef"
-SCENARIO=dict(size=.009,chemistry_profile="r1_physical",h2_plus_model="explicit",neutral_transport="maxwell_stefan",
+SCENARIO=dict(size=.009,neutral_transport="maxwell_stefan",
               film_hydrogen_fraction=.1,hydrogenated_density=2200.,electron_heat_fraction=.5)
-CASES={"X":SCENARIO,"W":dict(size=.009,chemistry_profile="r1_physical",deposition_wall="wafer_only")}
+CASES={"X":SCENARIO,"W":dict(size=.009,deposition_wall="wafer_only")}
 UNIFORMITY=("mean","std","cv","underflow","nonuniformity","minimum","maximum","integral","edge_exclusion_m")
 LIMIT=30000
 
@@ -116,12 +116,12 @@ def test_scenario(cases):
         assert r.convergence["converged"] and r.metadata["plasma_model"]=="CoupledDriver"
         assert r.metadata["wafer_discretization"]=="boundary_gauss_quadrature"
     p=x.model.parameters
-    assert (p.h2_plus_model,p.neutral_transport,p.film_hydrogen_fraction,p.hydrogenated_density,p.electron_heat_fraction)==(
-        "explicit","maxwell_stefan",.1,2200.,.5)
+    assert (p.neutral_transport,p.film_hydrogen_fraction,p.hydrogenated_density,p.electron_heat_fraction)==(
+        "maxwell_stefan",.1,2200.,.5)
     a=x.assessment
     assert a["converged"] and x.metadata["r1_audit"]["passed"]
     assert a["provenance"]["data_source"]=="synthetic_demo" and not a["provenance"]["experimentally_validated"]
-    assert x.metadata["r1_audit"]["h2_plus_qssa"]["intermediate_transported"] is True
+    assert x.metadata["r1_audit"]["h2_plus_balance"]["intermediate_transported"] is True
     assert x.metadata["formation_audit"]["thermalized_W"]>0
     assert w.metadata["r1_audit"]["passed"] and "SiH_flux" in w.surface
 
@@ -356,8 +356,8 @@ def test_mcp_assessment_and_pecvd_r1(cases,tmp_path):
               +dep["assessment"]["warnings"]["advisory"])
     assert ("witness_unavailable" in codes) is ("witness_unavailable" in ref.warnings)
     r1=dep["deposition"]["r1"]
-    q=m["r1_audit"]["h2_plus_qssa"]
-    assert r1["H2_plus_model"]=="explicit" and r1["H2_plus_transported"] is True
+    q=m["r1_audit"]["h2_plus_balance"]
+    assert r1["H2_plus_transported"] is True and "H2_plus_model" not in r1
     assert r1["H2_plus_wall_fraction"]==q["wall_s"]/q["production_s"] and 0<r1["H2_plus_wall_fraction"]<1
     assert r1["H2_plus_relative_balance"]==q["relative_balance"]<1.e-5
     f=m["formation_audit"]
@@ -383,13 +383,13 @@ def test_mcp_assessment_and_pecvd_r1(cases,tmp_path):
     out=clean(Server.compact(read_json(file.parent/"summary.json")))
     assert out["assessment"]["converged"]==dep["assessment"]["converged"]
     p=out["diagnostics"]["pecvd_r1"]
-    assert p["H2_plus_model"]=="explicit" and p["film"]["film_H_atomic_fraction_assumed"]==.1
+    assert p["H2_plus_transported"] is True and p["film"]["film_H_atomic_fraction_assumed"]==.1
     assert p["thermalized_W"]==pytest.approx(f["thermalized_W"],rel=1.e-5) and out["wafer_discretization"]=="boundary_gauss_quadrature"
-    # The standard QSSA case.
+    # The standard case also transports H2+.
     key,file,w=cases["W"]
     other=inspect(workspace(tmp_path,file,"w.h5"),["deposition"],"w.h5")
-    assert other["deposition"]["r1"]["H2_plus_model"]=="qssa"
-    assert other["deposition"]["r1"]["H2_plus_wall_fraction"] is None
+    assert other["deposition"]["r1"]["H2_plus_transported"] is True
+    assert 0<other["deposition"]["r1"]["H2_plus_wall_fraction"]<1
     assert other["deposition"]["r1"]["thermalized_W"]==0 and other["deposition"]["r1"]["electron_heat_fraction"]==0
 
 
@@ -420,7 +420,7 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
         time.sleep(.02)
     errors=[]
     x=cases["X"][2];m=x.metadata
-    q=m["r1_audit"]["h2_plus_qssa"];f=m["formation_audit"]
+    q=m["r1_audit"]["h2_plus_balance"];f=m["formation_audit"]
     fmt4=lambda v:f"{float(f'{v:.4g}'):,}".rstrip("0").rstrip(".") if abs(v)>=.001 else f"{v:.3e}"
     try:
         with sync_api.sync_playwright() as pw:
@@ -446,15 +446,13 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
             assert bar.locator(".green").count()==0 and panel.locator(".green").count()==0
             expect(panel.locator(".pecvdDecision,.pecvdStages,.pecvdCertification,.pecvdFlags")).to_have_count(0)
             # ---- explicit H2+: never labelled as "explicit transport required".
-            h2=panel.locator(".pecvdQssa")
+            h2=panel.locator(".pecvdH2")
             expect(h2).to_have_count(1)
-            expect(h2.locator("[data-h2-model=explicit]")).to_contain_text("H₂⁺ 明示輸送")
-            assert "明示輸送が必要" not in h2.inner_text() and "明示輸送が必要" not in panel.inner_text()
+            assert "明示輸送が必要" not in panel.inner_text() and "QSSA" not in panel.inner_text()
             expect(h2.locator(".row").filter(has_text="壁面損失割合")).to_contain_text(f"{q['wall_s']/q['production_s']*100:.2f}%")
+            expect(h2).to_contain_text("H₂⁺ 生成率")
             expect(h2).to_contain_text("H₂⁺ 収支誤差")
-            expect(h2.locator(".row").filter(has_text="QSSA 近似の適用性（参考）")).to_contain_text("適用可" if q["valid"] else "不適用")
             expect(panel.locator("h4").filter(has_text="H₂⁺ 明示輸送")).to_have_count(1)
-            expect(panel.locator("h4").filter(has_text="局所 QSSA")).to_have_count(0)
             # ---- thermalized electronic loss.
             energy=panel.locator(".pecvdEnergy")
             expect(energy.locator("[data-energy=thermalized]")).to_contain_text("気体加熱へ移行 (thermalized_W)")
@@ -484,10 +482,10 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
             expect(page.locator(".chartUnit")).to_have_text("a-Si:H 換算成膜速度 [Å/min]")
             # ---- Controls (Advisor #5 §9.3 exposure matrix).
             page.get_by_role("button",name="物理条件").click()
-            expect(page.get_by_label("反応系",exact=True)).to_have_value("r1_physical")
-            expect(page.get_by_label("H₂⁺ 輸送モデル",exact=True)).to_have_value("explicit")
-            expect(page.get_by_label("中性輸送",exact=True)).to_be_disabled()
-            closure=page.get_by_label("化学種別の輸送式",exact=True)
+            expect(page.get_by_label("反応系",exact=True)).to_have_count(0)
+            expect(page.get_by_label("H₂⁺ 輸送モデル",exact=True)).to_have_count(0)
+            expect(page.locator("[data-r1-fixed='H₂⁺']")).to_contain_text("明示荷電輸送")
+            closure=page.get_by_label("中性輸送",exact=True)
             expect(closure).to_be_enabled()
             expect(closure).to_have_value("maxwell_stefan")
             closure.select_option("chapman_enskog")
@@ -533,7 +531,7 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
             left=page.locator(".leftPanel").inner_html()
             assert "r1_min_field_td" not in left and "h2_plus_rate_scale" not in left
             assert page.locator("input[type=file]").filter(has=page.locator("[accept*=json]")).count()==0
-            # energy_cells: selectable with explicit H2+ (480 / 960 / 1920), fixed at 480 otherwise.
+            # energy_cells: always selectable for R1 (480 / 960 / 1920).
             page.get_by_role("button",name="数値設定").click()
             cells=page.get_by_label("エネルギー分割",exact=True)
             expect(cells).to_have_value("480")
@@ -541,19 +539,14 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
             expect(page.locator("[data-r1-fixed='エネルギー分割']")).to_have_count(0)
             cells.select_option("960")
             fine=valid(saved())
-            assert fine["energy_cells"]==960 and fine["neutral_transport"]=="maxwell_stefan" and fine["h2_plus_model"]=="explicit"
-            page.get_by_label("H₂⁺ 輸送モデル",exact=True).select_option("qssa")
-            expect(page.locator("[data-r1-fixed='エネルギー分割']")).to_contain_text("480")
+            assert fine["energy_cells"]==960 and fine["neutral_transport"]=="maxwell_stefan"
+            assert not {"chemistry_profile","h2_plus_model","collision_profile"}&fine.keys()
+            cells.select_option("480")
             assert valid(saved())["energy_cells"]==480
-            page.get_by_label("反応系",exact=True).select_option("reference")
-            reference=valid(saved())
-            assert reference["electron_heat_fraction"]==0 and reference["film_hydrogen_fraction"]==0
-            assert reference["silyl_non_growth_branch"]=="coverage_split" and reference["neutral_transport"]=="chapman_enskog"
-            expect(page.get_by_role("button",name="感度・膜厚仮定・研究設定")).to_have_count(0)
-            # ---- the QSSA case keeps the QSSA wording.
+            # ---- the standard case shows the same explicit H2+ panel.
             page.get_by_role("button",name="ジョブ履歴",exact=True).first.click()
             page.locator("tr").filter(has_text=cases["W"][0][:6]).get_by_role("button",name="開く").click()
-            expect(page.locator(".pecvdQssa")).to_contain_text("QSSA の妥当性",timeout=30000)
+            expect(page.locator(".pecvdH2")).to_contain_text("壁面損失割合",timeout=30000)
             expect(page.locator(".pecvdEnergy")).to_contain_text("行き先未確定の損失")
             expect(page.locator("[data-energy]")).to_have_count(0)
             assert page.locator(".green").count()==1

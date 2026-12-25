@@ -51,8 +51,7 @@ def defaults(r):
         keys.append("stats.dc_bias")
     if "SiH4" in r.model.parameters.gas:
         keys.extend(["stats.alpha_inventory","stats.deposition_A_min","wafer.SiH3_flux.mean","wafer.SiH2_flux.mean"])
-        if r.model.parameters.h2_plus_model=="explicit":
-            keys.extend(["stats.H2_plus_avg","wafer.H2_plus_flux.mean"])
+        keys.extend(["stats.H2_plus_avg","wafer.H2_plus_flux.mean"])
         if "deposition_cv" in s:keys.append("stats.deposition_cv")
     if "O2" in r.model.parameters.gas:
         keys.extend(["stats.alpha_inventory","stats.alpha_0","stats.alpha_s_max","stats.O_avg","wafer.O_flux.mean"])

@@ -12,7 +12,6 @@ from extraordinaryfem.refinement import profile_change
 def cases():
     yield "base",None,{}
     yield "seed",None,dict(ne_initial=1.5e16)
-    yield "qssa",None,dict(h2_plus_model="qssa")
     yield "energy960","base",dict(energy_cells=960)
     yield "energy1920","energy960",dict(energy_cells=1920)
     yield "grid6","base",dict(size=.006)
@@ -111,7 +110,7 @@ def run(root,resume=False):
             case.update(compare(check))
             if case["converged"]:
                 solutions[label]=check
-                k={"zero45cold":"zero45","trace45":"zero45","qssa":"base","seed":"base"}.get(label,parent)
+                k={"zero45cold":"zero45","trace45":"zero45","seed":"base"}.get(label,parent)
                 reference=solutions.get(k)
                 if reference is not None and label!="base":
                     case["comparison"]=k

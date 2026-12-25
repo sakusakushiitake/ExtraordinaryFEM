@@ -28,13 +28,13 @@ SIZES=SIZES|{"comparison":.005}
 def digest(data):return hashlib.sha256(data).hexdigest()
 
 
-def setup(case,model="explicit",grid="comparison",factor=1.,solver="mixed",strict=False,controlled=False,transfer=False):
+def setup(case,*,grid="comparison",factor=1.,solver="mixed",strict=False,controlled=False,transfer=False):
     x,power=CASES[case]
     return Project.from_template("icp_sih4_ar").set_parameters(size=SIZES[grid],max_iterations=240 if strict else 900,
         anderson=2 if transfer else 3 if controlled else 6,
         tolerance=1.e-10 if strict else 1.e-8 if controlled or transfer else 4.e-7,
         r1_linear_tolerance=1.e-8 if strict else 1.e-7 if controlled or transfer else 1.e-5,
-        chemistry_profile="r1_physical",h2_plus_model=model,h2_plus_rate_scale=factor,
+        h2_plus_rate_scale=factor,
         charge_solver=solver,microwave_power=power,deposition_wall="wafer_only" if case.startswith("A2") else
         "wafer_and_chamber",**{"gas.SiH4":x})
 
@@ -51,14 +51,13 @@ def snapshot(r):
     def mean(key):return float(np.average(f[key][w],weights=f["area"][w]))
     ids=r.mesh.kernel.gas_nodes;vol=np.array(r.mesh.kernel.volumes)
     def avg(key):return float(vol@r.nodes[key][ids]/vol.sum())
-    key="H2_plus" if "H2_plus" in r.nodes else "H2_plus_qssa"
     return dict(solution_id=r.solution_id(),nodes=len(r.mesh.points),gas_nodes=len(ids),assessment=r.assessment,
         checks=si.audit(r)["checks"],converged=(r.assessment["converged"] and r.metadata["r1_audit"]["passed"]),warnings=r.warnings,
         collision_manifest_sha256=m["collision_manifest_sha256"],initial_hash=m["effective_initial_hash"],
         statistics=s,observables=dict(deposition_A_min=s["deposition_A_min"],cv=s.get("deposition_cv"),
-            ne=avg("ne"),Te=avg("Te"),H2_plus=avg(key),H3_plus=avg("H3_plus"),SiH3_plus=avg("SiH3_plus"),
+            ne=avg("ne"),Te=avg("Te"),H2_plus=avg("H2_plus"),H3_plus=avg("H3_plus"),SiH3_plus=avg("SiH3_plus"),
             sheath_drop=mean("drop"),ion_flux=mean("ion_flux")),
-        H2=m["r1_audit"]["h2_plus_qssa"],ledger=m["ledger"],energy=m["formation_audit"],
+        H2=m["r1_audit"]["h2_plus_balance"],ledger=m["ledger"],energy=m["formation_audit"],
         witness=m["witness_comparisons"],stages=m["continuation_stages"])
 
 
@@ -97,7 +96,7 @@ def fixture(registry,home,mode):
     import re
     from datetime import date
     from extraordinaryfem.collision_data import CollisionDataset
-    manifest,raw=si.synthetic_dataset(True,qssa=True)
+    manifest,raw=si.synthetic_dataset()
     parts=re.split(rb"(?m)(?=^(?:ELASTIC|EXCITATION|IONIZATION|ATTACHMENT)\r?$)",raw)[1:]
     selected=[];body=[]
     for c,part in zip(manifest.channels,parts,strict=True):
@@ -226,14 +225,13 @@ def archive(folder,tag):
     assert a["solution_id"]==r.solution_id() and a["converged"]==(r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
     # New energy partition view is derived from the actual saved extents.
     # It never contributes a second kinetic or chemical power term.
-    if "H2_plus" in r.nodes:
-        a["six_by_nine_mobility_pairs"]=len(r.metadata["r1_audit"]["ion_mobility_pairs"])
-        energy=a["energy"]
-        reactions=energy["reactions"]
-        a["wall_and_gas_release"]=dict(incident_kinetic_W=r.stats["H2_plus_wall_kinetic_W"],
-            chemical_release_W={k:-reactions[k]["chemical_W"] for k in
-                ("wall_H2_plus","mutual_H2_plus","H2_transfer_H2","H2_transfer_SiH4")},
-            assigned_heat_W=None)
+    a["six_by_nine_mobility_pairs"]=len(r.metadata["r1_audit"]["ion_mobility_pairs"])
+    energy=a["energy"]
+    reactions=energy["reactions"]
+    a["wall_and_gas_release"]=dict(incident_kinetic_W=r.stats["H2_plus_wall_kinetic_W"],
+        chemical_release_W={k:-reactions[k]["chemical_W"] for k in
+            ("wall_H2_plus","mutual_H2_plus","H2_transfer_H2","H2_transfer_SiH4")},
+        assigned_heat_W=None)
     a["checks"]=si.audit(r)["checks"]
     return a
 
@@ -241,15 +239,12 @@ def archive(folder,tag):
 def estimate_limit(folder,name,rows):
     out=[]
     for scale in (1,10,100):
-        q=name+"_qssa"+("" if scale==1 else "_x"+str(scale))
-        e=name+("_explicit" if scale==1 else "_x"+str(scale))
-        a,b=(Result.load(folder/(key+".h5")) for key in (q,e))
-        assert a.mesh.digest==b.mesh.digest and rows[q]["collision_manifest_sha256"]==rows[e]["collision_manifest_sha256"]
-        ids=a.mesh.kernel.gas_nodes;v=np.array(a.mesh.kernel.volumes)
-        errors={k:L2(a.nodes["H2_plus_qssa" if k=="H2_plus" else k][ids],b.nodes[k][ids],v)
-            for k in ("ne","Te","H2_plus","H3_plus","SiH3_plus")}
-        errors["deposition_A_min"]=abs(b.stats["deposition_A_min"]/a.stats["deposition_A_min"]-1)
-        out.append(dict(multiplier=scale,qssa=q,explicit=e,relative_errors=errors))
+        tag=name+("_explicit" if scale==1 else "_x"+str(scale))
+        r=Result.load(folder/(tag+".h5"))
+        assert rows[tag]["collision_manifest_sha256"]==rows[name+"_explicit"]["collision_manifest_sha256"]
+        ids=r.mesh.kernel.gas_nodes
+        error=L2(r.nodes["H2_plus_equilibrium"][ids],r.nodes["H2_plus"][ids],np.array(r.mesh.kernel.volumes))
+        out.append(dict(multiplier=scale,explicit=tag,relative_errors={"H2_plus":error}))
     trends={k:bool(np.all(np.diff([v["relative_errors"][k] for v in out])<0)) for k in out[0]["relative_errors"]}
     return dict(stages=out,monotonic=trends)
 
@@ -262,19 +257,14 @@ def archive_mobility(folder):
 def summarize(folder):
     names=[]
     for name in CASES:
-        names.extend((name+"_qssa",name+"_explicit"))
+        names.append(name+"_explicit")
     points=("A1_P50","A1_X10")
     for name in points:
-        for k in (10,100):names.extend((name+"_x"+str(k),name+"_qssa_x"+str(k)))
+        for k in (10,100):names.append(name+"_x"+str(k))
         for mesh in ("E1","E2"):
             names.extend(mesh+"_"+name+"_"+suffix for suffix in ("mixed_6","mixed_1","krylov_6"))
     rows={tag:archive(folder,tag) for tag in names}
-    extra={};precision={};grids={};experimental={};pairs={}
-    for name in CASES:
-        q=rows[name+"_qssa"];e=rows[name+"_explicit"]
-        assert q["collision_manifest_sha256"]==e["collision_manifest_sha256"]
-        pairs[name]=dict(qssa=q["observables"],explicit=e["observables"],
-            relative_change={k:b/q["observables"][k]-1 if q["observables"][k] else None for k,b in e["observables"].items()})
+    extra={};precision={};grids={};experimental={}
     for name in points:
         a,b=(rows[mesh+"_"+name+"_mixed_6"]["observables"] for mesh in ("E1","E2"))
         grids[name]=dict(E1=a,E2=b,relative_change={k:a[k]/v-1 for k,v in b.items() if v},CV_change_pp=100*(b["cv"]-a["cv"]))
@@ -300,14 +290,13 @@ def summarize(folder):
         legacy[f.stem]=dict(before=before.solution_id(),after=after.solution_id(),
             fields_identical=before.solution_id()==after.solution_id(),converged=(after.assessment["converged"] and after.metadata["r1_audit"]["passed"]))
     registry_data=json.loads((folder/"registry.json").read_text())
-    explicit=[a for a in rows.values() if a["options"].get("model","explicit")=="explicit"]
-    health=dict(trials=len(rows),certified=sum(v["converged"] for v in rows.values()),explicit=len(explicit),
+    health=dict(trials=len(rows),certified=sum(v["converged"] for v in rows.values()),explicit=len(rows),
           maximum_C2_bytes=max(v["statistics"]["c2_peak_bytes"] for v in rows.values()),
-          H2_relative_balance_max=max(a["H2"]["relative_balance"] for a in explicit),
+          H2_relative_balance_max=max(a["H2"]["relative_balance"] for a in rows.values()),
           experimentally_validated=sum(v["assessment"]["provenance"]["experimentally_validated"] for v in rows.values()),
           higher_silane_warning=sum("higher_silane_outflow" in v["warnings"] for v in rows.values()),
           thermochemistry_complete=sum(v["energy"]["thermochemistry_complete"] for v in rows.values()),
-          coupled_fallbacks=sum(a["statistics"].get("coupled_fallbacks",0) for a in explicit))
+          coupled_fallbacks=sum(a["statistics"].get("coupled_fallbacks",0) for a in rows.values()))
     accurate={}
     for tag in precision:
         key=tag+"_cold2"
@@ -356,7 +345,7 @@ def summarize(folder):
     health["swarm_preflight"]={k:dict(passed=registry_data[k]["preflight"]["passed"],
         maximum_outside=max(a["outside_probability"] for a in registry_data[k]["preflight"]["samples"]),
         samples=len(registry_data[k]["preflight"]["samples"])) for k in ("full","hybrid")}
-    health["charged_layout"]=dict(charged=si.SpeciesLayout(setup("A1_P50").model.parameters).ions,
+    health["charged_layout"]=dict(charged=si.SpeciesLayout().ions,
         blocks=8,full_fallback=9,electron="ne",electron_temperature="Te")
     data=dict(protocol="Independent cold grid samples. Same composition, power, grid and solver controls within each default precision comparison. Time may overlap other runs. Diagnostics are retained even near zero. Additional convergence experiments do not replace baseline gates.",
         limitations=["Synthetic or hybrid-unvalidated, no redistribution of third-party tables",
@@ -368,7 +357,7 @@ def summarize(folder):
         data_fidelity="synthetic",rate_assumptions=dict(physical_H2=phys.KH,physical_SiH4=phys.KS,
             mutual_proxy=1.e-13,units="m3/s",thermal_CX_m3_s=6.4e-16),
         ion_pair_metadata=archive_mobility(folder),
-        pair_comparison=pairs,limits=limits,grid=grids,precision=precision,extra_precision=experimental,
+        limits=limits,grid=grids,precision=precision,extra_precision=experimental,
         registry=registry_data,measurements=rows,extra_measurements=extra,
         development_failures=[json.loads(f.read_text()) for f in sorted(folder.glob("*before_import_fix.json"))])
     if (folder/"probe.json").exists():data["native"]=json.loads((folder/"probe.json").read_text())
@@ -409,18 +398,13 @@ def main(argv):
                     parent=f"{mesh}_{name}_{solver}_6"
                     sample(folder,parent+"_tight",name,grid=mesh,solver=solver,strict=True,seed=parent)
     if group in ("all","compare"):
-        for model in ("qssa","explicit"):
-            for name in CASES:
-                seed="A1_X10_"+model if name=="A1_X01" else None
-                sample(folder,name+"_"+model,name,model=model,seed=seed)
+        for name in CASES:
+            seed="A1_X10_explicit" if name=="A1_X01" else None
+            sample(folder,name+"_explicit",name,seed=seed)
     if group in ("all","limit"):
         for name in ("A1_P50","A1_X10"):
             for scale in (10.,100.):
                 sample(folder,name+"_x"+str(int(scale)),name,factor=scale)
-    if group in ("all","scaled_qssa"):
-        for name in ("A1_P50","A1_X10"):
-            for scale in (10.,100.):
-                sample(folder,name+"_qssa_x"+str(int(scale)),name,model="qssa",factor=scale)
     if group=="all":
         for name in ("A1_P50","A1_X10"):
             for mesh in ("E1","E2"):
