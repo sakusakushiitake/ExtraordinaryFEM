@@ -112,7 +112,7 @@ def test_recheck(actual,tmp_path,field):
         elif field=="port":h["series/exhaust_flow"][0]+=1.
         else:meta["metadata"]["wafer_deposition"]["edge_excluded"]["cv"]+=.1
         h.attrs["summary"]=json.dumps(meta)
-    r=Result.load(file)
+    r=Result.load(file).verify()
     assert "post_finish_check_failed" in r.assessment["warnings"]["numerical_invalid"]
     failure=dict(theta="coverage_bounds",deposition_cv="deposition_cv",element="element_projection",
                  port="ports",edge="stored_deposition")
@@ -146,7 +146,7 @@ def test_ms_faces(actual):
 
 @pytest.mark.slow
 def test_one_sided_limit_is_not_a_tolerance(actual,tmp_path):
-    r=Result.load(actual.save(tmp_path/"trial.h5"))
+    r=Result.load(actual.save(tmp_path/"trial.h5")).verify()
     # Manufacture a recorded overdraw of a single ULP. A balance check
     # with a relative tolerance must not grant this strict bound.
     raw=float(np.nextafter(1.,2.))

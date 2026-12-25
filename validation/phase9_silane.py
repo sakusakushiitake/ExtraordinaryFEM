@@ -99,13 +99,13 @@ def run(root,resume=False):
         old=previous.get(label)
         try:
             if old and old.get("solution_id") and old["seed"]==case["seed"]:
-                check=Result.load(file)
+                check=Result.load(file).verify()
                 if check.model!=p.model or check.solution_id()!=old["solution_id"]:
                     raise ValueError("Old model or solution for "+label)
             else:
                 r=p.solve(initial=seed,progress=lambda j,v: print(label,j,v.get("residual"),flush=True)
                           if j%300==0 else None)
-                check=Result.load(r.export(file))
+                check=Result.load(r.export(file)).verify()
                 if r.solution_id()!=check.solution_id():raise AssertionError("Round trip failed")
             case.update(compare(check))
             if case["converged"]:

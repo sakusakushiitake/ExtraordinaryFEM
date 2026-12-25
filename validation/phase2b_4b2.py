@@ -106,7 +106,7 @@ def observations(r):
 def worker(folder,tag,options):
     seed=options.pop("seed",None)
     external=options.pop("external",False)
-    initial=Result.load(folder/(seed+".h5")) if seed else None
+    initial=Result.load(folder/(seed+".h5")).verify() if seed else None
     entry=dict(options=options,seed=seed,threads=int(os.environ["OMP_NUM_THREADS"]),tag=tag,certified=False)
     start=time.perf_counter()
     try:
@@ -128,7 +128,7 @@ def worker(folder,tag,options):
         entry.update(observations(r))
         file=folder/(tag+".h5")
         r.save(file)
-        back=Result.load(file)
+        back=Result.load(file).verify()
         entry["archive"]=back.solution_id()==r.solution_id()
         if external:
             with h5py.File(file) as store:
@@ -234,7 +234,7 @@ def branch(folder,first,second,rows):
     a,b=rows[first],rows[second]
     distinct=a.get("initial_hash")!=b.get("initial_hash") and not b.get("parent_discarded")
     if not (distinct and a["certified"] and b["certified"]):return dict(checked=False)
-    x,y=(Result.load(folder/(tag+".h5")) for tag in (first,second))
+    x,y=(Result.load(folder/(tag+".h5")).verify() for tag in (first,second))
     diff=all_fields(x,y)
     return dict(checked=True,distinct_initial_states=distinct,fields=diff,max_relative_L2=max(diff.values()),
                 deposition_relative=abs(a["stats"]["deposition_A_min"]/b["stats"]["deposition_A_min"]-1))
@@ -281,7 +281,7 @@ def summarize(folder):
         if "thermal" not in row:continue
         # Re-audit stored fields with the current product loader, including
         # all rejected candidates. Never replace a failed utilization test.
-        restored=Result.load(folder/(row["tag"]+".h5"))
+        restored=Result.load(folder/(row["tag"]+".h5")).verify()
         row["rechecked"]=si.audit(restored)["checks"]
         # Sum the actual boundary arrays a second time independently of
         # the native mass and element ledgers (outward-positive convention).
@@ -310,7 +310,7 @@ def summarize(folder):
         threads=v["id"]==rows["E1_1"]["id"] and v["certified"] and rows["E1_1"]["certified"],
         E2_threads=u["id"]==rows["E2_1"]["id"] and u["certified"] and rows["E2_1"]["certified"],
         external=rows["external"]["certified"] and max(all_fields(
-            Result.load(folder/"external.h5"),Result.load(folder/"A1_P50.h5")).values())<1.e-12,
+            Result.load(folder/"external.h5").verify(),Result.load(folder/"A1_P50.h5").verify()).values())<1.e-12,
         synthetic=all(a["assessment"]["provenance"]["data_source"]=="synthetic_demo"
                 and not a["assessment"]["provenance"]["experimentally_validated"] for a in accepted),
         physical_budget=all(a["stats"]["c2_peak_bytes"]<=320*2**20 for a in accepted),

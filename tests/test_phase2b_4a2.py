@@ -77,7 +77,7 @@ def test_certificate_invalidation(solution):
 def test_integral_and_archive(solution,tmp_path):
     r=solution
     path=r.save(tmp_path/"deposition.h5")
-    loaded=Result.load(path)
+    loaded=Result.load(path).verify()
     assert loaded.solution_id()==r.solution_id() and loaded.convergence["converged"]
     assert loaded.metadata["wafer_deposition"]==r.metadata["wafer_deposition"]
     np.testing.assert_array_equal(r.surface["Si_atoms_m2_s"],loaded.surface["Si_atoms_m2_s"])
@@ -85,6 +85,11 @@ def test_integral_and_archive(solution,tmp_path):
         assert set(("surface","nodes","series","cells"))<=h.keys()
         h["surface/Si_atoms_m2_s"][0]*=2.
     corrupted=Result.load(path)
+    assert corrupted.metadata["r1_audit"]["passed"] is True
+    assert corrupted.verify() is corrupted
+    # A caller handing a passive load straight to continuation must also be protected.
+    with pytest.raises(ValueError):
+        Result.load(path).initial_state()
     assert corrupted.convergence["converged"] is True
     assert corrupted.metadata["r1_audit"]["passed"] is False
     assert corrupted.assessment["balances"]["passed"] is False

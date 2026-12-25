@@ -70,7 +70,7 @@ def worker(path,label,mesh,options):
     result.save(path/(label+".h5"))
     if origin:
         import h5py
-        archived=Result.load(path/(label+".h5"))
+        archived=Result.load(path/(label+".h5")).verify()
         with h5py.File(path/(label+".h5")) as f:
             safe=not any(key in f for key in ("cross_sections","collision_table","sigma","blocks"))
         record["archive"]=safe and archived.solution_id()==result.solution_id() and (archived.assessment["converged"] and archived.metadata["r1_audit"]["passed"])
@@ -88,7 +88,7 @@ def child(path,label,mesh,threads=6,**options):
 def gate1(path):
     out={}
     for mesh in ("E1","E2"):
-        base=Result.load(path/f"base_{mesh}.h5")
+        base=Result.load(path/f"base_{mesh}.h5").verify()
         initial=json.loads((path/f"base_{mesh}.json").read_text(encoding="utf8"))
         out[mesh]=dict(baseline=initial["total_seconds"],peak=initial["peak_rss_MiB"],
                        baseline_stats=initial["stats"],baseline_hash=base.solution_id())
@@ -96,7 +96,7 @@ def gate1(path):
                      ("analytic",6,dict(analytic_sheath=1))):
             label=mesh+"_"+name
             record=child(path,label,mesh,threads,**opts)
-            with_data=Result.load(path/(label+".h5"))
+            with_data=Result.load(path/(label+".h5")).verify()
             record["field_error"]=all_fields(base,with_data)
             record["bitwise_reference"]=base.solution_id()==with_data.solution_id()
             record["max_relative_L2"]=max(record["field_error"].values())
@@ -245,8 +245,8 @@ def e2e(path):
             write(path/"gate3.json",report)
         samples["deterministic"]=samples["one"]["id"]==samples["six"]["id"]
         # The pin changes the model hash, so compare the fields directly.
-        baseline=Result.load(path/("distinct_"+mesh+"_six.h5"))
-        external=Result.load(path/("distinct_"+mesh+"_external.h5"))
+        baseline=Result.load(path/("distinct_"+mesh+"_six.h5")).verify()
+        external=Result.load(path/("distinct_"+mesh+"_external.h5")).verify()
         samples["external_equal"]=max(all_fields(baseline,external).values())<1.e-12
         samples["passed"]=samples["deterministic"] and samples["external_equal"] and all(
             samples[k]["passed"] for k in ("one","six","external"))
@@ -259,8 +259,8 @@ def recheck(path):
     for mesh in ("E1","E2"):
         label="final_"+mesh
         row=child(path,label,mesh)
-        base=Result.load(path/f"base_{mesh}.h5")
-        fresh=Result.load(path/f"{label}.h5")
+        base=Result.load(path/f"base_{mesh}.h5").verify()
+        fresh=Result.load(path/f"{label}.h5").verify()
         row["field_error"]=all_fields(base,fresh)
         row["bitwise_reference"]=base.solution_id()==fresh.solution_id()
         print(mesh,row["bitwise_reference"],max(row["field_error"].values()),flush=True)

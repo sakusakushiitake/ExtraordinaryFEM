@@ -33,7 +33,7 @@ def read(folder,key):
 
 def worker(folder,label,parameters,seed):
     p=Project.from_template("icp_sih4_ar").set_parameters(**(BASE|parameters))
-    initial=Result.load(folder/(seed+".h5")) if seed else None
+    initial=Result.load(folder/(seed+".h5")).verify() if seed else None
     if initial is not None and not (initial.assessment["converged"] and initial.metadata["r1_audit"]["passed"]):raise ValueError("Rejected seed")
     entry=identity(p)|dict(tag=label,options=parameters,seed=seed,converged=False,
                             parent=initial.solution_id() if initial else None,
@@ -61,7 +61,7 @@ def worker(folder,label,parameters,seed):
                          mean_K=r.stats["Tg_avg"],wafer_theta=wafer("theta_H_ads")),
             site_events_s={k:v*6.02214076e23 for k,v in m["extent_mol_s"].items()},
             discharge_state=m["discharge_state"])
-        b=Result.load(r.save(folder/(label+".h5")))
+        b=Result.load(r.save(folder/(label+".h5"))).verify()
         entry["archived"]=b.solution_id()==r.solution_id() and b.convergence==r.convergence
     except Exception as exc:
         entry.update(error=repr(exc),converged=False)
@@ -122,7 +122,7 @@ def ms_checks():
 
 
 def fields(folder,key):
-    return Result.load(folder/(key+".h5"))
+    return Result.load(folder/(key+".h5")).verify()
 
 
 def ms_reference(r):

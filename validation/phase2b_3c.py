@@ -21,7 +21,7 @@ sys.path.insert(0,str(ROOT))
 import numpy as np
 import psutil
 from extraordinaryfem import Project,Result
-from extraordinaryfem import oxygen as o
+from extraordinaryfem import oxygen as o, general_plasma as gp
 from extraordinaryfem.refinement import mesh_error,FLUX_ABS
 
 OUT=Path(__file__).with_name("phase2b_3c_results.json")
@@ -66,7 +66,7 @@ def run(label,mesh="E0",initial=None,**kw):
     peak=psutil.Process().memory_info().peak_wset/2**20
     p=r.model.parameters
     s=r.stats
-    checks=o.certification(s,r.nodes,p.gas_heat)
+    checks=gp.certification(s,r.nodes,p.gas_heat)
     checks["converged"]=r.convergence["converged"]
     pos=sum(s[k+"_avg"] for k in ("Ar_plus","O2_plus","O_plus"))
     metrics={k:s[k] for k in MEASURES if k!="O_plus_fraction"}
@@ -116,7 +116,7 @@ def transfer(directory):
         results={}
         rows=data[mesh]={}
         for direction in ("up","down"):
-            parent=Result.load(directory/(direction+".h5"))
+            parent=Result.load(directory/(direction+".h5")).verify()
             assert parent.convergence["converged"]
             try:
                 sample,r=run(mesh+"/"+direction,mesh=mesh,initial=parent)
@@ -186,8 +186,8 @@ def profiles(directory):
     data.update(transfers=json.loads((directory/"transfer.json").read_text(encoding="utf8")),
         baseline="67caa46",protocol="Independent cold processes for profiles. Diagnostic runs may overlap tests and have cumulative process RSS.",
         profile_units="SI, s, MiB; C2 byte counters are budget estimates. O+ share is relative to total positive ion inventory.",
-        validation=dict(strict=o.STRICT_LIMITS,inclusive=o.CACHE_LIMITS|dict(worst_power_error=.01),
-                        major_share=o.MAJOR_SHARE,rate_floor_m3_s=o.RATE_FLOOR,
+        validation=dict(strict=gp.STRICT_LIMITS,inclusive=gp.CACHE_LIMITS|dict(worst_power_error=.01),
+                        major_share=gp.MAJOR_SHARE,rate_floor_m3_s=gp.RATE_FLOOR,
                         flux_absolute_m2s=FLUX_ABS,flux_relative=.03))
     data["audit"]=audit()
     data["mesh_step_diagnostics"]=[json.loads(file.read_text(encoding="utf8"))
@@ -244,7 +244,7 @@ def profiles(directory):
     data.update(samples=len(raw),passes=len(passed),
                 failed=[r.get("label",r.get("error")) for r in raw if not r["passed"]],
                 maximum_errors={k:max(abs(v["stats"][k]) for v in passed)
-                                for k in (*o.STRICT_LIMITS,*o.CACHE_LIMITS,"worst_power_error")})
+                                for k in (*gp.STRICT_LIMITS,*gp.CACHE_LIMITS,"worst_power_error")})
     data["all_targets_certified"]=data["operating_points_passed"] and all(data["transfer_certificates"].values())
     save(OUT,data)
     print("Numerical",len(passed),"/",len(raw),"1T/6T",data["bit_identical_E1"],
@@ -254,7 +254,7 @@ def profiles(directory):
 
 def mesh_steps(directory):
     """Optional smaller-step diagnostic. No substitution for failed paths."""
-    parent=Result.load(directory/"up.h5")
+    parent=Result.load(directory/"up.h5").verify()
     for h in (.005,.004,.0033,.0026):
         SIZES["step"]=h
         item,r=run(f"mesh_{h}","step",initial=parent,max_iterations=95)
@@ -271,7 +271,7 @@ def back_transfer(directory):
     same E0 parent, prolong to E2 first, then restrict the certified field.
     Do not replace the failed direct experiment or discard the parent.
     """
-    parent=Result.load(directory/"up.h5")
+    parent=Result.load(directory/"up.h5").verify()
     rows=[]
     for mesh in ("E2","E1"):
         item,parent=run("via_E2/"+mesh,mesh,initial=parent)

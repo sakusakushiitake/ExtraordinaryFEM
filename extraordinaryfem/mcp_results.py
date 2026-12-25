@@ -226,7 +226,7 @@ def content_hash(file):
     """(stored solution_id, recomputed solution_id) of a result file. Rebuilds
     the Result from the stored arrays without re-running its certification."""
     from .result import Result
-    r=Result._decode(file)
+    r=Result.load(file)
     stored=r.metadata.get("solution_id")
     return (stored if isinstance(stored,str) else None),r.solution_id()
 
@@ -235,13 +235,14 @@ def verification(file,summary,mode):
     """Recompute only the checks requested by the inspection mode."""
     if mode=="full":
         from .result import Result
-        loaded=Result.load(file)
+        loaded=Result.load(file).verify()
         fresh=json.loads(json.dumps(loaded.summary(),default=lambda x:x.tolist() if hasattr(x,"tolist") else str(x)))
         stored,actual=loaded.metadata.get("solution_id"),loaded.solution_id()
-        gas=loaded.model.parameters.gas
-        out=dict(scope="full_certificate_recomputed",content_hash_verified=bool(stored) and stored==actual,
-                 certificate_recomputed=True,solution_id_short=short_digest(actual))
-        if not ({"SiH4","O2","He","H2"} & gas.keys()):
+        audited=loaded.has_independent_audit
+        out=dict(scope="full_certificate_recomputed" if audited else "full_summary_recomputed",
+                 content_hash_verified=bool(stored) and stored==actual,
+                 certificate_recomputed=audited,solution_id_short=short_digest(actual))
+        if not audited:
             out["note"]="this model has no independent certification checks; summary and assessment recomputed from the loaded arrays"
         out["changed_from_stored"]=sorted(k for k,v in fresh["assessment"].items()
                                           if summary["assessment"].get(k)!=v)

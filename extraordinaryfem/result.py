@@ -471,6 +471,7 @@ class Result:
         return export_citations(self,fmt,db=db)
 
     def __init__(self,model,mesh,raw,metadata=None):
+        self._verification_pending=False
         self.model=model;self.mesh=mesh
         self.nodes=raw["nodes"];self.cells=raw["cells"];self.series=raw["series"];self.stats=raw["stats"]
         self.warnings=list(dict.fromkeys(raw["warnings"]))
@@ -579,6 +580,8 @@ class Result:
 
     def initial_state(self,mesh=None,*,new_height=None):
         """Return gas-local arrays for a continuation solve on the same domain."""
+        if self._verification_pending:
+            self.verify()
         if (not self.convergence["converged"] or self.stats.get("post_finish_check_failed")
                 or self.convergence["mesh_converged"] is False or self.convergence["sheath_domain_converged"] is False
                 or self.model.parameters.mode not in ("swp","icp","ccp")):
@@ -755,7 +758,7 @@ class Result:
         if "SiH4" in p.gas:
             raise ValueError("Use the stored EEDF averages; local evaluation requires the original collision manifest")
         if {"O2","He","H2"} & p.gas.keys():
-            from .oxygen import local_eedf
+            from .general_plasma import local_eedf
             return local_eedf(self,r,z)
         vibr="Tv" in self.nodes
         data=self.sample([[r,z]],fields=["Te","ne","Ar","N2","N","Tg"]+(["Tv"] if vibr else []),material=0)
@@ -851,25 +854,31 @@ class Result:
         items.append("</Grid></Domain></Xdmf>")
         h5.with_suffix(".xdmf").write_text("\n".join(items),encoding="utf8")
     @classmethod
-    def _decode(cls,path):
+    def load(cls,path):
+        """Decode stored fields and metadata without rerunning physical audits."""
         import h5py
         with h5py.File(path) as h:
             if h.attrs.get("version")!=RESULT_VERSION:raise ValueError("Unsupported result version")
             data=json.loads(h.attrs["summary"])
             def read(section):return {k:a[:] for k,a in h[section].items()}
-            return cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
+            result=cls(Model.model_validate_json(h.attrs["model"]),Mesh(**read("mesh")),
                        dict(nodes=read("nodes"),cells=read("cells"),series=read("series"),surface=read("surface") if "surface" in h else {},stats=data["stats"],
                             warnings=[w["code"] for w in data["warnings"]]),data["metadata"])
-
-    @classmethod
-    def load(cls,path):
-        result=cls._decode(path)
-        if result.model.discharge:
-            gas=result.model.parameters.gas
-            if "SiH4" in gas:
-                from .r1_audit import audit
-                audit(result,loading=True)
-            elif {"O2","He","H2"} & gas.keys():
-                from .oxygen import certify
-                certify(result)
+        result._verification_pending=True
         return result
+
+    @property
+    def has_independent_audit(self):
+        return self.model.discharge and bool({"SiH4","O2","He","H2"} & self.model.parameters.gas.keys())
+
+    def verify(self):
+        """Recheck applicable physical audits in place and return this result."""
+        if self.has_independent_audit:
+            if "SiH4" in self.model.parameters.gas:
+                from .r1_audit import audit
+                audit(self,loading=True)
+            else:
+                from .general_plasma import certify
+                certify(self)
+        self._verification_pending=False
+        return self

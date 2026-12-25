@@ -705,6 +705,42 @@ def default_materials():
     return [Material(name="Plasma"),Material(name="Quartz",epsilon_r=3.78,loss_tangent=.0002),
             Material(name="Vacuum"),Material(name="Coil",source=1e6)]
 
+# Scalar inputs passed through to the C++ Values map. Derived switches, pairs,
+# cluster controls and chemical reactions are assembled separately in native().
+_NATIVE_SCALARS = """
+    microwave_frequency microwave_power inner_power_fraction coherent inner_mode outer_mode
+    matching_limit rf_field_tolerance energy_adaptive sheath_inexact fmg charge_stage_reuse
+    parallel_front fast_rates anderson_qr sheath_iterations sheath_tolerance sheath_cells
+    momentum_relaxation ion_cx_cross_section rf_cells rf_current_density rf_background_pairs
+    rf_background_energy rf_closure_density rf_closure_energy rf_energy_floor rf_absolute_tolerance
+    rf_step_refinement rf_max_newton rf_stretch rf_order rf_blocking rf_secondary_energy
+    rf_ion_mobility rf_ion_diffusion pic_particles pic_limit pic_steps pic_cells pic_cycles
+    pic_average pic_ion_stride pic_phases pic_blocking pic_secondary_energy pic_tolerance
+    hybrid_iterations hybrid_weight hybrid_damping hybrid_limit hybrid_tolerance electron_samples
+    electron_wave_refinements electron_time electron_max_dt electron_steps_per_cycle electron_energy_bins
+    electron_max_ev electron_burn_fraction electron_smoothing electron_branch_limit ion_samples
+    random_seed ion_phase_steps ion_max_steps ion_elastic_cross_section stochastic_factor anderson
+    rf_harmonics rf_series_resistance rf_series_inductance rf_samples phase_deg wall_conductivity
+    coil_resistance matching_resistance bias_frequency bias_power bias_voltage blocking_capacitance
+    voltage dc_transport_floor_td ballast_resistance dielectric_charging contact_resistivity float_charge
+    magnetic_frequency pressure flow_sccm vibration_wafer vibration_wall vibration_window vt_atoms
+    vt_molecules binary_diffusion gas_temperature wall_temperature wall_n_recombination secondary_emission
+    edge_exclusion ne_initial te_initial collision_frequency charge_iterations subcell wave_refinements
+    wave_fraction pressure_poles wave_pressure nonlocal_broadening energy_cells gas_heat max_iterations
+    tolerance relaxation
+""".split()
+
+# Preserve absent-key behavior for optional native overrides, independently of
+# the JSON serializer. In particular, swp_recovery is enabled when absent.
+_NATIVE_OVERRIDES = """
+    rf_ground_emission ar_newton h2_plus_rate_scale film_hydrogen_fraction hydrogenated_density
+    r1_signed_potential r1_min_field_td electron_heat_fraction slip_length_mfp temperature_jump_mfp
+    silyl_sticking silyl_loss r1_linear_tolerance film_density vib_ct_v4_rate gamma_O
+    negative_ion_temperature he_penning wall_h_recombination h2_energy_max_ev he_h2_penning_fraction
+    swp_recovery vibration_products wave_pressure_levels wave_harmonics
+""".split()
+
+
 class Model(Strict):
     schema_version: Literal[1] = 1
     name: str = Field(default="SWP · 300 mm",min_length=1,max_length=100)
@@ -811,7 +847,11 @@ class Model(Strict):
 
     def native(self):
         p=self.parameters
-        vals={k:float(v) for k,v in p.model_dump().items() if isinstance(v,(float,int))}
+        vals={k:float(getattr(p,k)) for k in _NATIVE_SCALARS}
+        for key in _NATIVE_OVERRIDES:
+            value=getattr(p,key)
+            if value!=Controls.model_fields[key].default:
+                vals[key]=float(value)
         vals.update(frequency=p.magnetic_frequency if p.mode=="magnetic" else p.microwave_frequency,
                     power=0 if p.mode=="magnetic" else p.microwave_power,phase=math.radians(p.phase_deg),
                     wall_sigma=p.wall_conductivity,dc=float(p.mode=="conduction"),
@@ -859,14 +899,14 @@ class Model(Strict):
         vals["vib_charge"]=float(p.vibration_charge_transfer=="level")
         vals["n2_plus_two_group"]=float(p.n2_plus_closure=="two_group")
         # Phase 4 native cluster-ion switches only when active (legacy inputs unchanged).
-        for key in CLUSTER_DEFAULTS:vals.pop(key,None)
         if p.cluster_ions!="off":
             vals.update(cluster_ions=float(CLUSTER_NATIVE[p.cluster_ions]),n4_ar_efficiency=p.n4_ar_efficiency,
                         n4_b4=p.n4_b4,n4_breakup_law=float(p.n4_breakup_law=="thorsteinsson_r29"))
         if p.arn_ions is not None or p.cluster_ions=="ar2":
             # Same charge block and Ar2+ position throughout transport,
             # restarts and trajectories. In pure Ar all N rows stay zero.
-            inputs=(p.arn_ions or ArNIonRates()).model_dump(exclude_none=True)
+            rates=p.arn_ions or ArNIonRates()
+            inputs={k:value for k in ArNIonRates.model_fields if (value:=getattr(rates,k)) is not None}
             vals.update(arn_ions=1.,arn_momentum_m2=inputs.pop("momentum_m2"),**inputs)
         # Phase 2A/2B native switches only when active (legacy inputs unchanged).
         if p.ar_resonance_model=="two_state":

@@ -124,7 +124,7 @@ def test_hydrogen_discharge(template,tmp_path):
     assert r.stats["H2_v1_avg"]>r.stats["H2_v2_avg"]>0.
     assert r.wafer.uniformity("H_flux")["mean"]>0.
     assert r.stats["absorbed"]==pytest.approx(500.,rel=1.e-10)
-    saved=Result.load(r.export(tmp_path/"hydrogen.h5"))
+    saved=Result.load(r.export(tmp_path/"hydrogen.h5")).verify()
     assert r.solution_id()==saved.solution_id() and saved.assessment==r.assessment
     point=saved.eedf_at(.02,.05)
     assert point["integral"]==pytest.approx(1.,rel=1.e-8)

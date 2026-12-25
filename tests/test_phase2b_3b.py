@@ -66,7 +66,7 @@ def test_steady(discharge):
 @pytest.mark.slow
 def test_roundtrip(discharge,tmp_path):
     r=discharge
-    new=Result.load(r.save(tmp_path/"oxygen.h5"))
+    new=Result.load(r.save(tmp_path/"oxygen.h5")).verify()
     assert new.solution_id()==r.solution_id()
     assert new.metadata["discharge_state"]=="sustained"
     assert new.summary()["assessment"]==r.assessment

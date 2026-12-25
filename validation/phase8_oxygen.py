@@ -87,12 +87,12 @@ def run(output,template,only=None,reuse=False):
             initial=results.get(parent)
             row.update(parent=parent if initial else None,parameters=p.model.parameters.model_dump())
             if reuse and target.is_file():
-                saved=Result.load(target)
+                saved=Result.load(target).verify()
                 if saved.model.frozen_kinetics()!=p.model.frozen_kinetics():
                     raise ValueError("Stale saved model")
             else:
                 r=p.solve(initial=initial)
-                saved=Result.load(r.export(target))
+                saved=Result.load(r.export(target)).verify()
                 if saved.solution_id()!=r.solution_id():
                     raise AssertionError("HDF5 changed the SWP solution")
             row.update(evaluate(saved))

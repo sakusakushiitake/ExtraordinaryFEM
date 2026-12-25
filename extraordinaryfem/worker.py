@@ -46,7 +46,7 @@ def work(path):
             parent=spec["initial"]["id"]
             if not re.fullmatch(r"[a-f0-9]{32}",parent):raise ValueError("Invalid initial result ID")
             case=spec["initial"].get("case")
-            initial=Result.load(path.parent/parent/("result.h5" if case is None else f"case-{int(case)}.h5"))
+            initial=Result.load(path.parent/parent/("result.h5" if case is None else f"case-{int(case)}.h5")).verify()
         checkpoint=None if m.model.parameters.wave_response=="nonlinear" else path/"checkpoint.npz"
         r=m.solve(progress=lambda i,v:event(0,1,i,v),checkpoint=checkpoint,
                   resume=spec.get("resume",False),initial=initial)
@@ -104,7 +104,7 @@ def work(path):
         if not re.fullmatch(r"[a-f0-9]{32}",origin):raise ValueError("Invalid result ID")
         case=spec.get("case")
         source=path.parent/origin/("result.h5" if case is None else f"case-{int(case)}.h5")
-        r=Result.load(source)
+        r=Result.load(source).verify()
         if kind=="pulse":
             from .pulse import Pulse
             from .config import changed
@@ -156,7 +156,7 @@ def work(path):
                 key=load["id"]
                 if not re.fullmatch(r"[a-f0-9]{32}",key):raise ValueError("Invalid additional result ID")
                 i=load.get("case")
-                return Result.load(path.parent/key/("result.h5" if i is None else f"case-{int(i)}.h5"))
+                return Result.load(path.parent/key/("result.h5" if i is None else f"case-{int(i)}.h5")).verify()
             others=list(map(additional,options.pop("additional",[])))
             def update(i,v):
                 event(i,options["generations"],v["evaluations"],dict(objective=v["best"]["cost"]))

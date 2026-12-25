@@ -37,7 +37,7 @@ def worker(folder,label,opts,seed):
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     project=Project.from_template("icp_sih4_ar").set_parameters(**(DEFAULT|opts))
     model=project.model
-    initial=Result.load(folder/(seed+".h5")) if seed else None
+    initial=Result.load(folder/(seed+".h5")).verify() if seed else None
     manifest,_=si.synthetic_dataset()
     t=time.perf_counter()
     d=dict(tag=label,git_head=head,core_pyd_sha256=digest(Path(_core.__file__).read_bytes()),
@@ -76,7 +76,7 @@ def worker(folder,label,opts,seed):
         d["silicon_species_sum_s"]=sum(d["silicon_species_signed_s"].values())
         d["silicon_signed_budget_s"]=sum(d["ledger"]["Si"][k] for k in ("wafer","chamber","exhaust"))-d["ledger"]["Si"]["actual"]
         assert m["collision_manifest_sha256"]==manifest.sha256 and m["audit_version"]==phys.AUDIT_VERSION
-        back=Result.load(r.save(folder/(label+".h5")))
+        back=Result.load(r.save(folder/(label+".h5"))).verify()
         assert back.solution_id()==r.solution_id() and (back.assessment["converged"] and back.metadata["r1_audit"]["passed"])==(r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
         assert back.metadata["r1_audit"]["stationary_ok"]==r.metadata["r1_audit"]["stationary_ok"]
         d["certified"]=bool((r.assessment["converged"] and r.metadata["r1_audit"]["passed"]))
@@ -233,7 +233,7 @@ def summarize(folder):
     for k in labels:
         trial=trials[k]=read(folder/(k+".json"))
         if trial.get("error"):continue
-        r=Result.load(folder/(k+".h5"))
+        r=Result.load(folder/(k+".h5")).verify()
         assert r.solution_id()==trial["id"] and (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])==trial["certified"]
         assert meta["sha256"]==trial["collision_manifest_sha256"]
         phys.group_channels(trial["channels"],roles)

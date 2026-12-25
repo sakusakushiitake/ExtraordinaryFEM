@@ -84,7 +84,7 @@ def cases(client):
     for name,key in keys.items():
         wait(client,key)
         file=client.app.state.jobs.directory(key)/"result.h5"
-        out[name]=(key,file,Result.load(file))
+        out[name]=(key,file,Result.load(file).verify())
     return out
 
 
@@ -140,7 +140,7 @@ def test_field_metadata_c4c2(client,cases):
     assert (h["domain"],h["location"],h["label"],h["species"],h["unit"])==(
         "boundary","surface_quadrature","膜中 H 取り込み束","H","m⁻² s⁻¹")
     assert h["is_boundary"] and h["nonnegative"] and h["quantity"]=="particle_flux" and "wafer" in h["locations"]
-    assert field_metadata(Result.load(file).summary(),wafer_series_names(file))==meta
+    assert field_metadata(Result.load(file).verify().summary(),wafer_series_names(file))==meta
     key,file,ref=cases["W"]
     s=client.get(f"/v1/results/{key}?summary=true").json()["field_metadata"]["SiH_flux"]
     assert (s["domain"],s["location"],s["label"],s["species"],s["quantity"])==(
@@ -340,7 +340,8 @@ def test_mcp_verification_scope_other_models(tmp_path):
     assert hashed["verification_scope"]=="stored_summary" and hashed["verification"]["content_hash_verified"] is False
     assert hashed["verification"]["note"]=="no stored solution_id"
     full=inspect(server,["summary"],"plate.h5",verify="full")
-    assert full["verification_scope"]=="full_certificate_recomputed" and "no independent certification" in full["verification"]["note"]
+    assert full["verification_scope"]=="full_summary_recomputed" and "no independent certification" in full["verification"]["note"]
+    assert full["verification"]["certificate_recomputed"] is False
     assert full["verification"]["content_hash_verified"] is False
 
 

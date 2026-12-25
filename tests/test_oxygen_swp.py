@@ -57,7 +57,7 @@ def test_coupled_and_frozen(template,tmp_path):
     if helium:
         assert "He_plus_flux" in r.series and "Ar_plus" not in r.nodes and "helium_oxygen" in r.warnings
         assert 0.<r.stats["penning_electron_source_fraction"]<1.
-    loaded=Result.load(r.export(tmp_path/"discharge.h5"))
+    loaded=Result.load(r.export(tmp_path/"discharge.h5")).verify()
     assert r.solution_id()==loaded.solution_id()
     assert loaded.eedf_at(.05,.04)["integral"]==pytest.approx(1.,rel=1.e-9)
     frozen=loaded.wave_solution(microwave_reference="incident",microwave_power=r.stats["incident"])

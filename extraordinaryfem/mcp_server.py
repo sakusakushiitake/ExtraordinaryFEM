@@ -417,9 +417,9 @@ class Server:
                            "description":"Basis of summary and assessment. 'stored' (default): the lightweight stored HDF5 summary, "
                                          "assessment re-derived from it (verification_scope=stored_summary). 'content_hash': additionally "
                                          "recompute the solution_id content hash from the stored arrays and compare it with the stored one "
-                                         "(content_hash_verified when they match). 'full': Result.load re-runs every independent "
+                                         "(content_hash_verified when they match). 'full': Result.load(...).verify() re-runs each applicable "
                                          "audit and reports the recomputed assessment "
-                                         "(full_certificate_recomputed)."}}),
+                                         "(full_certificate_recomputed, or full_summary_recomputed without an independent audit)."}}),
              "annotations":ro},
             {"name":"efem_physics_db_list","title":"Physics database",
              "description":"Read-only list of physics dataset revisions (bundled literature, pinned external and user-registered): key (dataset_id@version, the value to pin in model.physics.datasets[gas]), category, targets, storage, archived, incomplete, raw/normalized SHA-256, block count, semantic bindings and sources. Never local paths. Registration is not offered over MCP.",

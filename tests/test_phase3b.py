@@ -66,7 +66,7 @@ def client(tmp_path_factory):
 def oxygen(client):
     key=run(client,{"model":o2_model()})
     file=client.app.state.jobs.directory(key)/"result.h5"
-    return key,file,Result.load(file)
+    return key,file,Result.load(file).verify()
 
 
 # ------------------------------------------------------------------ API

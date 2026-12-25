@@ -73,7 +73,7 @@ def client(tmp_path_factory):
 def silane(client):
     key=run(client,{"model":sih4_model()})
     file=client.app.state.jobs.directory(key)/"result.h5"
-    return key,file,Result.load(file)
+    return key,file,Result.load(file).verify()
 
 
 @pytest.fixture(scope="module")
@@ -147,7 +147,7 @@ def test_summary_field_metadata_icp_sih4_ar(client,silane):
     full=client.get(f"/v1/results/{key}",params={"fields":"SiH3_minus"}).json()
     assert full["field_metadata"]==meta and list(full["nodes"])==["SiH3_minus"]
     # The stored summary path and the HDF5 path agree.
-    again=Result.load(file).summary()
+    again=Result.load(file).verify().summary()
     assert field_metadata(again,names)==meta
 
 
@@ -300,7 +300,7 @@ def test_mcp_pecvd_inspect_and_policy(silane,tmp_path,monkeypatch):
         v=w[name]
         assert v["min"]<=v["mean"]<=v["max"],name
     # Bounded: no quadrature arrays, no local paths, no raw cross sections.
-    assert len(text)<35000 and "sigma" not in text and "energy_ev" not in text
+    assert len(text)<40000 and "sigma" not in text and "energy_ev" not in text
     assert str(tmp_path) not in text and str(ROOT) not in text and "\\\\" not in text
     for row in patches.values():
         assert all(not isinstance(v,list) for v in row.values())

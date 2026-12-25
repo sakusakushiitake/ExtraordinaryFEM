@@ -30,7 +30,7 @@ def archive(tmp_path_factory):
 
 @pytest.fixture
 def result(archive):
-    r=Result.load(archive)
+    r=Result.load(archive).verify()
     assert r.convergence["converged"]
     return r
 
@@ -136,7 +136,7 @@ def test_pinned_bins(cells,monkeypatch,tmp_path):
         assert pre.passed and pre.energy_cells==cells
         r=p.solve()
         assert r.convergence["converged"] and len(r.series["energy_ev"])==cells
-        b=Result.load(r.save(tmp_path/"roundtrip.h5"))
+        b=Result.load(r.save(tmp_path/"roundtrip.h5")).verify()
         assert b.metadata["collision_preflight"]["energy_cells"]==cells
         assert b.metadata["r1_audit"]["checks"]["pinned_collision"]
         assert b.convergence["converged"] and home.name not in str(b.summary())

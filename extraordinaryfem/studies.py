@@ -689,7 +689,7 @@ def _execute(study,notify=None,store=None,workers=None):
                 for ci in range(idx):
                     item,saved_file=done_items[ci]
                     if store is not None and saved_file is not None:
-                        store(ci,Result.load(saved_file))
+                        store(ci,Result.load(saved_file).verify())
                     records.append(item)
             return dict(**summarize_paths(study,records),assessment=study_assessment(records),cases=records,best_index=None,feasible_count=0,
                         solves=used,eligible_count=sum(r["eligible"] for r in records),study_workers=n_workers)

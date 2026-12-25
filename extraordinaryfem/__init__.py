@@ -11,7 +11,7 @@ if "OMP_NUM_THREADS" not in os.environ:
 
 # Keep schema imports independent of the native solver and application modules.
 _EXPORTS = {
-    "AutoContinuationError": ("project", "AutoContinuationError"),
+    "AutoContinuationError": ("continuation", "AutoContinuationError"),
     "Project": ("project", "Project"),
     "__version__": ("project", "VERSION"),
     "capabilities": ("project", "capabilities"),

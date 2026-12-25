@@ -66,7 +66,7 @@ def test_charge_energy_and_mass(name,tmp_path):
     assert np.min(n["He2_plus"][g])>0
     assert abs(r.stats["element_local_error"])<1.e-5
     assert r.stats["absorbed"]==pytest.approx(500.)
-    saved=Result.load(r.export(tmp_path/"he.h5"))
+    saved=Result.load(r.export(tmp_path/"he.h5")).verify()
     assert saved.assessment==r.assessment and saved.solution_id()==r.solution_id()
     assert saved.eedf_at(.02,.04)["integral"]==pytest.approx(1.,rel=1.e-10)
     if name=="swp_he":

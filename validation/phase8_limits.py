@@ -14,7 +14,7 @@ def run(root):
     for molecule,name,baseline in (
             ("O2","swp_he_o2","oxygen/pure.h5"),
             ("H2","swp_he_h2","argon-hydrogen-averaged/cold5-100.h5")):
-        a=Result.load(root/baseline)
+        a=Result.load(root/baseline).verify()
         p=a.model.parameters
         q=Project.from_template(name).set_parameters(
             pressure=p.pressure,gas={"He":0.,molecule:1.},gas_heat=p.gas_heat,energy_cells=p.energy_cells,

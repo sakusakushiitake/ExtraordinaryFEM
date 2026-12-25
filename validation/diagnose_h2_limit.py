@@ -23,9 +23,9 @@ def run():
 
     for gas,previous,target in (("argon",6.875,7.5),("helium",9.375,10.),
                                 ("argon",5.,7.5),("helium",7.5,10.)):
-        seed=Result.load(root/"rich"/f"{gas}-90-{previous:g}.h5")
+        seed=Result.load(root/"rich"/f"{gas}-90-{previous:g}.h5").verify()
         attempt(seed,gas,target,"original_jump" if target-previous>1 else "short_step")
-    seed=Result.load(root/"rich/helium-90-9.375.h5")
+    seed=Result.load(root/"rich/helium-90-9.375.h5").verify()
     conclusion="completed"
     for target in (9.6875,9.84375,10.):
         result=attempt(seed,"helium",target,"ladder")

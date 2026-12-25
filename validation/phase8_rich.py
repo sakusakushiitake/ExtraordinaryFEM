@@ -19,7 +19,7 @@ def sweep(root):
         for level in (90,100):
             name=f"{diluent}-{level}"
             source=root/(diluent+"-hydrogen-averaged")/f"cold5-{level}.h5"
-            seed=Result.load(source)
+            seed=Result.load(source).verify()
             if not seed.assessment["converged"] or not seed.assessment["balances"]["passed"]:
                 raise ValueError("Invalid initial hydrogen state")
             lo,hi=None,10.
@@ -36,7 +36,7 @@ def sweep(root):
                     if row["converged"]:
                         lo=pressure
                         row["min_potential_V"]=float(min(r.nodes["potential"][r.mesh.kernel.gas_nodes]))
-                        seed=Result.load(r.export(folder/f"{name}-{pressure:g}.h5"))
+                        seed=Result.load(r.export(folder/f"{name}-{pressure:g}.h5")).verify()
                         if seed.solution_id()!=row["solution_id"]:
                             raise ArithmeticError("Solution changed on export")
                     elif "potential_limit" in r.warnings:

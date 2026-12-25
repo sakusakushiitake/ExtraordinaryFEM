@@ -41,7 +41,7 @@ def test_silane_swp_and_restart(tmp_path):
     assert r.stats["incident"] > 100. and r.stats["reflected"] > 0.
     assert max(abs(r.stats[k]) for k in ("combined_energy_error", "element_error", "element_local_error")) < 1.e-5
     assert r.stats["H2_plus_avg"] > 0. and r.stats["SiH4_avg"] > 0.
-    loaded = Result.load(r.export(tmp_path/"silane.h5"))
+    loaded = Result.load(r.export(tmp_path/"silane.h5")).verify()
     assert loaded.solution_id() == r.solution_id()
     for state in (r, loaded):
         a = state.assessment

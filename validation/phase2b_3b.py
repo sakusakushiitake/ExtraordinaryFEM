@@ -23,7 +23,8 @@ sys.path.insert(0,str(ROOT))
 import numpy as np
 import psutil
 from extraordinaryfem import Project
-from extraordinaryfem.oxygen import certification, STRICT_LIMITS, MOBILITY_SOURCES, WALL, reduced_mobility, EXCLUDED, mechanism
+from extraordinaryfem.general_plasma import certification, STRICT_LIMITS
+from extraordinaryfem.oxygen import MOBILITY_SOURCES, WALL, reduced_mobility, EXCLUDED, mechanism
 
 OUT=Path(__file__).with_name("phase2b_3b_results.json")
 SIZES=dict(E0=.006,E1=.0026,E2=.00155)

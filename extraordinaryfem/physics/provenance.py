@@ -98,7 +98,7 @@ def provenance_report(target=None, *, db=None):
                 r.pop("source", None)
             content["chemistry"] = model.chemistry
             if driver == "GeneralPlasma":
-                from .. import helium_nitrogen, helium_oxygen, hydrogen, oxygen
+                from .. import general_plasma, helium_nitrogen, helium_oxygen, hydrogen, oxygen
 
                 module = {
                     "he-n2": helium_nitrogen,
@@ -108,7 +108,7 @@ def provenance_report(target=None, *, db=None):
                 }.get(family)
                 assumptions.extend(module.OMISSIONS if module else oxygen.EXCLUDED)
                 if model.parameters.mode in ("swp", "icp", "ccp"):
-                    content["general"] = oxygen.general_chemistry(model.parameters)[0].model_dump(
+                    content["general"] = general_plasma.general_chemistry(model.parameters)[0].model_dump(
                         exclude={"reactions": {"__all__": {"source"}}}
                     )
             elif driver == "Ar/N2":

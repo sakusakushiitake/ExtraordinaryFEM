@@ -27,7 +27,7 @@ def tail(record):
 def run(root):
     path=root/"drive/hot"
     path.mkdir(exist_ok=True,parents=True)
-    base=Result.load(root/"helium-hydrogen-averaged/base.h5")
+    base=Result.load(root/"helium-hydrogen-averaged/base.h5").verify()
     if not (base.assessment["converged"] and base.assessment["balances"]["passed"]):
         raise ValueError("Invalid base model")
     accepted={"base":base}
@@ -58,7 +58,7 @@ def run(root):
                 if abs(r.stats[plane]-power)>1.e-6:raise AssertionError("Wrong delivered power")
                 row["feed_forward"]=r.stats["feed_forward"]
                 row["tail"]=tail(r)
-                accepted[label]=Result.load(r.export(path/(label+".h5")))
+                accepted[label]=Result.load(r.export(path/(label+".h5"))).verify()
                 if accepted[label].solution_id()!=row["solution_id"]:
                     raise AssertionError("Saved solution mismatch")
                 if control in accepted:

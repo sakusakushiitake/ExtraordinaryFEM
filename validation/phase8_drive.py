@@ -17,7 +17,7 @@ def run(root):
     path.mkdir(parents=True,exist_ok=True)
     rows=[]
     for name,filename in CASES.items():
-        source=Result.load(root/(filename+".h5"))
+        source=Result.load(root/(filename+".h5")).verify()
         if not source.assessment["converged"] or not source.assessment["balances"]["passed"]:
             raise ValueError("Invalid reference discharge")
         row=dict(template=name,source=source.solution_id(),gas=source.model.parameters.gas,
@@ -37,7 +37,7 @@ def run(root):
                 row["first_attempt"]=evaluate(r)
                 row["retry_relaxation"]=.06
                 r=p.set_parameters(relaxation=.06).solve(initial=source)
-            check=Result.load(r.export(path/(name+".h5")))
+            check=Result.load(r.export(path/(name+".h5"))).verify()
             if check.solution_id()!=r.solution_id():
                 raise AssertionError("HDF5 changed the solution")
             row["retuned"]=evaluate(check)

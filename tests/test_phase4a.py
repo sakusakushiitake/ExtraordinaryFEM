@@ -31,7 +31,7 @@ def coarse():
 
 
 def test_final_certificate(coarse,tmp_path):
-    r=Result.load(coarse.save(tmp_path/"accepted.h5"))
+    r=Result.load(coarse.save(tmp_path/"accepted.h5")).verify()
     assert all(r1_checks(r).values())
     s=r.stats
     assert s["pseudo_inverse_dt"]==0 and s["inexact_linear_steps"]>0 and s["strict_linear_steps"]>0
@@ -79,7 +79,7 @@ def test_thread_reproducibility(tmp_path,coarse):
         out=tmp_path/f"t{t}.h5"
         code="""from extraordinaryfem import Project,Result
 import sys
-a=Result.load(sys.argv[1])
+a=Result.load(sys.argv[1]).verify()
 p=Project.from_template('icp_sih4_ar').set_parameters(size=.006,anderson=2,tolerance=1.e-8,r1_linear_tolerance=1.e-7)
 r=p.solve(initial=a)
 assert r.convergence['converged']

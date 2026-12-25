@@ -201,7 +201,7 @@ def main(argv=None):
             from .spectra import WaveStudy
             spec=WaveStudy(additional_levels=args.levels,wave_pressure=args.wave_pressure,
                            pressure_poles=args.pressure_poles,max_nodes=args.max_nodes,wave_pressure_levels=args.pressure_levels)
-            r=Result.load(args.file).wave_solution(**spec.model_dump(exclude_none=True))
+            r=Result.load(args.file).verify().wave_solution(**spec.model_dump(exclude_none=True))
             r.export(args.output)
             emit(r.summary()|dict(file=args.output))
         elif a=="launchers":
@@ -218,7 +218,7 @@ def main(argv=None):
             spec=json.loads(Path(args.settings).read_text(encoding="utf-8-sig")) if args.settings else {}
             for k in ("samples","phases"):
                 if getattr(args,k) is not None:spec[k]=getattr(args,k)
-            edge=Result.load(args.file).edge_sheath(**spec)
+            edge=Result.load(args.file).verify().edge_sheath(**spec)
             edge.export(args.output)
             report=edge.summary(False)
             report.pop("profiles")
@@ -237,7 +237,7 @@ def main(argv=None):
             emit(dict(output=args.output,mode=study.mode,converged=report.get("converged")))
             if not report.get("converged",True):return 3
         elif a in ("nonlinear-layer","arn-screen","axis-harmonics","vibration-tail"):
-            result=Result.load(args.file)
+            result=Result.load(args.file).verify()
             options=json.loads(Path(args.settings).read_text(encoding="utf-8-sig")) if args.settings else {}
             if not isinstance(options,dict):raise ValueError("Expected a JSON object")
             if Path(args.output).resolve()==Path(args.file).resolve():
@@ -253,14 +253,14 @@ def main(argv=None):
             emit(dict(output=args.output,numerical_checks=passed))
             if not passed:return 3
         elif a=="spectrum":
-            emit(Result.load(args.file).spectrum(args.frequencies,retune=args.retune))
+            emit(Result.load(args.file).verify().spectrum(args.frequencies,retune=args.retune))
         elif a=="feed-scan":
             from .microwave import FeedScan,MicrowaveResponse
             spec=FeedScan.model_validate_json(Path(args.settings).read_text(encoding="utf-8-sig"))
             mw=MicrowaveResponse.load(args.file)
             emit(mw.grid(spec)|{"best":mw.best_drive(spec.coherent,spec.matching,spec.rho)})
         elif a=="match":
-            result=Result.load(args.file)
+            result=Result.load(args.file).verify()
             proposal=result.microwave.match(forward_limit=args.forward_limit,reflection_limit=args.reflection_limit)
             if args.output:
                 Project(result.model).set_parameters(matching="fixed",matching_inner=proposal["matching_inner"],
@@ -311,7 +311,7 @@ def main(argv=None):
                     dest.mkdir(parents=True,exist_ok=False)
                     def store(i,t,result):
                         result.export(dest/f"frame-{i:05d}.h5")
-                r=model.solve_pulsed(initial=Result.load(args.initial) if args.initial else None,
+                r=model.solve_pulsed(initial=Result.load(args.initial).verify() if args.initial else None,
                                      store=store,**settings.model_dump())
                 r.export(args.output)
                 emit(dict(output=args.output,pulse=r.metadata["pulse"],assessment=r.assessment))
@@ -365,7 +365,7 @@ def main(argv=None):
             else:
                 def progress(i,v):emit({"iteration":i,"metrics":v},sys.stderr)
                 r=model.solve(progress=progress if args.progress else None,checkpoint=args.checkpoint,resume=args.resume,
-                              initial=Result.load(args.initial) if args.initial else None)
+                              initial=Result.load(args.initial).verify() if args.initial else None)
                 r.export(args.output);emit(r.summary())
                 if not r.assessment["converged"] or r.assessment["balances"]["passed"] is False:return 3
     except Exception as e:

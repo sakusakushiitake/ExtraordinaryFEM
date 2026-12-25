@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from . import drivers
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Mapping, NamedTuple
 
@@ -44,7 +45,7 @@ def _plasma(model):
 
 
 def _general(model):
-    from .oxygen import general_chemistry
+    from .general_plasma import general_chemistry
 
     chemistry, sources = general_chemistry(model.parameters)
     if model.physics:
@@ -67,17 +68,18 @@ def _silane(model):
 class Driver(NamedTuple):
     label: str
     scope: str
+    execute: Callable
     chemistry: Callable | None = None
 
 
 DRIVERS = {
-    "plasma": Driver("Ar/N2", "mass_action_subset", _plasma),
-    "general_plasma": Driver("GeneralPlasma", "compiled", _general),
-    "silane": Driver("CoupledDriver", "compiled", _silane),
-    "rf_fluid": Driver("RF fluid", "planar"),
-    "pic": Driver("PIC/MCC", "planar"),
-    "dc_glow": Driver("DC glow", "effective_cation"),
-    "em": Driver("EM", "non_discharge"),
+    "plasma": Driver("Ar/N2", "mass_action_subset", drivers.plasma, _plasma),
+    "general_plasma": Driver("GeneralPlasma", "compiled", drivers.general_plasma, _general),
+    "silane": Driver("CoupledDriver", "compiled", drivers.silane, _silane),
+    "rf_fluid": Driver("RF fluid", "planar", drivers.rf_fluid),
+    "pic": Driver("PIC/MCC", "planar", drivers.pic),
+    "dc_glow": Driver("DC glow", "effective_cation", drivers.dc_glow),
+    "em": Driver("EM", "non_discharge", drivers.em),
 }
 
 

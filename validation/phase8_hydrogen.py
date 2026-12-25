@@ -5,13 +5,13 @@ import json
 
 from extraordinaryfem import Project, Result
 from extraordinaryfem.refinement import profile_change
-from extraordinaryfem.oxygen import OxygenCache, _chemistry
+from extraordinaryfem.general_plasma import GeneralPlasmaCache, _chemistry
 from validation.phase8_oxygen import evaluate
 
 
 def collisions(template):
     p=Project.from_template(template).model.parameters
-    cache=OxygenCache(p,_chemistry(p))
+    cache=GeneralPlasmaCache(p,_chemistry(p))
     state=cache.state([.1,.03,300.],2.2)
     rows=[]
     for td in (500.,2500.):
@@ -60,12 +60,12 @@ def run(output,template,reuse=False):
             row.update(parent=parent if initial else None,parameters=p.model.parameters.model_dump())
             archive=output/(label+".h5")
             if reuse and archive.is_file():
-                saved=Result.load(archive)
+                saved=Result.load(archive).verify()
                 if saved.model.frozen_kinetics()!=p.model.frozen_kinetics():
                     raise ValueError("Stale model")
             else:
                 r=p.solve(initial=initial)
-                saved=Result.load(r.export(archive))
+                saved=Result.load(r.export(archive)).verify()
                 if saved.solution_id()!=r.solution_id():
                     raise AssertionError("HDF5 changed the SWP solution")
             row.update(evaluate(saved),negative_balance_error=saved.stats.get("negative_balance_error"))

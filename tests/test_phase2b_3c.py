@@ -61,7 +61,7 @@ def test_isothermal_continuation(hot,tmp_path):
     assert cold.metadata["effective_initial"]=="continuation"
     assert cold.metadata["requested_initial"]["parent_solution_id"]==hot.solution_id()
     assert not cold.metadata["parent_discarded"]
-    assert Result.load(cold.save(tmp_path/"cold.h5")).assessment["converged"]
+    assert Result.load(cold.save(tmp_path/"cold.h5")).verify().assessment["converged"]
 
 
 @pytest.mark.slow
@@ -104,7 +104,7 @@ def test_path_provenance(hot):
     keys={"stats.alpha_inventory","stats.alpha_s_max","stats.alpha_0","stats.O_avg","wafer.O_flux.mean"}
     assert keys<=set(refinement.defaults(hot)) and keys<=studies.RESPONSE.keys()
     assert hot.model.parameters.electron_transport=="eedf"
-    assert project(electron_transport="einstein").model.parameters.electron_transport=="eedf"
+    with pytest.raises(ValueError):project(electron_transport="einstein")
 
 
 def test_flux_floor():

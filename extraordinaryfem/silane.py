@@ -759,6 +759,8 @@ def solve(model,mesh,initial,progress,*,residual_retry=False,registered=None):
     if initial is not None:
         if "SiH4" not in initial.model.parameters.gas:raise ValueError("Incompatible initial solution")
         if residual_retry:
+            if initial._verification_pending:
+                initial.verify()
             # Internal same-equation refinement of a rejected numerical
             # iterate. Never advertise it as an admissible continuation.
             old=initial.model.parameters
@@ -770,6 +772,7 @@ def solve(model,mesh,initial,progress,*,residual_retry=False,registered=None):
                 initial.metadata.get("collision_manifest_sha256")!=library["sha256"] or
                 not previous["stationary_ok"] or
                 not previous["element_ok"] or not previous["checks"].get("power") or
+                not previous["checks"].get("solution_id",True) or
                 p.tolerance>=old.tolerance or p.r1_linear_tolerance>=old.r1_linear_tolerance):
                 raise ValueError("Residual retry requires identical equations and tighter tolerances")
             init=seed(initial.nodes,mesh,layout)

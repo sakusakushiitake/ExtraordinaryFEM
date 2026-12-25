@@ -89,7 +89,7 @@ def cases(client):
     for name,key in keys.items():
         wait(client,key)
         file=client.app.state.jobs.directory(key)/"result.h5"
-        out[name]=(key,file,Result.load(file))
+        out[name]=(key,file,Result.load(file).verify())
     return out
 
 
@@ -264,7 +264,7 @@ def test_field_metadata_r1(client,cases):
     series=client.get(f"/v1/results/{key}/series",params={"names":"port_9,inlet_flow,link_mass"}).json()["series"]
     assert set(series)=={"port_9","inlet_flow","link_mass"}
     # Python and REST agree.
-    assert field_metadata(Result.load(file).summary(),names)==meta
+    assert field_metadata(Result.load(file).verify().summary(),names)==meta
 
 
 # ------------------------------------------------------------------ Pillar 5: MCP assessment and diagnostics
@@ -417,7 +417,7 @@ def test_mcp_stdio_r1(tmp_path):
         assert seen["assessment"]["converged"] and seen["deposition"]["r1"]["silicon_supply"]["eta_actual"]>0
         error,wafer=session.tool("efem_inspect_result",{"file":out["result_file"],"include":["wafer","wafer_profile"]})
         assert not error and "assessment" in wafer
-        dep=Result.load(tmp_path/"runs"/"r1"/"a1.h5").metadata["wafer_deposition"]
+        dep=Result.load(tmp_path/"runs"/"r1"/"a1.h5").verify().metadata["wafer_deposition"]
         assert wafer["wafer"]["general"]["deposition_rate"]["full"]["mean"]==pytest.approx(dep["full"]["mean_m_s"],rel=1.e-5)
         assert not any(FLOW_SERIES.match(k) for k in wafer["wafer_series"]["flux"]+wafer["wafer_series"]["other"])
         text=json.dumps(wafer,ensure_ascii=False)

@@ -43,7 +43,7 @@ def _checks(r):
     """Run independent checks; unavailable inputs never count as successful."""
     from contextlib import contextmanager
     from .silane import SpeciesLayout,inlet_silicon,deposition,hydrogenated
-    from .oxygen import STRICT_LIMITS,CACHE_LIMITS,WITNESS_LIMITS
+    from .general_plasma import STRICT_LIMITS,CACHE_LIMITS,WITNESS_LIMITS
     from .silane_physics import AUDIT_VERSION
     s=r.stats
     p=r.model.parameters
@@ -278,7 +278,7 @@ def _checks(r):
 def audit(r, loading=False):
     """Recheck final fields without changing the native convergence outcome."""
     from .power import ledger
-    from .oxygen import STRICT_LIMITS
+    from .general_plasma import STRICT_LIMITS
     from .silane import SpeciesLayout,inlet_silicon,deposition
     p=r.model.parameters
     s=r.stats

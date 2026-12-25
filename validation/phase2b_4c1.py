@@ -65,13 +65,13 @@ def worker(folder,tag,opts):
     seed=opts.pop("seed",None)
     project=setup(**opts)
     d=identity(project)|dict(options=opts,tag=tag,seed=seed,converged=False)
-    initial=Result.load(folder/(seed+".h5")) if seed else None
+    initial=Result.load(folder/(seed+".h5")).verify() if seed else None
     t=time.perf_counter()
     try:
         result=project.solve(initial=initial)
         d.update(seconds=time.perf_counter()-t,peak_MiB=psutil.Process().memory_info().peak_wset/2**20)
         d.update(snapshot(result))
-        loaded=Result.load(result.save(folder/(tag+".h5")))
+        loaded=Result.load(result.save(folder/(tag+".h5"))).verify()
         d["archive_match"]=(result.solution_id()==loaded.solution_id() and
                            (result.assessment["converged"] and result.metadata["r1_audit"]["passed"])==(loaded.assessment["converged"] and loaded.metadata["r1_audit"]["passed"]))
     except Exception as exc:
@@ -155,7 +155,7 @@ def registry_run(folder,home):
         samples=[]
         def archive(index,r):
             path=r.save(folder/(mode+"_"+str(len(samples))+".h5"))
-            loaded=Result.load(path)
+            loaded=Result.load(path).verify()
             assert loaded.solution_id()==r.solution_id() and (loaded.assessment["converged"] and loaded.metadata["r1_audit"]["passed"])
             meta=r.metadata
             assert meta["collision_preflight"]["pin"]==report.public()["pin"]
@@ -199,14 +199,14 @@ def registry(folder):
         if prev is None:os.environ.pop("EFEM_PHYSICS_DB",None)
         else:os.environ["EFEM_PHYSICS_DB"]=prev
     for mode in ("full","hybrid"):
-        r=Result.load(folder/(mode+"_0.h5"))
+        r=Result.load(folder/(mode+"_0.h5")).verify()
         assert (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
         data[mode]["offline_archive"]=True
     write(folder/"registry.json",data)
 
 
 def compare_fields(folder,left,right):
-    a,b=(Result.load(folder/(tag+".h5")) for tag in (left,right))
+    a,b=(Result.load(folder/(tag+".h5")).verify() for tag in (left,right))
     errors=all_fields(a,b)
     residuals={k:v for k,v in errors.items() if "residual" in k}
     absolute={k:float(np.max(abs(a.nodes[k]-b.nodes[k]))) for k in residuals}
@@ -222,7 +222,7 @@ def compare_fields(folder,left,right):
 def archive(folder,tag):
     a=json.loads((folder/(tag+".json")).read_text(encoding="utf8"))
     if a.get("error"):return a
-    r=Result.load(folder/(tag+".h5"))
+    r=Result.load(folder/(tag+".h5")).verify()
     assert a["solution_id"]==r.solution_id() and a["converged"]==(r.assessment["converged"] and r.metadata["r1_audit"]["passed"])
     # New energy partition view is derived from the actual saved extents.
     # It never contributes a second kinetic or chemical power term.
@@ -241,7 +241,7 @@ def estimate_limit(folder,name,rows):
     out=[]
     for scale in (1,10,100):
         tag=name+("_explicit" if scale==1 else "_x"+str(scale))
-        r=Result.load(folder/(tag+".h5"))
+        r=Result.load(folder/(tag+".h5")).verify()
         assert rows[tag]["collision_manifest_sha256"]==rows[name+"_explicit"]["collision_manifest_sha256"]
         ids=r.mesh.kernel.gas_nodes
         error=L2(r.nodes["H2_plus_equilibrium"][ids],r.nodes["H2_plus"][ids],np.array(r.mesh.kernel.volumes))
@@ -251,7 +251,7 @@ def estimate_limit(folder,name,rows):
 
 
 def archive_mobility(folder):
-    sample=Result.load(folder/"A1_P50_explicit.h5")
+    sample=Result.load(folder/"A1_P50_explicit.h5").verify()
     return sample.metadata["r1_audit"]["ion_mobility_pairs"]
 
 
@@ -287,7 +287,7 @@ def summarize(folder):
     legacy={}
     for f in folder.glob("base_*.h5"):
         updated=f.with_name(f.name.replace("base_","reg_",1))
-        before,after=Result.load(f),Result.load(updated)
+        before,after=Result.load(f).verify(),Result.load(updated).verify()
         legacy[f.stem]=dict(before=before.solution_id(),after=after.solution_id(),
             fields_identical=before.solution_id()==after.solution_id(),converged=(after.assessment["converged"] and after.metadata["r1_audit"]["passed"]))
     registry_data=json.loads((folder/"registry.json").read_text())

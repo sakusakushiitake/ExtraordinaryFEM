@@ -40,7 +40,7 @@ def run(output):
             initial=results.get(parent)
             row.update(parent=parent if initial else None,parameters=p.model.parameters.model_dump())
             r=p.solve(initial=initial)
-            saved=Result.load(r.export(output/(label+".h5")))
+            saved=Result.load(r.export(output/(label+".h5"))).verify()
             if saved.solution_id()!=r.solution_id():
                 raise AssertionError("HDF5 changed the SWP solution")
             row.update(evaluate(saved))

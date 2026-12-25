@@ -74,7 +74,7 @@ def test_discharge(discharge,tmp_path):
     assert f["area"]@f["H2_plus_flux"]==pytest.approx(a["wall_s"],rel=1.e-12)
     assert "H2_plus" in r.initial_state()
     assert si.inlet_silicon(r.series)==r.metadata["ledger"]["Si"]["actual"]
-    b=Result.load(r.save(tmp_path/"explicit.h5"))
+    b=Result.load(r.save(tmp_path/"explicit.h5")).verify()
     assert b.convergence["converged"] and b.solution_id()==r.solution_id()
 
 
@@ -113,6 +113,6 @@ def test_registry_roundtrip(tmp_path,monkeypatch):
         for key in ("full","hybrid"):
             assert data[key]["study_cases"]==2 and data[key]["refinement"]["converged"]
             assert data[key]["no_export"]
-    r=Result.load(tmp_path/"hybrid_0.h5")
+    r=Result.load(tmp_path/"hybrid_0.h5").verify()
     assert r.convergence["converged"] and r.assessment["provenance"]["data_source"]=="synthetic_demo"
     assert r.metadata["data_fidelity"]=="hybrid_unvalidated"

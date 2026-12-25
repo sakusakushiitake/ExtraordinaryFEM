@@ -75,7 +75,7 @@ def test_film(baseline,tmp_path):
     for key in ("wafer","chamber"):
         assert r.metadata["ledger"]["H"][key]==pytest.approx(r.metadata["ledger"]["Si"][key]/9.,rel=1.e-11)
     assert r.stats["a_Si_H_A_min"]>r.stats["deposition_A_min"]
-    assert Result.load(r.save(tmp_path/"film.h5")).convergence["converged"]
+    certified(Result.load(r.save(tmp_path/"film.h5")).verify())
     f["H_film_atoms_m2_s"][0]*=2.
     assert not r1_checks(r)["film_atoms"]
 
