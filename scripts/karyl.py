@@ -55,7 +55,7 @@ def pack(outfile, deploy=False):
     extra = [
         p
         for p in new.decode().split("\0")
-        if Path(p).suffix in {".py", ".cpp", ".h", ".hpp", ".ts", ".tsx", ".css", ".mjs"}
+        if Path(p).suffix in {".py", ".cpp", ".h", ".hpp", ".inl", ".ts", ".tsx", ".css", ".mjs"}
     ]
     with zipfile.ZipFile(outfile, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
         if deploy:

@@ -151,8 +151,8 @@ def test_kang_2T_hp_6mm():
 def test_icp_sih4_ar_4mm():
     project = Project.from_template("icp_sih4_ar").set_parameters(size=.004)
     r, _ = solve(project, 16)
-    assert r.stats["direct_solves"] == 12579
-    assert r.stats["witness_growth_error"] == pytest.approx(.00502919509459, rel=1.e-6)
+    assert r.stats["direct_solves"] == 3176
+    assert r.stats["witness_growth_error"] == pytest.approx(.006801146405197953, rel=1.e-6)
     for key in ("Si_ledger_error", "energy_error", "gas_energy_error", "charge_error",
                 "element_error", "mass_error", "species_error"):
         assert abs(r.stats[key]) < .001

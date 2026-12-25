@@ -1,113 +1,86 @@
 # ExtraordinaryFEM 引き継ぎ書（現在の状態）
 
-最終更新 2026-12-25。このページが最新の入口です。旧版の経緯は
-[2026-12-24 の開発引き継ぎ書](docs/handoff_2026-12-24.md)（第10節が Phase E）と
-Git 履歴を参照してください。以下で「合格」「収束」は数値検査に限ります。
-実験による検証はなく、`experimentally_validated` と `recommendation_eligible` は全記録で `false` です。
+最終更新 2026-12-26。このページが最新の入口です。旧版の経緯は
+[2026-12-24 の開発引き継ぎ書](docs/handoff_2026-12-24.md) と Git 履歴を参照してください。
+以下で「合格」「収束」は数値検査に限ります。実験検証は未確立であり、
+全記録で `experimentally_validated` は `false` です（`recommendation_eligible` と `trust_summary` は廃止済み）。
 未収束・未検証の結果を設計推奨に使わないでください。
 
-## 1. 現在地
+## 1. 現在地（Waves 1〜5 リファクタリング完了）
 
 | 項目 | 状態 |
 |---|---|
-| ブランチ / HEAD | `main` / `dbc5c04`（Phase E 完了と最終監査修正を反映） |
-| Phase E | 完了。コミット列 `b7836ce` → `23e219e` → `9ae4a6d` → `5446afe` → `dcaf454` → `d758d8c` → `ca92939` → `afa3a7d` → `dbc5c04` |
-| 回帰試験の基準 | `dbc5c04` で全件 `pytest` **1,295 passed**、失敗・エラー・スキップ 0、警告 1（FastAPI/Starlette の `httpx` 非推奨）。42 分 19 秒、`runs/phase6/pytest-phasee.xml` |
-| GUI | `tsc -p gui` 0 エラー、`npm run build` 成功、`scripts/test_gui.py` 全 6 モードが順次終了コード 0 |
-| 記録の再現 | 比較レポート ZIP（81 メンバー）の SHA-256 `7bfd177b…d4e17d1` が `runs/` と `validation/` からの再構築で一致。`run_ar_n2_phase4_validation.py --check-existing` 合格（`arn2-phase4-final-v2`） |
-| リファクタリング | Waves 1〜5 を進行中（下記第3節）。各 Wave の後に全件回帰で基準と比較する |
+| ブランチ / 基点 | `main`（`dbc5c04` 以降の Waves 1〜5 完了コミット群） |
+| コミット列 | `1bab92e` (W1) → `9f549f1` (W2) → `134309a` (W3A) → `fc25929` (W3B) → `e38fa40` (W4A+B) → `bc6a2ff` (W4E-1) → `36fd326` (W4C) → `e127b0f` (W4D-1) → `5088879` (W4D-2) → `aef6011` (W5A) → `2636d1e` (W5B) → Wave 5C |
+| 結果形式 / 評価 | HDF5 `RESULT_VERSION = 3`、正準 5 フィールド `Result.assessment`（`converged`, `balances`, `warnings`, `verification`, `provenance`） |
+| 試験件数・階層 | 全 **1,261** 件（既定の高速層 **827** 約 68 秒、`slow` **402**、`perf` **32**）。`dbc5c04` の全件 2,540 秒から高速フィードバックが約 37 倍に短縮 |
+| ベースライン一致 | Wave 4D-2 以降、主要 15 ケース + R1 高圧 2 ケースの **全 17 ケースで `fields_sha256` 完全一致**（`e2_he_h2_90_9.84375pa` は既定どおり `oxygen_audit` 不合格を表示） |
+| GUI・記録確認 | `tsc --noUnusedLocals --noUnusedParameters` 0 エラー、`vite build` 成功、`scripts/test_gui.py` 全 6 モード順次 rc=0、`arn2-phase4-final-v2` 合格 |
 
 保護対象の未追跡ファイル 6 件（`docs/comsol_reproducibility.md`、
 `docs/references/{files,requests,survey}_20261223.{csv,html,md}`）は別作業のものです。
 追加・変更・削除しないでください。
 
-## 2. Phase E の主要な知見
+## 2. リファクタリング後の構成
 
-| 記録 | 結論 |
+### C++ コア（`core/`）
+- **共有演算子・境界**: `charged_face.hpp`（固定サイズ面輸送・ヤコビアン・仕事/加熱。GP/R1 の丸め順序と対流処理を厳密保持）、`block_charge_solver.hpp`（作業領域と共通補助のみ。両ドライバの GCR 方針は独立）、`boundary_patch.hpp`（`wall - window` と誘電窓の 2 寄与分解を保持）。
+- **R1 シラン**: QSSA `CoupledDriver<6>` / `Charge<7>` と `CoupledDriver<5>` を廃止し、陽的 H₂⁺ の単一 `CoupledDriver`（`Charge<8>`、`Y7`–`Y15`）に統合。
+- **GeneralPlasma**: `plasma.hpp` に `GeneralPlasma` 宣言とコピー独立な `PhysicalState` / `StepContext`（物理 `inv_dt` と擬似時間 `pseudo_inv_dt` を分離）を整備。非定常リクエストは次フェーズ実装まで明示的に拒否する。誤解を招く内部名（`feed` / `gamma` / `nitrogen` / `nitrogen_bound` / `nitrogen_flux`）は改名済み（ネイティブ辞書キー `fraction_n2` / `gamma_O` は境界に維持）。
+- **Ar/N₂**: `plasma.cpp` を同一翻訳単位・同一匿名名前空間のまま `plasma_rates.hpp`、`plasma_state.hpp`、`anderson.hpp`、`plasma_vibration.inl` に機械分割（`CMakeLists.txt` のソース構成変更なし、`tests/phase0.cpp` の直接 `#include` を維持）。
+
+### Python パッケージ（`extraordinaryfem/`）
+- 基盤と層分離: `primitives.py`、`resolved.py`（凍結 `ResolvedModel`・`DRIVERS`）、循環インポートゼロ。
+- 物理データベース: `physics/{models,catalog,store,resolve,provenance}.py` に分割し、`collision_registry.py` を `silane_collisions.py` 経由で統合。R1 物理ダイジェストは有効反応・表面・正規化衝突マニフェストを含む。
+- ドライバ・継続・評価: `general_plasma.py`、`drivers.py`、`continuation.py`、`field_metadata.py`、`r1_audit.py`。`Result.load()` は受動的ロード、`Result.verify()` は明示実行。`config.py` から全 `exclude_if` を撤去し、`Model.native()` を JSON 省略規則から分離。
+- パルススケジューラ: `pulse.py` に `_advance_interval()`（普通の callable 渡し、ロールバック・予算・左優先分割・受理後通知を保証）を抽出。
+
+### GUI（`gui/src/`）
+- `types/`・`controls/`・`diagnostics/` にドメイン分割、`main.tsx` の派生スタディ状態を `activeStudy` タグ付き共用体に統合。
+- `R1_DEFAULTS` / `r1Value` を撤去。R1（SiH₄）/ PIC では汎用 `PhysicsDatabase.tsx` からの直接適用・上書きを無効化し、専用衝突データ選択へ誘導。
+
+## 3. 次の物理課題（最優先から着手）
+
+**リファクタリングはここで停止します。** 次は物理課題の実装へ進んでください。
+
+1. **パルス He/N₂ `GeneralPlasma`（仕様: [docs/pulsed_general_plasma_contract.md](docs/pulsed_general_plasma_contract.md)）**
+   - 基盤整備済み: `GeneralPlasma::PhysicalState`、`StepContext`（`accepted`, `inv_dt`, `time_s`）、`pulse.py::_advance_interval()`、コピー独立性/ロールバック試験。
+   - 残りの物理実装: `core/mixture.hpp` の非定常元素等価閉包（保存量は `y` 単独ではなく `W * y`）、真の backward-Euler 蓄積項、蓄積込み残差正規化、OFF 状態の電磁場バイパス、実物理ステップによる平衡確認、時間刻み検証。
+2. **NH₃ の LoKI-B 同一入力比較**
+3. **SiH₄ 合成断面積の実測・評価済みデータへの置換**
+4. **混合角とシースの物理モデル見直し（E2 9.84375 Pa 節点 1307 の `boundary_model_applicability_limit`）**
+5. **全周期 3D 化と輸送格子の精緻化（E1 3 mm 確認を含む）**
+
+## 4. Phase E の主要知見（参考）
+
+| 記録 | 要点 |
 |---|---|
-| E1 915 MHz 運転マップ（`runs/phase6/operating_map.json`） | 局所 → 縦波（線形）の `D_Q` は 5 mm で 8.17%・8.26%、4 mm で 15.32%・15.48%。4 mm 凍結背景の振幅継続で継続可能（`R_min` ≥ 0.1）な最大は SWP 50 Ω が 320 W（H7、`R_min` 0.123）、リングが 340.3 W（H5、0.107）。3 mm（H5、281.25 W）は外部の 300 s 制限で未完了 |
-| E2 He/H₂ 混合角（`runs/phase8/h2_limit_diagnosis.json`） | H₂ 90%・He 系の階段継続で 9.6875 Pa は収束・収支合格。9.84375 Pa は入口と窓の混在角（節点 1307）の電位下限で停止。`boundary_model_applicability_limit` であり放電限界ではない |
-| E3 CW 電磁場の寄与（`runs/phase7/cw_em_isolation.json`） | 4.5 mm 輸送格子を固定し電磁場格子のみ細分化。平均イオン束 −1.425% は観測変化 −4.267% の 33.40%。`transport_dominated`（輸送格子が主因） |
-| E4 ガス別の適格性（`runs/phase8/gas_qualification_matrix.json`） | 7 系統の根拠・収束件数・PhysicsDB データセット・感度を集計。パルス GeneralPlasma の仕様は [docs/pulsed_general_plasma_contract.md](docs/pulsed_general_plasma_contract.md) |
+| E1 915 MHz（`runs/phase6/operating_map.json`） | 局所 → 縦波（線形）`D_Q`: 5 mm で 8.17%/8.26%、4 mm で 15.32%/15.48%。3 mm は 300 s 制限で未完了 |
+| E2 He/H₂ 混合角（`runs/phase8/h2_limit_diagnosis.json`） | 9.6875 Pa は収束・収支合格。9.84375 Pa は節点 1307 の電位下限で停止（`boundary_model_applicability_limit`） |
+| E3 CW 電磁場寄与（`runs/phase7/cw_em_isolation.json`） | 4.5 mm 輸送格子固定で電磁場のみ細分化。平均イオン束 −1.425%（全体の 33.40%、`transport_dominated`） |
+| E4 ガス別適格性（`runs/phase8/gas_qualification_matrix.json`） | 7 系統の根拠・収束件数・データセット・感度を集計 |
 
-縦波が吸収を一定割合下げると断定しないでください。3・4 mm の非線形計算には
-強変調と高調波打切りの不確かさが残ります。
-
-## 3. リファクタリング（Waves 1〜5、進行中）
-
-物理挙動と既定値は変えず、構造と保守性を整理します。Wave ごとに全件回帰を実行し、
-件数の増減は削除した試験で説明できることを確認します。
-
-- **Wave 1（安全な整理）**
-  - 2026-12-16 の静的技術レポートを廃止した。`docs/ExtraordinaryFEM_technical_report_2026-12-16.html`、
-    `scripts/report/`、`GET /v1/report`・`GET /report`、GUI ガイドのリンクを削除した。
-  - 参照されていない大きな検証ダンプ（`validation/*_profiles.csv`、`ghz.json`、`report_*`、`design*.csv`）を削除した。
-  - 過去の Phase 1 ベンチ統括スクリプト（`bench_phase1*.py`）と `phase2b_3a.py`、`phase2b_4a2.py`、
-    `phase4_baseline.py`、`phase4a_validate.py`、`_historical.py`、`scripts/profile_phase0.py` を削除した。
-  - 現役スクリプトが使う補助関数は `validation/helpers.py` に、試験専用の補助関数は `tests/support/` に移した。
-  - `tests/` の未使用インポート（ruff F401）を解消した。
-  - 削除した試験はレポート配信 1 件と過去入力の事前検査 17 件。`test_physics_db::test_real_order` を 2 つに分けた。
-    収集される全件数は **1,279**（既定の高速層 825、`slow` 422、`perf` 32）。
-  - 試験を 2 層と `perf` に分けた（`pyproject.toml` の `addopts` と `markers`、`tests/conftest.py`）。
-    既定の `pytest` は `not slow and not perf` だけを実行する（約 68 秒）。
-  - 試験は Git 管理外の `validation/phase1_baseline.json` を読まない。
-- **Wave 2 以降**　互換再エクスポートの整理などを順に行います。範囲と順序は作業計画に従ってください。
-
-過去の計測値は [validation/historical_phase_summary.json](validation/historical_phase_summary.json) を参照してください。
-削除したスクリプトは `354cb16~1` などの過去のコミットから隔離チェックアウトで復元します。
-現行コードで基準を再生成し、過去の性能目標と比べないでください。
-
-## 4. 次の物理課題（未着手、優先順）
-
-1. 仕様書に沿ったパルス GeneralPlasma の実装。
-2. NH₃ について LoKI-B と同一入力での比較。
-3. SiH₄ の合成断面積を実測・評価済みデータに置き換える。
-4. 混合角とシースの物理モデルの見直し（E2 の適用限界）。
-5. 全周期の 3D 化と輸送格子の精緻化（E1 の 3 mm 確認を含む）。
-
-## 5. 作業環境と主要コマンド
-
-- ルートは `E:\Projects\ExtraordinaryFEM\ExtraordinaryFEM`（Anemone、Windows）。手順は `AGENTS.md` に従ってください。
-  コマンドは `fastsh` で実行し、長時間処理には `session` を使います。
-- Python は `.runtime\Scripts\python.exe`、`PYTHONUTF8=1`。`runs/` は Git 管理外です。
-- Karyl でのリモート検証は `AGENTS.md` の手順（`node scripts/karyl.mjs …`）に従います。同時に複数のジョブを実行しないでください。
-
-### 記録の確認
+## 5. 主要コマンドと運用メモ
 
 ```text
-git status --short --branch
-git -c core.safecrlf=false diff --check
+# ビルド（fastsh では scripts/build.py を直接呼ぶ）
+PYTHONUTF8=1 .runtime/Scripts/python.exe scripts/build.py -j 4
+PYTHONUTF8=1 .runtime/Scripts/python.exe scripts/build.py -j 4 --skip-gui
+npm.cmd run build --prefix gui
+
+# 試験（既定は高速層 827 件、約 68 秒）
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -m slow
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -m perf
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -o addopts= -p no:cacheprovider --basetemp=runs/pytest-full
+
+# 静的確認・記録確認
+.runtime/Scripts/ruff.exe check --select E9,F401,F811,F841,F821 extraordinaryfem tests examples scripts
+gui/node_modules/.bin/tsc.cmd -p gui/tsconfig.json --noEmit --noUnusedLocals --noUnusedParameters
 PYTHONUTF8=1 .runtime/Scripts/python.exe validation/run_ar_n2_phase4_validation.py --check-existing
-PYTHONUTF8=1 .runtime/Scripts/python.exe -m validation.response_report validation runs/review-next --from-records --zip runs/review-next.zip
-.venv/Scripts/ruff.exe check extraordinaryfem tests --isolated --select F401,F811,F841
 ```
 
-### ビルドと試験
-
-```text
-Build.cmd -j 4
-Build.cmd --skip-gui -j 4
-npm.cmd --prefix gui run build
-PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q tests
-PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -m slow tests
-PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -m perf tests
-OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 .runtime/Scripts/python.exe -m pytest -q -o addopts= -p no:cacheprovider --basetemp=runs/pytest-next tests --tb=short --junitxml=runs/pytest-next.xml
-PYTHONUTF8=1 .runtime/Scripts/python.exe scripts/test_gui.py --quick
-```
-
-- 1 行目は既定の高速層（約 68 秒、`not slow and not perf`）、2・3 行目は `slow` と `perf` だけ、
-  4 行目が全件回帰です。`-o addopts=` で既定の層指定を外します（`-m ""` でも全件を選べます）。
-- `tests/test_phase0.py` は `build/phase0.exe` を使います。先に Anemone で `Build.cmd --skip-gui` を実行してください。
-  Karyl の `deploy` はまだ `phase0.exe` を転送しません。
-- GUI 試験は `.cache/ui/` を共有するため、`--quick`、`--phase6`、`--arn`、`--process`、`--newton`、`--waves` を 1 つずつ順に実行します。
-- C++ の変更後は、`_core.pyd` を読み込んでいる Python と GUI を終了してから再ビルドします。
-- AI 向けの解析手順は [docs/agent.md](docs/agent.md) を参照してください。
-  `.\efem.cmd agent examples\agent.json` で 2 条件の動作を確認できます。
-
-### 参照先
-
-- 操作と API は [README.md](README.md)、検証スクリプトと再生成手順は [validation/README.md](validation/README.md) にあります。
-- 各 Phase の記録は `docs/phase5.md`〜`docs/phase10.md` と `validation/phase{5..10}_summary.json` にあります。
-- Ar/N₂ 反応系の設計は [docs/ar_n2_kinetics_design_2026-12-22.md](docs/ar_n2_kinetics_design_2026-12-22.md)、
-  C++ ドライバの構成は [docs/driver_architecture_s4_2026-12-22.md](docs/driver_architecture_s4_2026-12-22.md) にあります。
-- 第三者レビューは [docs/project_review_2026-12-23.md](docs/project_review_2026-12-23.md) にあります。
+- **GUI 試験**は `.cache/ui/` を共有するため、`scripts/test_gui.py` の `--quick`、`--phase6`、`--arn`、`--process`、`--newton`、`--waves` を 1 つずつ順次実行する。
+- **Karyl リモート検証**は `AGENTS.md` に従い `node scripts/karyl.mjs deploy` の後に `test` を実行する（同時 1 ジョブ）。`scripts/karyl.py` の未追跡許可リストに `.inl` を追加済み。ただし `build/phase0.exe`・`gui/dist/`・`.git` は転送されないため、`test_phase0.py`・`test_gui_*`・`test_registry_roundtrip` は Anemone で実行する（Karyl 側では `-k "not test_gui_ and not test_registry_roundtrip and not test_phase0"`）。
+- **ゴールデンベースライン**: `runs/refactor_baseline/verify_wave.py`（15 ケース、`e2_seed_9.375pa_w4d2.h5`）および `verify_r1_hp.py`（2 ケース、`r1_hp_seed_w4d2.h5`）が `wave4d2.json` / `r1_hp_wave4d2.json` と `fields_sha256` を比較する。
+- **操作・詳細**: [README.md](README.md)、[docs/agent.md](docs/agent.md)、[validation/README.md](validation/README.md)。削除済みの旧レポート・統括スクリプトは `354cb16~1` などの過去コミットから参照する。
