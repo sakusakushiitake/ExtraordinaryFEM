@@ -115,7 +115,7 @@ def fixture(registry,home,mode):
         source="https://example.invalid/synthetic-ci",channels=selected,sha256=digest(raw)))
     donors={k:"H2" if k in ("Ar_meta","H") else "SiH4"
             for k in si.NEUTRALS if k not in ("Ar","SiH4","H2")} if mode=="hybrid" else {}
-    return registry.register(item,file,retrieved=date.today().isoformat(),classes={c.id:"theoretical" for c in selected},
+    return registry.register_silane(item,file,retrieved=date.today().isoformat(),classes={c.id:"synthetic" for c in selected},
                              proxies=donors,bundled_ar=True,synthetic=True)
 
 
@@ -125,9 +125,10 @@ def outside():
 
 def registry_run(folder,home):
     from extraordinaryfem import studies,refinement
-    from extraordinaryfem.collision_registry import CollisionRegistry
+    from extraordinaryfem.physics_db import PhysicsDB
+    from extraordinaryfem.silane_collisions import preflight
     import h5py
-    store=CollisionRegistry()
+    store=PhysicsDB()
     results={}
     try:fixture(store,home,"missing")
     except ValueError as err:
@@ -136,7 +137,7 @@ def registry_run(folder,home):
     else:raise AssertionError("Unassigned ionization")
     short=fixture(store,home,"short")
     denied=setup("A1_P50").set_parameters(size=.009).with_registered_collisions(short)
-    pre=store.preflight(short,denied.model)
+    pre=preflight(short,denied.model,db=store)
     assert not pre.passed and max(v.get("outside_probability",0.) for v in pre.samples)>pre.outside_limit
     try:denied.solve()
     except ValueError as exc:
@@ -146,7 +147,7 @@ def registry_run(folder,home):
     for mode in ("full","hybrid"):
         pin=fixture(store,home,mode)
         p=setup("A1_P50").set_parameters(size=.009).with_registered_collisions(pin)
-        report=store.preflight(pin,p.model)
+        report=preflight(pin,p.model,db=store)
         if not report.passed:raise ValueError(report.issues)
         project_file=folder/(mode+"_model.json")
         p.save(project_file)
@@ -188,15 +189,15 @@ def registry_run(folder,home):
 
 
 def registry(folder):
-    prev=os.environ.get("EFEM_COLLISION_REGISTRY")
+    prev=os.environ.get("EFEM_PHYSICS_DB")
     try:
         with tempfile.TemporaryDirectory(dir=outside()) as tmp:
             home=Path(tmp)
-            os.environ["EFEM_COLLISION_REGISTRY"]=str(home/"registry")
+            os.environ["EFEM_PHYSICS_DB"]=str(home/"registry")
             data=registry_run(folder,home)
     finally:
-        if prev is None:os.environ.pop("EFEM_COLLISION_REGISTRY",None)
-        else:os.environ["EFEM_COLLISION_REGISTRY"]=prev
+        if prev is None:os.environ.pop("EFEM_PHYSICS_DB",None)
+        else:os.environ["EFEM_PHYSICS_DB"]=prev
     for mode in ("full","hybrid"):
         r=Result.load(folder/(mode+"_0.h5"))
         assert (r.assessment["converged"] and r.metadata["r1_audit"]["passed"])

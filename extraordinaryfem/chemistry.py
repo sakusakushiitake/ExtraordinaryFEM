@@ -13,6 +13,7 @@ import json
 import os
 import numpy as np
 
+from .physics.resolve import ResolvedRates
 from .primitives import (
     AMU, DATA_DIR, KEY_PATTERN, cold_limit, EV as EV, ME as ME, KB as KB, EPS0 as EPS0, GAMMA as GAMMA,
 )
@@ -156,7 +157,7 @@ def select(key,omit):
 
 
 def selection(key):
-    if hasattr(key,"rows"):return key,[]
+    if isinstance(key,ResolvedRates):return key,[]
     if not re.fullmatch(KEY_PATTERN,key):raise ValueError("Invalid chemistry identifier")
     base,_,drop=key.partition("~")
     indices=list(map(int,drop.split(","))) if drop else []
@@ -165,7 +166,7 @@ def selection(key):
 
 
 def metadata(key=BUILTIN):
-    if hasattr(key,"rows"):return dict(sha256=str(key))
+    if isinstance(key,ResolvedRates):return dict(sha256=key.digest)
     if "~" in key:
         base,omit=selection(key)
         channels=load(base)
@@ -186,7 +187,7 @@ def metadata(key=BUILTIN):
     return meta|{"origin":"user_registered","dataset_id":key}
 
 def load(key=BUILTIN):
-    if hasattr(key,"rows"):
+    if isinstance(key,ResolvedRates):
         return tuple(Channel(b.kind,b.target,b.label,b.threshold,b.energy,b.sigma,
              *((b.levels[0][0][-1],*b.levels[0][1:]) if b.levels else ())) for b in key.rows)
     return _load(key,"" if key==BUILTIN else str(directory()))
@@ -213,8 +214,8 @@ def dissociative_fraction(u):
 
 def channels_on_grid(key,energy,tg):
     raw=load(key)
-    builtin=hasattr(key,"rows") or key.partition("~")[0]==BUILTIN
-    if hasattr(key,"rows"):
+    builtin=isinstance(key,ResolvedRates) or key.partition("~")[0]==BUILTIN
+    if isinstance(key,ResolvedRates):
         from .collision_data import legacy_label
         labels=(legacy_label(b.process) for b in key.rows)
     elif builtin:
@@ -223,7 +224,7 @@ def channels_on_grid(key,energy,tg):
     weights={x.level:x.degeneracy*np.exp(-x.start_ev*EV/(KB*tg)) for x in raw if x.level>=0}
     weight=sum(weights.values())
     # Pinned keys carry the rows that are genuinely the bundled IAA N2 ionization.
-    di_rows=getattr(key,"di_rows",None)
+    di_rows=key.di_rows if isinstance(key,ResolvedRates) else None
     for i,c in enumerate(raw):
         s=c.interpolate(energy)
         if c.level>=0:s*=weights[c.level]/weight
@@ -275,7 +276,7 @@ class CrossSections:
     def __init__(self,key=BUILTIN,tg=300.,n=1200,max_ev=120.,*,vibrational_temperature=None,ar_replacements=(),
                  n2_predissociation="legacy",ar_resonance_model="off",n_excited_model="off",
                  kinetic_grid="uniform",n2_rotation="forward_only"):
-        pinned=hasattr(key,"rows")
+        pinned=isinstance(key,ResolvedRates)
         if n2_predissociation!="legacy" and not pinned and key.partition("~")[0]!=BUILTIN:
             raise ValueError("N2 predissociation requires iaa-2023")
         if ar_resonance_model not in ("off","two_state") or n_excited_model not in ("off","state_resolved"):
@@ -284,7 +285,7 @@ class CrossSections:
             raise ValueError("Excited-state product moments require iaa-2023")
         if pinned:
             # These moments read IAA target-local block positions.
-            iaa=getattr(key,"iaa",frozenset(TARGETS))
+            iaa=key.iaa
             for active,gases,name in ((n2_predissociation!="legacy",{"N2"},"N2 predissociation"),
                                       (ar_resonance_model!="off",{"Ar"},"Ar resonance moments"),
                                       (n_excited_model!="off",{"N","N2"},"N excited-state moments")):

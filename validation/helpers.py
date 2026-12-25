@@ -105,13 +105,13 @@ def all_fields(a, b):
 
 def solve_registered_fixture(project, home, initial=None):
     """Use a temporary pinned R1 fixture, including the production preflight."""
-    from extraordinaryfem.collision_registry import CollisionRegistry
+    from extraordinaryfem.physics_db import PhysicsDB
     from validation.phase2b_4c1 import fixture
-    previous=os.environ.get("EFEM_COLLISION_REGISTRY")
+    previous=os.environ.get("EFEM_PHYSICS_DB")
     try:
-        os.environ["EFEM_COLLISION_REGISTRY"]=str(home/"registry")
-        pin=fixture(CollisionRegistry(),home,"full")
+        os.environ["EFEM_PHYSICS_DB"]=str(home/"registry")
+        pin=fixture(PhysicsDB(),home,"full")
         return project.with_registered_collisions(pin).solve(initial=initial)
     finally:
-        if previous is None:os.environ.pop("EFEM_COLLISION_REGISTRY",None)
-        else:os.environ["EFEM_COLLISION_REGISTRY"]=previous
+        if previous is None:os.environ.pop("EFEM_PHYSICS_DB",None)
+        else:os.environ["EFEM_PHYSICS_DB"]=previous

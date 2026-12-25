@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 from extraordinaryfem import Project, Result, silane as si, silane_physics as ph
-from extraordinaryfem.collision_data import CollisionDataset
 from extraordinaryfem.chem_model import Chemistry,Reaction,Species
 from extraordinaryfem.reactor import Reactor,Flow1D
 from extraordinaryfem.studies import variable_class
@@ -104,14 +103,13 @@ def test_2d_silane(physical):
 
 @pytest.mark.slow
 def test_external():
-    manifest,raw=si.synthetic_dataset()
-    manifest=CollisionDataset.model_validate(manifest.model_dump()|dict(
-        origin="user_local",source="https://example.invalid/R1-synthetic-ci"))
+    manifest,_=si.synthetic_dataset()
     base=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
     with tempfile.TemporaryDirectory(dir=base) as d:
-        source=Path(d)/"synthetic.txt";source.write_bytes(raw)
-        with pytest.raises(ValueError,match="Register external H2\\+ data"):
-            model().with_collision_dataset(manifest,source).solve()
+        from validation.helpers import solve_registered_fixture
+        r=solve_registered_fixture(model(),Path(d))
+        assert r.metadata["collision_manifest_sha256"]==manifest.sha256
+        assert r.metadata["collision_preflight"]["passed"]
 
 
 @pytest.mark.slow

@@ -334,7 +334,7 @@ class Server:
              "description":"Templates, units, warning categories, optimization variable classes, solver backend and server limits. Call this first.",
              "inputSchema":obj({"include_schema":{"type":"boolean","description":"Include the full project JSON schema (large)."},
                                 "include_warning_messages":{"type":"boolean","description":"Include the text of every warning code."},
-                                "include_collision_datasets":{"type":"boolean","description":"Read-only list of the verified pins of the user's electron collision registry (EFEM_COLLISION_REGISTRY): dataset_id, version, raw/normalized SHA-256, source, license, coverage, hybrid and the four collision_* parameters to pin a model. Never local paths; nothing can be registered here."}}),
+                                "include_collision_datasets":{"type":"boolean","description":"Read-only list of the verified pins of the user's PhysicsDB R1 collision revisions: dataset_id, version, raw/normalized SHA-256, source, license, coverage, hybrid and the four collision_* parameters to pin a model. Never local paths; nothing can be registered here."}}),
              "annotations":ro},
             {"name":"efem_validate_model","title":"Validate model",
              "description":"Validate a template+parameters (or full model) without solving. Returns validity, model warnings and a preflight cost estimate from the generated mesh.",
@@ -451,6 +451,7 @@ class Server:
     def capabilities(self,include_schema=False,include_messages=False):
         from .project import capabilities
         from .result import WARNING_CATEGORY,WARNINGS
+        from .physics.store import PhysicsDB
         from .studies import VARIABLE_GROUPS
         caps=capabilities()
         out=dict(version=caps["version"],backend=caps["backend"],reference_nd=caps["reference_nd"],
@@ -465,9 +466,9 @@ class Server:
                  workspace=dict(root=str(self.root),outputs=str(self.runs)),
                  # Read-only: efem_capabilities include_collision_datasets=true lists the verified pins.
                  # Registration needs a local file and is never offered over MCP or REST.
-                 collision_registry=dict(configured=bool(os.environ.get("EFEM_COLLISION_REGISTRY")),
+                 collision_store=dict(configured=PhysicsDB().refs.is_file(),
                                          listing="efem_capabilities include_collision_datasets=true",
-                                         registration="local Python API only (CollisionRegistry.register)"))
+                                         registration="local Python API only (PhysicsDB.register_silane)"))
         if include_messages:out["warnings"]=WARNINGS
         if include_schema:out["schema"]=caps["schema"]
         return out

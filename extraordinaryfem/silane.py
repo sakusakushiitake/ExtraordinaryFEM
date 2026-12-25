@@ -10,8 +10,8 @@ from time import perf_counter
 
 import numpy as np
 from .chem_model import Chemistry, Species, Reaction, AMU
-from .collision_data import (CollisionCatalogue, BranchMap, CollisionDataset, CollisionChannel, ProductBranch,
-                             DIGEST, builtin)
+from .collision_data import BranchMap, CollisionDataset, CollisionChannel, ProductBranch
+from .silane_collisions import Pin, collision_library, conditions_digest, load_for_model
 from .local_rates import AdaptiveMomentCache, RateState, _curve, _digest
 from .chemistry import KB
 from .pecvd import Feed, uniformity
@@ -153,25 +153,6 @@ def synthetic_dataset():
     return CollisionDataset(dataset_id="R1-explicit-CI",version="1",source=SOURCE,license="project numerical fixture",
         origin="synthetic_ci",sha256=hashlib.sha256(raw).hexdigest(),channels=channels),raw
 
-
-def collision_library(net,local=None,*,bins=480):
-    manifest,raw=synthetic_dataset()
-    if local is None:
-        digest,rows=manifest.compile(net).verify(raw,with_levels=True)
-    else:
-        manifest,path=local
-        digest,rows=manifest.register_local(path,net,with_levels=True)
-    cat=CollisionCatalogue(manifest,rows,net,bins=bins)
-    actual={c.target for c in manifest.channels}
-    if actual-set(NEUTRALS) or set(NEUTRALS[1:])-actual:raise ValueError("Incomplete R1 neutral catalogue")
-    if "Ar" not in actual:
-        cat.blocks[:0]=builtin(("Ar",))
-        cat.products.update({"Ar/8":dict(e=1,Ar_meta=1),"Ar/9":dict(e=1,Ar_meta=1),"Ar/31":dict(e=2,Ar_plus=1)})
-    meta=dict(sha256=manifest.sha256,manifest_digest=digest,source=manifest.source,
-              origin=manifest.origin,version=manifest.version,license=manifest.license,
-              dataset_id=manifest.dataset_id,doi=manifest.doi,Ar_sha256=DIGEST if "Ar" not in actual else manifest.sha256)
-    meta["products"]=cat.products
-    return cat.blocks,meta
 
 
 def _field_grid(p):
@@ -749,21 +730,19 @@ def loss_roles(event_keys,stoich,catalogue):
     return roles
 
 
-def solve(model,mesh,initial,progress,local=None,*,residual_retry=False,registered=None):
+def solve(model,mesh,initial,progress,*,residual_retry=False,registered=None):
     p=model.parameters
     from . import silane_physics as phys
-    net=mechanism().compile()
-    if local is not None:
-        raise ValueError("Register external H2+ data and supply a collision pin for mandatory preflight")
     if p.collision_dataset_id:
         if registered is None:
-            from .collision_registry import load_for_model
             registered=load_for_model(model)
         blocks,library=registered
         library=library.copy()
         if (library["sha256"]!=p.collision_raw_sha256 or library["manifest_digest"]!=p.collision_normalized_sha256
-                or not library["preflight"]["passed"]):raise ValueError("Invalid collision pin")
-    else:blocks,library=collision_library(net,bins=p.energy_cells)
+                or not library["preflight"]["passed"]
+                or library["preflight"]["conditions_sha256"]!=conditions_digest(Pin.from_model(p),model)):
+            raise ValueError("Invalid collision pin or preflight conditions")
+    else:blocks,library=collision_library(mechanism().compile(),bins=p.energy_cells)
     catalogue=library.pop("products")
     net,event_sources,h2_source_index=phys.compile_physical(mechanism(),catalogue,p,library)
     layout=SpeciesLayout()

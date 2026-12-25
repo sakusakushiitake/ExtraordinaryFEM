@@ -66,7 +66,6 @@ class Project:
     def __init__(self,model=None):
         self.model=Model.model_validate(model or {}) if not isinstance(model,Model) else model.model_copy(deep=True)
         self._mesh=None
-        self._local_collisions=None
 
     def provenance(self,db=None):
         from .physics_db import provenance_report
@@ -93,16 +92,8 @@ class Project:
     def with_reaction_override(self,**kw):
         return self._physics("reaction_overrides",kw)
 
-    def with_collision_dataset(self,manifest,file):
-        """Resolve approved local bytes only during solve. No paths in the project or HDF5."""
-        if "SiH4" not in self.model.parameters.gas:raise ValueError("Expected a silane project")
-        if self.model.parameters.collision_dataset_id:raise ValueError("Conflicting collision sources")
-        self._local_collisions=(manifest,Path(file))
-        return self
-
     def with_registered_collisions(self,pin):
-        """Bind a portable pin. Resolution uses EFEM_COLLISION_REGISTRY."""
-        if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
+        """Bind the immutable R1 revision stored in PhysicsDB."""
         return self.set_parameters(**pin.parameters())
 
     def with_lxcat(self,file,*,source="local_lxcat",license_name="user_supplied",version="local",retrieved=None):
@@ -164,7 +155,6 @@ class Project:
               wave_response=None):
         if wave_response is not None:
             case=Project(self.model).set_parameters(wave_response=wave_response)
-            case._local_collisions=self._local_collisions
             return case.solve(progress=progress,checkpoint=checkpoint,resume=resume,initial=initial,
                               fields=fields,auto_continue=auto_continue)
         if resume and initial is not None:raise ValueError("Choose either a checkpoint or an initial state")
@@ -273,8 +263,6 @@ class Project:
                 stage_proj=Project(self.model)
             else:
                 stage_proj=Project(self.model).set_parameters(pressure=pr,size=sz)
-            if self._local_collisions is not None:
-                stage_proj._local_collisions=self._local_collisions
             # Checkpoint and requested fields belong to the requested condition only.
             extra=dict(checkpoint=checkpoint,fields=fields) if is_final else {}
             try:
@@ -333,8 +321,7 @@ class Project:
         driver=driver_key(model)
         registered=None
         if p.collision_dataset_id and model.discharge:
-            if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
-            from .collision_registry import load_for_model
+            from .silane_collisions import load_for_model
             registered=load_for_model(model)
         mesh=self.mesh() if mesh_override is None else mesh_override
         mt=[x.numeric() for x in model.materials]
@@ -343,8 +330,8 @@ class Project:
         tmesh=time.perf_counter()
         meta=dict(version=VERSION,mesh_hash=mesh.digest,backend="C++20 CPU FP64",os=platform.platform(),
                    machine=platform.machine(),mesh_seconds=tmesh-begin)
-        if model.physics is not None:
-            if ("SiH4" in p.gas or p.mode=="pic") and any(model.physics.model_dump().values()):
+        if model.physics is not None or driver=="silane":
+            if driver in ("silane","pic") and model.physics and any(model.physics.model_dump().values()):
                 raise ValueError("This driver requires its dedicated collision configuration")
             meta["physics_provenance"]=self.provenance()
         if p.mode=="icp":
@@ -354,7 +341,7 @@ class Project:
             from . import silane,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
                 raise ValueError("Supply a certified silane Result for continuation")
-            raw,details=silane.solve(model,mesh,initial,progress,self._local_collisions,registered=registered)
+            raw,details=silane.solve(model,mesh,initial,progress,registered=registered)
             if p.mode=="swp":
                 if "ac_inertia" not in raw["nodes"] or "Hphi_inner_re" not in raw["nodes"]:
                     raise RuntimeError("Rebuild the native module for the R1 TM drive")

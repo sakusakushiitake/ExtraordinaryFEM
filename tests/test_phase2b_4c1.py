@@ -4,7 +4,8 @@ import tempfile
 import numpy as np
 import pytest
 from extraordinaryfem import Result,Model,silane as si,silane_physics as ph
-from extraordinaryfem.collision_registry import CollisionRegistry,Pin
+from extraordinaryfem.silane_collisions import Pin,preflight
+from extraordinaryfem.physics_db import PhysicsDB,resolve_silane
 from extraordinaryfem.studies import compatible
 from validation.phase2b_4c1 import setup,fixture,outside,registry_run
 from tests.support.r1 import r1_checks
@@ -80,16 +81,16 @@ def test_discharge(discharge,tmp_path):
 def test_pinning_and_missing(monkeypatch):
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:
         home=Path(tmp)
-        monkeypatch.setenv("EFEM_COLLISION_REGISTRY",str(home/"db"))
-        registry=CollisionRegistry()
+        monkeypatch.setenv("EFEM_PHYSICS_DB",str(home/"db"))
+        registry=PhysicsDB()
         with pytest.raises(ValueError,match="H2/ionization"):fixture(registry,home,"missing")
         pin=fixture(registry,home,"full")
-        assert registry.lookup(pin.dataset_id,pin.version)==pin
+        assert registry.silane_pin(pin.dataset_id,pin.version)==pin
         p=project().with_registered_collisions(pin)
         assert Pin.from_model(Model.model_validate_json(p.model.model_dump_json()).parameters)==pin
         assert home.name not in p.model.model_dump_json()
-        assert registry.preflight(pin,p.model).passed
-        with pytest.raises(ValueError):registry.resolve(Pin("../x","1",pin.raw_sha256,pin.normalized_sha256))
+        assert preflight(pin,p.model,db=registry).passed
+        with pytest.raises(ValueError):resolve_silane(Pin("../x","1",pin.raw_sha256,pin.normalized_sha256))
         with pytest.raises(ValueError):project().with_registered_collisions(pin).set_parameters(collision_normalized_sha256="0"*64).solve()
         source=home/"full_private.txt"
         source.write_bytes(source.read_bytes()+b" ")
@@ -102,12 +103,12 @@ def test_pinning_and_missing(monkeypatch):
 def test_registry_roundtrip(tmp_path,monkeypatch):
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:
         home=Path(tmp)
-        monkeypatch.setenv("EFEM_COLLISION_REGISTRY",str(home/"registry"))
+        monkeypatch.setenv("EFEM_PHYSICS_DB",str(home/"registry"))
         data=registry_run(tmp_path,home)
         assert data["full"]["fidelity"]=="synthetic"
         assert data["hybrid"]["fidelity"]=="hybrid_unvalidated"
         assert data["hybrid"]["electron"]=="hybrid"
-        assert data["hybrid"]["coverage"]["SiH3"]["momentum"]=="explicit_proxy"
+        assert data["hybrid"]["coverage"]["SiH3"]["momentum"]=="proxy"
         assert data["hybrid"]["coverage"]["SiH3"]["ionization"]=="missing"
         for key in ("full","hybrid"):
             assert data[key]["study_cases"]==2 and data[key]["refinement"]["converged"]

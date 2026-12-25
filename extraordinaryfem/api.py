@@ -443,7 +443,7 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
 
     @app.get("/v1/collisions/registered")
     def registered():
-        """Read-only list of verified collision pins of EFEM_COLLISION_REGISTRY
+        """Read-only list of verified collision pins from PhysicsDB
         (never local paths). Registration needs a local file and is not offered here."""
         return registered_collisions()
 

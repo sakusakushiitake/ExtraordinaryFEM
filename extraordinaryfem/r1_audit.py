@@ -104,12 +104,15 @@ def _checks(r):
     if p.collision_dataset_id:
         with group("pinned_collision"):
             lib=r.metadata["collision_library"]
+            from .silane_collisions import Pin, conditions_digest
             pin=r.metadata["collision_preflight"]["pin"]
             ok["pinned_collision"]=(lib["dataset_id"]==pin["dataset_id"]==p.collision_dataset_id and
                 lib["version"]==pin["version"]==p.collision_dataset_version and
                 lib["sha256"]==pin["raw_sha256"]==p.collision_raw_sha256 and
                 lib["normalized_sha256"]==r.metadata["collision_normalized_sha256"]==pin["normalized_sha256"]==p.collision_normalized_sha256
-                and r.metadata["collision_preflight"]["passed"] and m["collision_preflight"].get("energy_cells",480)==p.energy_cells and lib["collision_coverage"]==r.metadata["collision_coverage"])
+                and m["collision_preflight"]["passed"] and m["collision_preflight"]["energy_cells"]==p.energy_cells
+                and m["collision_preflight"]["conditions_sha256"]==conditions_digest(Pin.from_model(p),r.model)
+                and lib["collision_coverage"]==m["collision_coverage"])
     with group("h2_balance"):
         balance=r.metadata["r1_audit"]["h2_plus_balance"]
         losses=balance["H3_s"]+balance["SiH3_plus_s"]+balance["wall_s"]+balance["mutual_s"]

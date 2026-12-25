@@ -58,11 +58,8 @@ def _silane(model):
 
     p = model.parameters
     base = silane.mechanism()
-    if p.collision_dataset_id:
-        from .collision_registry import CollisionRegistry, Pin
-        _, library, _ = CollisionRegistry().resolve(Pin.from_model(p), bins=p.energy_cells)
-    else:
-        _, library = silane.collision_library(base.compile(), bins=p.energy_cells)
+    from .physics.resolve import silane_library
+    _, library = silane_library(model)
     chemistry, _, _ = silane_physics.physical_mechanism(base, library["products"], p, library)
     return chemistry, {"source": library["source"], "sha256": library["sha256"]}
 

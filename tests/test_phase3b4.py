@@ -170,25 +170,25 @@ def test_result_status(client,cases,summary):
     path_free(json.dumps(status,ensure_ascii=False),client.app.state.jobs.directory(key))
 
 
-def test_registered_collisions_unset(client,monkeypatch):
-    monkeypatch.delenv("EFEM_COLLISION_REGISTRY",raising=False)
+def test_registered_collisions_unset(client,monkeypatch,tmp_path):
+    monkeypatch.setenv("EFEM_PHYSICS_DB",str(tmp_path/"empty_db"))
     assert client.get("/v1/collisions/registered").json()=={"configured":False,"datasets":[]}
     assert registered_collisions()=={"configured":False,"datasets":[]}
     caps=Server(ROOT).capabilities()
-    assert caps["collision_registry"]["configured"] is False
+    assert caps["collision_store"]["configured"] is False
 
 
 def test_registered_collisions_configured(client,monkeypatch,tmp_path):
-    from extraordinaryfem.collision_registry import CollisionRegistry
+    from extraordinaryfem.physics_db import PhysicsDB
     from validation.phase2b_4c1 import fixture,outside
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:
         home=Path(tmp)
         pins=home/"pins"
-        monkeypatch.setenv("EFEM_COLLISION_REGISTRY",str(pins))
-        registry=CollisionRegistry()
+        monkeypatch.setenv("EFEM_PHYSICS_DB",str(pins))
+        registry=PhysicsDB()
         full=fixture(registry,home,"full")
         hybrid=fixture(registry,home,"hybrid")
-        (pins/"broken@1.json").write_text("{not json",encoding="utf8")
+        (pins/"manifests"/"broken@1.json").write_text("{not json",encoding="utf8")
         (pins/"notes.txt").write_text("ignored",encoding="utf8")
         before=sorted(p.name for p in pins.iterdir())
         response=client.get("/v1/collisions/registered")
@@ -202,7 +202,7 @@ def test_registered_collisions_configured(client,monkeypatch,tmp_path):
                 pin.dataset_id,pin.version,pin.raw_sha256,pin.normalized_sha256)
             assert row["parameters"]==pin.parameters()
             assert row["source"]=="https://example.invalid/synthetic-ci" and row["license"]
-            assert set(row["coverage"])>={"Ar","SiH4","H2"} and row["coverage"]["SiH4"]["ionization"]=="theoretical"
+            assert set(row["coverage"])>={"Ar","SiH4","H2"} and row["coverage"]["SiH4"]["ionization"]=="synthetic"
         assert rows["fixture_hybrid"]["hybrid"] is True and rows["fixture_full"]["hybrid"] is False
         text=response.text
         path_free(text,home,pins,tmp_path)
@@ -212,7 +212,7 @@ def test_registered_collisions_configured(client,monkeypatch,tmp_path):
         args={"include_collision_datasets":True}
         validate(args,next(t for t in server.tools() if t["name"]=="efem_capabilities")["inputSchema"])
         caps=server.tool_capabilities(args,{"cancelled":False,"jobs":set()},None)
-        assert caps["collision_registry"]["configured"] is True
+        assert caps["collision_store"]["configured"] is True
         assert clean(caps["collision_datasets"])==clean(body)
         path_free(json.dumps(clean(caps["collision_datasets"]),ensure_ascii=False),home,pins)
         assert "collision_datasets" not in server.tool_capabilities({},{"cancelled":False,"jobs":set()},None)
@@ -221,11 +221,12 @@ def test_registered_collisions_configured(client,monkeypatch,tmp_path):
         assert client.post("/v1/collisions/registered",json={"file":str(home/"full_private.txt")}).status_code==405
         routes=[(r.path,sorted(getattr(r,"methods",None) or [])) for r in client.app.routes if "collision" in r.path]
         assert routes==[("/v1/collisions/registered",["GET"])],routes
-        # A registry inside the repository is refused without echoing any path.
-        monkeypatch.setenv("EFEM_COLLISION_REGISTRY",str(ROOT/"runs"/"pins"))
-        refused=client.get("/v1/collisions/registered").json()
-        assert refused["configured"] is True and refused["available"] is False and refused["datasets"]==[]
-        path_free(json.dumps(refused),home)
+        # Archiving must leave the external data untouched.
+        registry.remove(full.dataset_id+"@"+full.version)
+        remaining=client.get("/v1/collisions/registered").json()
+        assert [row["dataset_id"] for row in remaining["datasets"]]==["fixture_hybrid"]
+        assert (home/"full_private.txt").exists()
+
 
 
 # ------------------------------------------------------------------ Pillar 2: MCP
@@ -400,7 +401,7 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
     import uvicorn
     assert (ROOT/"gui"/"dist"/"index.html").is_file(),"gui/dist is not built"
     monkeypatch.setenv("EFEM_HOME",str(tmp_path))
-    monkeypatch.delenv("EFEM_COLLISION_REGISTRY",raising=False)
+    monkeypatch.setenv("EFEM_PHYSICS_DB",str(tmp_path/"empty_db"))
     token=secrets.token_urlsafe(32)
     stamp=time.time()-100
     for i,name in enumerate(("W","X")):                   # X newest: opened at startup

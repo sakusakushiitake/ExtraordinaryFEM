@@ -258,7 +258,9 @@ def _digest(data):
 
 
 def _identity(key,channels,mechanism,grid,options):
-    return _digest(dict(sha=chemistry.metadata(key)["sha256"],selection=key,classification=MAP,
+    from .physics.resolve import ResolvedRates
+    selection=key.digest if isinstance(key,ResolvedRates) else key
+    return _digest(dict(sha=chemistry.metadata(key)["sha256"],selection=selection,classification=MAP,
                         mechanism=mechanism,channels=channels,grid=grid,policy=POLICY,options=options))
 
 
@@ -495,7 +497,7 @@ class PlasmaCache(_Store):
     """
     def __init__(self,model):
         p=model.parameters
-        from .physics_db import rate_key
+        from .physics.resolve import rate_key
         self.key=rate_key(model)
         self.n=p.energy_cells
         self.pressure=p.pressure

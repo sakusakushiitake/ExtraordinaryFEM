@@ -334,7 +334,8 @@ def test_archive_integrity_and_atomic_write(store, monkeypatch):
     def fail(*args):
         raise OSError("Interrupted")
 
-    monkeypatch.setattr(db.os, "replace", fail)
+    from extraordinaryfem.physics import store as physics_store
+    monkeypatch.setattr(physics_store.os, "replace", fail)
     with pytest.raises(OSError):
         add(store, fixture(), "other")
     assert not (store.root / "manifests" / "fixture@other.json").exists()
@@ -443,6 +444,7 @@ def test_iaa_backing(store):
     ar = add(store, fixture())
     custom = db.rate_key(Project.from_template().with_physics_dataset("N2", n2.key).model)
     pinned = db.rate_key(Project.from_template().with_physics_dataset("N2", db.IAA).model)
+    assert not custom.di_rows and len(pinned.di_rows) == 1
     assert custom.iaa == {"Ar", "N"} and pinned.iaa == {"Ar", "N", "N2"}
     u = np.linspace(0.1, 100, 400)
     labels = [(r[0], r[2]) for r in chemistry.channels_on_grid(custom, u, 300.0)]
@@ -541,3 +543,77 @@ def test_omitted_legacy_citations(tmp_path, monkeypatch):
     assert "Custom laboratory set" in bib and "zenodo.8192503" not in bib
     whole = db.provenance_report(Project(p.model.model_dump() | {"chemistry": digest}))
     assert whole["physics_digest"] != report["physics_digest"]
+
+
+def test_r1_reaction_digest():
+    project = Project.from_template("icp_sih4_ar")
+    original = project.provenance()["physics_digest"]
+    for change in (dict(h2_plus_rate_scale=2.), dict(abstraction_rate="de_bleecker"),
+                   dict(silyl_sticking=.08), dict(silyl_loss=.27),
+                   dict(silyl_non_growth_branch="all_abstraction")):
+        assert Project(project.model).set_parameters(**change).provenance()["physics_digest"] != original
+
+
+def _r1_reports(store, *, branch=False):
+    from tempfile import TemporaryDirectory
+    from extraordinaryfem import silane
+    from validation.phase2b_4c1 import outside
+
+    manifest, raw = silane.synthetic_dataset()
+    reports = []
+    with TemporaryDirectory(dir=outside()) as folder:
+        path = Path(folder) / "external.txt"
+        path.write_bytes(raw)
+        for version in ("a", "b"):
+            item = manifest.model_copy(deep=True, update={"origin": "user_local", "version": version, "source": "https://example.invalid/fixture"})
+            if version == "b":
+                if branch:
+                    channel = next(c for c in item.channels if len(c.branches) == 2)
+                    channel.branches[0].probability[1] = .85
+                    channel.branches[1].probability[1] = .15
+                else:
+                    item.source = "https://example.invalid/revised"
+                    item.license = "Updated citation"
+                    item.channels[0].source = "Updated reference"
+            pin = store.register_silane(item, path, retrieved="2020-01-01", bundled_ar=True,
+                                        synthetic=True, classes={c.id: "synthetic" for c in item.channels})
+            project = Project.from_template("icp_sih4_ar").with_registered_collisions(pin)
+            reports.append((pin, project.provenance(store)))
+    return reports
+
+
+def test_r1_branch_digest(store):
+    (first, a), (second, b) = _r1_reports(store, branch=True)
+    assert first.raw_sha256 == second.raw_sha256 == store.get(db.DEFAULT["SiH4"]).raw_sha256
+    assert first.normalized_sha256 != second.normalized_sha256
+    assert a["physics_digest"] != b["physics_digest"]
+
+
+def test_r1_citation_digest(store):
+    (first, a), (second, b) = _r1_reports(store)
+    assert first.normalized_sha256 == second.normalized_sha256
+    assert first.normalized_sha256 == store.get(db.DEFAULT["SiH4"]).normalized_sha256
+    assert a["physics_digest"] == b["physics_digest"]
+    assert a["bibliographic_digest"] != b["bibliographic_digest"]
+
+
+def test_resolved_rates_identity():
+    model = Project.from_template().with_physics_dataset("N2", db.IAA).model
+    a, b = db.rate_key(model), db.rate_key(model)
+    assert isinstance(a, db.ResolvedRates)
+    assert a == b and hash(a) == hash(b) and len({a, b}) == 1
+    assert a.di_rows == {i for i, row in enumerate(a.rows) if row.target == "N2"
+                         and row.kind == "IONIZATION" and not row.products}
+    assert a.di_rows and any(row.levels for row in a.rows)
+    with pytest.raises(ValueError):
+        a.rows[0].sigma.setflags(write=True)
+    with pytest.raises(TypeError):
+        a.policies["N2"] = "raise_total"
+    changed = db.rate_key(Project(model).with_channel_override(
+        target="N2", binding="ionization", op="scale", scale=.98, **ORIGIN).model)
+    assert changed != a and changed.digest != a.digest
+    row = a.rows[next(iter(a.di_rows))]
+    explicit = db.rate_key(Project(model).with_channel_override(
+        target="N2", binding="ionization", op="replace", products={"N2_plus": 1},
+        energy_ev=row.energy.tolist(), sigma_m2=row.sigma.tolist(), **ORIGIN).model)
+    assert not explicit.di_rows and explicit.digest != a.digest

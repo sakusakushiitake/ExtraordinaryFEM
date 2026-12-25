@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 
 KEY_STATS=(
@@ -230,27 +229,24 @@ def result_status(summary):
 
 
 def registered_collisions():
-    """Read-only list of the verified pins of the user's collision registry
-    (EFEM_COLLISION_REGISTRY). Every entry is re-verified against its external
-    source through CollisionRegistry.lookup / resolve; invalid entries are only
-    counted. Returns dataset ID, version, raw and normalized SHA-256, public
-    source, license, coverage and the hybrid flag; never a local path. Nothing is
-    registered or written here."""
-    if not os.environ.get("EFEM_COLLISION_REGISTRY"):return {"configured":False,"datasets":[]}
-    from .collision_registry import CollisionRegistry
-    try:registry=CollisionRegistry()
-    except ValueError as ex:
-        return {"configured":True,"available":False,"message":_plain(str(ex)[:200]),"datasets":[]}
+    """Verify R1 pins in PhysicsDB without disclosing paths or exporting raw data."""
+    from .physics.store import PhysicsDB
+    from .physics.resolve import resolve_silane
+
+    db=PhysicsDB()
+    if not db.refs.is_file():return {"configured":False,"datasets":[]}
     rows=[];invalid=0
-    try:names=sorted(f.name for f in registry.root.iterdir()) if registry.root.is_dir() else []
-    except OSError:names=[]
+    try:names=sorted(f.name for f in (db.root/"manifests").glob("*.json"))
+    except OSError:return {"configured":True,"available":False,"datasets":[]}
     for name in names:
         match=REGISTRY_NAME.fullmatch(name)
         if not match:continue
-        if len(rows)>=MAX_REGISTERED:invalid+=1;continue
         try:
-            pin=registry.lookup(*match.groups())
-            _,meta,_=registry.resolve(pin)
+            revision=db.get(name[:-5])
+            if revision.parser_version!="r1-1" or revision.archived:continue
+            if len(rows)>=MAX_REGISTERED:invalid+=1;continue
+            pin=db.silane_pin(*match.groups())
+            _,meta,_=resolve_silane(pin,db=db)
         except Exception:
             invalid+=1;continue
         rows.append(dict(dataset_id=pin.dataset_id,version=pin.version,raw_sha256=pin.raw_sha256,

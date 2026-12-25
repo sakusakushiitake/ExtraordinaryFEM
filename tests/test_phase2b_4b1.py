@@ -8,7 +8,7 @@ import pytest
 
 from extraordinaryfem import Project,Result,silane as si
 from extraordinaryfem.transport_data import (r1_properties,nist_records)
-from extraordinaryfem.collision_data import CollisionDataset,CollisionCatalogue,BranchMap
+from extraordinaryfem.collision_data import CollisionCatalogue,BranchMap
 from extraordinaryfem.chemistry import EV,ME
 from extraordinaryfem.studies import variable_class
 from validation.phase2b_4b1 import face_checks,energy_checks,transport_checks,native
@@ -91,18 +91,13 @@ def test_branch_gap_and_fold():
 def test_distinct_full_witness(external,tmp_path):
     p=Project.from_template("icp_sih4_ar").set_parameters(size=.009,neutral_transport="chapman_enskog")
     home=Path(os.environ["LOCALAPPDATA"])/"Temp" if os.name=="nt" else Path("/tmp")
-    manifest,raw=si.synthetic_dataset()
+    manifest,_=si.synthetic_dataset()
     with tempfile.TemporaryDirectory(dir=home) as folder:
         if external:
-            src=Path(folder)/"collisions.txt"
-            src.write_bytes(raw)
-            user=CollisionDataset.model_validate(manifest.model_dump()|dict(
-                origin="user_local",source="https://example.invalid/synthetic-only"))
-            p.with_collision_dataset(user,src)
-            with pytest.raises(ValueError,match="Register external H2\\+ data"):
-                p.solve()
-            return
-        r=p.solve()
+            from validation.helpers import solve_registered_fixture
+            r=solve_registered_fixture(p,Path(folder))
+        else:
+            r=p.solve()
     assert r.convergence["converged"] and all(r1_checks(r).values())
     s=r.stats
     assert s["analytic_sheath"]==1. and s["c2_peak_bytes"]<=320*2**20

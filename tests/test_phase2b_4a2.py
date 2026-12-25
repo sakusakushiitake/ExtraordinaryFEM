@@ -92,7 +92,6 @@ def test_integral_and_archive(solution,tmp_path):
     assert corrupted.solution_id()!=r.solution_id()
     with pytest.raises(ValueError):corrupted.initial_state()
 
-
 @pytest.mark.slow
 def test_full_local_loader():
     manifest,raw=si.synthetic_dataset()
@@ -102,9 +101,12 @@ def test_full_local_loader():
         src.write_bytes(raw)
         test=CollisionDataset.model_validate(manifest.model_dump()|
              dict(origin="user_local",source="https://example.invalid/synthetic-only"))
-        p=case().with_collision_dataset(test,src)
-        with pytest.raises(ValueError,match="Register external H2\\+ data"):
-            p.solve()
+        from extraordinaryfem.physics_db import PhysicsDB,resolve_silane
+        db=PhysicsDB(Path(root)/"store")
+        pin=db.register_silane(test,src,retrieved="2020-01-01",bundled_ar=True,synthetic=True,
+                                classes={c.id:"synthetic" for c in test.channels})
+        assert resolve_silane(pin,db=db)[1]["sha256"]==test.sha256
+        assert not (db.root/"blobs").exists()
 
 
 @pytest.mark.slow

@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from extraordinaryfem import Model, Project, Result, silane
-from extraordinaryfem.collision_registry import CollisionRegistry
+from extraordinaryfem.physics_db import PhysicsDB
+from extraordinaryfem.silane_collisions import preflight
 from extraordinaryfem.mcp_diagnostics import gauss_uniformity
 from extraordinaryfem.refinement import profile_change
 from extraordinaryfem.result import Wafer
@@ -127,11 +128,11 @@ def test_conflicting_full_model():
 def test_pinned_bins(cells,monkeypatch,tmp_path):
     with tempfile.TemporaryDirectory(dir=outside()) as tmp:
         home=Path(tmp)
-        monkeypatch.setenv("EFEM_COLLISION_REGISTRY",str(home/"pins"))
-        registry=CollisionRegistry()
+        monkeypatch.setenv("EFEM_PHYSICS_DB",str(home/"pins"))
+        registry=PhysicsDB()
         pin=fixture(registry,home,"full")
         p=project(energy_cells=cells).with_registered_collisions(pin)
-        pre=registry.preflight(pin,p.model)
+        pre=preflight(pin,p.model,db=registry)
         assert pre.passed and pre.energy_cells==cells
         r=p.solve()
         assert r.convergence["converged"] and len(r.series["energy_ev"])==cells
