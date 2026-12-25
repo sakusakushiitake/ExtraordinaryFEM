@@ -850,9 +850,19 @@ def icp(model,mesh,initial,progress,*,coupled=False):
                 raise ClosureInvalid(str(exc)) from exc
             raise
         stats=out["stats"]
+        limiter={k:v for k,v in stats.items() if k.startswith("limiter_")}
+        if limiter:
+            kinds=("unknown","potential_floor","density_floor","Te_floor","density_change",
+                   "Te_change","Te_table_min","Te_table_max","neutral_inventory")
+            tags=("interior","wafer","side","window","inlet","exit")
+            variables=("potential","ne",*provider.ions,"Te","unknown")
+            limiter["limiter_kind"]=kinds[int(stats["limiter_kind"])]
+            limiter["limiter_var"]=variables[int(stats["limiter_var"])]
+            if "limiter_wall_tag" in limiter:
+                limiter["limiter_wall_tag"]=tags[int(stats["limiter_wall_tag"])]
         count=int(stats["iterations"])
         stages.append(dict(Tminus_K=temperature,iterations=count,converged=bool(stats.get("converged")),
-                           warm=warm,unaccelerated=unaccelerated,eta=stats["eta"],
+                           warm=warm,unaccelerated=unaccelerated,**limiter,eta=stats["eta"],
                            residual=stats["residual"],alpha_s_max=stats["alpha_s_max"],
                            timing={k:v for k,v in stats.items() if k.startswith("seconds_")}))
         used+=count

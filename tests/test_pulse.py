@@ -171,3 +171,43 @@ def test_vibrational_storage():
     expected = (r.stats["vibration_J"]-seed.stats["vibration_J"])/2.e-7
     assert r.stats["vibration_storage_W"] == pytest.approx(expected, rel=1.e-6,abs=1.e-7)
     assert abs(r.stats["vibration_error"]) < .001
+
+
+def test_bias_edges_and_legacy():
+    args=dict(frequency=1000.,duty=.4,power_on=500.)
+    legacy=Pulse(**args)
+    assert "bias_" not in legacy.model_dump_json()
+    assert Pulse(**args,bias_power_on=None).model_dump_json()==legacy.model_dump_json()
+    for invalid in [dict(bias_duty=.5),dict(bias_power_on=2,bias_power_off=3),
+                    dict(bias_power_on=2,bias_fall_s=.001)]:
+        with pytest.raises(ValueError):
+            Pulse(**args,**invalid)
+    p=Pulse(**args,bias_power_on=40,bias_phase_deg=270,bias_rise_s=.0001,
+            bias_fall_s=.00008,edge_refinements=2)
+    assert p.bias_power(0)==p.bias_power(.001)==40
+    for edge in (.00075,.00085,.00007,.00015,.0004):
+        assert min(abs(a-edge) for a,b,_ in p.intervals())<1.e-16
+    assert sum(p.bias_power((a+b)/2)*(b-a)*p.frequency for a,b,_ in p.intervals())==pytest.approx(p.mean_bias_power)
+
+
+def test_bias_envelopes():
+    p=make_project("fast").set_parameters(size=.012,bias_mode="power",bias_power=25.)
+    common=dict(frequency=1.e5,power_on=500.,steps_per_cycle=4,verify_timestep=True)
+    cw=p.solve_pulsed(**common,duty=1.,bias_power_on=25.)
+    assert cw.stats["ne_avg"]==pytest.approx(p.solve().stats["ne_avg"])
+    assert cw.metadata["pulse"]["periodic"]
+    reports=[]
+    for phase in (0,180,None):
+        r=p.solve_pulsed(**common,duty=.5,power_off=400.,cycles=3,
+                         bias_power_on=50. if phase is not None else 25.,
+                         bias_phase_deg=phase,bias_duty=.5 if phase is not None else 1.)
+        meta=r.metadata["pulse"]
+        reports.append(meta)
+        assert r.assessment["conservation_passed"]
+        assert {"bias_power","bias_dc"}<=meta["time_grid_change"].keys()
+        assert meta["steps"]==2*meta["coarse_steps"]
+        assert meta["cycle_ion_dose_m2"]==pytest.approx(meta["last_cycle_mean"]["ion_flux"]/1.e5)
+        assert meta["mean_bias_setpoint_W"]==pytest.approx(25.)
+        assert r.model.parameters.bias_mode==("off" if phase==0 else "power")
+    for key in ("cycle_ion_dose_m2","mean_bias_dc_V","estimated_ion_energy_flux_W_m2"):
+        assert len({m[key] for m in reports})==3

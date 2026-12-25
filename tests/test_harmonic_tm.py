@@ -128,3 +128,35 @@ def test_maxwell_input_guards():
     with pytest.raises(ValueError,match="max_nodes"):
         prescribed().nonlinear_swp(solver="maxwell",max_nodes=100)
     assert Project(case.model).set_parameters(wave_response="linear").model.parameters.wave_harmonics==3
+
+
+def test_same_order_newton_trace(monkeypatch):
+    system=DrivenTM(prescribed(),AxisStudy(solver="maxwell",harmonics=5))
+    seed=system.linear(.01)
+    for incident in (.01,.04):
+        seed,info=system.newton(incident,seed)
+        assert seed is not None
+        row=info["newton_trace"][0]
+        assert np.isfinite(row["true_linear_residual"])
+        trial=row["trials"][-1]
+        assert trial["admissible"] and trial["min_density_ratio"]>.02
+        assert trial["min_density_cell"] in system.mask and len(trial["min_density_rz"])==2
+    with pytest.raises(ValueError):
+        system.newton(1.,seed,gmres_maxiter=7)
+    import extraordinaryfem.harmonic_tm as tm
+    def stalled(operator,rhs,callback,**kw):
+        callback(1.)
+        return np.zeros_like(rhs),1
+    monkeypatch.setattr(tm,"gmres",stalled)
+    original=system.products
+    for rejected,reason in [(0,"line_search"),(5,"mixed_line_search"),(10,"density_limit")]:
+        def products(c,v,diagnostic):
+            nonlocal rejected
+            if "weight" in diagnostic and rejected:
+                rejected-=1
+                raise ArithmeticError("density_limit")
+            return original(c,v,diagnostic=diagnostic)
+        monkeypatch.setattr(system,"products",products)
+        _,info=system.newton(.1,seed)
+        assert info["reason"]==reason
+        assert info["newton_trace"][0]["true_linear_residual"]==pytest.approx(1.)

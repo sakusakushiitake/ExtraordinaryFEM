@@ -784,6 +784,11 @@ struct GeneralPlasma {
             // The resonant field is reassembled at the next iterate, not
             // in the charged Newton block. Limit that lagged correction.
             if(microwave)step=std::min(step,get(p,"relaxation",.16));
+            // Observe strict reductions only. The Newton update is x - step*dx.
+            int li=-1,lj=-1,kind=0;
+            auto observe=[&](double before,int i,int j,int reason){
+                if(step<before){li=i;lj=j;kind=reason;}
+            };
             for(int i=0;i<n;++i){
                 auto& x=state[i];
                 for(int j=0;j<=temp;++j){
@@ -791,23 +796,31 @@ struct GeneralPlasma {
                             (feed==1 && (j==2 || (nitrogen && j==5) || (hydrogen && j==6)))){
                         dx[i][j]=0.;continue;
                     }
+                    double before=step;
                     if(j>=2 && j<=nc && dx[i][j]>.6*x[j]){
                         // Smooth positive retraction for a receding ion front.
                         // Identity in the Newton neighborhood, no density floor.
                         double b=.4*x[j];
                         dx[i][j]=x[j]-b*b/(dx[i][j]-.6*x[j]+b);
                     }else step=Layout::positive_step(x[j],-dx[i][j],step);
+                    observe(before,i,j,j==0?1:j==temp?3:2);
+                    before=step;
                     if(j==1 && std::abs(dx[i][j])>.55*x[j])
                         step=std::min(step,.55*x[j]/std::abs(dx[i][j]));
                     if(j==temp && std::abs(dx[i][j])>.65)
                         step=std::min(step,.65/std::abs(dx[i][j]));
+                    observe(before,i,j,j==1?4:5);
                 }
                 for(auto& v:cells[i].pos){
+                    double before=step;
                     double d=dx[i][temp];
                     if(d>0)step=std::min(step,.95*(x[temp]-v.curve->T.front())/d);
                     if(d<0)step=std::min(step,.95*(v.curve->T.back()-x[temp])/-d);
+                    observe(before,i,temp,d>0?6:7);
                 }
             }
+            const double candidate=step;
+            int inventory_node=-1;
             if(microwave){
                 // Keep the *trial* state's neutral complement positive.
                 // A high dissociation source at ignition can otherwise
@@ -819,11 +832,38 @@ struct GeneralPlasma {
                         for(int j=0;j<4;++j)trial[atom+j]=trace[j][i]+a*(next[j][i]-trace[j][i]);
                         double density=pressure/(kb*(Tg[i]+a*(next[5][i]-Tg[i])));
                         double f=y[i]+a*(next[4][i]-y[i]);
-                        if(!inventory(density,trial).valid(f))return false;
+                        if(!inventory(density,trial).valid(f)){inventory_node=i;return false;}
                     }
                     return true;
                 };
                 while(step>=1.e-8 && !feasible(step))step*=.5;
+            }
+            if(inventory_node>=0){li=inventory_node;lj=-1;kind=8;}
+            report["limiter_kind"]=kind;
+            report["limiter_alpha_cand"]=candidate;
+            report["limiter_alpha_final"]=step;
+            report["limiter_node"]=li<0?-1:m.node[li];
+            report["limiter_var"]=lj;
+            if(li<0){
+                for(auto key:{"r_m","z_m","value","dval","trial_phi","Te","ne","alpha_neg","wall_tag",
+                              "sheath_drop","poisson_scaled","current_scaled"})
+                    report.erase(std::string("limiter_")+key);
+            }else{
+                const auto& x=state[li];
+                const double units=lj>=1 && lj<=nc?scale:1.;
+                report["limiter_r_m"]=m.x[m.node[li]][0];
+                report["limiter_z_m"]=m.x[m.node[li]][1];
+                report["limiter_value"]=lj<0?0.:units*x[lj];
+                report["limiter_dval"]=lj<0?0.:-units*dx[li][lj];
+                report["limiter_trial_phi"]=x[0]-step*dx[li][0];
+                report["limiter_Te"]=x[temp];
+                report["limiter_ne"]=scale*x[1];
+                report["limiter_alpha_neg"]=nitrogen?0.:x[nc]/x[1];
+                report["limiter_wall_tag"]=g.wafer[li]>0?1:g.ground[li]>0?2:g.window[li]>0?3:
+                                           g.inlet[li]>0?4:g.exit[li]>0?5:0;
+                report["limiter_sheath_drop"]=g.wall[li]==g.window[li]?window_drops[li]:drops[li];
+                report["limiter_poisson_scaled"]=J.b[li][0];
+                report["limiter_current_scaled"]=J.b[li][1];
             }
             report["step"]=step;
             double maxdelta=0.;

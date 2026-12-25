@@ -63,6 +63,7 @@ class DrivenTM:
         self.nu=np.repeat(self.blocks.collision,self.width)
         tri=mesh.triangles[self.mask]
         pos=mesh.points[tri]
+        self.quad_rz=rule[:,:3]@pos
         radial=pos[:,:,0]@rule[:,:3].T
         grad=gradients(pos)
         a,b=pos[:,1]-pos[:,0],pos[:,2]-pos[:,0]
@@ -129,8 +130,15 @@ class DrivenTM:
         flux=np.zeros((self.orders,2*self.n),complex)
         return self._fields(incident,zero,flux)
 
-    def products(self, chi, u, *, check=False):
+    def products(self, chi, u, *, check=False, diagnostic=None):
         delta=self.inverse*_samples((self.B@chi.T).T,self.phases)
+        if diagnostic is not None:
+            phase,point=divmod(int(delta.argmin()),self.n)
+            cell,q=divmod(point,self.width)
+            ratio=float(1.+delta[phase,point])
+            diagnostic.update(min_density_ratio=ratio if np.isfinite(ratio) else None,
+                              min_density_phase=phase,min_density_cell=int(self.mask[cell]),
+                              min_density_rz=self.quad_rz[cell,q].tolist())
         if not np.all(np.isfinite(delta)) or delta.min()<=-.98:
             raise ArithmeticError("density_limit")
         v=_samples(u,self.phases)
@@ -165,8 +173,10 @@ class DrivenTM:
             return self._fields(0.,_coefficients(energy)[:self.orders],_coefficients(flux)[:self.orders])[:2]
         return apply
 
-    def newton(self, incident, seed, *, steps=10, width=24):
+    def newton(self, incident, seed, *, steps=10, width=24, gmres_maxiter: int = 1):
         """Globalized Newton solve of both continuity and velocity residuals."""
+        if type(gmres_maxiter) is not int or not 1<=gmres_maxiter<=6:
+            raise ValueError("gmres_maxiter must be an integer in 1..6")
         chi,u=seed[:2]
         sx=max(np.max(abs(chi)),1.e-16)
         sy=max(np.max(abs(u)),1.e-16)
@@ -175,19 +185,20 @@ class DrivenTM:
         def unpack(x):
             z=np.ascontiguousarray(x).view(complex)
             return z[:chi.size].reshape(chi.shape)*sx,z[chi.size:].reshape(u.shape)*sy
-        def residual(c,v):
-            energy,flux=self.products(c,v)
+        def residual(c,v,diagnostic):
+            energy,flux=self.products(c,v,diagnostic=diagnostic)
             image=self._fields(incident,energy,flux)
             return pack(image[0]-c,image[1]-v),image
         trace=[]
+        initial={}
         try:
-            rhs,trial=residual(chi,u)
+            rhs,trial=residual(chi,u,initial)
         except ArithmeticError:
-            return None,dict(reason="density_limit",newton_trace=trace)
+            return None,dict(reason="density_limit",newton_trace=trace,**initial)
         for it in range(steps+1):
             norm=np.linalg.norm(rhs)
             err=float(np.max(abs(rhs.view(complex))))
-            row=dict(step=it,residual=err,norm=float(norm))
+            row=dict(step=it,residual=err,norm=float(norm),trials=[],true_linear_residual=None,**initial)
             trace.append(row)
             if err<=self.spec.tolerance:
                 return trial,dict(iterations=it,residual=err,newton_trace=trace)
@@ -197,25 +208,32 @@ class DrivenTM:
                 return x-pack(*derivative(*unpack(x)))
             operator=LinearOperator((rhs.size,)*2,matvec=action,dtype=float)
             convergence=[]
-            step,flag=gmres(operator,rhs,restart=width,maxiter=1,atol=0.,
+            step,flag=gmres(operator,rhs,restart=width,maxiter=gmres_maxiter,atol=0.,
                 rtol=np.clip(.1*np.sqrt(err),.001,.12),callback_type="pr_norm",callback=convergence.append)
             row.update(krylov=len(convergence),linear_flag=int(flag),linear_residual=float(convergence[-1]))
+            row["true_linear_residual"]=float(np.linalg.norm(action(step)-rhs)/norm)
             dc,du=unpack(step)
             scale=1.
             for _ in range(10):
                 a,b=chi+scale*dc,u+scale*du
+                attempt=dict(weight=scale,admissible=False)
+                row["trials"].append(attempt)
                 try:
-                    f,test=residual(a,b)
+                    f,test=residual(a,b,attempt)
                 except ArithmeticError:
                     pass
                 else:
-                    if np.linalg.norm(f)<norm*(1.-1.e-4*scale):
+                    attempt.update(admissible=True,norm=float(np.linalg.norm(f)))
+                    if attempt["norm"]<norm*(1.-1.e-4*scale):
                         chi,u,rhs,trial=a,b,f,test
+                        initial={k:v for k,v in attempt.items() if k.startswith("min_density_")}
                         row["weight"]=scale
                         break
                 scale*=.5
             else:
-                return None,dict(reason="line_search",iterations=it+1,residual=err,newton_trace=trace)
+                count=sum(t["admissible"] for t in row["trials"])
+                reason="density_limit" if not count else "line_search" if count==10 else "mixed_line_search"
+                return None,dict(reason=reason,iterations=it+1,residual=err,newton_trace=trace)
         return None,dict(reason="iteration_limit",iterations=steps,residual=err,newton_trace=trace)
 
     def _iteration(self, incident, initial):
@@ -228,7 +246,7 @@ class DrivenTM:
         if self.spec.max_iterations>=12 and peak>.25 and not np.any(chi[0]):
             trial,diag=self.newton(incident,initial,steps=12)
             if trial is not None:return trial,diag
-            if diag.get("reason")=="density_limit":return None,diag|dict(iterations=0)
+            if diag.get("reason")=="density_limit" and not diag["newton_trace"]:return None,diag|dict(iterations=0)
             used=diag["iterations"]
             if used>=self.spec.max_iterations:return None,diag
         history=[]

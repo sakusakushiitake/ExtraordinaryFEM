@@ -21,6 +21,12 @@ class Pulse(Strict):
     power_off: float = Field(default=0., ge=0., le=1.e8)
     rise_s: float = Field(default=0., ge=0.)
     fall_s: float = Field(default=0., ge=0.)
+    bias_power_on: float | None = Field(default=None, ge=0., le=1.e8, exclude_if=lambda x: x is None)
+    bias_power_off: float | None = Field(default=None, ge=0., le=1.e8, exclude_if=lambda x: x is None)
+    bias_duty: float | None = Field(default=None, gt=0., le=1., exclude_if=lambda x: x is None)
+    bias_phase_deg: float | None = Field(default=None, ge=0., lt=360., exclude_if=lambda x: x is None)
+    bias_rise_s: float | None = Field(default=None, ge=0., exclude_if=lambda x: x is None)
+    bias_fall_s: float | None = Field(default=None, ge=0., exclude_if=lambda x: x is None)
     cycles: int = Field(default=1, ge=1, le=256)
     steps_per_cycle: int = Field(default=16, ge=4, le=512)
     max_steps: int = Field(default=2048, ge=4, le=16384)
@@ -35,6 +41,12 @@ class Pulse(Strict):
 
     @model_validator(mode="after")
     def valid(self):
+        if any(getattr(self,k) is not None for k in type(self).model_fields if k.startswith("bias_")):
+            if not self.bias_modulated:
+                raise ValueError("Specify bias_power_on for bias modulation")
+            off,duty,_,rise,fall=self._bias()
+            if off>self.bias_power_on or (rise+fall)*self.frequency>duty+4*math.ulp(duty):
+                raise ValueError("Require bias OFF <= ON and ramps inside bias duty")
         span = (self.rise_s+self.fall_s)*self.frequency
         if self.power_off>self.power_on or span>self.duty+4*math.ulp(self.duty):
             raise ValueError("Require OFF <= ON and both ramps inside the ON interval")
@@ -46,7 +58,42 @@ class Pulse(Strict):
 
     @property
     def constant(self):
-        return self.power_on==self.power_off or (self.duty==1. and self.rise_s==self.fall_s==0.)
+        microwave=self.power_on==self.power_off or (self.duty==1. and self.rise_s==self.fall_s==0.)
+
+        if not self.bias_modulated:
+            return microwave
+        off,duty,_,rise,fall=self._bias()
+        return microwave and (off==self.bias_power_on or (duty==1. and rise==fall==0.))
+
+    @property
+    def bias_modulated(self):
+        return self.bias_power_on is not None
+
+    def _bias(self):
+        return (self.bias_power_off or 0., self.bias_duty or self.duty,
+                (self.bias_phase_deg or 0.)/360./self.frequency,
+                self.bias_rise_s or 0., self.bias_fall_s or 0.)
+
+    def bias_power(self,t):
+        if not self.bias_modulated:
+            return None
+        off,duty,offset,rise,fall=self._bias()
+        tau=(t-offset)%(1./self.frequency)
+        on=duty/self.frequency
+        if tau>=on:
+            return off
+        if tau<rise:
+            return off+(self.bias_power_on-off)*tau/rise
+        if tau>on-fall:
+            return off+(self.bias_power_on-off)*(on-tau)/fall
+        return self.bias_power_on
+
+    @property
+    def mean_bias_power(self):
+        if not self.bias_modulated:
+            return None
+        off,duty,_,rise,fall=self._bias()
+        return off+(self.bias_power_on-off)*(duty-.5*self.frequency*(rise+fall))
 
     def nominal_steps(self, *, equilibrium=False):
         grids=3 if self.verify_timestep and not (equilibrium and self.constant) else 1
@@ -78,6 +125,15 @@ class Pulse(Strict):
         if abs(plateau_end-rise)<=4*math.ulp(on):
             plateau_end=rise
         points = [0.,rise,plateau_end,on,1./self.frequency]
+        if self.bias_modulated:
+            _,duty,offset,up,down=self._bias()
+            span=duty/self.frequency
+            period=1./self.frequency
+            for edge in (0.,up,span-down,span):
+                t=(offset+edge)%period
+                if all(abs(t-x)>1.e-12*period for x in points):
+                    points.append(t)
+            points.sort()
         parts = []
         for a,b in zip(points,points[1:]):
             if b <= a:
@@ -158,9 +214,16 @@ def _usable(r):
             and not r.convergence["extinct"] and not r.convergence["unpowered"])
 
 
-def _step(model, previous, dt, power, shared):
+def _drive(power,bp):
+    settings=dict(microwave_power=power)
+    if bp is not None:
+        settings.update(bias_power=bp,bias_mode="power" if bp else "off")
+    return settings
+
+
+def _step(model, previous, dt, power, shared, bp=None):
     from .project import Project
-    settings = dict(microwave_power=power)
+    settings = _drive(power,bp)
     if power==0.:
         settings["wave_response"]="linear"
     case = Project(changed(model,settings))
@@ -214,10 +277,18 @@ def _sample(r):
     for k in ("ion_flux","N_flux","Ar_meta_flux","N2_A_flux"):
         if k in r.series:
             out[k] = float(r.wafer.uniformity(k)["mean"])
+    p=r.model.parameters
+    # The lumped wafer sheath has one plasma-to-wall drop at each RF phase.
+    drop=float(np.mean(r.series["wafer_drop"]))
+    out.update(bias_setpoint_W=p.bias_power if p.bias_mode=="power" else 0.,
+               bias_dc=float(s["dc_bias"]),sheath_drop_V=drop,
+               estimated_ion_energy_flux_W_m2=EV*out["ion_flux"]*max(0.,drop))
     return out
 
 
 def _validate_model(p, spec):
+    if spec.bias_modulated and p.bias_mode!="power":
+        raise ValueError("Bias modulation requires bias_mode='power'")
     if (p.mode!="swp" or p.sheath_domain!="fixed" or p.gas_model!="reservoir" or
         p.rate_cache!="off" or p.ion_transport!="drift_diffusion" or p.electron_samples or
         p.ion_samples or p.hybrid_iterations or p.wave_refinements or p.electron_wave_refinements):
@@ -257,7 +328,7 @@ def integrate(project, spec, *, initial=None, progress=None, store=None):
     started = perf_counter()
     started_on_plateau = initial is None
     if started_on_plateau:
-        initial = Project(changed(project.model,dict(microwave_power=spec.power_on))).solve()
+        initial = Project(changed(project.model,_drive(spec.power_on,spec.bias_power_on))).solve()
     coarse,fine=_advance([
         _trajectory(project,Pulse(**(base | dict(compare_cw=False,compare_0d=False))),budget,
                     initial=initial,progress=progress,grid="coarse"),
@@ -266,7 +337,8 @@ def integrate(project, spec, *, initial=None, progress=None, store=None):
     ],spec)
     first,last=coarse.metadata["pulse"],fine.metadata["pulse"]
     changes = {}
-    for k in ("absorbed","ne","Te_mean","Tg","N","ion_flux","N_flux","Ar_meta","N2_A"):
+    for k in ("absorbed","ne","Te_mean","Tg","N","ion_flux","N_flux","Ar_meta","N2_A") + (
+            ("bias_power","bias_dc") if spec.bias_modulated else ()):
         a,b = first["last_cycle_mean"].get(k),last["last_cycle_mean"].get(k)
         if a is not None and b is not None:
             changes[k] = abs(a-b)/max(abs(a),abs(b),1.e-30)
@@ -315,7 +387,7 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
     started = perf_counter()
     model = project.model
     p = model.parameters
-    plateau = Project(changed(model,dict(microwave_power=spec.power_on)))
+    plateau = Project(changed(model,_drive(spec.power_on,spec.bias_power_on)))
     if initial is not None:
         if not isinstance(initial, Result) or initial.model.geometry!=model.geometry or initial.mesh.digest!=plateau.mesh().digest:
             raise ValueError("Pulse continuation requires the same geometry and mesh")
@@ -369,9 +441,11 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
                 raise PulseStepError("max_steps reached",t,last)
             budget.attempts+=1
             attempts += 1
-            equilibrated = equilibrated and power==spec.power_on
+            bp=spec.bias_power(.5*(start+end))
+            equilibrated = equilibrated and power==spec.power_on and bp==spec.bias_power_on
             try:
-                candidate = last if equilibrated else _step(model,last,dt,power,shared)
+                candidate = last if equilibrated else _step(model,last,dt,power,shared,
+                                                           **({} if bp is None else dict(bp=bp)))
                 if candidate.convergence["extinct"]:
                     raise PulseStepError("discharge extinguished; no artificial reseeding",t,last)
                 if not _usable(candidate):
@@ -414,10 +488,12 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
             if progress:
                 progress(budget.accepted,dict(time_s=cycle*period+end,cycle=cycle+1,time_grid=grid,
                                         ne_avg=current["ne"],absorbed=current["absorbed"]))
+        dose=sum(row["ion_flux"]*row["dt_s"] for row in history[start_index:])
         changes = _change(beginning,last)
         error = max(changes.values())
         periodic = periodic+1 if error<.01 else 0
         cycles.append(dict(cycle=cycle+1,change=error,integrated_absorption_J=period_energy,
+                           cycle_ion_dose_m2=dose,mean_bias_dc_V=averages["bias_dc"],
                            mean_density=averages["ne"],mean_ion_flux=averages["ion_flux"]))
         if (yield periodic>=3 or equilibrated):
             break
@@ -455,11 +531,16 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
                   timestep_verified=False, rise90_s=rise, fall10_s=None if fall is None else fall-t_on,
                   residual_ne_m3=float(curve[-1]), experimentally_validated=False, recommendation_eligible=False)
     report.update(response_times(spec,last.series["pulse_time_s"],last.series["pulse_ne"],initial_state["ne"]))
+    report.update(cycle_ion_dose_m2=dose,mean_bias_dc_V=averages["bias_dc"],
+                  mean_bias_power_W=averages["bias_power"],mean_bias_setpoint_W=averages["bias_setpoint_W"],
+                  mean_sheath_drop_V=averages["sheath_drop_V"],
+                  estimated_ion_energy_flux_W_m2=averages["estimated_ion_energy_flux_W_m2"],
+                  ion_energy_flux_model="analytical_sheath_drop_estimate")
     report["peak_setpoint_W"]=spec.power_on
     report["peak_absorbed_W"]=max(row["absorbed"] for row in on)
     if spec.compare_cw:
         try:
-            cw = Project(changed(model,dict(microwave_power=spec.mean_power))).solve()
+            cw = Project(changed(model,_drive(spec.mean_power,spec.mean_bias_power))).solve()
             report["continuous"] = dict(usable=bool(_usable(cw)), warnings=cw.warnings)
             if _usable(cw):
                 report["continuous"]["values"] = _sample(cw)
