@@ -289,7 +289,7 @@ def _sample(r):
 def _validate_model(p, spec):
     if spec.bias_modulated:
         off,duty,_,rise,fall=spec._bias()
-        if (off!=spec.bias_power_on or duty<1 or rise>0 or fall>0) and p.bias_frequency/spec.frequency<20.:
+        if (off!=spec.bias_power_on and not (duty==1. and rise==fall==0.)) and p.bias_frequency/spec.frequency<20.:
             raise ValueError("Modulated RF bias requires at least 20 bias carrier cycles per pulse period")
     if spec.bias_modulated and p.bias_mode!="power":
         raise ValueError("Bias modulation requires bias_mode='power'")
@@ -308,10 +308,17 @@ def _validate_model(p, spec):
 def integrate(project, spec, *, initial=None, progress=None, store=None):
     """Optionally compare the same physical cycles with half steps."""
     from .project import Project
-    if initial is not None and spec.bias_modulated and project.model.parameters.bias_mode=="off":
+    if initial is not None:
         prev=initial.metadata.get("pulse",{})
-        if prev.get("bias_mode")=="power" or (prev.get("settings") or {}).get("bias_power_on") is not None:
-            project=Project(changed(project.model,dict(bias_mode="power",bias_power=spec.bias_power_on)))
+        restore={}
+        if spec.bias_modulated and project.model.parameters.bias_mode=="off":
+            if prev.get("bias_mode")=="power" or (prev.get("settings") or {}).get("bias_power_on") is not None:
+                restore.update(bias_mode="power",bias_power=spec.bias_power_on)
+        if prev.get("wave_response") in ("nonlinear","maxwell") and project.model.parameters.wave_response=="linear":
+            restore.update(wave_response=prev["wave_response"],wave_harmonics=prev["wave_harmonics"],
+                           microwave_power=spec.power_on)
+        if restore:
+            project=Project(changed(project.model,restore))
     _validate_model(project.model.parameters,spec)
     budget=_Budget(spec.max_steps)
     def single():

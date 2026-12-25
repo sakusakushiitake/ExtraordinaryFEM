@@ -268,7 +268,8 @@ def gas_matrix_csv(record):
     rows = []
     for f in record["families"]:
         for e in f.get("evidence",[]):
-            failed = sum(not x.get("converged") for x in e.get("rows",[]))
+            failed = sum(x.get("converged") is False or (x.get("converged") is None and x.get("verified") is False)
+                         for x in e.get("rows",[]))
             rows.append(dict(family=f["family"],datasets=f.get("datasets",[]))|subset(e,"file total converged conservation_passed")
                         |dict(failed_or_unconverged_rows=failed,sensitivities=f.get("sensitivities",{}),
                               experimentally_validated=False,recommendation_eligible=False))

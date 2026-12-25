@@ -320,6 +320,9 @@ def test_phase_e_records_render_and_export(built):
     assert [r["family"] for r in gas]==list(FAMILIES)
     assert all(r["experimentally_validated"]=="False" and r["recommendation_eligible"]=="False" for r in gas)
     assert all(r["failed_or_unconverged_rows"]=="1" for r in gas) and json.loads(gas[0]["datasets"])==["ds-0@v1"]
+    from validation.response_report import gas_matrix_csv
+    carbone = gas_matrix_csv({"families":[{"family":"afterglow","evidence":[{"rows":[{"converged":None,"verified":True},{"converged":None,"verified":False}]}]}]})
+    assert carbone[0]["failed_or_unconverged_rows"]==1
     data = payload(out)
     assert data["waves"]["operating_map"]["recommendation_eligible"] is False
     assert data["pulses"]["cw_em_isolation"]["conclusion"]=="transport_dominated"

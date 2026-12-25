@@ -43,12 +43,14 @@ def summarize(row):
     for i,t in enumerate(density[1:],1):
         ok=t["admissible"] and (i+1==len(density) or density[i+1]["weight"]==1.)
         (accepted if ok else rejected).append(t["min_density_ratio"])
+    seed=(trace or density or [row])[0].get("min_density_ratio")
+    obs=("rejected_trial" if trace and trace[-1]["trials"] and trace[-1].get("weight") is None else
+         "accepted" if accepted else "seed_only" if seed is not None else "unavailable")
     row.update(accepted_steps=len(accepted),
-               seed_min_density_ratio=(trace or density or [row])[0].get("min_density_ratio"),
+               seed_min_density_ratio=seed,
                accepted_min_density_ratio=min((x for x in accepted if x is not None),default=None),
                rejected_min_density_ratio=min((x for x in rejected if x is not None),default=None),
-               min_density_observation="rejected_trial" if trace and trace[-1]["trials"] and
-                   trace[-1].get("weight") is None else "accepted" if accepted else "seed_only",
+               min_density_observation=obs,
                time_budget_exhausted=bool(row.get("time_budget_exhausted")))
 
 

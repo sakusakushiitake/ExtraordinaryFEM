@@ -236,7 +236,29 @@ def test_bias_carrier():
     p=make_project("fast").set_parameters(bias_mode="power",bias_frequency=13.56e6)
     opts=dict(duty=.5,power_on=500.,bias_power_on=50.)
     _validate_model(p.model.parameters,Pulse(frequency=1.e5,**opts))
+    # Equal ON/OFF bias power is constant even when bias_duty < 100%.
+    _validate_model(p.model.parameters,Pulse(frequency=1.e6,duty=.5,power_on=500.,
+                                             bias_power_on=50.,bias_power_off=50.,bias_duty=.5))
     with pytest.raises(ValueError,match="20 bias carrier"):
         _validate_model(p.model.parameters,Pulse(frequency=1.e6,**opts))
     with pytest.raises(ValueError,match="requires bias_mode"):
         _validate_model(p.set_parameters(bias_mode="off").model.parameters,Pulse(frequency=1.e5,**opts))
+
+
+def test_python_continuation_restores_wave_response(monkeypatch):
+    import extraordinaryfem.pulse as pulse_mod
+    from types import SimpleNamespace
+    p=Project.from_template("swp_50ohm").set_parameters(
+        sheath_domain="fixed",inner_power_fraction=1.,coherent=True,tm_basis="radial",
+        microwave_reference="incident",wave_pressure=3.,pressure_poles=0,wave_response="linear")
+    fake=SimpleNamespace(model=p.model,metadata={"pulse":{"wave_response":"maxwell","wave_harmonics":5}})
+    seen={}
+    def stop(project,spec,*args,**kwargs):
+        seen["wave_response"]=project.model.parameters.wave_response
+        seen["wave_harmonics"]=project.model.parameters.wave_harmonics
+        seen["microwave_power"]=project.model.parameters.microwave_power
+        raise RuntimeError("captured")
+    monkeypatch.setattr(pulse_mod,"_trajectory",stop)
+    with pytest.raises(RuntimeError,match="captured"):
+        pulse_mod.integrate(p,Pulse(frequency=1.e5,duty=.5,power_on=420.,power_off=0.),initial=fake)
+    assert seen==dict(wave_response="maxwell",wave_harmonics=5,microwave_power=420.)

@@ -83,7 +83,7 @@ export function PulsePanel({result:r,busy,submit}:Props){
  const biasRamp=(bias.bias_rise_s+bias.bias_fall_s)*frequency
  // A time-varying bias envelope must span at least 20 RF bias carrier
  // periods per pulse period, like the microwave carrier check below.
- const biasNonConstant=bias.bias_power_off!==bias.bias_power_on||bias.bias_duty<1||bias.bias_rise_s>0||bias.bias_fall_s>0
+ const biasNonConstant=bias.bias_power_off!==bias.bias_power_on&&!(bias.bias_duty===1&&bias.bias_rise_s===0&&bias.bias_fall_s===0)
  const biasCarrier=p.bias_frequency||13.56e6
  const biasTimescale=!biasActive||!biasNonConstant||frequency<=biasCarrier/20
  const biasValid=!biasActive||(Object.values(bias).every(Number.isFinite)&&bias.bias_power_on>=0&&bias.bias_power_on<=1e8&&
