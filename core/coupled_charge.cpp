@@ -4,17 +4,9 @@ constexpr double scale=1.e16;
 template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         using Row=typename Matrix::V;
         int n=g.n;
-        // Scale the Poisson row to the order of a particle row (s^-1).
-        double k=eps0/(q*scale)*1.e5;
-        for(int i=0;i<n;++i){J.diagonal[i].row(0)*=k;J.b[i][0]*=k;}
-        for(auto& l:g.links){J.above[l.slot].row(0)*=k;J.below[l.slot].row(0)*=k;}
-        if(!A){
-            A=std::make_unique<Blocks<K>>(g.pattern);
-            A->plan_solve();
-            report["charge_split"]=A->split;
-            report["coupled_split"]=J.split;
-        }
-        auto& a=*A;
+        auto& [A,age,reference,iterations,contraction]=workspace;
+        scale_poisson_rows<K>(g,J,scale);
+        auto& a=workspace.prepare(g,J,report);
         report["charge_linear_calls"]++;
         report["charge_started_with_factor"]+=double(age!=0);
 
@@ -43,17 +35,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         if(age && expensive){
             ++report["charge_chi_resets"];age=0;
         }
-        H.clear();
-        for(int i=0;i<n;++i){
-            a.diagonal[i]=J.diagonal[i].template topLeftCorner<K,K>();
-            H(i,i)=J.diagonal[i](K,K);
-        }
-        for(auto& l:g.links){
-            int s=l.slot;
-            a.above[s]=J.above[s].template topLeftCorner<K,K>();
-            a.below[s]=J.below[s].template topLeftCorner<K,K>();
-            H.a[s]=.5*(J.above[s](K,K)+J.below[s](K,K));
-        }
+        assemble_charge_blocks<K>(g,J,a,H);
         Stopwatch phase;
         // Diagonal A inverse, but retain the edge part of B. Both B and D
         // contain the same electron drift derivative, whose face difference
@@ -139,16 +121,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             for(int step=0;step<limit;++step){
                 report["charge_krylov_steps"]++;
                 ++report[attempt?"charge_retry_steps":"charge_first_steps"];
-                for(int i=0;i<n;++i)a.b[i]=r[i].template head<K>();
-                phase.lap();auto x=a.solve(a.b);ts+=phase.lap();
-                State u(n);
-                for(int i=0;i<n;++i){u[i].template head<K>()=x[i];u[i][K]=0.;}
-                phase.lap();auto w=J.apply(u);tj+=phase.lap();
-                Vec h(n);
-                for(int i=0;i<n;++i)h[i]=r[i][K]-w[i][K];
-                phase.lap();h=H.solve(h);th+=phase.lap();
-                for(int i=0;i<n;++i)u[i][K]=h[i];
-                phase.lap();auto v=J.apply(u);tj+=phase.lap();
+                auto [u,w,v]=apply_triangular_preconditioner<K>(a,H,J,r,{phase,ts,tj,th});
                 if(!inverse.empty()){
                     // v-w has B h in its upper block. Use a minimum-residual
                     // damping along the local charge return, measured with J.
@@ -189,9 +162,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                     previous=rr;
                 }
                 if(rr<norm*sq(target)){
-                    phase.lap();auto check=J.apply(dx);tj+=phase.lap();
-                    for(int i=0;i<n;++i)check[i]-=J.b[i];
-                    double defect=std::sqrt(inner(check,check)/norm);
+                    auto [defect,check]=true_linear_defect<K>(J,dx,norm,krylov,phase,tj);
                     if(defect<target){
                         report["linear_defect"]=defect;
                         if(age>1)report["factor_reuses"]++;

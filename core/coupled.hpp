@@ -1,6 +1,6 @@
 #pragma once
 #include "electronegative.hpp"
-#include "block.hpp"
+#include "block_charge_solver.hpp"
 #include "mixture.hpp"
 #include "timing.hpp"
 #include <omp.h>
@@ -25,11 +25,8 @@ template<int K> struct Charge {
     using State=typename Matrix::Vector;
     const Gas& g;
     Matrix J;
-    std::unique_ptr<Blocks<K>> A;
-    int age=0;
-    std::vector<typename Blocks<K>::M> reference;
-    double contraction=0.,linear_tol=1.e-5;
-    int iterations=0;
+    BlockChargeWorkspace<K> workspace;
+    double linear_tol=1.e-5;
     double target=1.e-5;
     bool mixed;
     Charge(const Gas& gas,bool reduced):g(gas),J(g.pattern),mixed(reduced){J.plan_solve();}

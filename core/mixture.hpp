@@ -12,13 +12,13 @@ struct Mixture {
     const Gas &g;
     bool active;
     double feed,diffusion,pressure,Nin;
-    Vec W,nitrogen_bound,convection,ground_flux,tracer_flux,local,nitrogen_flux;
+    Vec W,bound_molecular_equivalents,convection,ground_flux,tracer_flux,local,ground_molecule_flux;
     Mixture(const Gas& gas,const Values& p):g(gas),active(get(p,"reactive_mixture")!=0),
         feed(get(p,"fraction_n2")),diffusion(get(p,"binary_diffusion",2.e-5)),pressure(get(p,"pressure")),
         Nin(pressure/(kb*get(p,"gas_temperature"))){
         if(!active)return;
         W.resize(g.n);
-        nitrogen_bound.resize(g.n);
+        bound_molecular_equivalents.resize(g.n);
         convection=g.wind;
         for(double &f:convection)f*=Nin;
         tracer_flux.resize(convection.size());
@@ -56,10 +56,10 @@ struct Mixture {
             d[i]=R[i]*D;
             double out=flow?feed_rate*g.exit[i]/aout:0.;
             double in=flow?feed_rate*g.inlet[i]/ain:0.;
-            double tracer=nitrogen_bound[i]/W[i];
+            double tracer=bound_molecular_equivalents[i]/W[i];
             sink[i]=out*R[i]/W[i];
             source[i]=in*feed-out*tracer;
-            double total=(n2[i]+nitrogen_bound[i])/W[i];
+            double total=(n2[i]+bound_molecular_equivalents[i])/W[i];
             output+=out*total;
             discharge[i]=out*total-in*feed;
             if(g.vol[i]>g.vol[anchor])anchor=i;
@@ -92,13 +92,13 @@ struct Mixture {
         double drift=flow?output/feed_rate-feed:0.;
         if(!flow){
             double n=0.;
-            for(int i=0;i<g.n;++i)n+=g.vol[i]*(n2[i]+nitrogen_bound[i]);
+            for(int i=0;i<g.n;++i)n+=g.vol[i]*(n2[i]+bound_molecular_equivalents[i]);
             drift=n/dot(g.vol,W)-feed;
         }
         v["N_element_error"]=feed>0?drift/feed:drift;
         v["Ar_element_error"]=feed<1?-drift/(1.-feed):-drift;
         v["element_error"]=std::max(std::abs(v["Ar_element_error"]),std::abs(v["N_element_error"]));
-        nitrogen_flux=std::move(binary);
+        ground_molecule_flux=std::move(binary);
         if(diagnostics)return {};
         if(feed==0. || feed==1.)return Vec(g.n,feed);
         Vec trial;
@@ -114,7 +114,7 @@ struct Mixture {
             auto null=op.solve_factored(unit);
             double need=0.,derivative=0.;
             for(int i=0;i<g.n;++i){
-                need+=g.vol[i]*(feed*W[i]-nitrogen_bound[i]-R[i]*trial[i]);
+                need+=g.vol[i]*(feed*W[i]-bound_molecular_equivalents[i]-R[i]*trial[i]);
                 derivative+=g.vol[i]*R[i]*null[i];
             }
             require(derivative>0,"Cannot fix the closed-vessel inventory");
@@ -122,7 +122,7 @@ struct Mixture {
         }
         for(int i=0;i<g.n;++i){
             if(trial[i]<-1.e-8 || trial[i]>1.+1.e-8)v["mixture_limited"]=1.;
-            trial[i]=(R[i]*std::clamp(trial[i],0.,1.)+nitrogen_bound[i])/W[i];
+            trial[i]=(R[i]*std::clamp(trial[i],0.,1.)+bound_molecular_equivalents[i])/W[i];
         }
         return trial;
     }

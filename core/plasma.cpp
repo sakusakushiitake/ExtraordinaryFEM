@@ -907,7 +907,7 @@ struct Plasma {
             double x=gas_mix.active?u.mix[i]:fraction;
             if(gas_mix.active){
                 gas_mix.W[i]=count;
-                gas_mix.nitrogen_bound[i]=occupiedN2;
+                gas_mix.bound_molecular_equivalents[i]=occupiedN2;
             }
             if(occupiedAr>(1-x)*count+1. || occupiedN2>x*count+1.)v["reservoir_limited"]=1;
             Ar[i]=std::max(0.,(1-x)*count-occupiedAr);
@@ -2438,7 +2438,7 @@ struct Plasma {
             wind=g.wind;
             for(double& x:wind)x*=gas_mix.Nin*fraction;
         }
-        if(vib.v4_active)return vibration_v4(report,gas_mix.active?gas_mix.nitrogen_flux:wind);
+        if(vib.v4_active)return vibration_v4(report,gas_mix.active?gas_mix.ground_molecule_flux:wind);
         double feed=flow*gas_mix.Nin*fraction*vib.inlet;
         double inlet=sum(g.inlet);
         double excite=0.,recover=0.,react=0.,cool=0.,out=0.,cold=0.,total=0.,wall=0.;
@@ -2550,7 +2550,7 @@ struct Plasma {
             result.warnings.push_back("vibration_thermal");
             return {};
         }
-        op.assemble(D,sink,nullptr,false,gas_mix.active?&gas_mix.nitrogen_flux:&wind);
+        op.assemble(D,sink,nullptr,false,gas_mix.active?&gas_mix.ground_molecule_flux:&wind);
         Vec next=op.solve(source);
         for(double& x:next)x=std::clamp(x,1.e-20,vib.E.back());
         return next;

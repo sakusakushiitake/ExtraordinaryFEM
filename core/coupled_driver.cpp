@@ -1,12 +1,13 @@
 // Coupled charge, energy and reacting flow for the open silane reactor.
 #include "coupled.hpp"
+#include "charged_face.hpp"
+#include "boundary_patch.hpp"
 #include "discharge_tm.hpp"
 #include <omp.h>
 
 namespace ef::coupled {
 namespace {
 using charged::Layout;
-using charged::BoundaryKind;
 constexpr double scale=1.e16;
 
 struct CoupledDriver {
@@ -154,67 +155,11 @@ struct CoupledDriver {
     void freeze(bool fixed=false);
     void local(int i,moment::Sample& sample);
     void volume(CVec& sigma);
-    // Charged face fluxes and energy; E dot particle current is split
-    // equally on the neighbouring volumes. Only Te columns need the
-    // transport coefficient sensitivities.
     void face(size_t edge,double& work,double& ion_work){
-        auto [i,jj,di,dj,slot,w]=g.links[edge];
-        auto& l=state[i];auto& r=state[jj];auto& a=cells[i];auto& b=cells[jj];
-        auto& diag=J.diagonal;auto& rhs=J.b;
-        Row flux=Row::Zero();
-        Mat A=Mat::Zero(),B=Mat::Zero();
-        double dv=l[0]-r[0];
-        flux[0]=dv*w;
-        A(0,0)=1.*w;B(0,0)=-1.*w;
-        double relative_mass=0.,ion_current=0.,charged_density=0.;
-        for(int j=0;j<Cn;++j){
-            double mobility_j=j?.5*(a.mobility[j-1]+b.mobility[j-1]):.5*(a.mu+b.mu);
-            double theta=j==Cn-1?a.tm:kb*a.Tg/q;
-            double tl=j?theta:a.D/a.mu,tr=j?(j==Cn-1?b.tm:kb*b.Tg/q):b.D/b.mu;
-            auto f=layout.face(j,l[j+1],r[j+1],1.*w,dv,tl,tr,mobility_j);
-            flux[j+1]=f.value(l[j+1],r[j+1]);
-            relative_mass+=net.mass[j]*scale*flux[j+1];
-            double v=gas->volume_flow[edge];
-            charged_density+=net.mass[j]*scale*.5*(l[j+1]+r[j+1]);
-            flux[j+1]+=.5*v*(l[j+1]+r[j+1]);
-            f.to+=.5*v;f.from-=.5*v;
-            A(j+1,0)=f.derivative;B(j+1,0)=-f.derivative;
-            A(j+1,j+1)=f.to;B(j+1,j+1)=-f.from;
-            if(j){ions[j-1][edge]=scale*flux[j+1];ion_work+=dv*layout.charge[j]*flux[j+1];ion_current+=layout.charge[j]*flux[j+1];}
-            else{
-                double t=.5*(tl+tr),x=std::log(tr/tl)+dv/t;
-                auto deriv=[&](double dtl,double dtr,double dm){
-                    double dt=.5*(dtl+dtr);
-                    double dPe=dtr/tr-dtl/tl-dv*dt/sq(t);
-                    return (flux[1]-.5*gas->volume_flow[edge]*(l[1]+r[1]))*(dt/t+dm/mobility_j)+mobility_j*t*w*dPe*
-                        (l[1]*bernoulli_derivative(x,bernoulli(x))+r[1]*bernoulli_derivative(-x,bernoulli(-x)));
-                };
-                A(1,temp)=deriv((a.dD-tl*a.dmu)/a.mu,0.,.5*a.dmu);
-                B(1,temp)=deriv(0.,(b.dD-tr*b.dmu)/b.mu,.5*b.dmu);
-            }
-        }
-        double meanT=.5*(l[temp]+r[temp]),diffT=(l[temp]-r[temp])*w;
-        double k=.5*(l[1]*a.D+r[1]*b.D);
-        flux[temp]=2.5*(meanT*flux[1]+k*diffT);
-        {
-            A.row(temp)=2.5*meanT*A.row(1);B.row(temp)=2.5*meanT*B.row(1);
-            A(temp,1)+=1.25*a.D*diffT;B(temp,1)+=1.25*b.D*diffT;
-            A(temp,temp)+=2.5*(.5*flux[1]+k*w+.5*l[1]*a.dD*diffT);
-            B(temp,temp)+=2.5*(.5*flux[1]-k*w+.5*r[1]*b.dD*diffT);
-            diag[i]+=A;J.above[slot]+=B;J.below[slot]-=A;diag[jj]-=B;
-            auto add=[&](Mat& M,const Mat& d,double sign){
-                M.row(temp)+=.5*dv*d.row(1);
-                M(temp,0)+=sign*.5*flux[1];
-            };
-            add(diag[i],A,1.);add(J.above[slot],B,-1.);
-            add(J.below[slot],A,1.);add(diag[jj],B,-1.);
-        }
-        rhs[i]+=flux;rhs[jj]-=flux;
-        rhs[i][temp]+=.5*dv*flux[1];rhs[jj][temp]+=.5*dv*flux[1];
-        work-=dv*flux[1];
-        charged_flux[edge]=relative_mass+charged_density*gas->volume_flow[edge];
-        double heat=.5*q*scale*dv*ion_current;
-        heating[i]+=heat;heating[jj]+=heat;
+        const auto& link=g.links[edge];
+        charged::assemble_face<width,true>(layout,link,edge,state,J,
+            charged::FaceTransport(cells[link.i]),charged::FaceTransport(cells[link.j]),
+            ions,{work,ion_work,heating,charged_flux},scale,net.mass,gas->volume_flow[edge]);
     }
     void apply_surfaces(double& ewall,double& jc,double& jd,double& ji,double& current_work,
                         double& wa,double& wn,double& edge,double& wallneg,Vec& gross){
@@ -228,7 +173,8 @@ struct CoupledDriver {
             int i=pt.nodes[0],j=pt.nodes[1];
             double a=pt.shape[0],b=pt.shape[1],tm=a*cells[i].tm+b*cells[j].tm;
             Row x=a*state[i]+b*state[j];
-            auto kind=pt.patch==Interface?BoundaryKind::dielectric:BoundaryKind::grounded;
+            const auto patch=charged::quadrature_patch(batch.order[slot],pt.patch,pt.area);
+            auto kind=patch.electrical;
             auto& v=batch.state[slot];
             Row f; Mat jac;
             f=charged::matched_flux(x,tm,kind,net.mass,emission,v.drop,analytic?&jac:nullptr);
@@ -259,8 +205,9 @@ struct CoupledDriver {
         for(int slot=0;slot<count;++slot){
             auto& pt=points[batch.order[slot]];auto& v=batch.state[slot];auto& f=v.f;
             double pos=0.;for(int k=2;k<Cn;++k)pos+=f[k];
-            double current=unit*pt.area*(pos-f[1]-f[Cn]);
-            (pt.patch==Interface?jd:jc)+=current;
+            const auto patch=charged::quadrature_patch(batch.order[slot],pt.patch,pt.area);
+            double current=patch.current(unit,pos,f[1],f[Cn]);
+            patch.current_sum(jc,jd)+=current;
             current_work+=(pt.shape[0]*state[pt.nodes[0]][0]+pt.shape[1]*state[pt.nodes[1]][0])*current;
             ji+=unit*pt.area*pos;wallneg+=pt.area*scale*f[Cn];
             wa+=pt.area;wn+=pt.area*v.alpha;edge=std::max(edge,v.alpha);
