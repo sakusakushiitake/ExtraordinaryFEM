@@ -1,8 +1,5 @@
-"""Historical archive generator tied to commit 354cb16~1. No deleted JSON input is required.
-
-Synthetic verification only. All densities and rates are particle based."""
+"""Independent surface chemistry, conservation and diffusion checks."""
 from pathlib import Path
-import hashlib
 import json
 import math
 import os
@@ -14,39 +11,46 @@ import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import numpy as np
-import psutil
 from pydantic import ValidationError
 from extraordinaryfem import _core
-from extraordinaryfem.pecvd import (PECVD,PrescribedPlasma,SurfaceMaterial,Feed,
-                                     cylinder,r0,supply_limit)
-from extraordinaryfem.chem_model import Chemistry,Species,Reaction
+from extraordinaryfem.pecvd import Feed,supply_limit
+from extraordinaryfem.chem_model import Channels,Chemistry,Species,Reaction
 from extraordinaryfem.chemistry import KB,ME
-from extraordinaryfem.reactor import Flow1D
 from extraordinaryfem.collision_data import CollisionDataset,synthetic_ci
 
-OUT=Path(__file__).with_name("phase2b_4a1_results.json")
 
-
-def slab():
-    # The reservoir plane is at z=L, the reactive wall at z=0.
-    m=Chemistry(elements={"Si":28.,"Ar":39.948},
-        species=[Species(id="Ar",composition={"Ar":1},diffusion=.25),
-                 Species(id="Si",composition={"Si":1},diffusion=.22),
-                 Species(id="Si_bulk",phase="solid",composition={"Si":1})],
-        reactions=[Reaction(id="stick",location="surface",incident="Si",reactants={"Si":1},
-                    products={"Si_bulk":1},prefactor=.0005,materials=("wafer",),source="R0")])
-    f=Feed(composition={"Ar":.8,"Si":.2})
-    model=PECVD(mechanism=m,feed=f,plasma=PrescribedPlasma(ion_flux=0.),tolerance=1.e-13)
-    r=model.solve(cylinder(6,8,.15,.06,.15,True),normal=True)
-    a=Flow1D(mechanism=m,material="wafer",geometry="normal",length=.06,cells=8,area=math.pi*.15**2,
-             pressure=model.outlet.pressure,temperature=300,inlet=f.composition,viscosity=model.viscosity,
-             cross_section=model.cross_section,gap=.06).solve()
-    ref=np.array(a.fractions["Si"])[:,None]
-    profile=r.nodes["X_Si"].reshape(9,7)[-2::-1]
-    mass=float(-r.raw["outlet"].sum())
-    return dict(profile_reference=ref[:,0].tolist(),profile_2d=profile[:,0].tolist(),
-                error=float(np.max(abs(profile/ref-1))),flow_error=abs(mass/a.mass_flow[0]-1),
-                mass_reference=a.mass_flow[0],mass_2d=mass,stats=r.stats)
+def r0():
+    """Synthetic conservation problem. Rounded mass 28 u defines the fixture."""
+    src="analytic synthetic R0, not calibrated"
+    species=[]
+    for k,a,z,D,cv in [
+        ("Ar",dict(Ar=1),0,.25,1.5),("SiH4",dict(Si=1,H=4),0,.22,3.),
+        ("SiH3",dict(Si=1,H=3),0,.26,3.),("H",dict(H=1),0,1.2,1.5),
+        ("H2",dict(H=2),0,.9,2.5),("Ar_plus",dict(Ar=1),1,None,1.5),
+        ("SiH3_plus",dict(Si=1,H=3),1,None,3.),("e",{},-1,None,1.5)]:
+        species.append(Species(id=k,composition=a,charge=z,diffusion=D,cv_kb=cv))
+    species.extend([Species(id="vacant",display_name="*",phase="surface",occupancy={"s":1}),
+                    Species(id="H_ads",display_name="H*",phase="surface",composition={"H":1},occupancy={"s":1}),
+                    Species(id="Si_bulk",display_name="Si(b)",phase="solid",composition={"Si":1})])
+    reactions=[Reaction(id="dissociate",reactants={"SiH4":1,"e":1},products={"SiH3":1,"H":1,"e":1},
+                        temperature="electron",prefactor=1.,moment="diss",energy=Channels(gas_heat=.1),source=src)]
+    def wall(name,lhs,rhs,a,kind,incident=None,**kw):
+        reactions.append(Reaction(id=name,reactants=lhs,products=rhs,prefactor=a,incident=incident,
+                                  location="surface",event=kind,source=src,**kw))
+    for material,prob in (("wafer",.0002),("side",.000035),("window",.000018)):
+        wall("grow_"+material,dict(SiH3=1,vacant=1),dict(Si_bulk=1,H_ads=1,H2=1),
+             prob,"incorporation","SiH3",materials=(material,))
+    wall("hydrogenate",dict(H=1,vacant=1),dict(H_ads=1),.00015,"capture","H")
+    wall("abstract",dict(H=1,H_ads=1),dict(H2=1,vacant=1),.0003,"capture","H")
+    wall("release",dict(H_ads=1),dict(H=1,vacant=1),1.e18,"thermal_desorption",
+         temperature="wall",exponent=.5,desorption=True)
+    wall("assist",dict(Ar_plus=1,H_ads=1),dict(Ar_plus=1,H=1,vacant=1),.15,
+         "impact_assisted","Ar_plus",external_flux=True,impact_energy_reference=10.)
+    wall("collect",dict(SiH3_plus=1),dict(Si_bulk=1,H2=1,H=1),1.,
+         "neutralization","SiH3_plus",external_flux=True,electrode=1)
+    wall("electron",dict(e=1),{},1.,"neutralization","e",external_flux=True,electrode=-1)
+    return Chemistry(elements={"Si":28.,"H":1.008,"Ar":39.948},sites={"s":6.e18},
+                     species=species,reactions=reactions)
 
 
 def sites():
@@ -80,36 +84,6 @@ def mms():
     levels=[8,16,32]
     errors=[_core.diffusion_mms(k)["errors"] for k in levels]
     return dict(N=levels,errors=errors,orders=[math.log2(a[1]/b[1]) for a,b in zip(errors,errors[1:])])
-
-
-def release():
-    """An initial Si inventory deliberately produces more than the feed."""
-    m=r0()
-    m.species=[s for s in m.species if s.phase=="gas" or s.id in ("vacant","Si_bulk")]
-    m.species.append(Species(id="Si_ads",phase="surface",occupancy={"s":1},composition={"Si":1}))
-    m.sites={"s":1.e20}
-    m.reactions=[Reaction(id="release",reactants={"Si_ads":1},products={"Si_bulk":1,"vacant":1},
-                          location="surface",event="incorporation",prefactor=5.e20,source="synthetic")]
-    return PECVD(mechanism=m,surface_dt=.1,wafer=SurfaceMaterial(name="wafer",coverage={"Si_ads":.95}))
-
-
-def cases():
-    return {"standard":PECVD(),
-        "heated":PECVD(gas_heat=True,species_conductivity={"H2":.1},
-                        wafer=SurfaceMaterial(name="wafer",temperature=350.,heating_W=5.)),
-        "fixed":PECVD(feed=Feed(condition="fixed_mole_fraction")),
-        "balanced":PECVD(plasma=PrescribedPlasma(mode="balanced")),
-        "external":PECVD(plasma=PrescribedPlasma(mode="external")),
-        "transient":PECVD(surface_dt=.1,wafer=SurfaceMaterial(name="wafer",coverage={"H_ads":.9})),
-        "no_Si":PECVD(feed=Feed(composition={"Ar":1.})),
-        "argon_carrier":PECVD(feed=Feed(composition={"Ar":.9,"SiH4":.1}))}
-
-
-def fingerprint(r):
-    h=hashlib.sha256()
-    for name,v in sorted(r.raw.items()):
-        h.update(name.encode());h.update(np.asarray(v,dtype="<f8").tobytes())
-    return h.hexdigest()
 
 
 def rejected(fn):
@@ -149,21 +123,6 @@ def manifests():
     return dict(checks=checks,fidelity=a.data_fidelity,synthetic_digest=h,synthetic_sha=a.sha256)
 
 
-def bad_meshes():
-    def attempt(negative):
-        mesh=cylinder()
-        if negative:
-            # Obtuse angle at node 1 while retaining the Cartesian coordinates.
-            mesh.triangles[0]=[0,1,15]
-        else:
-            mesh.points[:,0]+=mesh.points[:,1]*.05
-        try:PECVD().solve(mesh)
-        except ValueError as exc:
-            return ("Negative transmissibility" if negative else "Nonorthogonal") in str(exc)
-        return False
-    return [attempt(q) for q in (False,True)]
-
-
 def native():
     from validation.helpers import phase0_exe
     start=time.perf_counter()
@@ -174,7 +133,7 @@ def native():
 
 def run():
     start=time.perf_counter()
-    data=dict(fidelity="synthetic",reference_commit="6f140c4",cases={},checks={})
+    data=dict(fidelity="synthetic",checks={})
     def check(k,condition):
         data["checks"][k]=bool(condition)
     net=r0().compile("wafer")
@@ -192,8 +151,6 @@ def run():
     z=data["mms"]=mms()
     check("quadratic",max(x[0] for x in z["errors"])<1.e-10)
     check("order",min(z["orders"])>=1.8)
-    d=data["slab"]=slab()
-    check("1D",d["error"]<1.e-8 and d["flow_error"]<1.e-8)
     area=math.pi*.15**2
     # Independent molar check, using the rounded 28 g/mol benchmark.
     ref=5.e-6*.9*101325./(8.31446261815324*273.15)*.028/(2329.*area)*1.e10
@@ -207,75 +164,14 @@ def run():
     data["stopped_surface"]=dict(initial=.38,final=state["coverage"][1],nonunique=state["diagnostics"][2],
                                  history_dependent=state["diagnostics"][3])
     check("dead surface",state["coverage"][1]==.38 and state["diagnostics"][2:4]==[1.,1.])
-    for key,problem in (cases()|{"Si_release":release()}).items():
-        t=time.perf_counter()
-        r=problem.solve()
-        item=data["cases"][key]=r.summary()|dict(seconds=time.perf_counter()-t,hash=fingerprint(r),
-            Kn_max={k:float(v.max()) for k,v in r.nodes.items() if k.startswith("Kn_")},
-            gas_temperature_range=[float(r.nodes["Tg"].min()),float(r.nodes["Tg"].max())])
-        s=r.stats;si=r.ledger["Si"]
-        check(key+"/steady_flow",r.convergence["converged"] and max(s["continuity_residual"],s["momentum_residual"])<1.e-6)
-        check(key+"/conservation",max(s["element_error"],s["mass_error"])<1.e-8)
-        check(key+"/face",max(s["flux_closure"],s["diffusion_closure"])<1.e-13)
-        check(key+"/algebra",max(r.ledger[k][metric] for k in ("Si","H","Ar","mass","charge")
-                                         for metric in ("interface_error","identity_error"))<1.e-12)
-        check(key+"/guard",not r.assessment["provenance"]["experimentally_validated"])
-        if key=="standard":
-            check("Si",si["utilization_certified"] and abs(si["actual_inlet"]/si["nominal"]-1)<1.e-8
-                  and 0<=si["utilization_actual"]<=1 and r.wafer_full["mean_A_min"]<=ref)
-            corner=set(r.projections["wafer"]["nodes"])&set(r.projections["side"]["nodes"])
-            assert len(corner)==1
-            node=next(iter(corner))
-            item["corner_rates_m_s"]={k:float(a["deposition_rate"][a["nodes"]==node][0])
-                                       for k,a in r.projections.items() if node in a["nodes"]}
-            item["corner_mixing_count"]=int(len(set(item["corner_rates_m_s"].values()))!=2)
-            check("corner",item["corner_mixing_count"]==0 and len(r.projections)==3)
-        if key=="Si_release":
-            check("inventory release",si["ads_storage"]<0 and si["wafer"]>si["nominal"]
-                  and si["utilization_nominal"] is None and si["utilization_actual"] is None
-                  and not si["utilization_certified"])
-        if key=="fixed":check("mismatch",si["actual_inlet"]>si["nominal"] and "feed_flux_mismatch" in r.warnings)
-        if key=="heated":check("heat",s["gas_energy_error"]<1.e-8 and np.ptp(r.nodes["Tg"])>0 and not r.metadata["thermochemistry_complete"])
-        if key=="external":check("external",si["external"]>0 and si["utilization_nominal"] is None)
-        if key=="balanced":check("balanced",si["external"]==0 and np.any(r.raw["charged_mass_flow"]))
-        if key in ("transient","no_Si"):check(key+"/utilization",si["utilization_actual"] is None)
-    # Separate actual R0 mesh dependence from the order test of the smooth MMS.
-    data["grid_diagnostics"]={}
-    for label in ("standard","heated"):
-        seq=data["grid_diagnostics"][label]=[]
-        for nr in (6,12,24):
-            mesh=cylinder(nr,2*nr//3)
-            t=time.perf_counter()
-            r=cases()[label].solve(mesh)
-            seq.append(dict(nr=nr,nz=2*nr//3,nodes=len(mesh.points),seconds=time.perf_counter()-t,
-                            peak_process_MiB=psutil.Process().memory_info().peak_wset/2**20,
-                            wafer=r.wafer_full,element_error=r.stats["element_error"],
-                            converged=r.convergence["converged"]))
-        check(label+"/grid",all(x["converged"] for x in seq))
-    data["rejected_meshes"]=bad_meshes()
-    check("geometry",all(data["rejected_meshes"]))
     data["manifest"]=manifests()
     check("manifest",all(data["manifest"]["checks"].values()))
-    data["parallel"]={}
-    for nt in (1,6):
-        env=dict(os.environ,OMP_NUM_THREADS=str(nt),OPENBLAS_NUM_THREADS="1",PYTHONHASHSEED=str(nt))
-        child=subprocess.run([sys.executable,str(Path(__file__).resolve()),"--worker"],env=env,text=True,
-                             capture_output=True,check=True)
-        data["parallel"][nt]=json.loads(child.stdout)
-    check("thread identity",data["parallel"][1]["hash"]==data["parallel"][6]["hash"])
     data["elapsed"]=time.perf_counter()-start
-    data["peak_rss_MiB"]=psutil.Process().memory_info().peak_wset/2**20
-    OUT.write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,indent=2)+"\n",encoding="utf8")
     failed=[k for k,ok in data["checks"].items() if not ok]
     print(len(data["checks"])-len(failed),"/",len(data["checks"]),failed)
-    print("SHA256",hashlib.sha256(OUT.read_bytes()).hexdigest())
     if failed:raise SystemExit(1)
+    return data
 
 
 if __name__=="__main__":
-    if "--worker" in sys.argv:
-        t=time.perf_counter()
-        r=cases()["heated"].solve()
-        print(json.dumps(dict(hash=fingerprint(r),threads=_core.rate_threads(),seconds=time.perf_counter()-t,
-                              peak_rss_MiB=psutil.Process().memory_info().peak_wset/2**20)))
-    else:run()
+    print(json.dumps(run(),ensure_ascii=False,allow_nan=False,indent=2))

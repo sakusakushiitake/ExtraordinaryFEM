@@ -252,7 +252,7 @@ def ratios(r, case):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("case", ["kang_2011", "singh_2000"])
-def test_full_stack(case, monkeypatch):
+def test_full_stack(case):
     r = full_stack(case).solve()
     s = r.stats
     assert r.convergence["converged"]
@@ -276,16 +276,6 @@ def test_full_stack(case, monkeypatch):
         check_nodes(r, "continuous")
     ion, atom, double = ratios(r, case)
     print(case, f"N+/N2+={ion:.4g} N/N2={atom:.4g} (N+/N2+)/(N/N2)={double:.4g}", atoms)
-
-    # Without the excited-state wall return the atoms quenched at the walls
-    # are lost from the N budget and ground N collapses.
-    native = Model.native
-    monkeypatch.setattr(Model, "native", lambda m: dict(native(m), n_exc_wall_return=0.))
-    off = full_stack(case).solve()
-    assert off.convergence["converged"]
-    assert off.stats["N_excited_return_s"] == 0.
-    assert np.mean(off.nodes["N"][nodes]) < .5*atoms["N"]
-    print(case, "no wall return", "N+/N2+={:.4g} N/N2={:.4g} double={:.4g}".format(*ratios(off, case)))
 
 
 def test_p0_n2_diss_2d_threshold_and_n2ap_vib():

@@ -101,8 +101,6 @@ def gate1(path):
         out[mesh]=dict(baseline=initial["total_seconds"],peak=initial["peak_rss_MiB"],
                        baseline_stats=initial["stats"],baseline_hash=base.solution_id())
         for name,threads,opts in (("optimized",6,{}),("one",1,{}),
-                     ("serial",6,dict(serial_volume=1,serial_surface=1,serial_neutral=1)),
-                     ("serial_neutral",6,dict(serial_neutral=1)),
                      ("analytic",6,dict(analytic_sheath=1))):
             label=mesh+"_"+name
             record=child(path,label,mesh,threads,**opts)
@@ -282,16 +280,15 @@ def recheck(path):
 def finalize(path):
     def read(k):return json.loads((path/(k+".json")).read_text(encoding="utf8"))
     one,two,three,final=map(read,("gate1","gate2","gate3","recheck"))
-    aro=read("aro")
     data=dict(baseline_commit="805679db569ba26ceec4bff0d3addd2176f1d960",
-              gate1=one,gate2=two,gate3=three,final_reference=final,argon_oxygen=aro,
-              protocol="Gate 1: same-machine cold 4A2 profiles, one sample per variant. Analytic derivative is a separate nonlinear trajectory. Serial variants disable outer loop parallelism only. Gate 3 and final reference runs may overlap pytest; memory is process peak working set.",
+              gate1=one,gate2=two,gate3=three,final_reference=final,
+              protocol="Gate 1: same-machine cold 4A2 profiles, one sample per variant. Analytic derivative is a separate nonlinear trajectory. Gate 3 and final reference runs may overlap pytest; memory is process peak working set.",
               fidelity="Synthetic electron, heavy and surface kinetics. LJ and Cp sources plus explicit proxies in transport_records. External fixtures generated from analytic curves outside repository.")
     required={}
     for k,rows in one.items():
         best=rows["optimized"]
         required[k+"_4a2"]=all(rows[name]["reference_passed"] and rows[name]["passed"]
-                                for name in ("optimized","one","serial_neutral","serial"))
+                                for name in ("optimized","one"))
         required[k+"_bits"]=rows["bitwise"]
         required[k+"_final"]=final[k]["passed"] and max(final[k]["field_error"].values())<1.e-12
         required[k+"_final_bits"]=final[k]["bitwise_threads"] and final[k]["one"]["passed"]
@@ -299,7 +296,6 @@ def finalize(path):
                 challenge=best["seconds"]<=(28 if k=="E1" else 80))
         if k=="E1":rows["performance"].update(scaling=rows["scaling"]>=1.30)
         else:rows["performance"].update(rss=best["peak_rss_MiB"]<=950)
-    required["argon_oxygen"]=all(v["passed"] for v in aro)
     required.update(two["checks"])
     required.update({m+"_distinct":v["passed"] for m,v in three.items()})
     data["required"]=required
@@ -318,8 +314,6 @@ if __name__=="__main__" and sys.argv[1:2]!=["--worker"]:
         if not (path/"base_E2.h5").exists():raise SystemExit("Supply the two frozen baseline profiles described above.")
         gate1(path)
         gate2(path)
-        from validation.helpers import cross
-        write(path/"aro.json",[cross(x) for x in (0.,.9)])
         e2e(path)
         recheck(path)
         finalize(path)

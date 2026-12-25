@@ -132,18 +132,6 @@ export function Controls(props:Props){
      {number("pic_cycles","総周期数")}{number("pic_average","末尾の平均周期")}
      {number("pic_phases","位相分割")}{number("random_seed","乱数シード")}
      {number("ne_initial","初期電子密度","m⁻³")}{number("te_initial","初期温度","eV")}
-     <details><summary>希薄部の扱いと時間刻み</summary>
-      {number("rf_step_refinement","時間刻みの最大二分回数","",1,0,12)}
-      {number("rf_max_newton","Newton 反復上限","",1,2,300)}
-      {number("rf_background_pairs","背景対生成","m⁻³ s⁻¹")}
-      {p.rf_background_pairs>0&&number("rf_background_energy","背景の電子エネルギー","eV")}
-      {p.rf_electron_model!=="project"&&number("rf_closure_density","輸送係数の補間密度","m⁻³")}
-      {p.rf_closure_density>0&&number("rf_closure_energy","補間エネルギー","eV")}
-      {p.rf_discretization==="sg"&&number("rf_energy_floor","追加の熱輸送係数","m⁻¹ s⁻¹")}
-      {number("rf_absolute_tolerance","電子の絶対許容差","A/m²")}
-      {p.rf_electron_model==="ddan"&&<button className="link" onClick={()=>update({rf_closure_density:1e11,rf_energy_floor:3e13,rf_step_refinement:5,rf_samples:144,rf_cells:120,rf_stretch:.75})}>DDAn 比較用の補間と分割を適用</button>}
-      <small>希薄なシース内の計算に影響します。0 で各補正を無効にできます。</small>
-     </details>
      <small>1周期の刻み数はイオン更新間隔・位相分割の倍数を指定します。</small>
     </Group>
    </>}

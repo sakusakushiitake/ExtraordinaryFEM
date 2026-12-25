@@ -1,49 +1,5 @@
 #pragma once
 // Private template definitions included after CoupledDriver.
-template<int Cn> void CoupledDriver<Cn>::mix(const Vec& before){
-    auto image=pack();
-    Vec delta(image.size());
-    for(size_t k=0;k<image.size();++k)delta[k]=image[k]-before[k];
-    if(!last_delta.empty()){
-        double a=0.,b=0.;
-        for(size_t k=0;k<image.size();++k){
-            double d=delta[k]-last_delta[k];
-            a+=delta[k]*d;b+=d*d;
-        }
-        if(b>0 && std::abs(a)<1.6*b){
-            Vec trial=image;
-            for(size_t k=0;k<trial.size();++k)trial[k]-=a/b*(image[k]-last_image[k]);
-            bool ok=true;
-            for(int i=0;i<n && ok;++i){
-                auto z=trial.data()+13*i;
-                for(int k=0;k<13;++k)if(!(z[k]>=0.))ok=false;
-                if(z[1]<=0. || z[11]>1. || z[12]<=0.)ok=false;
-                for(auto& v:cells[i].pos)
-                    if(z[6]<v.curve->T.front() || z[6]>v.curve->T.back())ok=false;
-            }
-            if(ok){
-                for(int i=0;i<n;++i){
-                    auto z=trial.data()+13*i;
-                    for(int j=0;j<7;++j)state[i][j]=z[j];
-                    for(int j=0;j<4;++j)trace[j][i]=z[7+j]*mixture.Nin;
-                    y[i]=z[11];Tg[i]=z[12]*Tin;
-                }
-                report["anderson_accepted"]++;
-            }
-        }
-    }
-    last_image.swap(image);last_delta.swap(delta);
-}
-template<int Cn> Vec CoupledDriver<Cn>::pack()const{
-    Vec z;
-    z.reserve(n*13);
-    for(int i=0;i<n;++i){
-        for(int j=0;j<7;++j)z.push_back(state[i][j]);
-        for(int j=0;j<4;++j)z.push_back(trace[j][i]/mixture.Nin);
-        z.push_back(y[i]);z.push_back(Tg[i]/Tin);
-    }
-    return z;
-}
 // Multisecant mixing on the full accepted state. Preserve positivity,
 // carrier closure and rate domain. Changing the active collision basis
 // creates a new driver, including its Krylov and nonlinear histories.
@@ -110,7 +66,7 @@ template<int Cn> void CoupledDriver<Cn>::accelerate_all(const Vec& x){
                     for(int k:gas->layout.neutral)total+=z[k+2];
                     for(int k:gas->layout.neutral)z[k+2]/=total;
                 }
-                if(solver.stage>=4)pending=std::move(trial);
+                if constexpr(staged)pending=std::move(trial);
                 else{unpack_all(trial);++report["anderson_accepted"];}
             }
         }
@@ -148,8 +104,8 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     for(int i=0;i<n;++i){
         double e=state[i][1],m=state[i][Cn],f=m/(m+e);
         bool inside=m>=e;
-        if(solver.stage>=4)for(int j=0;j<net.gas;++j)if(cells[i].n[j]>0.)active|=1u<<j;
-        if(!first && solver.stage>=4)inside=front[i]?m>=.95*e:m>1.05*e;
+        if constexpr(staged)for(int j=0;j<net.gas;++j)if(cells[i].n[j]>0.)active|=1u<<j;
+        if(staged && !first)inside=front[i]?m>=.95*e:m>1.05*e;
         if(inside!=front[i]){++flips;moved+=g.vol[i];}
         negative+=g.vol[i]*m;
         total+=g.vol[i];
@@ -158,7 +114,7 @@ template<int Cn> int CoupledDriver<Cn>::track_front(std::vector<bool>& front,Vec
     }
     report["front_flips"]+=flips;
     report["front_reset_steps"]+=double(flips!=0);
-    if(solver.stage<4)return flips?2:0;
+    if constexpr(!staged)return flips?2:0;
     double change=std::abs(negative-previous)/std::max({1.e-60,negative,previous});
     previous=negative;
     bool changed=last_active!=active || previous_branch!=view->branch;
@@ -195,15 +151,13 @@ template<int Cn> double CoupledDriver<Cn>::evaluate(double inv,double ramp,std::
     report["seconds_maxwell"]+=timer.lap();
     double charge=assemble(inv);
     report["seconds_assembly"]+=timer.lap();
-    if constexpr(silane){
-        double stokes=report["seconds_stokes"];
-        next=gas->advance(cells,charged_flux,heating,report,solve_update,true);
-        report["seconds_neutrals"]-=report["seconds_stokes"]-stokes;
-    }else next=neutrals();
+    double stokes=report["seconds_stokes"];
+    next=gas->advance(cells,charged_flux,heating,report,solve_update,true);
+    report["seconds_neutrals"]-=report["seconds_stokes"]-stokes;
     report["seconds_neutrals"]+=timer.lap();
     double err=std::max({charge,report["element_error"],report["neutral_residual"],report["gas_energy_error"]});
-    if constexpr(silane)err=std::max({err,report["flow_update"],report["momentum_residual"],
-                                     report["continuity_residual"],report["mass_error"]});
+    err=std::max({err,report["flow_update"],report["momentum_residual"],
+                 report["continuity_residual"],report["mass_error"]});
     ++report["residual_evaluations"];
     return err;
 }
@@ -228,11 +182,9 @@ template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::v
         // The caller may still require a strict linear step or a local
         // element check. Never pass the residual-only zero vectors as
         // the next neutral iterate in that case.
-        if constexpr(silane){
-            Stopwatch timer;
-            next=gas->advance(cells,charged_flux,heating,report,true,false);
-            report["seconds_neutrals"]+=timer.lap();
-        }
+        Stopwatch timer;
+        next=gas->advance(cells,charged_flux,heating,report,true,false);
+        report["seconds_neutrals"]+=timer.lap();
         return reference;
     }
     restore();
@@ -240,11 +192,9 @@ template<int Cn> double CoupledDriver<Cn>::guarded(double inv,double ramp,std::v
     try{
         double trial=evaluate(inv,ramp,next,true,false);
         if(std::isfinite(trial) && trial<=reference){
-            if constexpr(silane){
-                Stopwatch timer;
-                next=gas->advance(cells,charged_flux,heating,report,true,false);
-                report["seconds_neutrals"]+=timer.lap();
-            }
+            Stopwatch timer;
+            next=gas->advance(cells,charged_flux,heating,report,true,false);
+            report["seconds_neutrals"]+=timer.lap();
             ++report["anderson_accepted"];
             report["anderson_worst_ratio"]=std::max(report["anderson_worst_ratio"],trial/reference);
             consecutive_rejects=0;

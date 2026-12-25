@@ -4,7 +4,8 @@ constexpr double scale=1.e16;
 template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         using Row=typename Matrix::V;
         int n=g.n;
-        static_assert(K==6 || K==7 || K==8);
+        static_assert(K==7 || K==8);
+        constexpr bool staged=K==8; // Potential plus seven charged species, including H2+.
         // Scale the Poisson row to the order of a particle row (s^-1).
         double k=eps0/(q*scale)*1.e5;
         for(int i=0;i<n;++i){J.diagonal[i].row(0)*=k;J.b[i][0]*=k;}
@@ -33,16 +34,16 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         // Amortize the estimated excess over four upcoming corrections.
         // A fresh factor can also require >16 iterations. Only penalize
         // excess iterations in conjunction with measured operator drift.
-        bool expensive=stage ? (chi>.35 && contraction>.45 && 4*(iterations-8)>amortize)
+        bool expensive=staged ? (chi>.35 && contraction>.45 && 4*(iterations-8)>amortize)
                              : (chi>.5 && contraction>.3 && 4*(iterations-5)>amortize);
         // With adaptive forcing, the raw step count alone can rise just
         // because the next solve is much tighter. Predict the work at the
         // new target and require both slow contraction and a changed A.
-        if(stage>=3 && age>1 && contraction>.55 && contraction<1. && chi>1.e-3){
+        if(staged && age>1 && contraction>.55 && contraction<1. && chi>1.e-3){
             double predicted=std::log(target)/std::log(contraction);
             expensive|=4.*(predicted-12.)>amortize;
         }
-        if(adaptive && age && expensive){
+        if(age && expensive){
             ++report["charge_chi_resets"];age=0;
         }
         H.clear();
@@ -70,7 +71,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         };
         // Skip the extra Schur setup when the observed contraction
         // already predicts an inexpensive triangular correction.
-        bool schur=stage>=3 && (!age || (iterations>=16 && contraction>.55));
+        bool schur=staged && (!age || (iterations>=16 && contraction>.55));
         if(schur){
             inverse.resize(n);
             response.resize(n);
@@ -118,7 +119,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         double attempt_start=tf+ts+tj+to+th;
         for(int attempt=0;attempt<2;++attempt){
             if(attempt){
-                if(stage && freshly_factored)break;
+                if(staged && freshly_factored)break;
                 ++report["charge_retries"];
                 if(freshly_factored)++report["charge_repeat_factors"];
                 report["seconds_charge_failed_first"]+=tf+ts+tj+to+th-attempt_start;
@@ -137,7 +138,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
             if(norm==0 && std::all_of(r.begin(),r.end(),[](const Row& v){return v.isZero(0.);})){
                 report["linear_defect"]=0.;account();return dx;
             }
-            const int limit=stage?32:(attempt?26:16);
+            const int limit=staged?32:(attempt?26:16);
             double previous=norm;
             for(int step=0;step<limit;++step){
                 report["charge_krylov_steps"]++;
@@ -185,7 +186,7 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                 }
                 // At four-step checkpoints give a contracting Krylov space
                 // its remaining iterations. Only restart a stale factor.
-                if(stage && !freshly_factored && (step+1)%4==0){
+                if(staged && !freshly_factored && (step+1)%4==0){
                     if(step>=7 && rr>.65*previous && rr>=norm*sq(target)){
                         ++report["charge_stagnation"];break;
                     }
@@ -201,13 +202,13 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
                         report["max_factor_age"]=std::max(report["max_factor_age"],double(age));
                         iterations=step+1;
                         contraction=std::pow(defect,1./iterations);
-                        if(!stage && step>=14)++report["charge_step_resets"];
-                        age=!stage && step>=14?0:age+1;
+                        if(!staged && step>=14)++report["charge_step_resets"];
+                        age=!staged && step>=14?0:age+1;
                         if(step>=16)++report["extended_gcr_accepts"];
                         account();return dx;
                     }
                     ++report["charge_true_rejections"];
-                    if(!stage || !std::isfinite(defect))break;
+                    if(!staged || !std::isfinite(defect))break;
                     // Residual replacement: preserve dx but discard the
                     // basis contaminated by loss of orthogonality.
                     for(int i=0;i<n;++i)r[i]=-check[i];
@@ -232,7 +233,6 @@ template<int K> auto Charge<K>::linear(Sym<double>& H,Values& report)->State{
         J.full.release();J.reduced.release();
         return dx;
     }
-template struct Charge<6>;
 template struct Charge<7>;
 template struct Charge<8>;
 }

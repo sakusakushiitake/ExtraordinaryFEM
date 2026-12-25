@@ -625,7 +625,7 @@ struct Plasma {
     // Phase 2A/2B resolved excited states. Indices into rx.tracers (heavy
     // index j=3+idx); N2_B and N2_C keep j=3 and j=4.
     int idx_res4=-1,idx_res2=-1,idx_n2d=-1,idx_n2p=-1,idx_n2ap=-1,trapping=0;
-    bool ar_two_state=false,n_resolved=false,n_wall_return=true;
+    bool ar_two_state=false,n_resolved=false;
     double L_eff=0.;
     // Phase 2A coupled neutral solve of (Ar_meta, Ar_res4, Ar_res2), block
     // slots 0..2. Every mass-action event with exactly one block reactant
@@ -633,7 +633,6 @@ struct Plasma {
     // mixing) is moved from the frozen explicit production into the 3x3
     // nodal block, so the stiff mixing (~30x faster than trapped decay at
     // 200 mTorr) is implicit. Same discrete equations and fixed point.
-    // Hidden knob ar_res_coupled=0 restores the uncoupled parallel update.
     struct ArLink {int from,to,event;double nu;};
     bool ar_coupled=false;
     std::vector<ArLink> ar_links;
@@ -824,21 +823,19 @@ struct Plasma {
             // Effective escape length of a finite cylinder (radius R, height H).
             double R=std::max(get(p,"chamber_radius",get(p,"wafer_radius")),1.e-4),H=std::max(get(p,"gap"),1.e-4);
             L_eff=1./(1./R+2./H);
-            if(get(p,"ar_res_coupled",1.)!=0.){
-                const std::array<int,3> ids{Mechanism::ArMeta,Mechanism::Count+idx_res4,Mechanism::Count+idx_res2};
-                auto slot=[&](int s){for(int b=0;b<3;++b)if(ids[b]==s)return b;return -1;};
-                for(size_t e=0;e<rx.events.size();++e){
-                    const auto& r=rx.events[e];
-                    int from=-1,count=0;
-                    for(int a:r.input)if(slot(a)>=0){from=slot(a);++count;}
-                    if(count!=1)continue;
-                    for(auto [s,nu]:r.changes){
-                        int to=slot(s);
-                        if(to>=0 && to!=from && nu>0)ar_links.push_back({from,to,(int)e,double(nu)});
-                    }
+            const std::array<int,3> ids{Mechanism::ArMeta,Mechanism::Count+idx_res4,Mechanism::Count+idx_res2};
+            auto slot=[&](int s){for(int b=0;b<3;++b)if(ids[b]==s)return b;return -1;};
+            for(size_t e=0;e<rx.events.size();++e){
+                const auto& r=rx.events[e];
+                int from=-1,count=0;
+                for(int a:r.input)if(slot(a)>=0){from=slot(a);++count;}
+                if(count!=1)continue;
+                for(auto [s,nu]:r.changes){
+                    int to=slot(s);
+                    if(to>=0 && to!=from && nu>0)ar_links.push_back({from,to,(int)e,double(nu)});
                 }
-                ar_coupled=!ar_links.empty();
             }
+            ar_coupled=!ar_links.empty();
             if(ar_coupled){
                 for(auto& row:ar_cross)for(auto& x:row)x.assign(n,0.);
                 for(auto& w:ar_work)w=std::make_unique<TransportWork>(g);
@@ -849,7 +846,6 @@ struct Plasma {
         if(n_resolved){
             require(idx_n2d>=0 && idx_n2p>=0 && idx_n2ap>=0,"n_excited_model='state_resolved' requires the N_2D, "
                     "N_2P and N2_ap tracers (network.ar_n2_mechanism(n_excited=True))");
-            n_wall_return=get(p,"n_exc_wall_return",1.)!=0.;
         }
         require(pressure>0 && Tin>0 && fraction>=0 && fraction<=1,"Invalid neutral conditions");
         ion_meta=ion_metadata(p);
@@ -1715,7 +1711,6 @@ struct Plasma {
     // The returned atoms then cross the wafer layer like any N wall source
     // and are reported in N_wall_source_s (and N_excited_return_s).
     double excited_return(int side,int i)const{
-        if(!n_wall_return)return 0.;
         double r=0.;
         for(int e=0;e<2;++e){
             int t=e?idx_n2p:idx_n2d,j=3+t;
@@ -2016,7 +2011,7 @@ struct Plasma {
         // tau = sum(y* vol)/sum(source) (residence time of the frozen
         // problem) and nu_mix the Ar_meta -> Ar_res conversion frequency,
         // keeps the mixing equilibrated, moves the slow total mode partially
-        // only when nu_mix*tau > R0 (ar_res_stiffness_floor, default 5; 200
+        // only when nu_mix*tau > R0 (5; 200
         // mTorr pure Ar ~16-21, 20-50 mTorr and Yasaka <2), and vanishes at
         // the fixed point. s = ar_res_dt_scale (default 0.5, 0 = exact).
         double scale=get(p,"ar_res_dt_scale",.5);
@@ -2031,7 +2026,7 @@ struct Plasma {
                 double m0=g.vol[i]*w*std::max(0.,y[i][0]);
                 meta+=m0;mixing+=m0*(ar_cross[1][0][i]+ar_cross[2][0][i]);
             }
-            double stiff=get(p,"ar_res_stiffness_floor",5.);
+            constexpr double stiff=5.;
             double tau=inventory/gain,floor=meta>0. && mixing>0.?stiff*meta/mixing:0.;
             if(inventory>0. && gain>0. && std::isfinite(tau)){
                 // Piecewise-constant step (hysteresis factor 2) keeps the
@@ -2663,7 +2658,7 @@ struct Plasma {
         // N(2P) wall return, followed by a few serial Gauss-Seidel sweeps of
         // the N -> N(2D,2P) -> wall -> N loop (round-trip gain near one when
         // gamma_N is small). The sweeps do not change the fixed point.
-        bool deferred=n_resolved && n_wall_return;
+        bool deferred=n_resolved;
         // The coupled Ar(4s) block runs as the Ar_meta job (private
         // workspaces); the two resonant tracer jobs are folded into it.
         Vec vib_energy,mixture;
@@ -2687,7 +2682,7 @@ struct Plasma {
         if(deferred){
             FreshGuard guard{*this};
             Stopwatch clock;
-            int sweeps=std::clamp((int)get(p,"n_exc_sweeps",4.),1,50);
+            constexpr int sweeps=4;
             for(int sweep=0;sweep<sweeps;++sweep){
                 if(sweep){
                     N_fresh=&results[0].density;

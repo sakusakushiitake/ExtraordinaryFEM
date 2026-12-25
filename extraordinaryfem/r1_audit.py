@@ -77,15 +77,14 @@ def _checks(r):
             ok[k]=abs(s[k])<=limit if k in CACHE_LIMITS else abs(s[k])<limit
     for k,v in (("eta",1.),("pseudo_inverse_dt",0.),("inductive_fraction",1.)):
         with group(k):ok[k]=s[k]==v
-    if s.get("solver_stage",0.)>=3:
-        if s["solver_stage"]>=4:
-            with group("ptc_final","anderson_guard"):
-                ok["ptc_final"]=s["ptc_charge_storage_s"]==0.
-                ok["anderson_guard"]=0.<=s.get("anderson_worst_ratio",0.)<=1.
+    layout=SpeciesLayout(p)
+    if layout.explicit:
+        with group("ptc_final","anderson_guard"):
+            ok["ptc_final"]=s["ptc_charge_storage_s"]==0.
+            ok["anderson_guard"]=0.<=s.get("anderson_worst_ratio",0.)<=1.
         with group("linear_exact"):
             ok["linear_exact"]=(s["linear_exact_at_exit"]==1 and s["strict_linear_steps"]>0
                 and s["linear_target"]==p.r1_linear_tolerance and 0<=s["linear_defect"]<=p.r1_linear_tolerance)
-    layout=SpeciesLayout(p)
     for k in layout.fields:
         with group(k):
             ok[k]=len(r.nodes[k])==len(r.mesh.points) and np.isfinite(r.nodes[k]).all() and (r.nodes[k]>=0.).all()

@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import numpy as np
 import psutil
-from extraordinaryfem import Project,Model,Result
+from extraordinaryfem import Project,Result
 from extraordinaryfem import oxygen as o
 from extraordinaryfem.refinement import mesh_error,FLUX_ABS
 
@@ -32,12 +32,6 @@ SOURCES={"IAA":o.IAA,"product_model":o.SR_SOURCE,
          "IAA_continuum":"https://archive.iaa.csic.es/sites/default/files/thesis/tesis_iaa_schmalzried_anthony.pdf#page=134"}
 MEASURES=("O_avg","O_plus_fraction","alpha_inventory","R_att_s","R_det_s","R_mutual_s")
 WALLS=("wafer","side","window","inlet","exit")
-
-
-class SerialSubstitution(Model):
-    """Control experiment: same physical configuration and block factors."""
-    def native(self):
-        return super().native()|dict(plan_solve=0.)
 
 
 def save(file,d):
@@ -64,9 +58,8 @@ def audit():
         "HC param eta_pd=0.9643 alone does not establish state-resolved product yields. LB has no product mapping. Both remain excitation only."])
 
 
-def run(label,mesh="E0",initial=None,split=True,**kw):
+def run(label,mesh="E0",initial=None,**kw):
     project=Project.from_template("icp_ar_o2").set_parameters(size=SIZES[mesh],**kw)
-    if not split:project=Project(SerialSubstitution.model_validate(project.model.model_dump()))
     t=time.perf_counter()
     r=project.solve(initial=initial)
     elapsed=time.perf_counter()-t
@@ -82,7 +75,7 @@ def run(label,mesh="E0",initial=None,split=True,**kw):
             "effective_initial_hash","branch_independent","moment_witness_worst","continuation_stages")}
     sample=dict(label=label,mesh=mesh,mesh_hash=r.mesh.digest,solution_id=r.solution_id(),
         nodes=len(r.mesh.points),gas_nodes=len(r.mesh.kernel.gas_nodes),temperature=p.gas_temperature,
-        x=p.gas["O2"],power=p.microwave_power,sr=p.sr_dissociation,plan_requested=split,
+        x=p.gas["O2"],power=p.microwave_power,sr=p.sr_dissociation,
         threads=int(os.environ["OMP_NUM_THREADS"]),seconds=elapsed,peak_rss_MiB=peak,
         chemistry=r.metadata["chemistry_digest"],metadata=meta,stats=s,wafer=r.wafer.summary(0.),
         warnings=r.warnings,checks=checks,passed=all(checks.values()),metrics=metrics)
@@ -154,18 +147,18 @@ def transfer(directory):
         save(directory/"transfer.json",data)
     return data
 
-def child(directory,key,mesh,plan):
-    row,r=run(key,mesh,split=plan)
+def child(directory,key,mesh):
+    row,r=run(key,mesh)
     path=Path(directory)
     save(path/"sample.json",row)
 
 
-def profile(mesh,threads,plan=True):
-    label=f"{mesh}/{threads}T/"+("split" if plan else "serial")
+def profile(mesh,threads):
+    label=f"{mesh}/{threads}T"
     env=dict(os.environ,OMP_NUM_THREADS=str(threads),OPENBLAS_NUM_THREADS="1",
              PYTHONUTF8="1",PYTHONHASHSEED=str(47+threads))
     with TemporaryDirectory() as directory:
-        cmd=[sys.executable,str(Path(__file__).resolve()),"--child",directory,label,mesh,str(int(plan))]
+        cmd=[sys.executable,str(Path(__file__).resolve()),"--child",directory,label,mesh]
         result=subprocess.run(cmd,env=env,check=True)
         sample=json.loads((Path(directory)/"sample.json").read_text(encoding="utf8"))
         sample["exit_code"]=result.returncode
@@ -217,19 +210,15 @@ def profiles(directory):
                     for k,v in down["stats"].items() if k in ("alpha_inventory","alpha_0","alpha_s_max","O_avg","ne_avg")
                     or k.endswith(("_alpha_s","_bohm_m_s"))}
     cold=data["profiles"]={}
-    for name,mesh,nt,plan in (("E1_1","E1",1,True),("E1_6","E1",6,True),
-                              ("E1_6_serial","E1",6,False),("E2_6","E2",6,True),
-                              ("large_6","large",6,True)):
-        cold[name]=profile(mesh,nt,plan)
+    for name,mesh,nt in (("E1_1","E1",1),("E1_6","E1",6),("E2_6","E2",6),("large_6","large",6)):
+        cold[name]=profile(mesh,nt)
         save(OUT,data)
-    a,b,c=cold["E1_1"],cold["E1_6"],cold["E1_6_serial"]
+    a,b=cold["E1_1"],cold["E1_6"]
     speed=data["speedup"]={}
-    for label,x,y in (("1T_to_6T",a,b),("split_on_vs_off_6T",c,b)):
-        speed[label]=dict(total=x["seconds"]/y["seconds"],
-                         **{k:x["stats"][k]/v for k,v in y["stats"].items()
-                            if k.startswith("seconds_") and v and k in x["stats"]})
+    speed["1T_to_6T"]=dict(total=a["seconds"]/b["seconds"],
+        **{k:a["stats"][k]/v for k,v in b["stats"].items()
+           if k.startswith("seconds_") and v and k in a["stats"]})
     data["bit_identical_E1"]=a["solution_id"]==b["solution_id"]
-    data["same_fields_with_plan_disabled"]=b["solution_id"]==c["solution_id"]
     data["above_32768"]=cold["large_6"]["gas_nodes"]>32768
     data["wafer_mesh"]=flux_comparison(b,cold["E2_6"])
     raw=[*data["sensitivity"],*cold.values(),*(r for path in data["paths"].values() for r in path)]
@@ -294,7 +283,7 @@ def back_transfer(directory):
 
 if __name__=="__main__":
     if sys.argv[1:2]==["--child"]:
-        child(*sys.argv[2:5],bool(int(sys.argv[5])))
+        child(*sys.argv[2:5])
     elif os.environ.get("OMP_NUM_THREADS")!="6" or os.environ.get("OPENBLAS_NUM_THREADS")!="1":
         subprocess.run([sys.executable,*sys.argv],check=True,
                        env=dict(os.environ,OMP_NUM_THREADS="6",OPENBLAS_NUM_THREADS="1"))

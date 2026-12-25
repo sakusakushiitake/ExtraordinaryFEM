@@ -1,6 +1,5 @@
 """Wave 5 refinements: Kimura & Kasugai (2010) N(2D,2P) stepwise ionization,
 coupled Ar(4s) neutral block and the Ar/N2 physical preset API."""
-import numpy as np
 import pytest
 
 from extraordinaryfem import Project
@@ -76,17 +75,6 @@ def pure_ar(pressure, mode="continuous", **extra):
         ar_trapping_mode=mode, mechanism=full_mechanism(), **STACK, **extra)
 
 
-def solve_native(project, **native_extra):
-    if not native_extra:
-        return project.solve()
-    orig = Model.native
-    Model.native = lambda m: dict(orig(m), **native_extra)
-    try:
-        return project.solve()
-    finally:
-        Model.native = orig
-
-
 def check_ar(r, tol=1e-3):
     s = r.stats
     assert r.convergence["converged"]
@@ -99,17 +87,9 @@ def check_ar(r, tol=1e-3):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("pressure", ["20 mTorr", "50 mTorr"])
-def test_coupled_block_same_fixed_point(pressure):
-    """Coupled and uncoupled updates share the discrete fixed point."""
-    a = solve_native(pure_ar(pressure, tolerance=1e-7, max_iterations=3000), ar_res_coupled=0.)
-    b = solve_native(pure_ar(pressure, tolerance=1e-7, max_iterations=3000))
-    assert a.convergence["converged"] and b.convergence["converged"]
-    assert "ar_res_coupled" not in a.stats or a.stats["ar_res_coupled"] == 0.
-    check_ar(b, 1e-6)
-    nodes, w = a.mesh.kernel.gas_nodes, a.mesh.kernel.volumes
-    for f in ("Ar_meta", "Ar_res4", "Ar_res2", "ne", "Te"):
-        x, y = a.nodes[f][nodes], b.nodes[f][nodes]
-        assert np.sum(w*abs(x-y))/np.sum(w*abs(x)) < 1e-5, f
+def test_coupled_block_tight_balances(pressure):
+    """The coupled (Ar_meta, Ar_res4, Ar_res2) block meets tight balances."""
+    check_ar(pure_ar(pressure, tolerance=1e-7, max_iterations=3000).solve(), 1e-6)
 
 
 @pytest.mark.slow
@@ -130,22 +110,12 @@ def test_coupled_block_yasaka():
 
 @pytest.mark.slow
 def test_coupled_block_element_transport():
-    """Element (gas_model="mixture") fluxes of the block members are still
-    accumulated; both updates reach the same mixture fixed point."""
-    def kang(**extra):
-        return Project.from_template("kang_2011").set_parameters(
-            pressure="50 mTorr", size=.006, **{"gas.N2": .2}, gas_model="mixture",
-            ar_resonance_model="two_state", mechanism=full_mechanism(), **STACK, **extra)
-    a = solve_native(kang(tolerance=1e-6, max_iterations=2000), ar_res_coupled=0.)
-    b = solve_native(kang(tolerance=1e-6, max_iterations=2000))
-    check_ar(b)
-    for r in (a, b):
-        assert r.convergence["converged"]
-        assert abs(r.stats["element_error"]) < 1e-3 and abs(r.stats["element_local_error"]) < 1e-3
-    nodes, w = a.mesh.kernel.gas_nodes, a.mesh.kernel.volumes
-    for f in ("Ar_meta", "Ar_res4", "Ar_res2", "N", "ne"):
-        x, y = a.nodes[f][nodes], b.nodes[f][nodes]
-        assert np.sum(w*abs(x-y))/np.sum(w*abs(x)) < 1e-4, f
+    """Element (gas_model="mixture") fluxes of the block members are still accumulated."""
+    r = Project.from_template("kang_2011").set_parameters(
+        pressure="50 mTorr", size=.006, **{"gas.N2": .2}, gas_model="mixture", ar_resonance_model="two_state",
+        mechanism=full_mechanism(), **STACK, tolerance=1e-6, max_iterations=2000).solve()
+    check_ar(r)
+    assert abs(r.stats["element_error"]) < 1e-3 and abs(r.stats["element_local_error"]) < 1e-3
 
 
 # ------------------------------------------------------------- preset API

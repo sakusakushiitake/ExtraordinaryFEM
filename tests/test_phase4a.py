@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from extraordinaryfem import Project, Result, silane
+from extraordinaryfem import Project, Result
 from tests.support.r1 import r1_checks
 from tests.support.silane import compare
 
@@ -45,22 +45,6 @@ def test_final_certificate(coarse,tmp_path):
         s[field]=value
         assert not all(r1_checks(r).values())
         s[field]=baseline
-
-
-@pytest.mark.parametrize("transport",["chapman_enskog","maxwell_stefan"])
-def test_prepare_identical(transport,coarse):
-    p=project(neutral_transport=transport)
-    outputs=[]
-    for stage in (1,2):
-        token=silane._solver_stage.set(stage)
-        try:
-            outputs.append(p.solve(initial=coarse))
-        finally:
-            silane._solver_stage.reset(token)
-    a,b=outputs
-    assert a.convergence["converged"] and b.convergence["converged"]
-    assert a.solution_id()==b.solution_id()
-    assert b.stats["stencil_bytes"]>0 and b.stats["c2_peak_bytes"]<=320*2**20
 
 
 @pytest.mark.parametrize("limit",[8,500])

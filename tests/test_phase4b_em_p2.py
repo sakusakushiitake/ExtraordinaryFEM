@@ -111,11 +111,18 @@ def test_case3_lossy_wall_power_balance_and_convergence(live_results):
 
 
 def test_case4_icp_equal_accuracy_p2_advantage_and_core_crosscheck(saved_results):
-    # Verify saved JSON matches current C++ sources (normalize CRLF->LF for Windows checkouts)
-    hdr_sha = hashlib.sha256((ROOT / "core" / "em_p2.hpp").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    cpp_sha = hashlib.sha256((ROOT / "tests" / "phase4b_em_p2.cpp").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    assert saved_results["environment"]["sources_sha256"]["core/em_p2.hpp"] == hdr_sha
-    assert saved_results["environment"]["sources_sha256"]["tests/phase4b_em_p2.cpp"] == cpp_sha
+    hashes = saved_results["environment"]["sources_sha256"]
+    header = runner.HDR_SRC.read_bytes().replace(b"\r\n", b"\n")
+    driver = runner.CPP_SRC.read_bytes().replace(b"\r\n", b"\n")
+    header_key = "validation/em_p2.hpp"
+    if header_key not in hashes:
+        # The archived run predates the move. Reproduce only its two path spellings.
+        header_key = "core/em_p2.hpp"
+        driver = driver.replace(b"-I. ", b"-Icore ", 1).replace(
+            b'#include "validation/em_p2.hpp"', b'#include "em_p2.hpp"', 1
+        )
+    assert hashes[header_key] == hashlib.sha256(header).hexdigest()
+    assert hashes["tests/phase4b_em_p2.cpp"] == hashlib.sha256(driver).hexdigest()
     assert saved_results["environment"]["compilation"]["warning_count"] == 0
 
     c4 = saved_results["case4_icp_frozen_plasma"]

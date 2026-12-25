@@ -65,7 +65,6 @@ struct GeneralPlasma {
     std::vector<std::string> channels;
     double feed,flow,pressure,Tin,emission,eta=1.;
     int dr;
-    bool plan;
     Vec K0,Q,y,Tg,heating;
     std::array<Vec,4> trace;
     std::array<Vec,nions> ions;
@@ -83,7 +82,7 @@ struct GeneralPlasma {
        wave(m,em,microwave,get(p,"radial_basis")),layout(hydrogen?Int{-1,1,1,1,1,1,-1}:Int{-1,1,1,1,nitrogen?1:-1}),
        J(g.pattern),state(n),cells(n),feed(p.at("fraction_n2")),
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
-       dr(int(p.at("recomb_index"))),plan(get(p,"plan_solve",1.)!=0.),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
+       dr(int(p.at("recomb_index"))),K0(init.at("K0")),Q(n),y(n,feed),Tg(n,Tin),heating(n),
        walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
         require(net.n==nspecies && net.gas==nspecies && K0.size()==3*nions && mixture.active && feed>=0 && feed<=1 &&
                 dr>=0 && dr<int(net.events.size()),"Invalid binary gas mechanism or transport data");
@@ -100,7 +99,7 @@ struct GeneralPlasma {
                 diluent,"O2","O","O2_a",diluent+"_meta","O_D"},"Invalid oxygen species layout");
         names[0]="ne";
         for(int j=0;j<nc;++j)require(layout.charge[j]==net.invariants[net.nel][j],"Charge layout mismatch");
-        if(plan)J.plan_solve();
+        J.plan_solve();
         for(auto& r:net.events){
             int slot=r.moment.empty()?-1:9+int(channels.size());
             if(slot>=0)channels.push_back(r.moment);
@@ -548,7 +547,7 @@ struct GeneralPlasma {
         for(auto& l:g.links){J.above[l.slot].row(0)*=k;J.below[l.slot].row(0)*=k;}
         if(!A){
             A=std::make_unique<Blocks<temp>>(g.pattern);
-            if(plan)A->plan_solve();
+            A->plan_solve();
             report["charge_split"]=A->split;
             report["coupled_split"]=J.split;
         }

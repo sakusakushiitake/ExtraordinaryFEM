@@ -87,6 +87,5 @@ void scatter_wall(const SurfacePoint& p,double derivative,Add add){
         add(p.nodes[a],p.nodes[b],p.area*p.shape[a]*p.shape[b]*derivative);
 }
 
-Fields reacting_flow_2d(const Mesh&,const std::vector<Network>&,const Values&,const Fields&,const Int&);
 Fields diffusion_mms(int n);
 } // namespace ef::chem

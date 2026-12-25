@@ -142,7 +142,6 @@ PYBIND11_MODULE(_core, m){
     });
     using ef::chem::BoundaryRateContext;
     using ef::chem::WallEvent;
-    m.def("reacting_flow_2d",&ef::chem::reacting_flow_2d,py::call_guard<py::gil_scoped_release>());
     m.def("diffusion_mms",&ef::chem::diffusion_mms,py::call_guard<py::gil_scoped_release>());
     py::class_<Network>(m,"CompiledNetwork")
         .def("context",&Network::context,py::call_guard<py::gil_scoped_release>())

@@ -734,11 +734,9 @@ def _chemistry(p,physics=None):
     return compile_network(mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation))
 
 
-def icp(model,mesh,initial,progress,*,coupled=False):
+def icp(model,mesh,initial,progress):
     """GeneralPlasma discharge. The historical name is retained for ICP callers."""
     p=model.parameters
-    if coupled and p.mode!="icp":
-        raise ValueError("CoupledDriver supports ICP only")
     network=_chemistry(p,model.physics)
     native=model.native()
     hydro="H2" in p.gas
@@ -845,8 +843,7 @@ def icp(model,mesh,initial,progress,*,coupled=False):
         def notify(i,v):
             progress(i+used,v|dict(continuation_Tminus=temperature))
         try:
-            engine=mesh.kernel.coupled_plasma if coupled else mesh.kernel.general_plasma
-            out=engine(opts,[x.numeric() for x in model.materials],network.native,start,
+            out=mesh.kernel.general_plasma(opts,[x.numeric() for x in model.materials],network.native,start,
                                            provider,notify if progress else None)
         except (ValueError,RuntimeError) as exc:
             if any(k in str(exc) for k in ("inverse sheath","closure_invalid","branch_conflict","needs_refinement")):
@@ -939,7 +936,7 @@ def icp(model,mesh,initial,progress,*,coupled=False):
         if hydro and s["H2_excited_fraction"]>.05:raw["warnings"].append("hydrogen_excitation")
         if helium and not hydro:raw["warnings"].append("helium_oxygen")
     discarded=initial is not None and effective=="temperature_ladder_restart"
-    return raw,dict(plasma_model="CoupledDriver" if coupled else "GeneralPlasma",chemistry_digest=network.digest,
+    return raw,dict(plasma_model="GeneralPlasma",chemistry_digest=network.digest,
         general_drive="tm" if p.mode=="swp" else "inductive",
         chemistry=sources,
         requested_initial=requested,effective_initial=effective,parent_discarded=discarded,

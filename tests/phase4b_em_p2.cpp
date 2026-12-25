@@ -2,9 +2,9 @@
 // Covers all 4 Advisor #5 §12.1 mandatory benchmark cases + _core cross-check export.
 //
 // Build (zero warnings, no extra link libs):
-//   g++ -O3 -std=c++20 -Wall -Wextra -Icore -I.tools/eigen-3.4.0 tests/phase4b_em_p2.cpp -o phase4b_em_p2.exe
+//   g++ -O3 -std=c++20 -Wall -Wextra -I. -I.tools/eigen-3.4.0 tests/phase4b_em_p2.cpp -o phase4b_em_p2.exe
 
-#include "em_p2.hpp"
+#include "validation/em_p2.hpp"
 
 #include <cmath>
 #include <cstdio>

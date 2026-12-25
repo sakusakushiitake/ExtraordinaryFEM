@@ -5,7 +5,6 @@ This fixture models transport and conservation, not calibrated PECVD.
 """
 from __future__ import annotations
 import hashlib
-from contextvars import ContextVar
 import math
 from time import perf_counter
 
@@ -24,8 +23,6 @@ __all__ = [
     "deposition", "effective_parameters", "hydrogenated", "inlet_silicon", "loss_roles", "mechanism",
     "run_native", "seed", "solve", "start_id", "synthetic_dataset",
 ]
-# Private, call-local ablation switch. No process-wide solver setting.
-_solver_stage=ContextVar("r1_solver_stage",default=4)
 
 IONS=("Ar_plus","SiH3_plus","SiH2_plus","H3_plus","SiH3_minus")
 NEUTRALS=("Ar","Ar_meta","SiH4","SiH3","SiH2","SiH","H2","H","Si2H6")
@@ -654,10 +651,9 @@ def run_native(model,mesh,cache,init=None,*,progress=None,options=None):
     feed=Feed(composition=dict(Ar=1-x,SiH4=x),sccm=p.flow_sccm)
     weights=np.array(net.vector(feed.composition,net.gas))*net.masses[:len(net.gas)]
     cfg=model.native()
-    cfg["solver_stage"]=_solver_stage.get()
     cfg.update(radius=model.geometry.radius,stage=model.geometry.stage_height,charge_step=_charge_step(p),
                attachment=1.,promoted=int(cache.promoted),inlet_kg_s=feed.particles_s*sum(weights),
-               film_density=p.film_density,recomb_index=0,fraction_n2=x,reactive_mixture=0.,driver_tol=p.tolerance,neutral_step=p.relaxation)
+               film_density=p.film_density,fraction_n2=x,reactive_mixture=0.,driver_tol=p.tolerance,neutral_step=p.relaxation)
     cfg.update(options or {})
     cfg.update(fixed_feed=float(p.inlet_bc=="fixed_mole_fraction"),
                wafer_only=float(p.deposition_wall=="wafer_only"))

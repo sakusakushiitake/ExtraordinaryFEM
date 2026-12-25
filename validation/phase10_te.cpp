@@ -1,7 +1,7 @@
 // Compare the existing TE spaces on an arbitrary *fixed* ICP conductivity.
 // Print integrated P1 test-function loads even for a quadratic field. The
 // Python driver applies the transpose of geometric prolongation to each level.
-#include "em_p2.hpp"
+#include "validation/em_p2.hpp"
 #include <iomanip>
 #include <iostream>
 

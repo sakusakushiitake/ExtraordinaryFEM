@@ -8,14 +8,14 @@ import subprocess
 import numpy as np
 
 from extraordinaryfem import Result
-from validation.phase4b_em_p2 import GXX, CORE_INC, EIGEN_INC, _tool_env
+from validation.phase4b_em_p2 import GXX, ROOT, EIGEN_INC, _tool_env
 
 
 def build(folder):
     folder.mkdir(parents=True,exist_ok=True)
     tool=folder/"te.exe"
     src=Path(__file__).with_name("phase10_te.cpp")
-    subprocess.run([str(GXX),"-O3","-std=c++20","-Wall","-Wextra",f"-I{CORE_INC}",f"-I{EIGEN_INC}",
+    subprocess.run([str(GXX),"-O3","-std=c++20","-Wall","-Wextra",f"-I{ROOT}",f"-I{EIGEN_INC}",
                     str(src),"-o",str(tool)],check=True,env=_tool_env(folder))
     return tool
 

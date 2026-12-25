@@ -28,9 +28,8 @@ template<int K> struct Charge {
     int age=0;
     std::vector<typename Blocks<K>::M> reference;
     double contraction=0.,linear_tol=1.e-5;
-    int iterations=0,stage=0;
+    int iterations=0;
     double target=1.e-5;
-    bool adaptive=true;
     bool mixed;
     Charge(const Gas& gas,bool reduced):g(gas),J(g.pattern),mixed(reduced){J.plan_solve();}
     State linear(Sym<double>& H,Values& report);

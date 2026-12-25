@@ -21,12 +21,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 CPP_SRC = ROOT / "tests" / "phase4b_em_p2.cpp"
-HDR_SRC = ROOT / "core" / "em_p2.hpp"
+HDR_SRC = ROOT / "validation" / "em_p2.hpp"
 OUT_JSON = ROOT / "validation" / "phase4b_em_p2_results.json"
 GXX = ROOT / ".tools" / "mingw64" / "bin" / "g++.exe"
 MINGW_BIN = ROOT / ".tools" / "mingw64" / "bin"
 EIGEN_INC = ROOT / ".tools" / "eigen-3.4.0"
-CORE_INC = ROOT / "core"
 
 
 def _tool_env(tmp_dir: Path) -> dict[str, str]:
@@ -47,7 +46,7 @@ def compile_driver(build_dir: Path) -> tuple[Path, dict[str, Any]]:
         "-std=c++20",
         "-Wall",
         "-Wextra",
-        f"-I{CORE_INC}",
+        f"-I{ROOT}",
         f"-I{EIGEN_INC}",
         str(CPP_SRC),
         "-o",
@@ -382,7 +381,7 @@ def main() -> int:
             "python": sys.version.split()[0],
             "compilation": comp_info,
             "sources_sha256": {
-                "core/em_p2.hpp": hashlib.sha256(HDR_SRC.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+                "validation/em_p2.hpp": hashlib.sha256(HDR_SRC.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
                 "tests/phase4b_em_p2.cpp": hashlib.sha256(CPP_SRC.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
             },
         },
