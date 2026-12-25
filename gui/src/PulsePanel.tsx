@@ -58,7 +58,12 @@ export function PulsePanel({result:r,busy,submit}:Props){
  const [biasEnabled,enableBias]=useState(report?.requested_settings?.bias_power_on!=null||report?.settings?.bias_power_on!=null)
  const [bias,setBias]=useState<Bias>({bias_power_on:prior.bias_power_on??(p.bias_power||50),bias_power_off:prior.bias_power_off??0,
    bias_duty:prior.bias_duty??prior.duty??.5,bias_phase_deg:prior.bias_phase_deg??0,bias_rise_s:prior.bias_rise_s??0,bias_fall_s:prior.bias_fall_s??0})
- const biasActive=p.bias_mode==="power"&&biasEnabled
+ // A solve continued from a modulated pulse may end in a phase where the
+ // terminal model reports bias_mode "off"; the requested settings still
+ // carry the RF bias, so keep the option available in that case.
+ const biasCapable=p.bias_mode==="power"||report?.bias_mode==="power"||
+  report?.requested_settings?.bias_power_on!=null||report?.settings?.bias_power_on!=null
+ const biasActive=biasCapable&&biasEnabled
  const [metric,select]=useState("ne")
  function param(key:keyof Settings,label:string,scale=1){
   return <label>{label}<input inputMode="decimal" type="number" min={0} step="any" value={Number(options[key])*scale}
@@ -76,10 +81,15 @@ export function PulsePanel({result:r,busy,submit}:Props){
  const {duty,frequency,steps_per_cycle,edge_refinements,rise_s,fall_s,power_on,power_off}=options
  const ramp=(rise_s+fall_s)*frequency
  const biasRamp=(bias.bias_rise_s+bias.bias_fall_s)*frequency
+ // A time-varying bias envelope must span at least 20 RF bias carrier
+ // periods per pulse period, like the microwave carrier check below.
+ const biasNonConstant=bias.bias_power_off!==bias.bias_power_on||bias.bias_duty<1||bias.bias_rise_s>0||bias.bias_fall_s>0
+ const biasCarrier=p.bias_frequency||13.56e6
+ const biasTimescale=!biasActive||!biasNonConstant||frequency<=biasCarrier/20
  const biasValid=!biasActive||(Object.values(bias).every(Number.isFinite)&&bias.bias_power_on>=0&&bias.bias_power_on<=1e8&&
   bias.bias_power_off>=0&&bias.bias_power_off<=bias.bias_power_on&&bias.bias_duty>0&&bias.bias_duty<=1&&
   bias.bias_phase_deg>=0&&bias.bias_phase_deg<360&&bias.bias_rise_s>=0&&bias.bias_fall_s>=0&&
-  biasRamp<=bias.bias_duty+4*Number.EPSILON)
+  biasRamp<=bias.bias_duty+4*Number.EPSILON&&biasTimescale)
  const nominal=countIntervals(options,biasActive&&biasValid?bias:undefined)*options.cycles*(options.verify_timestep?3:1)
  const mean=power_off+(duty-ramp/2)*(power_on-power_off)
  const cw=power_on===power_off||(duty===1&&ramp===0)
@@ -130,7 +140,7 @@ export function PulsePanel({result:r,busy,submit}:Props){
      flag("compare_0d","0D 反応系と比較")}
    {p.transport_model==="poisson"&&p.charge_solver==="mixed"&&p.charge_stage_reuse&&
      flag("reuse_preconditioner","前処理行列を再利用")}
-   {p.bias_mode==="power"&&<label><input type="checkbox" checked={biasEnabled} onChange={e=>enableBias(e.target.checked)}/>RF バイアス同期変調</label>}
+   {biasCapable&&<label><input type="checkbox" checked={biasEnabled} onChange={e=>enableBias(e.target.checked)}/>RF バイアス同期変調</label>}
    <button className="border" disabled={busy||!compatible||!valid||nominal>options.max_steps||!r.assessment?.numerical_converged||!r.assessment?.conservation_passed}
     onClick={()=>submit("results/"+r.id+"/pulse"+(r.case==null?"":"?case="+r.case),body)}>パルス計算</button>
    {!!report&&<button className="border" onClick={download}>時系列 CSV</button>}
@@ -140,7 +150,8 @@ export function PulsePanel({result:r,busy,submit}:Props){
    {biasParam("bias_duty","バイアス デューティ %",100)}{biasParam("bias_phase_deg","バイアス位相 deg")}
    {biasParam("bias_rise_s","バイアス立上り µs",1e6)}{biasParam("bias_fall_s","バイアス立下り µs",1e6)}
   </div>}
-  {biasActive&&!biasValid&&<p>バイアス電力は 0 ≤ OFF ≤ ON、デューティは 0〜100%、位相は 0 以上 360 未満、立上りと立下りの合計はバイアスの ON 区間以内にしてください。</p>}
+  {biasActive&&!biasTimescale&&<p role="alert">バイアスを変調する場合、パルス周期に RF バイアスの 20 搬送波周期以上が必要です。パルス周波数を {fmt(biasCarrier/20,5)} Hz 以下にしてください。</p>}
+  {biasActive&&biasTimescale&&!biasValid&&<p>バイアス電力は 0 ≤ OFF ≤ ON、デューティは 0〜100%、位相は 0 以上 360 未満、立上りと立下りの合計はバイアスの ON 区間以内にしてください。</p>}
   <p>表示中の解から開始し、マイクロ波の{p.microwave_reference==="absorbed"?"吸収":p.microwave_reference==="net"?"正味":"入射"}電力を変調します。{biasActive?"RF バイアス電力も同じ周期で変調します（位相はマイクロ波パルス周期の開始点基準）。":"バイアスは元の設定を維持します。"}</p>
   {!compatible&&<p>固定シース、固定組成、ドリフト拡散、固定係数表、追加格子と軌道追跡なしの SWP 解を選んでください。</p>}
   {!valid?<p>電力、立上りと立下りの合計時間、分割数、試行上限を確認してください。1 周期に搬送波が 20 周期以上必要です。</p>:

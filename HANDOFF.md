@@ -1,6 +1,29 @@
 # ExtraordinaryFEM セッション引き継ぎ書
 
-## 2026年12月24日　次のセッションはここから
+## 2026年12月25日　次のセッションはここから（Phase E 完了時点）
+
+**要点**　`main` の HEAD は `d758d8c`。Stage E-UI & Report（GUI のバイアス継続修正、Phase E 記録の比較レポート統合）は未コミットで、この直後にコミットする予定です。全結果は数値検査に限ります。実験による検証はなく、`recommendation_eligible` は全記録で `false` です。詳細は [開発引き継ぎ書](docs/handoff_2026-12-24.md) の第10節 を参照してください。
+
+| 項目 | 状態 |
+|---|---|
+| コミット列 | `b7836ce` → `23e219e` → `9ae4a6d` → `5446afe` → `dcaf454` → `d758d8c`（+ Stage E-UI & Report は未コミット） |
+| PhysicsDB | 出典・引用の一元管理、CRUD データセット、上書き、CLI/REST/MCP/GUI（`23e219e`）。監査指摘の修正（`9ae4a6d`） |
+| 反応系・パルス | 純 `Ar2+` の接続（`b7836ce`）。RF バイアス同期パルス、継続と適用範囲の修正（`5446afe`、`dcaf454`、`d758d8c`） |
+| E1 915 MHz 運転マップ | 局所 → 縦波の `D_Q` 8.17〜15.48%。4 mm 凍結背景の振幅継続で継続可能な最大は SWP 50 Ω が 320 W（H7、`R_min` 0.123）、リングは 340.3 W（H5、`R_min` 0.107）。リング 340.3 W・H7 は収束したが `R_min` 0.097 で継続不可。3 mm（H5、281.25 W）は外部の 300 s 制限で時間切れのため未完了 |
+| E2 He/H₂ 混合角 | H₂ 90%・He 系の階段継続で 9.6875 Pa は収束・収支合格。9.84375 Pa は節点 1307（入口と窓の混在角）の電位下限で停止。結論は `boundary_model_applicability_limit` で、放電限界は示していない |
+| E3 CW 電磁場の寄与 | 4.5 mm 輸送格子を固定し、電磁場格子だけを細分化。平均イオン束の変化は −1.425%（観測した −4.267% の 33.40%）で、`transport_dominated`（輸送格子が主因） |
+| E4 ガス別の適格性 | 7 系統の根拠・PhysicsDB データセット・感度を集計（`runs/phase8/gas_qualification_matrix.json`）。パルス GeneralPlasma の仕様は [docs/pulsed_general_plasma_contract.md](docs/pulsed_general_plasma_contract.md) |
+| Stage E-UI & Report | パルス継続時の RF バイアス欄の表示、バイアス変調時の 20 搬送波周期の検査。比較レポートに 4 画面を追加。`fixed.json`・`driven.json` を両方とも凍結背景として改名（`maxwell_frozen_legacy`・`maxwell_frozen_revised`） |
+
+**次の優先課題**（未着手）
+
+1. 仕様書に沿ったパルス GeneralPlasma の実装。
+2. NH₃ の LoKI-B との同一入力比較。
+3. SiH₄ の合成断面積を実測・評価済みデータに置換。
+4. 混合角とシースの物理モデルの見直し（E2 の適用限界）。
+5. 全周期の 3D 化と輸送格子の精緻化（E1 の 3 mm 確認を含む）。
+
+## 2026年12月24日　Phase 6〜10 統合時の引き継ぎ
 
 **[開発引き継ぎ書の全文](docs/handoff_2026-12-24.md)** に承認済み計画、M1〜M8 の進行状況、結果・限界、変更箇所、未解決の問題、再開と試験の手順をまとめました。[最新の計算記録](validation/handoff_2026-12-24.json) と [20画面の比較レポート](runs/phase6/report/index.html) も参照してください。
 

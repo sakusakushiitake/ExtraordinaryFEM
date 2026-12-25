@@ -283,6 +283,35 @@ def main():
                 assert wave.count("L")==1 and wave.split("L")[0].split(",")[1].strip()==wave.split(",")[-1],wave
                 duty.fill("50")
                 expect(page.locator(".pulsePanel summary")).to_contain_text("250 W")
+                # Synchronized RF bias: the six inputs appear only while the
+                # option is checked, validate cleanly and enforce 20 bias
+                # carrier periods per pulse period.
+                pulse=page.locator(".pulsePanel")
+                bias_labels=["バイアス ON 電力 W","バイアス OFF 電力 W","バイアス デューティ %","バイアス位相 deg",
+                             "バイアス立上り µs","バイアス立下り µs"]
+                start=pulse.get_by_role("button",name="パルス計算")
+                sync=pulse.get_by_label("RF バイアス同期変調",exact=True)
+                expect(sync).not_to_be_checked()
+                for label in bias_labels:
+                    expect(pulse.get_by_label(label,exact=True)).to_have_count(0)
+                sync.check()
+                for label in bias_labels:
+                    expect(pulse.get_by_label(label,exact=True)).to_be_visible()
+                expect(pulse.get_by_label("バイアス ON 電力 W",exact=True)).to_have_value("50")
+                expect(start).to_be_enabled()
+                expect(pulse.get_by_role("alert")).to_have_count(0)
+                frequency=pulse.get_by_label("周波数 Hz",exact=True)
+                frequency.fill("1000000")
+                expect(pulse.get_by_role("alert")).to_contain_text("20 搬送波周期")
+                expect(start).to_be_disabled()
+                frequency.fill("100000")
+                expect(pulse.get_by_role("alert")).to_have_count(0)
+                expect(start).to_be_enabled()
+                picture("phase7-bias-sync")
+                sync.uncheck()
+                for label in bias_labels:
+                    expect(pulse.get_by_label(label,exact=True)).to_have_count(0)
+                expect(start).to_be_enabled()
                 page.get_by_label("0D 反応系と比較",exact=True).check()
                 page.get_by_role("button",name="パルス計算").click()
                 page.get_by_label("パルスの表示量").wait_for(timeout=90000)

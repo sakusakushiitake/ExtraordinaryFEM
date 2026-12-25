@@ -47,7 +47,14 @@ STEP_KEYS = ("step residual norm true_linear_residual linear_residual krylov lin
              "min_density_ratio min_density_phase")
 
 
-def maxwell_rows(record):
+# Both harmonic Maxwell sweeps (maxwell/fixed.json and maxwell/driven.json)
+# solve on a frozen electron background; neither couples back to transport.
+# Older summary records used the keys on the right.
+MAXWELL_VARIANTS = (("maxwell_frozen_legacy","maxwell/fixed.json","frozen_legacy","maxwell_frozen"),
+                    ("maxwell_frozen_revised","maxwell/driven.json","frozen_revised","maxwell_coupled"))
+
+
+def maxwell_rows(record, variant=None):
     """Keep every harmonic Maxwell row, including failed ones, without per-harmonic tables."""
     if record.get("recommendation_eligible"):
         raise ValueError("Maxwell harmonic records cannot be recommendation eligible")
@@ -57,9 +64,29 @@ def maxwell_rows(record):
         q.setdefault("status","converged" if r.get("converged") else "failed")
         if r.get("spectrum"):
             q["harmonic_drag_W"] = [s.get("drag_W") for s in r["spectrum"]]
+        if variant:
+            q.update(solver_variant=variant,electron_background="frozen")
         q["recommendation_eligible"] = False
         rows.append(q)
     return rows
+
+
+def legacy_maxwell(waves):
+    """Rename Maxwell sections of older records in place of the old keys.
+
+    Both variants use a frozen background. Key order is kept so that legacy
+    and current records with the same content give identical reports.
+    """
+    renamed = {old:(key,variant) for key,_,variant,old in MAXWELL_VARIANTS}
+    out = {}
+    for k,v in waves.items():
+        if k in renamed:
+            key,variant = renamed[k]
+            if key not in waves:
+                out[key] = [r|dict(solver_variant=variant,electron_background="frozen") for r in v]
+        else:
+            out[k] = v
+    return out
 
 
 def newton_summary(trace):
@@ -96,10 +123,16 @@ def maxwell_diag(record):
 
 
 def flat_diag(r):
-    """CSV form of a diagnostic row: scalar fields plus a compact trace digest."""
+    """CSV form of a diagnostic row: scalar fields plus a compact trace digest.
+
+    ``accepted_steps`` counts accepted Newton corrections. The trace also
+    holds the initial state (step 0), so its length is reported separately.
+    """
     q = {k:v for k,v in r.items() if k not in ("newton_trace","density_trace")}
     trace = r.get("newton_trace") or []
-    q["newton_steps"] = r.get("accepted_steps",sum(s.get("weight") is not None for s in trace))
+    if q.get("accepted_steps") is None and trace:
+        q["accepted_steps"] = sum(1 for s in trace if (s.get("step") or 0)>0)
+    q["trace_entries"] = len(trace)
     q["newton_residuals"] = [s.get("residual") for s in trace]
     q["step_true_linear_residuals"] = [s.get("true_linear_residual") for s in trace]
     if r.get("density_trace"):
@@ -157,6 +190,88 @@ def spatial_csv(diag):
             rows.append(dict(size_mm=r["size_mm"],mode=mode,band=f"total r<={1000*d['reporting_radius_m']:g} mm",
                              band_lo_mm=0.,band_hi_mm=1000*d["reporting_radius_m"])
                         |subset(d,"saved reconstructed relative_error reporting_radius_m change_pct"))
+    return rows
+
+
+def uncertified(record, name):
+    """Phase E diagnostics are research records: never validated or eligible."""
+    if record.get("recommendation_eligible") or record.get("experimentally_validated"):
+        raise ValueError(f"{name} cannot be validated or recommendation eligible")
+    return record|dict(experimentally_validated=False,recommendation_eligible=False)
+
+
+def operating_map(record):
+    """915 MHz operating map: three matched comparisons, failed rows kept."""
+    record = uncertified(record,"Operating map")
+    for key in ("local_to_longitudinal","longitudinal_to_nonlinear_frozen","linear_to_coupled_discharge"):
+        if not isinstance(record.get(key),list):
+            raise ValueError(f"Operating map lacks {key}")
+    return record
+
+
+def cw_em_isolation(record):
+    record = uncertified(record,"CW EM isolation")
+    settings = subset(record.get("settings",{}),"mode microwave_frequency microwave_power microwave_reference "
+                      "pressure gas bias_mode bias_power bias_frequency energy_cells transport_model")
+    return record|dict(settings=settings)
+
+
+def gas_matrix(record):
+    record = uncertified(record,"Gas qualification matrix")
+    for f in record["families"]:
+        if f.get("recommendation_eligible") or f.get("experimentally_validated"):
+            raise ValueError(f"Gas family {f.get('family')} cannot be validated or eligible")
+    return record
+
+
+# Display names: "driven" is the revised frozen-background sweep, not a
+# transport-coupled solve.
+FROZEN_SOURCES = {"driven":"frozen_revised","rows":"continuation","krylov_comparison":"krylov_comparison",
+                  "first_correction":"first_correction"}
+
+
+def nested(prefix, d):
+    return {f"{prefix}_{k}":v for k,v in (d or {}).items()}
+
+
+def operating_csv(record):
+    linear = [subset(r,"template size_mm background D_Q")|nested("local",r.get("local"))
+              |nested("longitudinal",r.get("longitudinal")) for r in record["local_to_longitudinal"]]
+    frozen = [dict(source_label=FROZEN_SOURCES.get(r.get("source"),r.get("source")))|r
+              for r in record["longitudinal_to_nonlinear_frozen"]]
+    coupled = [{k:v for k,v in r.items() if k not in ("linear","coupled")}|nested("linear",r.get("linear"))
+               |nested("coupled",r.get("coupled")) for r in record["linear_to_coupled_discharge"]]
+    return linear,frozen,coupled
+
+
+def cw_em_csv(record):
+    common = subset(record,"source transport_mm D_Q shift_pct observed_shift_pct attribution_ratio threshold conclusion")
+    rows = []
+    for r in record["rows"]:
+        q = subset(r,"wave_refinements converged conservation warnings")|r.get("values",{})
+        for b in r.get("bands",[]):
+            q[f"ion_flux_{b['mm'][0]:g}-{b['mm'][1]:g}mm"] = b.get("ion_flux")
+        rows.append(q|common|dict(experimentally_validated=False,recommendation_eligible=False))
+    return rows
+
+
+def h2_limit_csv(record):
+    rows = []
+    for r in record["rows"]:
+        head = subset(r,"path diluent H2 initial_pressure_Pa pressure_Pa anderson converged conservation warnings initial")
+        for i,stage in enumerate(r.get("stages",[])):
+            rows.append(head|dict(stage=i)|stage|dict(conclusion=record.get("conclusion")))
+    return rows
+
+
+def gas_matrix_csv(record):
+    rows = []
+    for f in record["families"]:
+        for e in f.get("evidence",[]):
+            failed = sum(not x.get("converged") for x in e.get("rows",[]))
+            rows.append(dict(family=f["family"],datasets=f.get("datasets",[]))|subset(e,"file total converged conservation_passed")
+                        |dict(failed_or_unconverged_rows=failed,sensitivities=f.get("sensitivities",{}),
+                              experimentally_validated=False,recommendation_eligible=False))
     return rows
 
 
@@ -240,11 +355,13 @@ def phase6(root):
         raise ValueError("Incomplete spatial controls for eight-ion transport")
     tail = read(root/"tail-native.json")
     maxwell = {}
-    for key,file in (("maxwell_frozen","maxwell/fixed.json"),("maxwell_coupled","maxwell/driven.json")):
+    for key,file,variant,_ in MAXWELL_VARIANTS:
         if (root/file).exists():
-            maxwell[key] = maxwell_rows(read(root/file))
+            maxwell[key] = maxwell_rows(read(root/file),variant)
     if (root/"maxwell_diag/results.json").exists():
         maxwell["maxwell_diag"] = maxwell_diag(read(root/"maxwell_diag/results.json"))
+    if (root/"operating_map.json").exists():
+        maxwell["operating_map"] = operating_map(read(root/"operating_map.json"))
     if len(rows)!=9 or len(kinetic)!=24 or len(axis)!=40 or len(tracers)!=12 or len(tail["chamber"])!=6:
         raise ValueError("Missing Phase 6 cases")
     return dict(schema="phase6-v2",source=waves["source"],source_warnings=waves["source_warnings"],
@@ -349,6 +466,8 @@ def phase7(root):
         if diag.get("recommendation_eligible"):
             raise ValueError("Spatial diagnosis cannot be recommendation eligible")
         extra["spatial_diagnosis"] = diag|dict(recommendation_eligible=False)
+    if (root/"cw_em_isolation.json").exists():
+        extra["cw_em_isolation"] = cw_em_isolation(read(root/"cw_em_isolation.json"))
     return dict(schema="phase7-v2",rows=rows,failures=failures,wafer=wafer,**extra,
                 experimentally_validated=False,recommendation_eligible=False),curves
 
@@ -417,6 +536,10 @@ def phase8(root):
                 raise ValueError("Do not use unconverged metrics")
             summary.append(q)
         data["discharges"][template]=summary
+    if (root/"h2_limit_diagnosis.json").exists():
+        data["h2_limit_diagnosis"]=uncertified(read(root/"h2_limit_diagnosis.json"),"H2 limit diagnosis")
+    if (root/"gas_qualification_matrix.json").exists():
+        data["gas_qualification_matrix"]=gas_matrix(read(root/"gas_qualification_matrix.json"))
     return data
 
 
@@ -492,6 +615,7 @@ def main():
             parser.error("Select --from-records or --records, not both")
         waves,pulses,gas,process,solvers=(read(args.runs/f"phase{i}_summary.json") for i in (6,7,8,9,10))
         series=pulses.pop("profiles")
+        waves=legacy_maxwell(waves)
     else:
         waves = phase6(args.runs/"phase6")
         pulses,series = phase7(args.runs/"phase7")
@@ -542,7 +666,7 @@ def main():
     for name,record in series.items():
         write_csv(args.out,"time-"+name,[dict(zip(record,x)) for x in zip(*record.values())])
     optional = []
-    for key in ("maxwell_frozen","maxwell_coupled"):
+    for key,*_ in MAXWELL_VARIANTS:
         if waves.get(key) is not None:
             write_csv(args.out,key,waves[key])
             optional.append(key)
@@ -550,6 +674,17 @@ def main():
         write_csv(args.out,"maxwell_diag",[flat_diag(r) for r in waves["maxwell_diag"]["rows"]])
         write_csv(args.out,"maxwell_krylov",[flat_diag(r) for r in waves["maxwell_diag"]["krylov"]])
         optional += ["maxwell_diag","maxwell_krylov"]
+    if waves.get("operating_map") is not None:
+        for name,rows in zip(("operating_map_linear","operating_map_frozen","operating_map_coupled"),
+                             operating_csv(waves["operating_map"]),strict=True):
+            write_csv(args.out,name,rows)
+            optional.append(name)
+    for name,record,flatten in (("cw_em_isolation",pulses.get("cw_em_isolation"),cw_em_csv),
+                                ("h2_limit_diagnosis",gas.get("h2_limit_diagnosis"),h2_limit_csv),
+                                ("gas_qualification_matrix",gas.get("gas_qualification_matrix"),gas_matrix_csv)):
+        if record is not None:
+            write_csv(args.out,name,flatten(record))
+            optional.append(name)
     if pulses.get("afterglow_benchmark") is not None:
         write_csv(args.out,"phase7_afterglow",afterglow_csv(pulses["afterglow_benchmark"]))
         optional.append("phase7_afterglow")
