@@ -182,7 +182,9 @@ def test_vibrational_storage():
 def test_bias_edges_and_legacy():
     args=dict(frequency=1000.,duty=.4,power_on=500.)
     legacy=Pulse(**args)
-    assert "bias_" not in legacy.model_dump_json()
+    defaults=legacy.model_dump(mode="json")
+    assert all(defaults[k] is None for k in Pulse.model_fields if k.startswith("bias_"))
+    assert not legacy.bias_modulated
     assert Pulse(**args,bias_power_on=None).model_dump_json()==legacy.model_dump_json()
     for invalid in [dict(bias_duty=.5),dict(bias_power_on=2,bias_power_off=3),
                     dict(bias_power_on=2,bias_fall_s=.001)]:

@@ -542,6 +542,7 @@ def test_gui_assessment_and_c4c2(cases,client,tmp_path,monkeypatch):
             cells.select_option("960")
             fine=valid(saved())
             assert fine["energy_cells"]==960 and fine["neutral_transport"]=="maxwell_stefan"
+            assert fine["r1_signed_potential"] is False and fine["collision_dataset_id"] is None
             assert not {"chemistry_profile","h2_plus_model","collision_profile"}&fine.keys()
             cells.select_option("480")
             assert valid(saved())["energy_cells"]==480

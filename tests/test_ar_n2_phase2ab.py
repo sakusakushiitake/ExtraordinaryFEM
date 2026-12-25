@@ -23,14 +23,15 @@ AR_ONLY = ar_n2_mechanism(fix_n_plus=False, ar_bc_split=False, pooling_heat="leg
 
 
 # ---------------------------------------------------------------- controls
-def test_controls_hidden_and_registered():
+def test_controls_serialized_and_registered():
     p = Project.from_template("kang_2011")
     dump = p.model.parameters.model_dump()
     native = p.model.native()
-    assert not CONTROLS.keys() & dump.keys()
+    assert all(dump[key] == default for key, (default, _) in CONTROLS.items())
     assert not {"ar_res_two_state", "ar_trapping", "n_exc_resolved", "chamber_radius", "rx_N_step",
                 "rx_N_step_scale", "ar_res_coupled", "ar_res_dt_scale"} & native.keys()
-    assert not {"n_excited_stepwise", "n_excited_stepwise_scale"} & p.model.mechanism.model_dump().keys()
+    mechanism = p.model.mechanism.model_dump()
+    assert mechanism["n_excited_stepwise"] is None and mechanism["n_excited_stepwise_scale"] == 1.
     assert not CONTROLS.keys() & R1_CONTROLS
     for key in CONTROLS:
         assert VARIABLE_CLASSES[key] == "uncertainty"
@@ -183,7 +184,7 @@ def test_mechanism_partition_and_conservation():
     assert Mechanism.model_validate(FULL.model_dump()) == FULL
     m = ar_n2_mechanism(n_excited=True, base=Mechanism(n_excited_stepwise=3e-15))
     assert m.controls(Project.from_template("kang_2011").model.parameters)["rx_N_step"] == 3e-15
-    # Default: Kimura & Kasugai k43/k44 (no legacy prefactor), scale hidden at 1.
+    # Default: Kimura & Kasugai k43/k44 with unit scale and no legacy prefactor.
     ctl = FULL.controls(Project.from_template("kang_2011").model.parameters)
     assert FULL.n_excited_stepwise is None and not {"rx_N_step", "rx_N_step_scale"} & ctl.keys()
 

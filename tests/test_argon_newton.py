@@ -13,7 +13,7 @@ def test_domain_and_compatibility():
     case=Project.from_template("kang_2011_ar")
     p=case.model.parameters
     assert p.ar_newton and p.ar_resonance_model=="two_state" and p.gas=={"Ar":1.}
-    assert "ar_newton" not in Project.from_template("kang_2011").model.parameters.model_dump()
+    assert Project.from_template("kang_2011").model.parameters.model_dump()["ar_newton"] is False
     for kw in ({"gas.N2":.01},dict(gas_heat=True),dict(bias_mode="power"),dict(max_iterations=41),
                dict(transport_model="ambipolar"),dict(ar_resonance_model="off"),
                dict(ion_transport="momentum"),dict(vibration_model="transport")):

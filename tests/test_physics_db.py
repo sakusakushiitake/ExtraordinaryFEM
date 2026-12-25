@@ -50,13 +50,13 @@ def add(store, raw, version="1", **kw):
 def test_legacy():
     p = Project.from_template()
     data = p.model.model_dump()
-    assert "physics" not in data
-    other = Project(data | {"physics": None})
+    assert data["physics"] is None
+    other = Project({k: v for k, v in data.items() if k != "physics"})
     assert other.model.model_dump_json() == p.model.model_dump_json()
     assert p.species_catalog() == other.species_catalog()
     assert chemistry.load() is chemistry.load(other.model.chemistry)
     assert chemistry.for_model(p.model)[0]["Ar_ion"] is chemistry.for_model(other.model)[0]["Ar_ion"]
-    assert "physics" not in MixtureStudy(gas={"Ar": 1}).model_dump()
+    assert MixtureStudy(gas={"Ar": 1}).model_dump()["physics"] is None
 
 
 @pytest.mark.parametrize(

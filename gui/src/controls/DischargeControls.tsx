@@ -13,14 +13,14 @@ export function DischargeControls({k}:{k:Kit}){
    {["swp","icp","ccp"].includes(p.mode)&&p.gas.N2>0&&!general&&<Group name="N₂ 振動励起" icon={<Orbit/>}>
     {options("vibration_model","振動エネルギー",{off:"基底準位からの励起",transport:"輸送・超弾性衝突"})}
     {p.vibration_model==="transport"&&<>
-     <Select label="振動準位分布" value={p.vibration_vdf??"boltzmann"}
+     <Select label="振動準位分布" value={p.vibration_vdf}
        options={{boltzmann:"単一振動温度",two_moment:"V4・低準位と高準位"}}
        onChange={x=>update({vibration_vdf:x})}/>
      {p.vibration_vdf==="two_moment"&&<>
       <Select label="上限解離の生成物" value={String(!!p.vibration_products)}
        options={{"false":"エネルギーのみ","true":"N₂ 消費と 2 N 生成"}}
        onChange={x=>update({vibration_products:x==="true"})}/>
-      <Select label="電子励起の配分" value={p.vibration_pumping??"low"}
+      <Select label="電子励起の配分" value={p.vibration_pumping}
        options={{low:"低準位のみ",state_resolved:"46 準位の重みで配分"}}
        onChange={x=>update({vibration_pumping:x})}/>
       <small>励起電力の配分には Maxwell 分布と推定断面積を使います。実験との照合は未完了です。</small>
@@ -58,7 +58,7 @@ export function DischargeControls({k}:{k:Kit}){
      {number("electron_smoothing","平滑化長","mm",.001)}
      {p.mode==="swp"&&number("electron_wave_refinements","追跡用の追加細分化","段",1,0,8-p.wave_refinements)}
      {options("electron_field","電場補間",{cell:"要素ごと",continuous:"節点で連続",...(p.mode==="swp"?{edge:"接線連続・辺要素"}:{})})}
-     {p.vibration_model!=="transport"&&(p.cluster_ions??"off")==="off"&&number("hybrid_iterations","係数反復上限")}
+     {p.vibration_model!=="transport"&&p.cluster_ions==="off"&&number("hybrid_iterations","係数反復上限")}
      {p.hybrid_iterations>0&&<>
       {number("hybrid_weight","粒子係数の比率")}{number("hybrid_damping","緩和係数")}
       {number("hybrid_limit","係数補正上限")}{number("hybrid_tolerance","判定閾値")}

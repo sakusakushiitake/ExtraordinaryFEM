@@ -241,7 +241,7 @@ def _initial(run):
             if h["mesh_hash"].item()!=mesh.digest:raise ValueError("Checkpoint mesh mismatch")
             saved=h["model"].item()
             previous=Model.model_validate_json(saved)
-            # The current serializer omits inactive controls.
+            # Require a complete current checkpoint before comparing physical inputs.
             a=previous.frozen_kinetics().model_dump(mode="json")
             if json.loads(saved)!=a:
                 raise ValueError("Checkpoint model schema mismatch")

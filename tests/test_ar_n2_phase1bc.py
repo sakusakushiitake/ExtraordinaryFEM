@@ -1,4 +1,5 @@
 """Ar/N2 Phase 1B/1C: B/C branching, pooling heat, vib channel, N+ fix, energy ledger."""
+import json
 import pytest
 
 from extraordinaryfem import Project
@@ -42,12 +43,10 @@ def test_legacy_defaults_unchanged():
     assert (m.ar_charge_transfer, m.n_charge_transfer) == (7.e-17, 1.e-16)
     assert (m.n2_plus_n_charge_transfer, m.n_plus_n2_vib_charge_transfer, m.n_plus_n2a_charge_transfer) == (0., 0., 0.)
     assert all(r.vib_energy_ev == 0. for r in BUILTINS)
-    # Hidden defaults keep saved models and result digests byte-identical.
-    text = Model().model_dump_json()
-    for key in ("vib_energy_ev", "n2_plus_n_charge_transfer", "n_plus_n2_vib_charge_transfer",
-                "n_plus_n2a_charge_transfer"):
-        assert key not in text
-    assert all("vib_energy_ev" not in r for r in m.catalog()["reactions"])
+    saved = json.loads(Model().model_dump_json())["mechanism"]
+    for key in ("n2_plus_n_charge_transfer", "n_plus_n2_vib_charge_transfer", "n_plus_n2a_charge_transfer"):
+        assert saved[key] == 0.
+    assert all(r["vib_energy_ev"] == 0. for r in m.catalog()["reactions"])
     p = Project.from_template().model.parameters
     c = m.controls(p)
     assert {k: c[k] for k in ("rx_R25", "rx_R26", "rx_R27")} == {"rx_R25": 0., "rx_R26": 0., "rx_R27": 0.}

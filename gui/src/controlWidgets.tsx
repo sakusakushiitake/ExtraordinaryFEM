@@ -27,14 +27,6 @@ export function Fixed({label,value,why}:{label:string,value:string,why:string}){
  return <div className="control fixedSetting" title={why} aria-label={label+"（R1 固定）"} data-r1-fixed={label}><span>{label}</span><b>{value}</b></div>
 }
 
-// Schema defaults of the R1 controls (config.py Controls): the API omits them from
-// the project JSON while they hold their default value.
-export const R1_DEFAULTS:Record<string,string|number|boolean|null>={abstraction_rate:"arthur_miles",silyl_sticking:.09,
- silyl_loss:.26,inlet_bc:"total_species_flux",deposition_wall:"wafer_and_chamber",outlet_backflow_policy:"reject",
- neutral_transport:"chapman_enskog",r1_linear_tolerance:1e-5,negative_ion_temperature:0,film_density:2329,
- silyl_non_growth_branch:"coverage_split",film_hydrogen_fraction:0,hydrogenated_density:null,electron_heat_fraction:0,
- slip_length_mfp:0,temperature_jump_mfp:0,r1_signed_potential:false}
-
 // r1_min_field_td and h2_plus_rate_scale are research knobs kept out of the GUI (Advisor #5 §9.3).
 
 // Default a-Si:H density paired with a nonzero film H fraction (the backend requires both or neither).
@@ -72,8 +64,8 @@ export function RegisteredCollisions({p,update}:{p:Record<string,any>,update:(v:
   <Select label="登録済み衝突データ" value={current} options={options} onChange={choose} disabled={!registry}
    title="collision_dataset_id / version / raw・normalized SHA-256 · 登録済みで検証できた固定ピンのみ（読み取り専用）"/>
   <small className="note" data-registry={registry?.configured?"configured":"unset"}>{!registry?"登録済み衝突データを確認しています…":!registry.configured?
-   "EFEM_COLLISION_REGISTRY が未設定のため、組み込みの合成データのみ使用できます。":registry.available===false?"衝突データ登録を利用できません: "+(registry.message??""):
-   pins.length?"内容ハッシュで固定した登録データです。登録はローカルの Python API（CollisionRegistry）で行います。"+(registry.invalid_entries?" 検証できない登録 "+registry.invalid_entries+" 件は表示しません。":""):
+   "PhysicsDB に登録済みの衝突データがないため、組み込みの合成データのみ使用できます。":registry.available===false?"衝突データ登録を利用できません: "+(registry.message??""):
+   pins.length?"内容ハッシュで固定した登録データです。登録はローカルの Python API（PhysicsDB.register_silane）で行います。"+(registry.invalid_entries?" 検証できない登録 "+registry.invalid_entries+" 件は表示しません。":""):
    "検証済みの登録データがありません。"}</small>
  </>
 }

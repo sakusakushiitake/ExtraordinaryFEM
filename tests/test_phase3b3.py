@@ -567,6 +567,8 @@ def test_gui_r1_parity(cases,client,tmp_path,monkeypatch):
             page.get_by_label("中性輸送",exact=True).select_option("maxwell_stefan")
             physical=saved()["parameters"]
             assert physical["neutral_transport"]=="maxwell_stefan" and physical["binary_diffusion"]==2.e-5
+            assert physical["silyl_sticking"]==.09 and physical["silyl_loss"]==.26
+            assert physical["abstraction_rate"]=="arthur_miles"
             assert not {"chemistry_profile","h2_plus_model","collision_profile"}&physical.keys()
             assert local.post("/v1/validate",json=saved()).status_code==200
             # Settings R1 fixes are displayed as fixed, never as ignored inputs.

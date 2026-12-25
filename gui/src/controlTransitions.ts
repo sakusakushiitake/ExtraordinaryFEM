@@ -1,18 +1,11 @@
 // Pure parameter transitions of the physics panel (Controls.tsx). No DOM, React
 // or module imports, so tests/test_control_transitions.py can compile this file
 // alone and check every produced model against the Python schema.
-// R1 defaults are passed in (controlWidgets.tsx owns them) instead of copied.
 
 export type Params=Record<string,any>
-export type Defaults=Record<string,unknown>
 
 // Modes with coupled gas transport, vibration and ion transport options.
 export const COUPLED_MODES:readonly string[]=["swp","icp","ccp"]
-
-/** Current value of an R1 control, or its schema default while omitted. */
-export function r1Value(p:Params,defaults:Defaults,k:string){
- return p[k]??defaults[k]
-}
 
 export function nonlinearAvailable(p:Params,solver="nonlinear"):boolean{
  const drive=solver==="maxwell"?p.microwave_reference==="incident"&&p.matching==="off"&&
@@ -25,20 +18,20 @@ export function nonlinearAvailable(p:Params,solver="nonlinear"):boolean{
 
 export function argonNewtonAvailable(p:Params){
  return p.mode==="icp"&&p.gas?.Ar===1&&p.bias_mode==="off"&&p.ar_resonance_model==="two_state"&&
-  (p.n_excited_model??"off")==="off"&&p.transport_model==="poisson"&&p.ion_transport==="drift_diffusion"&&
+  p.n_excited_model==="off"&&p.transport_model==="poisson"&&p.ion_transport==="drift_diffusion"&&
   p.rate_cache==="off"&&!p.gas_heat&&p.gas_model==="reservoir"&&p.vibration_model==="off"&&
-  (p.cluster_ions??"off")==="off"&&p.sheath_domain==="fixed"&&!p.hybrid_iterations&&p.max_iterations>=42
+  p.cluster_ions==="off"&&p.sheath_domain==="fixed"&&!p.hybrid_iterations&&p.max_iterations>=42
 }
 
 /** Merge a parameter change and reset the settings it invalidates. */
 export function applyParameterUpdate(p:Params,v:Params):Params{
  const uncoupled=!!v.mode&&!COUPLED_MODES.includes(v.mode)
  const priority=v.wave_pressure_levels??p.wave_pressure_levels
- const nextGas=v.gas??p.gas??{},nextCluster=v.cluster_ions??p.cluster_ions??"off"
+ const nextGas=v.gas??p.gas??{},nextCluster=v.cluster_ions??p.cluster_ions
  // Ar2+ alone needs pure Ar; N4+ / N3+ need N2 in the feed. Neither runs with
  // hybrid MCC feedback, outside the coupled modes or with the global Ar Newton solve.
  const pureAr=nextGas.Ar===1&&!(nextGas.N2>0)&&!["O2","He","H2","SiH4"].some(g=>g in nextGas)
- const ionsActive=(p.cluster_ions??"off")!=="off"||(v.cluster_ions??"off")!=="off"
+ const ionsActive=p.cluster_ions!=="off"||nextCluster!=="off"
  const resetIons=ionsActive&&(nextCluster==="off"||!COUPLED_MODES.includes(v.mode??p.mode)||
   (v.hybrid_iterations??p.hybrid_iterations)>0||(nextCluster==="ar2"?!pureAr:!(nextGas.N2>0))||v.ar_newton===true)
  const nitrogenDefaults={n4_ar_efficiency:.3,n4_breakup_law:"guerra_c51",n4_b4:.5,arn_ions:null}

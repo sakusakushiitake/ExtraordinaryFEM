@@ -114,7 +114,10 @@ def test_ground_tags(result):
 def test_conflicting_full_model():
     data=project().model.model_dump()
     p=data["parameters"]
-    p.pop("neutral_transport",None)
+    assert p["neutral_transport"]=="chapman_enskog"
+    assert p["hydrogenated_density"] is None
+    assert p["r1_linear_tolerance"]==1.e-5
+    p.pop("neutral_transport")
     assert Model.model_validate(data).parameters.neutral_transport=="chapman_enskog"
     # Retired R1 switches and the common diffusion coefficient are rejected.
     for key,value in (("neutral_transport","common"),("chemistry_profile","r1_physical"),

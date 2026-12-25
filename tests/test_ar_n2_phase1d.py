@@ -18,7 +18,7 @@ DEFAULTS = dict(n2_plus_closure="off", vib_ct_v4_rate=1.2e-17,
 
 def test_controls():
     p = Project.from_template("kang_2011")
-    assert not DEFAULTS.keys() & p.model.parameters.model_dump().keys()
+    assert DEFAULTS.items() <= p.model.parameters.model_dump().items()
     native = p.model.native()
     assert native["n2_plus_two_group"] == 0
     for key, value in DEFAULTS.items():

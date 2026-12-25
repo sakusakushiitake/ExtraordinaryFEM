@@ -85,7 +85,9 @@ def test_switches_are_explicit():
     model.with_ar_n2_physics("high_pressure", vibration_products=True, vibration_pumping="state_resolved")
     assert model.model.native()["vibration_products"] == 1.
     model.with_ar_n2_physics("full")
-    assert not {"vibration_pumping", "vibration_products"} & model.model.parameters.model_dump().keys()
+    params = model.model.parameters.model_dump()
+    assert params["vibration_pumping"] == "low" and params["vibration_products"] is False
+    assert "vibration_products" not in model.model.native()
 
 
 @pytest.mark.slow

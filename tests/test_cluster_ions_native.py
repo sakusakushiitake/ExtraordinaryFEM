@@ -54,10 +54,10 @@ def test_legacy_three_ion_bit_for_bit(case):
     assert digest(r) == expected
 
 
-def test_controls_hidden_validated_and_classified():
+def test_controls_serialized_validated_and_classified():
     m = Model()
     dump = m.parameters.model_dump()
-    assert not set(CLUSTER_DEFAULTS) & dump.keys()
+    assert CLUSTER_DEFAULTS.items() <= dump.items()
     assert not set(CLUSTER_DEFAULTS) & m.native().keys()
     p = kang(cluster_ions="n3_n4", n4_ar_efficiency=1., n4_b4=.9, n4_breakup_law="thorsteinsson_r29").model
     native = p.native()

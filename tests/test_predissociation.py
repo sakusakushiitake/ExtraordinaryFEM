@@ -14,7 +14,7 @@ GAP = "N2_prediss_gap_ev"
 def test_controls(template):
     p = Project.from_template(template)
     assert p.model.parameters.n2_predissociation == "legacy"
-    assert "n2_predissociation" not in p.model.parameters.model_dump()
+    assert p.model.parameters.model_dump()["n2_predissociation"] == "legacy"
     for mode in MODES[1:]:
         with pytest.raises(ValueError, match="n2_predissociation"):
             p.set_parameters(n2_predissociation=mode)

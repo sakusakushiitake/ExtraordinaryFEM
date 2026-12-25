@@ -58,9 +58,10 @@ def test_adaptive_tables():
 def test_legacy():
     project = Project.from_template("kang_2011").set_parameters(
         size=.006, max_iterations=3, vibration_model="transport", vv_heating=True)
-    explicit = project.set_parameters(vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed")
+    explicit = Project(project.model).set_parameters(vibration_vdf="boltzmann", vv_rate_model="ssh_suppressed")
     assert project.model.model_dump_json() == explicit.model.model_dump_json()
-    assert {"vibration_vdf", "vv_rate_model"}.isdisjoint(explicit.model.parameters.model_dump())
+    params = explicit.model.parameters.model_dump()
+    assert params["vibration_vdf"] == "boltzmann" and params["vv_rate_model"] == "ssh_suppressed"
     a, b = project.solve(), explicit.solve()
     assert "ev_hi" not in b.nodes
     for name in a.nodes:

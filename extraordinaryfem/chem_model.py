@@ -21,7 +21,7 @@ Count = Annotated[int, Field(strict=True, ge=1, le=10000)]
 
 class Species(Strict):
     id: Name
-    display_name: str | None = Field(default=None,max_length=64,exclude_if=lambda x:x is None)
+    display_name: str | None = Field(default=None,max_length=64)
     phase: Literal["gas","surface","solid"] = "gas"
     composition: dict[Name,Count] = Field(default_factory=dict)
     charge: int = Field(default=0,strict=True,ge=-100,le=100)
@@ -57,8 +57,8 @@ class Reaction(Strict):
     orders: dict[Name,Nonnegative] | None = None
     third_body: dict[Name,Nonnegative] = Field(default_factory=dict)
     prefactor: Nonnegative
-    event: Literal["capture","neutralization","reflection","impact_assisted","thermal_desorption","incorporation"] | None = Field(default=None,exclude_if=lambda x:x is None)
-    impact_energy_reference: Positive | None = Field(default=None,exclude_if=lambda x:x is None)
+    event: Literal["capture","neutralization","reflection","impact_assisted","thermal_desorption","incorporation"] | None = None
+    impact_energy_reference: Positive | None = None
     temperature: Literal["gas","electron","wall"] = "gas"
     exponent: float = 0.
     activation_ev: float = 0.

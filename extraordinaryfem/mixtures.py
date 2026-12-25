@@ -183,7 +183,7 @@ def _external(directory, gas):
 
 class ElectronMixture(Strict):
     """Two-term homogeneous electron transport with optional local data."""
-    physics: PhysicsSelection | None = Field(default=None,exclude_if=lambda x:x is None)
+    physics: PhysicsSelection | None = None
     gas: dict[Gas,float] = Field(min_length=1)
     pressure: float = Field(default=30., gt=0., le=1e6)
     temperature: float = Field(default=400., ge=100., le=5000.)

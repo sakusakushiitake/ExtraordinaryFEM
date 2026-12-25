@@ -2,8 +2,7 @@
 
 The TypeScript module is compiled alone with the bundled tsc and executed with
 node. Every produced project must pass Model.model_validate, and each reset
-rule of the physics panel is checked field by field. The R1 defaults are read
-from gui/src/controlWidgets.tsx, the single source the GUI uses.
+rule of the physics panel is checked field by field against serialized backend values.
 """
 from __future__ import annotations
 
@@ -21,7 +20,6 @@ from extraordinaryfem.config import Model
 ROOT = Path(__file__).resolve().parents[1]
 TSC = ROOT / "gui" / "node_modules" / "typescript" / "bin" / "tsc"
 SOURCE = ROOT / "gui" / "src" / "controlTransitions.ts"
-WIDGETS = ROOT / "gui" / "src" / "controlWidgets.tsx"
 
 TEMPLATES = ("swp_300mm", "icp_300mm", "icp_ar_o2", "icp_sih4_ar", "kang_2011", "ccp_300mm", "dc_glow",
              "cavity", "parallel_plate")
@@ -38,15 +36,8 @@ REJECTED = {**{(t, "ccp"): "CCP requires an active RF source" for t in NO_RF_SOU
 RUNNER = r"""
 const fs=require("fs")
 const t=require(process.argv[2])
-const widgets=fs.readFileSync(process.argv[3],"utf8")
-function literal(name){
-  const m=widgets.match(new RegExp("export const "+name+"[^=]*=(\\{[\\s\\S]*?\\})\\r?\\n"))
-  if(!m)throw new Error("Cannot read "+name+" from controlWidgets.tsx")
-  return Function("return ("+m[1]+")")()
-}
-const defaults=literal("R1_DEFAULTS")
 const scenarios=JSON.parse(fs.readFileSync(0,"utf8"))
-const out={defaults,results:{}}
+const out={results:{}}
 for(const [id,s] of Object.entries(scenarios)){
   let p=s.start
   const states=[]
@@ -78,7 +69,7 @@ def runner(tmp_path_factory):
     script.write_text(RUNNER, encoding="utf8")
 
     def run(scenarios):
-        done = subprocess.run([node, str(script), str(module), str(WIDGETS)], input=json.dumps(scenarios),
+        done = subprocess.run([node, str(script), str(module)], input=json.dumps(scenarios),
                               capture_output=True, text=True, timeout=300, check=False)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
@@ -101,12 +92,28 @@ def mix(gas, ar):
     return {"Ar": ar, partner: round(1 - ar, 8)}
 
 
-@pytest.mark.slow
-def test_r1_defaults_come_from_control_widgets(runner):
-    out = runner({})
-    assert out["defaults"]["neutral_transport"] == "chapman_enskog"
-    assert not {"chemistry_profile", "h2_plus_model", "collision_profile"} & out["defaults"].keys()
-    assert (out["defaults"]["silyl_sticking"], out["defaults"]["silyl_loss"]) == (.09, .26)
+def test_serialized_template_fields_are_complete():
+    from extraordinaryfem.project import TEMPLATES as all_templates
+
+    for name in all_templates:
+        original = Model.template(name)
+        data = json.loads(original.model_dump_json())
+        assert data == original.model_dump(mode="json")
+        assert data.keys() == Model.model_fields.keys()
+        assert data["parameters"].keys() == type(original.parameters).model_fields.keys()
+        assert data["mechanism"].keys() == type(original.mechanism).model_fields.keys()
+        assert Model.model_validate(data).native() == original.native()
+
+
+def test_r1_defaults_come_from_backend(runner, bases):
+    p = bases["icp_sih4_ar"]["parameters"]
+    assert p["neutral_transport"] == "chapman_enskog"
+    assert not {"chemistry_profile", "h2_plus_model", "collision_profile"} & p.keys()
+    assert (p["silyl_sticking"], p["silyl_loss"]) == (.09, .26)
+    assert p["film_hydrogen_fraction"] == 0 and p["hydrogenated_density"] is None
+    assert p["r1_signed_potential"] is False
+    out = runner({"r1": {"start": p, "steps": [{"op": "update", "v": {}}]}})
+    assert out["results"]["r1"] == [p]
 
 
 def test_mode_changes_across_templates(runner, bases):

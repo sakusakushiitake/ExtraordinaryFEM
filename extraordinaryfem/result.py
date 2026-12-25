@@ -12,7 +12,7 @@ from .config import Model
 from .mesh import Mesh
 from . import field_metadata
 
-RESULT_VERSION = 2
+RESULT_VERSION = 3
 
 WARNINGS={
     "pulse_timestep":"時間刻みを半減したときの主要な周期平均量または残留密度の変化が2%を超えました。",

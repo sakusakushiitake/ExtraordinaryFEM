@@ -19,7 +19,7 @@ export function GasControls({k}:{k:Kit}){
     {diluent==="He"&&!oxygen&&!hydrogen&&<>
      <Fixed label="元素輸送" value="混合・拡散" why="窒素とヘリウムの原子数を保存します"/>
      {number("binary_diffusion","He・N₂ 拡散係数","cm²/s",1e-4)}
-     <NumberBox label="He* と N₂ の Penning 電離係数" unit="10⁻¹⁷ m³/s" value={(p.he_penning??6.8e-17)*1e17} min={0} onChange={v=>update({he_penning:v*1e-17})}/>
+     <NumberBox label="He* と N₂ の Penning 電離係数" unit="10⁻¹⁷ m³/s" value={p.he_penning*1e17} min={0} onChange={v=>update({he_penning:v*1e-17})}/>
      <small>He の断面積データが必要です。He⁺、He₂⁺、He 準安定三重項を輸送します。</small>
     </>}
     {silane&&<>
@@ -29,12 +29,12 @@ export function GasControls({k}:{k:Kit}){
     </>}
    </Group>}
    {hydrogen&&<Group name="水素・負イオン" icon={<Atom/>}>
-     <NumberBox label="電子エネルギー上限" unit="eV" min={120} max={240} value={p.h2_energy_max_ev??120}
+     <NumberBox label="電子エネルギー上限" unit="eV" min={120} max={240} value={p.h2_energy_max_ev}
       onChange={v=>update({h2_energy_max_ev:v})}/>
      <small>上限の拡張時は分割数も増やし、電離や負イオン密度の変化を確認します。原子 H の弾性断面積は 100 eV 以上で端点値を使います。</small>
      {number("binary_diffusion",diluent+"・H₂ 拡散係数","cm²/s",1e-4)}
-     <NumberBox label="H 原子の壁面再結合確率" value={p.wall_h_recombination??.1} min={0} max={1} onChange={v=>update({wall_h_recombination:v})}/>
-     {diluent==="He"&&<NumberBox label="He* 消光のうち電離する割合" value={p.he_h2_penning_fraction??0} min={0} max={1} onChange={v=>update({he_h2_penning_fraction:v})}/>}
+     <NumberBox label="H 原子の壁面再結合確率" value={p.wall_h_recombination} min={0} max={1} onChange={v=>update({wall_h_recombination:v})}/>
+     {diluent==="He"&&<NumberBox label="He* 消光のうち電離する割合" value={p.he_h2_penning_fraction} min={0} max={1} onChange={v=>update({he_h2_penning_fraction:v})}/>}
      <small>H₂(v=1,2) と H⁻ を含む研究用の計算です。H₂ と希釈ガスに応じた衝突データが必要です。</small>
    </Group>}
    {oxygen&&<Group name="酸素・負イオン" icon={<Atom/>}>
@@ -42,8 +42,8 @@ export function GasControls({k}:{k:Kit}){
      <Fixed label="元素輸送" value="混合・拡散" why="酸素の原子数と希釈ガスの粒子数を保存します"/>
      {number("binary_diffusion",diluent+"・O₂ 拡散係数","cm²/s",1e-4)}
      <Fixed label="電子衝突係数" value="局所温度・組成" why="適応係数表で二項近似の結果を検証します"/>
-    <NumberBox label="O 原子の壁面再結合確率 γ_O" value={p.gamma_O??.2} min={0} max={1} onChange={v=>update({gamma_O:v})}/>
-    <NumberBox label="負イオン温度" unit="K" value={p.negative_ion_temperature??0} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
+    <NumberBox label="O 原子の壁面再結合確率 γ_O" value={p.gamma_O} min={0} max={1} onChange={v=>update({gamma_O:v})}/>
+    <NumberBox label="負イオン温度" unit="K" value={p.negative_ion_temperature} min={0} onChange={v=>update({negative_ion_temperature:v})}/>
     <small>γ_O は 0〜1。負イオン温度 0 K は局所ガス温度に追従します。どちらも校正変数で、設計最適化の対象外です。</small>
    </Group>}
  </>

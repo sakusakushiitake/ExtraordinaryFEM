@@ -29,6 +29,7 @@ const FORMATS:Record<string,[string,string,string]>={json:["JSON","citations.jso
  markdown:["Markdown","citations.md","text/markdown"],bibtex:["BibTeX","citations.bib","application/x-bibtex"]}
 const gas=(g:string)=>gasNames[g]??g
 const short=(h:string)=>h?h.slice(0,12)+"…":"—"
+const usesDedicatedPhysics=(config:Config)=>"SiH4" in (config.parameters.gas??{})||config.parameters.mode==="pic"
 
 function asBase64(file:File){
  return new Promise<string>((resolve,reject)=>{
@@ -39,15 +40,12 @@ function asBase64(file:File){
  })
 }
 
-// Model JSON without an empty physics block, so legacy projects stay unchanged.
+// Match the serialized model when the last pin or override is removed.
 export function withPhysics(config:Config,physics:PhysicsSelection):Config{
  const datasets=Object.fromEntries(Object.entries(physics.datasets??{}).filter(([,v])=>!!v))
  const channel=physics.channel_overrides??[],reaction=physics.reaction_overrides??[]
- const next:Config={...config}
- delete next.physics
- if(!Object.keys(datasets).length&&!channel.length&&!reaction.length)return next
- return {...next,physics:{...(Object.keys(datasets).length?{datasets}:{}),...(channel.length?{channel_overrides:channel}:{}),
-  ...(reaction.length?{reaction_overrides:reaction}:{})}}
+ const active=Object.keys(datasets).length||channel.length||reaction.length
+ return {...config,physics:active?{datasets,channel_overrides:channel,reaction_overrides:reaction}:null}
 }
 
 export function PhysicsDatabase(props:Props){
@@ -64,6 +62,7 @@ export function PhysicsDatabase(props:Props){
 
 function Library({config,set}:Props){
  const gases=Object.keys(config.parameters.gas||{}).filter(g=>TARGETS.includes(g))
+ const dedicated=usesDedicatedPhysics(config)
  const pins=config.physics?.datasets??{}
  const [target,T]=useState(""),[category,C]=useState("electron_collisions"),[archived,A]=useState(false)
  const [rows,R]=useState<Row[]>(),[selected,S]=useState(""),[entry,E]=useState<Entry>()
@@ -121,10 +120,13 @@ function Library({config,set}:Props){
    <small>raw {short(entry.raw_sha256)} · normalized {short(entry.normalized_sha256)}</small>
    {entry.incomplete&&<p className="dbAlert">不完全なデータです。解析には使用できません。</p>}
    {entry.category==="electron_collisions"&&<div className="dbActions">
-    {entry.targets.filter(g=>gases.includes(g)).map(g=>pins[g]===entry.key?
-     <button key={g} className="border" onClick={()=>pin(g,null)}>{gas(g)} を既定に戻す</button>:
-     <button key={g} className="primary" disabled={!usable} onClick={()=>pin(g,entry.key)}>{gas(g)} に適用</button>)}
-    {!entry.targets.some(g=>gases.includes(g))&&<small>このプロジェクトのガスには適用できません。</small>}
+    {dedicated?<small>R1（SiH₄）/ PIC では汎用 PhysicsDB からの直接適用は無効です。設定パネルの専用衝突データ選択を使用してください。</small>:
+     <>
+      {entry.targets.filter(g=>gases.includes(g)).map(g=>pins[g]===entry.key?
+       <button key={g} className="border" onClick={()=>pin(g,null)}>{gas(g)} を既定に戻す</button>:
+       <button key={g} className="primary" disabled={!usable} onClick={()=>pin(g,entry.key)}>{gas(g)} に適用</button>)}
+      {!entry.targets.some(g=>gases.includes(g))&&<small>このプロジェクトのガスには適用できません。</small>}
+     </>}
    </div>}
    {!entry.readonly&&<div className="dbActions">
     {entry.archived?<button className="border" disabled={busy} onClick={()=>run(()=>api("physics-db/restore",{key:entry.key}))}>復元</button>:
@@ -204,6 +206,7 @@ function Register({rows,done}:{rows:Row[],done:(key:string)=>void}){
 
 function Overrides({config,set,report}:Props){
  const physics=config.physics??{}
+ const dedicated=usesDedicatedPhysics(config)
  const channel=physics.channel_overrides??[],reaction=physics.reaction_overrides??[]
  const gases=Object.keys(config.parameters.gas||{}).filter(g=>TARGETS.includes(g))
  const [kind,K]=useState("channel"),[op,O]=useState("scale"),[scale,S]=useState(.9)
@@ -211,7 +214,7 @@ function Overrides({config,set,report}:Props){
  const [source,Src]=useState(""),[rationale,Ra]=useState(""),[busy,B]=useState(false)
  const apply=async(next:PhysicsSelection)=>{
   B(true)
-  try{set(withPhysics(await api<Config>("normalize",withPhysics(config,next)),next))}
+  try{set(await api<Config>("normalize",withPhysics(config,next)))}
   catch(e){report(errText(e))}finally{B(false)}
  }
  const add=()=>{
@@ -225,6 +228,7 @@ function Overrides({config,set,report}:Props){
  const ready=!!source.trim()&&!!rationale.trim()&&(kind==="channel"?!!binding.trim()&&gases.length>0:!!reactionId.trim())
  return <div className="controls">
   <p className="note">断面積と反応速度の感度解析用の上書きです。出典と理由は引用・来歴に記録されます。上書きした結果は感度評価用で、設計の判断には使えません。</p>
+  {dedicated&&<p className="dbAlert">R1（SiH₄）/ PIC では汎用 PhysicsDB の上書きは使用できません。</p>}
   <h4>断面積の上書き {channel.length} 件</h4>
   {channel.map((o,i)=><div className="row dbOverride" key={i}><span><b>{gas(o.target)} {o.binding??"#"+o.block_index}</b>　{text(o)}<small>{o.source} · {o.rationale}</small></span>
    <button className="link" aria-label={"断面積の上書き "+(i+1)+" を削除"} onClick={()=>remove("channel_overrides",i)}>削除</button></div>)}
@@ -243,7 +247,7 @@ function Overrides({config,set,report}:Props){
   {op==="scale"&&<NumberBox label="上書き倍率" value={scale} min={0} max={1e6} onChange={S}/>}
   <label className="miniTitle">上書きの出典<input value={source} maxLength={512} onChange={e=>Src(e.target.value)} placeholder="文献・測定・感度解析など"/></label>
   <label className="miniTitle">理由<input value={rationale} maxLength={512} onChange={e=>Ra(e.target.value)}/></label>
-  <button className="primary" disabled={busy||!ready} onClick={add}>{busy?"検査中…":"検査して追加"}</button>
+  <button className="primary" disabled={busy||!ready||dedicated} onClick={add}>{busy?"検査中…":"検査して追加"}</button>
  </div>
 }
 

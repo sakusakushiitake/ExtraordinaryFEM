@@ -21,7 +21,7 @@ ASSUMPTIONS=ArNIonRates(arn2_assoc_m6_s=1.e-43,arn_plus_ct_m3_s=2.e-21,
 
 
 def test_conditional_controls_and_legacy_defaults():
-    assert "arn_ions" not in Model().parameters.model_dump() and "arn_ions" not in Model().native()
+    assert Model().parameters.model_dump()["arn_ions"] is None and "arn_ions" not in Model().native()
     assert variable_class("arn_ions")=="uncertainty"
     for params in (dict(arn_ions={},cluster_ions="n4"),dict(arn_ions={},gas={"Ar":1.}),
                    dict(arn_ions={"arn2_assoc_m6_s":-1.}),dict(arn_ions={"ar2_assoc_scale":-1}),

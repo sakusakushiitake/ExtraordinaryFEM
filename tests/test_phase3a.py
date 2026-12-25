@@ -442,8 +442,8 @@ def test_result_version_is_enforced(plate,tmp_path):
     shutil.copyfile(file,target)
     assert Result.load(target).solution_id()==r.solution_id()
     with h5py.File(target,"r+") as h:
-        assert h.attrs["version"]==RESULT_VERSION==2
-        h.attrs["version"]=1
+        assert h.attrs["version"]==RESULT_VERSION==3
+        h.attrs["version"]=2
     with pytest.raises(ValueError,match="Unsupported result version"):
         Result.load(target)
 

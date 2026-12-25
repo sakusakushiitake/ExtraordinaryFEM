@@ -5,10 +5,10 @@ export type Region={name:string,material:number,points:Point[],operation:string}
 export type Edge={kind:string,start:Point,end:Point}
 export type Material={name:string,epsilon_r:number,loss_tangent:number,conductivity:number,mu_r:number,source:number}
 // Portable physics pins and overrides (extraordinaryfem/physics_db.py PhysicsSelection).
-// Omitted from a model when every list and map is empty.
+// No selection is represented by an explicit null.
 export type PhysicsOverride=Record<string,any>&{op:"disable"|"scale"|"replace"|"add",scale?:number|null,source:string,rationale:string}
 export type PhysicsSelection={datasets?:Record<string,string>,channel_overrides?:PhysicsOverride[],reaction_overrides?:PhysicsOverride[]}
-export type Config={schema_version:1,name:string,parameters:Record<string,any>,geometry:Record<string,any>&{regions:Region[],boundaries:Edge[]},mesh:{generator:string,wafer_spacing:number,interface_spacing:number,size:number,wall_factor:number,max_nodes:number,refine:number[][],radial_bands?:number[][],axial_bands?:number[][]},materials:Material[],chemistry:string,mechanism:Record<string,any>,physics?:PhysicsSelection|null}
+export type Config={schema_version:1,name:string,parameters:Record<string,any>,geometry:Record<string,any>&{regions:Region[],boundaries:Edge[]},mesh:{generator:string,wafer_spacing:number,interface_spacing:number,size:number,wall_factor:number,max_nodes:number,refine:number[][],radial_bands?:number[][],axial_bands?:number[][]},materials:Material[],chemistry:string,mechanism:Record<string,any>,physics:PhysicsSelection|null}
 // Compact mesh shared by the binary result stream (mesh.bin) and the JSON mesh preview.
 // xy holds interleaved (r, z) node coordinates; tri, material and boundary are flat.
 export type Bounds={xmin:number,xmax:number,zmin:number,zmax:number}

@@ -531,6 +531,8 @@ def test_gui_icp_sih4_ar(silane,client,tmp_path,monkeypatch):
             project=json.loads(Path(saved.value.path()).read_text(encoding="utf8"))
             assert project["parameters"]["gas"]=={"Ar":.15,"SiH4":.85}
             assert project["parameters"]["film_density"]==2400
+            assert project["parameters"]["hydrogenated_density"] is None
+            assert project["parameters"]["silyl_sticking"]==.09
             checked=local.post("/v1/validate",json=project)
             assert checked.status_code==200,checked.text
             # The PECVD template is offered in the new-model dialog.

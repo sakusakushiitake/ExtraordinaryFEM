@@ -1,7 +1,7 @@
 // Shared control helpers: the parameter update rule, the field widgets and the
 // physics-family flags of the current project. Built once per render by Controls.
-import {NumberBox,Select,partnerGas,R1_DEFAULTS} from "../controlWidgets"
-import {applyParameterUpdate,r1Value} from "../controlTransitions"
+import {NumberBox,Select,partnerGas} from "../controlWidgets"
+import {applyParameterUpdate} from "../controlTransitions"
 import type {Config,Mesh,Point} from "../types"
 
 export type ControlsProps={config:Config,set:(x:Config)=>void,panel:string,setPanel:(x:string)=>void,mesh:Mesh|null,draft:Point[],tool:string,
@@ -26,13 +26,11 @@ export function makeKit(props:ControlsProps){
  const partner=partnerGas(p.gas),oxygen="O2" in p.gas,silane="SiH4" in p.gas
  const diluent="He" in p.gas?"He":"Ar"
  const hydrogen="H2" in p.gas,general=oxygen||hydrogen||diluent==="He"
- // R1 controls with their schema defaults (omitted from the JSON while unchanged).
- const r1=(k:string)=>r1Value(p,R1_DEFAULTS,k)
  // Every SiH4 project is the explicit-H₂⁺ R1 physical model.
- const silylBad=silane&&Number(r1("silyl_sticking"))>Number(r1("silyl_loss"))
- const filmH=Number(r1("film_hydrogen_fraction"))||0
- const research=silane&&(r1("silyl_non_growth_branch")!=="coverage_split"||filmH>0||Number(r1("electron_heat_fraction"))>0||
-  Number(r1("slip_length_mfp"))>0||Number(r1("temperature_jump_mfp"))>0||r1("r1_signed_potential")===true||Number(p.h2_plus_rate_scale??1)!==1)
+ const silylBad=silane&&p.silyl_sticking>p.silyl_loss
+ const filmH=p.film_hydrogen_fraction
+ const research=silane&&(p.silyl_non_growth_branch!=="coverage_split"||filmH>0||p.electron_heat_fraction>0||
+  p.slip_length_mfp>0||p.temperature_jump_mfp>0||p.r1_signed_potential===true||p.h2_plus_rate_scale!==1)
  return {...props,c,p,g,m,update,geo,number,dim,options,split,end,pic,fluid,planar,gas,wave,partner,oxygen,silane,diluent,hydrogen,general,
-  r1,silylBad,filmH,research}
+  silylBad,filmH,research}
 }

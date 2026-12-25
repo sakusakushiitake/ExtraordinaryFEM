@@ -12,7 +12,7 @@ from extraordinaryfem.vibration import heavy_table, vv_coefficient, vv_kernel
 def test_controls_and_legacy_tables():
     project = Project.from_template("kang_2011")
     assert VARIABLE_CLASSES["vv_heating"] == "uncertainty"
-    assert "vv_heating" not in project.model.parameters.model_dump()
+    assert project.model.parameters.model_dump()["vv_heating"] is False
     assert project.model.native()["vv_heating"] == 0
     for template in ("icp_ar_o2", "icp_sih4_ar", "kang_2011"):
         with pytest.raises(ValueError, match="vv_heating"):

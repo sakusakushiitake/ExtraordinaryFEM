@@ -17,9 +17,9 @@ def full_mechanism(**base):
 
 
 # ------------------------------------------------------- stepwise ionization
-def test_stepwise_controls_hidden_and_legacy():
+def test_stepwise_controls_defaults_and_legacy():
     m = Mechanism()
-    assert "n_excited_stepwise" not in m.model_dump() and "n_excited_stepwise_scale" not in m.model_dump()
+    assert m.model_dump()["n_excited_stepwise"] is None and m.model_dump()["n_excited_stepwise_scale"] == 1.
     assert m.model_dump_json() == Mechanism.model_validate_json(m.model_dump_json()).model_dump_json()
     p = Project.from_template("kang_2011").model.parameters
     assert not {"rx_N_step", "rx_N_step_scale"} & m.controls(p).keys()

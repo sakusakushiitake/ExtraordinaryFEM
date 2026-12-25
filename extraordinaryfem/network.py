@@ -48,9 +48,8 @@ class Reaction(Definition):
     electron_loss_ev:float=Field(default=0,ge=-200,le=200)
     gas_heat_ev:float=Field(default=0,ge=-200,le=200)
     radiation_ev:float=Field(default=0,ge=0,le=200)
-    # Energy per event deposited in the N2(X,v) vibrational reservoir. Hidden
-    # at its default so legacy model JSON and result digests are unchanged.
-    vib_energy_ev:float=Field(default=0.,ge=-200.,le=200.,exclude_if=lambda x:x==0)
+    # Energy per event deposited in the N2(X,v) vibrational reservoir.
+    vib_energy_ev:float=Field(default=0.,ge=-200.,le=200.)
     source:str=Field(min_length=1,max_length=350)
     @property
     def order(self):return sum(self.reactants.values())
@@ -110,20 +109,20 @@ class Mechanism(Definition):
     n2_dissociative_recombination:Rate=1.e-13
     ar_stepwise:Rate=6.8e-15
     # Implicit thermal N+/N2+ exchange (design §4.4), consumed natively from
-    # rx_R25..rx_R27. Zero (hidden) by default; see ar_n2_mechanism().
-    n2_plus_n_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
-    n_plus_n2_vib_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
-    n_plus_n2a_charge_transfer:Rate=Field(default=0.,exclude_if=lambda x:x==0)
+    # rx_R25..rx_R27. Zero by default; see ar_n2_mechanism().
+    n2_plus_n_charge_transfer:Rate=0.
+    n_plus_n2_vib_charge_transfer:Rate=0.
+    n_plus_n2a_charge_transfer:Rate=0.
     # N(2D,2P) stepwise ionization, consumed natively only with
-    # n_excited_model="state_resolved". Default (None, hidden): Kimura &
+    # n_excited_model="state_resolved". Default (None): Kimura &
     # Kasugai (2010) Table III k43=1.7e-14 Te^0.5 exp(-13.07/Te) and
     # k44=9.4e-15 Te^0.67 exp(-11.25/Te), multiplied by
     # n_excited_stepwise_scale (rx_N_step_scale; 0 disables). An explicit
     # n_excited_stepwise=A (rx_N_step) restores the legacy shared estimate
     # A Te^0.5 exp(-E/Te) and ignores the scale. Electron energy losses are
     # the thresholds 12.15/10.96 eV in both cases (design §9 uncertainty).
-    n_excited_stepwise:Rate|None=Field(default=None,exclude_if=lambda x:x is None)
-    n_excited_stepwise_scale:float=Field(default=1.,ge=0.,le=1.e3,exclude_if=lambda x:x==1.)
+    n_excited_stepwise:Rate|None=None
+    n_excited_stepwise_scale:float=Field(default=1.,ge=0.,le=1.e3)
     @property
     def states(self):return [*STATES,*self.tracers]
     @property
@@ -136,7 +135,7 @@ class Mechanism(Definition):
         z=self.elements
         if self.n_excited_stepwise is not None and self.n_excited_stepwise_scale!=1.:
             raise ValueError("n_excited_stepwise_scale scales the Kimura k43/k44 default; "
-                             "omit it with an explicit legacy n_excited_stepwise prefactor")
+                             "keep it at 1 with an explicit legacy n_excited_stepwise prefactor")
         if len(z)!=len(FIXED)+len(self.states):raise ValueError("Duplicate tracer")
         names=set()
         for r in self.processes:

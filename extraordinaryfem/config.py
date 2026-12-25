@@ -150,7 +150,7 @@ R1_TM_CONTROLS=frozenset("""
 # Phase 2A/2B excited-state controls. Deliberately absent from R1_CONTROLS.
 PHASE2_DEFAULTS={"ar_resonance_model":"off","ar_trapping_mode":"continuous","n_excited_model":"off"}
 PHASE2_TRACERS={"ar_resonance_model":("Ar_res4","Ar_res2"),"n_excited_model":("N_2D","N_2P","N2_ap")}
-# Phase 4 native cluster ions (N4+, N3+). Hidden at defaults; legacy digests unchanged.
+# Phase 4 native cluster ions (N4+, N3+).
 CLUSTER_DEFAULTS={"cluster_ions":"off","n4_ar_efficiency":.3,"n4_breakup_law":"guerra_c51","n4_b4":.5,"arn_ions":None}
 CLUSTER_NATIVE={"off":0,"n4":1,"n3_n4":2,"ar2":2}
 
@@ -198,11 +198,11 @@ class Controls(Strict):
     charge_stage_reuse: bool=True
     ordering: Literal["amd","nd","auto"]="auto"
     parallel_front: bool=True
-    compute_device: Literal["auto","cpu","gpu"]=Field(default="auto",exclude_if=lambda x:x=="auto")
+    compute_device: Literal["auto","cpu","gpu"]="auto"
     fast_rates: bool=True
     rate_cache: Literal["off","adaptive"]="off"
     anderson_qr: bool=True
-    ar_newton: bool=Field(default=False,exclude_if=lambda x:not x,
+    ar_newton: bool=Field(default=False,
         description="Global Newton–GMRES correction for the isothermal two-state pure Ar ICP")
     sheath_model: Literal["collisionless","composite","periodic_ions"]="composite"
     sheath_domain: Literal["fixed","mean","maximum"]="fixed"
@@ -297,84 +297,84 @@ class Controls(Strict):
     magnetic_frequency: Nonnegative = 0.
     pressure: Positive = 10.
     flow_sccm: Nonnegative = 100.
-    h2_plus_rate_scale: float=Field(default=1.,ge=1.,le=1000.,exclude_if=lambda x:x==1.)
-    collision_dataset_id: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$",exclude_if=lambda x:x is None)
-    collision_dataset_version: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$",exclude_if=lambda x:x is None)
-    collision_raw_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
-    collision_normalized_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$",exclude_if=lambda x:x is None)
-    abstraction_rate: Literal["arthur_miles","de_bleecker"]=Field(default="arthur_miles",exclude_if=lambda x:x=="arthur_miles")
+    h2_plus_rate_scale: float=Field(default=1.,ge=1.,le=1000.)
+    collision_dataset_id: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    collision_dataset_version: str | None=Field(default=None,pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
+    collision_raw_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$")
+    collision_normalized_sha256: str | None=Field(default=None,pattern="^[0-9a-f]{64}$")
+    abstraction_rate: Literal["arthur_miles","de_bleecker"]="arthur_miles"
     silyl_non_growth_branch: Literal["coverage_split","all_abstraction","all_recombination"]=Field(
-        default="coverage_split",exclude_if=lambda x:x=="coverage_split")
-    film_hydrogen_fraction: float=Field(default=0.,ge=0.,le=.5,exclude_if=lambda x:x==0.)
-    hydrogenated_density: Positive | None=Field(default=None,exclude_if=lambda x:x is None)
-    r1_signed_potential: bool=Field(default=False,exclude_if=lambda x:not x)
-    r1_min_field_td: float=Field(default=.85,ge=.01,le=.85,exclude_if=lambda x:x==.85)
-    electron_heat_fraction: Fraction=Field(default=0.,exclude_if=lambda x:x==0.)
-    slip_length_mfp: float=Field(default=0.,ge=0.,le=10.,exclude_if=lambda x:x==0.)
-    temperature_jump_mfp: float=Field(default=0.,ge=0.,le=10.,exclude_if=lambda x:x==0.)
-    silyl_sticking: Fraction=Field(default=.09,exclude_if=lambda x:x==.09)
-    silyl_loss: Fraction=Field(default=.26,exclude_if=lambda x:x==.26)
-    outlet_backflow_policy: Literal["reject","inert_reservoir"]=Field(default="reject",exclude_if=lambda x:x=="reject")
-    r1_linear_tolerance: float=Field(default=1.e-5,ge=1.e-10,le=1.e-5,exclude_if=lambda x:x==1.e-5)
-    inlet_bc: Literal["total_species_flux","fixed_mole_fraction"]=Field(default="total_species_flux",exclude_if=lambda x:x=="total_species_flux")
-    deposition_wall: Literal["wafer_and_chamber","wafer_only"]=Field(default="wafer_and_chamber",exclude_if=lambda x:x=="wafer_and_chamber")
-    neutral_transport: Literal["chapman_enskog","maxwell_stefan"]=Field(default="chapman_enskog",exclude_if=lambda x:x=="chapman_enskog")
-    film_density: Positive=Field(default=2329.,exclude_if=lambda v:v==2329.)
-    n2_predissociation: Literal["legacy", "core4", "iaa_full"] = Field(default="legacy", exclude_if=lambda x: x == "legacy")
-    n2_plus_closure: Literal["off", "two_group"] = Field(default="off", exclude_if=lambda x: x == "off")
-    # Phase 2A/2B (design 2026-12-22 §6, §8). Hidden at defaults; legacy digests unchanged.
-    ar_resonance_model: Literal["off", "two_state"] = Field(default="off", exclude_if=lambda x: x == "off")
-    ar_trapping_mode: Literal["continuous", "thin", "asymptotic"] = Field(default="continuous", exclude_if=lambda x: x == "continuous")
-    n_excited_model: Literal["off", "state_resolved"] = Field(default="off", exclude_if=lambda x: x == "off")
-    vib_ct_v4_rate: float = Field(default=1.2e-17, ge=0., le=1.e-14, exclude_if=lambda x: x == 1.2e-17)
-    n2_plus_k_rc: float = Field(default=9.2e-18, ge=0., le=1.e-14, exclude_if=lambda x: x == 9.2e-18)
-    n2_plus_k_rh: float = Field(default=3.83e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 3.83e-16)
-    n2_plus_k_hc: float = Field(default=5.2e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 5.2e-16)
-    n2_plus_k_ch_eff: float = Field(default=4.15e-16, ge=0., le=1.e-14, exclude_if=lambda x: x == 4.15e-16)
-    n2_plus_k_hc_ar: float = Field(default=0., ge=0., le=1.e-14, exclude_if=lambda x: x == 0.)
-    n2_plus_beta_f: float = Field(default=0.95, ge=0., le=1., exclude_if=lambda x: x == 0.95)
-    n2_plus_beta_e_offset: float = Field(default=0., ge=-0.5, le=0.5, exclude_if=lambda x: x == 0.)
+        default="coverage_split")
+    film_hydrogen_fraction: float=Field(default=0.,ge=0.,le=.5)
+    hydrogenated_density: Positive | None=None
+    r1_signed_potential: bool=False
+    r1_min_field_td: float=Field(default=.85,ge=.01,le=.85)
+    electron_heat_fraction: Fraction=0.
+    slip_length_mfp: float=Field(default=0.,ge=0.,le=10.)
+    temperature_jump_mfp: float=Field(default=0.,ge=0.,le=10.)
+    silyl_sticking: Fraction=Field(default=.09)
+    silyl_loss: Fraction=Field(default=.26)
+    outlet_backflow_policy: Literal["reject","inert_reservoir"]="reject"
+    r1_linear_tolerance: float=Field(default=1.e-5,ge=1.e-10,le=1.e-5)
+    inlet_bc: Literal["total_species_flux","fixed_mole_fraction"]="total_species_flux"
+    deposition_wall: Literal["wafer_and_chamber","wafer_only"]="wafer_and_chamber"
+    neutral_transport: Literal["chapman_enskog","maxwell_stefan"]="chapman_enskog"
+    film_density: Positive=Field(default=2329.)
+    n2_predissociation: Literal["legacy", "core4", "iaa_full"] = "legacy"
+    n2_plus_closure: Literal["off", "two_group"] = "off"
+    # Phase 2A/2B (design 2026-12-22 §6, §8).
+    ar_resonance_model: Literal["off", "two_state"] = "off"
+    ar_trapping_mode: Literal["continuous", "thin", "asymptotic"] = "continuous"
+    n_excited_model: Literal["off", "state_resolved"] = "off"
+    vib_ct_v4_rate: float = Field(default=1.2e-17, ge=0., le=1.e-14)
+    n2_plus_k_rc: float = Field(default=9.2e-18, ge=0., le=1.e-14)
+    n2_plus_k_rh: float = Field(default=3.83e-16, ge=0., le=1.e-14)
+    n2_plus_k_hc: float = Field(default=5.2e-16, ge=0., le=1.e-14)
+    n2_plus_k_ch_eff: float = Field(default=4.15e-16, ge=0., le=1.e-14)
+    n2_plus_k_hc_ar: float = Field(default=0., ge=0., le=1.e-14)
+    n2_plus_beta_f: float = Field(default=0.95, ge=0., le=1.)
+    n2_plus_beta_e_offset: float = Field(default=0., ge=-0.5, le=0.5)
     # Phase 4 (design 2026-12-22 Sec. 7): native positive cluster ions. "n4" adds N4+
     # (N2+ + N2 + M <-> N4+ + M, M = N2 + n4_ar_efficiency*Ar; N2(A)/N2(a') associative
     # ionization with N4+ branching n4_b4); "n3_n4" also adds N3+ (R23, R24, R52).
-    cluster_ions: Literal["off", "n4", "n3_n4", "ar2"] = Field(default="off", exclude_if=lambda x: x == "off")
-    arn_ions: ArNIonRates | None = Field(default=None,exclude_if=lambda v:v is None,
+    cluster_ions: Literal["off", "n4", "n3_n4", "ar2"] = "off"
+    arn_ions: ArNIonRates | None = Field(default=None,
         description="Couple ArN+, ArN2+ and Ar2+ to the five-ion Ar/N2 background for sensitivity studies")
-    n4_ar_efficiency: Fraction = Field(default=0.3, exclude_if=lambda x: x == 0.3)
-    n4_breakup_law: Literal["guerra_c51", "thorsteinsson_r29"] = Field(default="guerra_c51", exclude_if=lambda x: x == "guerra_c51")
-    n4_b4: Fraction = Field(default=0.5, exclude_if=lambda x: x == 0.5)
-    sr_dissociation: Literal["off","O2/44","O2/45"] = Field(default="off",exclude_if=lambda v:v=="off")
-    gamma_O: Fraction = Field(default=.2,exclude_if=lambda v:v==.2)
-    negative_ion_temperature: Nonnegative = Field(default=0.,exclude_if=lambda v:v==0.,description="K, zero follows local gas temperature")
+    n4_ar_efficiency: Fraction = Field(default=0.3)
+    n4_breakup_law: Literal["guerra_c51", "thorsteinsson_r29"] = "guerra_c51"
+    n4_b4: Fraction = Field(default=0.5)
+    sr_dissociation: Literal["off","O2/44","O2/45"] = "off"
+    gamma_O: Fraction = Field(default=.2)
+    negative_ion_temperature: Nonnegative = Field(default=0.,description="K, zero follows local gas temperature")
     gas: dict[Literal["Ar","He","N2","O2","H2","SiH4"],Fraction] = Field(default_factory=lambda:{"Ar":.9,"N2":.1})
-    he_penning: float = Field(default=6.8e-17,ge=0.,le=1.e-10,exclude_if=lambda v:v==6.8e-17,
+    he_penning: float = Field(default=6.8e-17,ge=0.,le=1.e-10,
                               description="He(2³S) + N2 Penning coefficient in m3/s")
-    wall_h_recombination: Fraction = Field(default=.1,exclude_if=lambda v:v==.1)
-    h2_energy_max_ev: float = Field(default=120.,ge=120.,le=240.,exclude_if=lambda v:v==120.,
+    wall_h_recombination: Fraction = Field(default=.1)
+    h2_energy_max_ev: float = Field(default=120.,ge=120.,le=240.,
         description="Upper EEDF energy in eV for coupled H2 discharges. Check resolution and hot-tail coverage independently.")
-    he_h2_penning_fraction: Fraction = Field(default=0.,exclude_if=lambda v:v==0.,
+    he_h2_penning_fraction: Fraction = Field(default=0.,
         description="Assumed ionizing fraction of total He(2³S) removal by H2")
-    cold_rates: Literal["auto","legacy","extended"]=Field(default="auto",exclude_if=lambda x:x=="auto")
-    kinetic_grid: Literal["uniform","refined"]=Field(default="uniform",exclude_if=lambda x:x=="uniform")
-    n2_rotation: Literal["forward_only","reversible"]=Field(default="forward_only",exclude_if=lambda x:x=="forward_only")
-    n2_rotation_restart: bool = Field(default=True, exclude_if=lambda x: x,
+    cold_rates: Literal["auto","legacy","extended"]="auto"
+    kinetic_grid: Literal["uniform","refined"]="uniform"
+    n2_rotation: Literal["forward_only","reversible"]="forward_only"
+    n2_rotation_restart: bool = Field(default=True,
         description="Allow numerical restarts of stalled uniform-grid RF coupling within max_iterations")
-    swp_recovery: bool = Field(default=True, exclude_if=lambda x: x,
+    swp_recovery: bool = Field(default=True,
         description="Resolve steep rate intervals and stalled SWP iterations without changing the physical model")
-    triplet_solver: Literal["auto","scalar","coupled"]=Field(default="auto",exclude_if=lambda x:x=="auto")
+    triplet_solver: Literal["auto","scalar","coupled"]="auto"
     rate_model: Literal["inlet","local"]="inlet"
     rate_tg_grid: list[Annotated[float,Field(ge=100,le=6000)]]=Field(default_factory=list,max_length=10)
     rate_fraction_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     rate_dissociation_grid: list[Fraction]=Field(default_factory=list,max_length=10)
     vibration_model: Literal["off","transport"]="off"
-    vibration_vdf: Literal["boltzmann","two_moment"] = Field(default="boltzmann",exclude_if=lambda x:x=="boltzmann")
-    vibration_pumping: Literal["low","state_resolved"] = Field(default="low",exclude_if=lambda x:x=="low",
+    vibration_vdf: Literal["boltzmann","two_moment"] = "boltzmann"
+    vibration_pumping: Literal["low","state_resolved"] = Field(default="low",
         description="V4 e-V band partition. State-resolved Maxwellian weights retain gross EEDF powers.")
-    vibration_products: bool = Field(default=False,exclude_if=lambda x:not x,
+    vibration_products: bool = Field(default=False,
         description="Couple open V4 ladder escape to N2(X) consumption and two N(4S) products.")
     vv_rate_model: Literal["ssh_suppressed","ssh_resonant","legacy_surrogate"] = Field(
-        default="ssh_suppressed",exclude_if=lambda x:x=="ssh_suppressed")
-    vv_heating: bool = Field(default=False,exclude_if=lambda x:not x)
+        default="ssh_suppressed")
+    vv_heating: bool = False
     vibration_grid: list[Annotated[float,Field(ge=40,le=100000)]]=Field(default_factory=list,max_length=24)
     vibration_wafer: Fraction=.01
     vibration_wall: Fraction=.01
@@ -401,14 +401,14 @@ class Controls(Strict):
     subcell: bool = True
     tm_basis: Literal["auto","tem","radial"]="auto"
     wave_refinements: int = Field(default=0,ge=0,le=8,description="Nested electromagnetic meshes per stationary plasma solve")
-    wave_pressure_levels: int = Field(default=0,ge=0,le=8,exclude_if=lambda v:v==0,
+    wave_pressure_levels: int = Field(default=0,ge=0,le=8,
         description="Final EM refinement levels prioritizing under-resolved pressure waves until their absorption is <=1%")
     wave_fraction: float = Field(default=.7,gt=0,le=1.,description="Fraction of the wave marking indicator to refine at each level")
     pressure_solver: Literal["direct","schur"]="schur"
     pressure_poles: Literal[0,4,6,8,10] = Field(default=0,description="Passive approximation to the Maxwellian longitudinal response. Requires wave_pressure=3.")
     wave_pressure: float = Field(default=0.,ge=0.,le=3.,description="Longitudinal electron pressure factor. 0 local, 1 isothermal, 3 one-dimensional adiabatic")
-    wave_response: Literal["linear","nonlinear","maxwell"] = Field(default="linear",exclude_if=lambda v:v=="linear")
-    wave_harmonics: int = Field(default=3,ge=1,le=7,exclude_if=lambda v:v==3)
+    wave_response: Literal["linear","nonlinear","maxwell"] = "linear"
+    wave_harmonics: int = Field(default=3,ge=1,le=7)
     nonlocal_broadening: float = Field(default=0.,ge=0,le=1.)
     energy_cells: int = Field(default=1200,ge=480,le=6000)
     coulomb: Literal["off","ee","ee_ei"]="off"
@@ -750,7 +750,7 @@ class Model(Strict):
     materials: list[Material] = Field(default_factory=default_materials,min_length=1,max_length=256)
     mechanism: Mechanism = Field(default_factory=Mechanism)
     chemistry: str = Field(default="iaa-2023",pattern=KEY_PATTERN)
-    physics: PhysicsSelection | None = Field(default=None, exclude_if=lambda x: x is None)
+    physics: PhysicsSelection | None = None
 
     @model_validator(mode="after")
     def consistent(self):

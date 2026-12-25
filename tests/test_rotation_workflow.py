@@ -31,7 +31,7 @@ def test_rotation_is_independent_and_explicit_overrides_survive():
         f, r = p.model.rotation_pair()
         assert r.kinetic_options() == explicit
         assert f.kinetic_options() == dict(explicit, n2_rotation="forward_only")
-        assert f.model_dump()["parameters"].get("n2_rotation", "forward_only") == "forward_only"
+        assert f.model_dump()["parameters"]["n2_rotation"] == "forward_only"
         assert f.model_dump() == Project(r).set_parameters(n2_rotation="forward_only").model.model_dump()
         frozen = p.model.frozen_kinetics()
         assert frozen.parameters.cold_rates == "extended"

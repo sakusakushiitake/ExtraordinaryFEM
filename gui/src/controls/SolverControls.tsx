@@ -5,10 +5,10 @@ import type {Kit} from "./kit"
 
 // Numerical settings of each solver family (R1, GeneralPlasma, Ar/N₂ fluid, waves).
 export function SolverControls({k}:{k:Kit}){
- const {p,update,number,options,planar,gas,wave,silane,general,r1}=k
+ const {p,update,number,options,planar,gas,wave,silane,general}=k
  return <>
    {!planar&&<Group name="数値設定" icon={<Settings2/>} closed>
-    <ComputeDeviceControl value={String(p.compute_device??"auto")} onChange={v=>update({compute_device:v})}/>
+    <ComputeDeviceControl value={String(p.compute_device)} onChange={v=>update({compute_device:v})}/>
     {silane&&<>
       <Fixed label="EEDF" value="二項近似" why="R1 は eedf=two_term を要求します"/>
       <Select label="エネルギー分割" value={String(p.energy_cells)} options={{480:"480",960:"960",1920:"1920"}}
@@ -30,7 +30,7 @@ export function SolverControls({k}:{k:Kit}){
       {number("relaxation","緩和係数","",1,.005,1)}
       <NumberBox label="Anderson 履歴" value={p.anderson} min={0} max={8} onChange={v=>update({anderson:v})}/>
       <small>R1 の Anderson 加速は最大 8 列です（実効値 min(8, 設定値) を結果の effective_parameters に記録）。</small>
-      <NumberBox label="R1 線形許容値" value={Number(r1("r1_linear_tolerance"))} min={1e-10} max={1e-5} onChange={v=>update({r1_linear_tolerance:v})}/>
+      <NumberBox label="R1 線形許容値" value={p.r1_linear_tolerance} min={1e-10} max={1e-5} onChange={v=>update({r1_linear_tolerance:v})}/>
       {number("edge_exclusion","端部除外","mm",.001)}
     </>}
     {general&&gas&&<>
@@ -71,20 +71,20 @@ export function SolverControls({k}:{k:Kit}){
       {!p.pressure_poles?<>{number("wave_pressure","縦波の圧力係数","",1,0,3)}<small>0 局所応答　1 等温　3 一次元断熱。正の値では法線電流ゼロの近似を使います。</small></>:
        <>{options("pressure_solver","圧力の解法",{schur:"補助場を消去",direct:"一括直接法"})}
        <small>Maxwell 分布の縦応答の近似です。極数・格子に対する吸収電力と位相混合の変化、電子密度の最大変調率を確認してください。</small></>}{!general&&!silane&&number("wave_refinements","電磁場の細分化回数","",1,0,8)}
-     {Number(p.wave_refinements)>0&&<>{number("wave_fraction","分割対象の重み","%",.01,.001,1)}
-      {p.wave_pressure>0&&<><Select label="縦波を優先する終盤の段数" value={String(p.wave_pressure_levels??0)}
+     {p.wave_refinements>0&&<>{number("wave_fraction","分割対象の重み","%",.01,.001,1)}
+      {p.wave_pressure>0&&<><Select label="縦波を優先する終盤の段数" value={String(p.wave_pressure_levels)}
        options={Object.fromEntries(Array.from({length:p.wave_refinements+1},(_,i)=>[i,i===0?"なし":i+" 段"]))}
        onChange={x=>update({wave_pressure_levels:Number(x)})}/>
        <small>解像不足の吸収割合が 1% を超えている間、追加節点あたりの吸収が大きい領域を優先します。</small></>}
       <small>輸送格子は固定し、吸収・電場・共鳴層から分割範囲を自動選択します。各段で収束を確認するため、反復上限にも余裕を持たせてください。</small></>}
      {options("subcell","共鳴層積分",{"true":"解析積分","false":"セル平均"})}</>}
       {p.mode==="swp"&&!general&&!silane&&<>
-      <Select label="縦波の非線形応答" value={p.wave_response??"linear"}
+      <Select label="縦波の非線形応答" value={p.wave_response}
         options={p.microwave_reference==="incident"?{linear:"線形",maxwell:"高調波とポートを連成"}:
           {linear:"線形",nonlinear:"加熱分布を連成（研究用）"}}
         disabled={!nonlinearAvailable(p)&&!nonlinearAvailable(p,"maxwell")} onChange={x=>update({wave_response:x})}/>
       {["maxwell","nonlinear"].includes(p.wave_response)?<>
-       <Select label="加熱計算の高調波上限" value={String(p.wave_harmonics??3)}
+       <Select label="加熱計算の高調波上限" value={String(p.wave_harmonics)}
         options={{1:"基本波",2:"2 次",3:"3 次",4:"4 次",5:"5 次",6:"6 次",7:"7 次"}}
         onChange={x=>update({wave_harmonics:Number(x)})}/>
        {p.wave_response==="maxwell"?<small>入射電力を保ち、各次数の放射と衝突損失を計算します。打切り残差が 1% を超えた場合は次数を上げて確認してください。</small>:
