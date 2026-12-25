@@ -852,6 +852,8 @@ def icp(model,mesh,initial,progress,*,coupled=False):
         stats=out["stats"]
         limiter={k:v for k,v in stats.items() if k.startswith("limiter_")}
         if limiter:
+            if "limiter_wall_mixed" in limiter:
+                limiter["limiter_wall_mixed"]=bool(limiter["limiter_wall_mixed"])
             kinds=("unknown","potential_floor","density_floor","Te_floor","density_change",
                    "Te_change","Te_table_min","Te_table_max","neutral_inventory")
             tags=("interior","wafer","side","window","inlet","exit")

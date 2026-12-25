@@ -846,7 +846,9 @@ struct GeneralPlasma {
             report["limiter_var"]=lj;
             if(li<0){
                 for(auto key:{"r_m","z_m","value","dval","trial_phi","Te","ne","alpha_neg","wall_tag",
-                              "sheath_drop","poisson_scaled","current_scaled"})
+                              "sheath_drop","poisson_scaled","current_scaled","area_wafer","area_ground",
+                              "area_window","area_inlet","area_exit","area_total","wall_mixed",
+                              "grounded_drop","window_drop","grounded_current_A","window_current_A"})
                     report.erase(std::string("limiter_")+key);
             }else{
                 const auto& x=state[li];
@@ -864,6 +866,26 @@ struct GeneralPlasma {
                 report["limiter_sheath_drop"]=g.wall[li]==g.window[li]?window_drops[li]:drops[li];
                 report["limiter_poisson_scaled"]=J.b[li][0];
                 report["limiter_current_scaled"]=J.b[li][1];
+                report["limiter_area_wafer"]=g.wafer[li];
+                report["limiter_area_ground"]=g.ground[li];
+                report["limiter_area_window"]=g.window[li];
+                report["limiter_area_inlet"]=g.inlet[li];
+                report["limiter_area_exit"]=g.exit[li];
+                report["limiter_area_total"]=g.wall[li];
+                int faces=0;
+                for(double area:{g.wafer[li],g.ground[li],g.window[li],g.inlet[li],g.exit[li]})
+                    faces+=area>0.;
+                report["limiter_wall_mixed"]=faces>=2;
+                report["limiter_grounded_drop"]=drops[li];
+                report["limiter_window_drop"]=window_drops[li];
+                auto current=[&](BoundaryKind boundary,double area){
+                    if(area<=0.)return 0.;
+                    double drop=0.;
+                    Row f=wall(x,li,boundary,drop);
+                    return q*scale*area*(positive_sum(f)-f[1]-(nitrogen?0.:f[nc]));
+                };
+                report["limiter_grounded_current_A"]=current(BoundaryKind::grounded,g.wall[li]-g.window[li]);
+                report["limiter_window_current_A"]=current(BoundaryKind::dielectric,g.window[li]);
             }
             report["step"]=step;
             double maxdelta=0.;

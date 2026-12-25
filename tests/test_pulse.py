@@ -211,3 +211,32 @@ def test_bias_envelopes():
         assert r.model.parameters.bias_mode==("off" if phase==0 else "power")
     for key in ("cycle_ion_dose_m2","mean_bias_dc_V","estimated_ion_energy_flux_W_m2"):
         assert len({m[key] for m in reports})==3
+
+
+@pytest.mark.parametrize("phase,terminal",[(0,"off"),(180,"power")])
+def test_bias_restart(tmp_path,phase,terminal):
+    p=make_project("fast").set_parameters(size=.012,bias_mode="power",bias_power=25.)
+    drive=dict(frequency=1.e5,duty=.5,power_on=500.,power_off=0.,steps_per_cycle=4)
+    options=dict(drive,bias_power_on=50.,bias_phase_deg=phase)
+    r=p.solve_pulsed(**options)
+    saved=Result.load(r.export(tmp_path/"resume.h5"))
+    assert saved.metadata["pulse"]["bias_power"]==25.
+    assert saved.metadata["pulse"]["bias_mode"]=="power"
+    resumed=Project(saved.model).solve_pulsed(initial=saved,**options)
+    assert resumed.metadata["pulse"]["mean_bias_setpoint_W"]==pytest.approx(25.)
+    assert resumed.model.parameters.bias_mode==saved.model.parameters.bias_mode==terminal
+    if not phase:
+        disabled=Project(saved.model).solve_pulsed(initial=saved,**drive)
+        assert disabled.metadata["pulse"]["mean_bias_setpoint_W"]==0.
+        assert disabled.model.parameters.bias_mode=="off"
+
+
+def test_bias_carrier():
+    from extraordinaryfem.pulse import _validate_model
+    p=make_project("fast").set_parameters(bias_mode="power",bias_frequency=13.56e6)
+    opts=dict(duty=.5,power_on=500.,bias_power_on=50.)
+    _validate_model(p.model.parameters,Pulse(frequency=1.e5,**opts))
+    with pytest.raises(ValueError,match="20 bias carrier"):
+        _validate_model(p.model.parameters,Pulse(frequency=1.e6,**opts))
+    with pytest.raises(ValueError,match="requires bias_mode"):
+        _validate_model(p.set_parameters(bias_mode="off").model.parameters,Pulse(frequency=1.e5,**opts))

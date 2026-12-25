@@ -10,6 +10,44 @@ from extraordinaryfem import Project
 
 TOKEN="0123456789abcdefghijklmno"
 
+
+@pytest.mark.parametrize("phase,terminal",[(0,"off"),(180,"power")])
+def test_worker_pulse_resume(tmp_path,monkeypatch,phase,terminal):
+    import json
+    from extraordinaryfem import Result, worker
+    from validation.phase7_pulse import make_project
+    parent=tmp_path/("a"*32)
+    job=tmp_path/"child"
+    parent.mkdir()
+    job.mkdir()
+    options=dict(frequency=1.e5,duty=.5,power_on=500.,power_off=0.,steps_per_cycle=4,
+                 bias_power_on=50.,bias_phase_deg=phase)
+    p=make_project("fast").set_parameters(size=.012,bias_mode="power",bias_power=25.)
+    source=p.solve_pulsed(**options)
+    assert source.model.parameters.bias_mode==terminal
+    source.metadata["pulse"].pop("bias_mode")
+    source.export(parent/"result.h5")
+    (job/"request.json").write_text(json.dumps(dict(kind="pulse",source=parent.name,study=options)))
+    worker.work(job)
+    out=Result.load(job/"result.h5")
+    assert out.metadata["pulse"]["mean_bias_setpoint_W"]==pytest.approx(25.)
+    assert out.model.parameters.bias_mode==terminal
+
+    source.metadata["pulse"].update(wave_response="maxwell",wave_harmonics=5)
+    monkeypatch.setattr(Result,"load",lambda path:source)
+    import extraordinaryfem.config as config
+    class Inspected(Exception):
+        pass
+    def inspect(model,settings):
+        assert settings["wave_response"]=="maxwell" and settings["wave_harmonics"]==5
+        assert settings["microwave_power"]==500. and settings["bias_power"]==50.
+        assert settings["bias_mode"]=="power"
+        raise Inspected
+    monkeypatch.setattr(config,"changed",inspect)
+    with pytest.raises(Inspected):
+        worker.work(job)
+
+
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     service=create_app(tmp_path_factory.mktemp("api"),TOKEN,workers=1,memory_mb=1536,timeout=120)

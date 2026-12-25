@@ -287,6 +287,10 @@ def _sample(r):
 
 
 def _validate_model(p, spec):
+    if spec.bias_modulated:
+        off,duty,_,rise,fall=spec._bias()
+        if (off!=spec.bias_power_on or duty<1 or rise>0 or fall>0) and p.bias_frequency/spec.frequency<20.:
+            raise ValueError("Modulated RF bias requires at least 20 bias carrier cycles per pulse period")
     if spec.bias_modulated and p.bias_mode!="power":
         raise ValueError("Bias modulation requires bias_mode='power'")
     if (p.mode!="swp" or p.sheath_domain!="fixed" or p.gas_model!="reservoir" or
@@ -303,6 +307,11 @@ def _validate_model(p, spec):
 
 def integrate(project, spec, *, initial=None, progress=None, store=None):
     """Optionally compare the same physical cycles with half steps."""
+    from .project import Project
+    if initial is not None and spec.bias_modulated and project.model.parameters.bias_mode=="off":
+        prev=initial.metadata.get("pulse",{})
+        if prev.get("bias_mode")=="power" or (prev.get("settings") or {}).get("bias_power_on") is not None:
+            project=Project(changed(project.model,dict(bias_mode="power",bias_power=spec.bias_power_on)))
     _validate_model(project.model.parameters,spec)
     budget=_Budget(spec.max_steps)
     def single():
@@ -310,7 +319,6 @@ def integrate(project, spec, *, initial=None, progress=None, store=None):
         return _advance([trajectory],spec)[0]
     if not spec.verify_timestep:
         return single()
-    from .project import Project
     if initial is None and spec.constant:
         cw = single()
         cw.metadata["pulse"].update(timestep_verified=True, time_grid_change={},
@@ -522,6 +530,7 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
     rise = first(lambda row: row["time_s"]-cycle*period<=t_on and row["ne"]>=high) if dynamic else None
     fall = first(lambda row: row["time_s"]-cycle*period>t_on and row["ne"]<=low) if dynamic else None
     report = dict(schema="pulse-v1",settings=spec.model_dump(),cycles=cycles,last_cycle_mean=averages,
+                  bias_mode=p.bias_mode,bias_power=p.bias_power,
                   initial=initial_state,initialization="continued" if initial is not None else "on_equilibrium",
                   average_setpoint_W=spec.mean_power, reference=p.microwave_reference,
                   wave_response=p.wave_response, wave_harmonics=p.wave_harmonics,

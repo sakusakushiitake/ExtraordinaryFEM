@@ -39,6 +39,8 @@ MAXWELL_KEYS = ("template size_mm nodes harmonics field_scale incident_W status 
                 "min_density_ratio min_density_rz discarded_harmonics true_linear_residual newton_steps warnings "
                 "source_warnings initialization solution_id")
 DIAG_KEYS = ("background order field_scale incident_W width gmres_maxiter continued linear_seed_scale steps status reason "
+             "accepted_steps seed_min_density_ratio accepted_min_density_ratio rejected_min_density_ratio "
+             "min_density_observation dense_min_density_ratio dense_phases timeout_detail "
              "time_budget_exhausted min_density_ratio min_density_phase min_density_cell min_density_rz "
              "discarded_harmonics true_linear_residual")
 STEP_KEYS = ("step residual norm true_linear_residual linear_residual krylov linear_flag weight "
@@ -97,7 +99,7 @@ def flat_diag(r):
     """CSV form of a diagnostic row: scalar fields plus a compact trace digest."""
     q = {k:v for k,v in r.items() if k not in ("newton_trace","density_trace")}
     trace = r.get("newton_trace") or []
-    q["newton_steps"] = len(trace)
+    q["newton_steps"] = r.get("accepted_steps",sum(s.get("weight") is not None for s in trace))
     q["newton_residuals"] = [s.get("residual") for s in trace]
     q["step_true_linear_residuals"] = [s.get("true_linear_residual") for s in trace]
     if r.get("density_trace"):

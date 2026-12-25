@@ -112,9 +112,13 @@ def work(path):
             # Restore the driven model when continuing that pulse.
             settings=dict(max_nodes=min(limit,r.model.mesh.max_nodes))
             previous=r.metadata.get("pulse",{})
-            if previous.get("wave_response")=="nonlinear":
-                settings.update(wave_response="nonlinear",wave_harmonics=previous["wave_harmonics"],
+            if previous.get("wave_response") in ("nonlinear","maxwell"):
+                settings.update(wave_response=previous["wave_response"],wave_harmonics=previous["wave_harmonics"],
                                 microwave_power=options.power_on)
+            if options.bias_modulated and (r.model.parameters.bias_mode=="power" or
+                    previous.get("bias_mode")=="power" or
+                    (previous.get("settings") or {}).get("bias_power_on") is not None):
+                settings.update(bias_mode="power",bias_power=options.bias_power_on)
             model=changed(r.model,settings)
             total=options.nominal_steps()
             out=Project(model).solve_pulsed(initial=r,progress=lambda i,v:event(0,1,i,dict(v,pulse_steps=total)),
