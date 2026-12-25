@@ -2,11 +2,12 @@
 
 ## 2026年12月25日　次のセッションはここから（Phase E 完了時点）
 
-**要点**　`main` の HEAD は `d758d8c`。Stage E-UI & Report（GUI のバイアス継続修正、Phase E 記録の比較レポート統合）は未コミットで、この直後にコミットする予定です。全結果は数値検査に限ります。実験による検証はなく、`recommendation_eligible` は全記録で `false` です。詳細は [開発引き継ぎ書](docs/handoff_2026-12-24.md) の第10節 を参照してください。
+**要点**　`main` の HEAD は `afa3a7d`（直後に本引継書更新をコミット）。全件 `pytest` 回帰テスト **`1,295 passed, 0 failed, 0 errors, 0 skipped, 1 warning`（42 分 19 秒、`runs/phase6/pytest-phasee.xml`）**、GUI 実ブラウザ試験全 6 モード順次終了コード 0、Phase 4 既存記録確認（`arn2-phase4-final-v2`）合格、比較レポート ZIP 完全一致（SHA-256 `7bfd177b8c7aaa934a4829e79cae941a4dc464d7b1b6b0b7d0a432212e4d17d1`、81 メンバー）。全結果は数値検査に限ります。実験による検証はなく、`recommendation_eligible` は全記録で `false` です。詳細は [開発引き継ぎ書](docs/handoff_2026-12-24.md) の第10節 を参照してください。
 
 | 項目 | 状態 |
 |---|---|
-| コミット列 | `b7836ce` → `23e219e` → `9ae4a6d` → `5446afe` → `dcaf454` → `d758d8c`（+ Stage E-UI & Report は未コミット） |
+| コミット列 | `b7836ce` → `23e219e` → `9ae4a6d` → `5446afe` → `dcaf454` → `d758d8c` → `ca92939` → `afa3a7d` |
+| 最終監査と修正 | Astra 6.3 High 最終監査の P1 指摘 4 件（Python `pulse.integrate` の `wave_response` 復元、Carbone CSV 失敗集計、定常バイアスの搬送波誤制限、3 mm タイムアウトの `unavailable` 分類）を `afa3a7d` で修正・再検証済み |
 | PhysicsDB | 出典・引用の一元管理、CRUD データセット、上書き、CLI/REST/MCP/GUI（`23e219e`）。監査指摘の修正（`9ae4a6d`） |
 | 反応系・パルス | 純 `Ar2+` の接続（`b7836ce`）。RF バイアス同期パルス、継続と適用範囲の修正（`5446afe`、`dcaf454`、`d758d8c`） |
 | E1 915 MHz 運転マップ | 局所 → 縦波の `D_Q` 8.17〜15.48%。4 mm 凍結背景の振幅継続で継続可能な最大は SWP 50 Ω が 320 W（H7、`R_min` 0.123）、リングは 340.3 W（H5、`R_min` 0.107）。リング 340.3 W・H7 は収束したが `R_min` 0.097 で継続不可。3 mm（H5、281.25 W）は外部の 300 s 制限で時間切れのため未完了 |
