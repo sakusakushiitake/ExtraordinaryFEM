@@ -30,6 +30,52 @@ def test_invalid_controls_and_budget():
         Project.from_template("kang_2011").solve_pulsed(frequency=1.e3,duty=.5,power_on=100.)
 
 
+def test_rejected_trial_preserves_accepted_inventories(monkeypatch):
+    from types import SimpleNamespace
+    from extraordinaryfem.pulse import _advance_interval, _accept_step, _Budget
+
+    model=Project.from_template("swp_300mm").model
+    mesh=SimpleNamespace(kernel=SimpleNamespace(gas_nodes=np.array([0,1])))
+    keys="Ar_plus N2_plus N_plus Te Tg N Ar_meta N2_A ne N2 vibration_energy".split()
+
+    def result(nodes,ok=True):
+        stats=dict(converged=ok,energy_error=0.,pulse_dt_s=1.)
+        return Result(model,mesh,dict(nodes=nodes,cells={},series={},stats=stats,warnings=[]))
+
+    seed=result({k:np.array([1.,2.]) for k in keys})
+    seen=[]
+    cache={}
+
+    def solve(self,*,initial,pulse,shared,mesh_override):
+        dt,prior=pulse
+        assert "rejected" not in shared
+        seen.append((dt,prior["ne"][0]))
+        reject=len(seen)==1
+        if reject:
+            shared["rejected"]=True
+        for key,values in prior.items():
+            assert not np.shares_memory(values,initial.nodes[key])
+            values+=100. if reject else 1.
+        return result(prior,ok=not reject)
+
+    monkeypatch.setattr(Project,"_single",solve)
+
+    def trial(previous,dt,power,bp):
+        return _step(model,previous,dt,power,cache,bp)
+
+    spec=Pulse(frequency=1.,power_on=500.,duty=1.,steps_per_cycle=4,max_subdivisions=1)
+    budget=_Budget(3)
+    failed=[]
+    steps=list(_advance_interval((0.,1.,0),seed,spec,budget,offset=0.,trial=trial,
+                                 accept=_accept_step,discard=cache.clear,failed=failed))
+    assert (budget.attempts,budget.accepted,len(failed))==(3,2,1)
+    assert seen==[(1.,1.),(.5,1.),(.5,2.)]
+    assert [step[:2] for step in steps]==[(0.,.5),(.5,1.)]
+    for i,state in enumerate((seed,steps[0][-1],steps[1][-1])):
+        for key in keys:
+            np.testing.assert_array_equal(state.nodes[key],[1.+i,2.+i])
+
+
 def test_paired_grids_wait_for_both_limits():
     from extraordinaryfem.pulse import _advance
     def path(steady_after):

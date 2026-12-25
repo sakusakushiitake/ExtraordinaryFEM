@@ -1,6 +1,7 @@
 // General electropositive/electronegative discharge on Gas control volumes.
 // Densities in the Newton vector are in units of scale. Te, D/mu and
 // potentials are in volts. All transport rows are integrated, not per m3.
+#include "plasma.hpp"
 #include "electronegative.hpp"
 #include "discharge_tm.hpp"
 #include "block_charge_solver.hpp"
@@ -8,6 +9,8 @@
 #include "boundary_patch.hpp"
 #include "mixture.hpp"
 #include "timing.hpp"
+#include <array>
+#include <stdexcept>
 #include <omp.h>
 
 namespace ef {
@@ -29,7 +32,28 @@ struct GeneralPlasma {
     static constexpr int base=nc,molecule=base+1,atom=base+2,nspecies=atom+4;
     using Full=Blocks<block>;
     using Row=typename Full::V;
-    using State=typename Full::Vector;
+    using ChargedRows=typename Full::Vector;
+    struct PhysicalState {
+        ChargedRows charged;
+        std::array<Vec,4> trace;
+        Vec molecular_fraction;
+        Vec gas_temperature;
+
+        PhysicalState(int n,double fraction,double temperature)
+            :charged(n),molecular_fraction(n,fraction),gas_temperature(n,temperature){
+            for(auto& u:trace)u.resize(n);
+        }
+    };
+    struct StepContext {
+        const PhysicalState* accepted=nullptr;
+        double inv_dt=0.0;
+        double time_s=0.0;
+
+        void require_steady()const{
+            if(accepted!=nullptr || inv_dt>0.0)
+                throw std::invalid_argument("GeneralPlasma transient physical stepping is not implemented yet");
+        }
+    };
     struct Local {
         Vec n=Vec(nspecies),point;
         moment::Position pos;
@@ -57,7 +81,6 @@ struct GeneralPlasma {
     Wave wave;
     Layout layout;
     Full J;
-    State state;
     std::vector<Local> cells;
     moment::View view;
     Int columns,rate_slots;
@@ -66,8 +89,9 @@ struct GeneralPlasma {
     std::vector<std::string> channels;
     double molecular_feed_fraction,flow,pressure,Tin,emission,eta=1.;
     int dr;
-    Vec K0,Q,y,Tg,heating;
-    std::array<Vec,4> trace;
+    Vec K0,Q;
+    PhysicalState physical;
+    Vec heating;
     std::array<Vec,nions> ions;
     Output field;
     Values report;
@@ -82,9 +106,10 @@ struct GeneralPlasma {
        provider(cache),g(m,p),n(g.n),mixture(g,p),op(g),
        microwave(get(p,"discharge")==1.),em(m,microwave && get(p,"modal_port"),microwave?pressure_fields(p):0,p),
        wave(m,em,microwave,get(p,"radial_basis")),layout(hydrogen?Int{-1,1,1,1,1,1,-1}:Int{-1,1,1,1,helium_nitrogen?1:-1}),
-       J(g.pattern),state(n),cells(n),molecular_feed_fraction(p.at("fraction_n2")),
+       J(g.pattern),cells(n),molecular_feed_fraction(p.at("fraction_n2")),
        pressure(p.at("pressure")),Tin(p.at("gas_temperature")),emission(p.at("secondary_emission")),
-       dr(int(p.at("recomb_index"))),K0(init.at("K0")),Q(n),y(n,molecular_feed_fraction),Tg(n,Tin),heating(n),
+       dr(int(p.at("recomb_index"))),K0(init.at("K0")),Q(n),
+       physical(n,molecular_feed_fraction,Tin),heating(n),
        walls(n),drops(n),window_drops(n),mixed(get(p,"charge_mixed")){
         require(net.n==nspecies && net.gas==nspecies && K0.size()==3*nions && mixture.active && molecular_feed_fraction>=0 && molecular_feed_fraction<=1 &&
                 dr>=0 && dr<int(net.events.size()),"Invalid binary gas mechanism or transport data");
@@ -114,14 +139,13 @@ struct GeneralPlasma {
             require(values.size()==size_t(n),"Continuation node count mismatch");
             for(double value:values)require(std::isfinite(value) && value>=0.,"Invalid continuation data");
         }
-        for(auto& u:trace)u.resize(n);
         for(auto& u:ions)u.resize(g.links.size());
         for(int i=0;i<n;++i){
             auto [r,z]=m.x[m.node[i]];
             double t=p.at("te_initial"),a=p.at("ne_initial")/scale;
             double e=a*(1.-.88*sq(r/p.at("radius")))*(.18+.82*std::sin(pi*(z+p.at("stage"))/(p.at("stage")+p.at("gap"))));
             double neg=.08*molecular_feed_fraction*e;
-            auto& x=state[i];
+            auto& x=physical.charged[i];
             if constexpr(hydrogen){
                 neg=.0001*molecular_feed_fraction*e;
                 double pos=e+neg,hydride=.05*molecular_feed_fraction*(1.-molecular_feed_fraction);
@@ -134,13 +158,13 @@ struct GeneralPlasma {
                 x[4]=molecular_feed_fraction*.05*e;
                 x[5]=(1-molecular_feed_fraction)*.01*e;
             }
-            trace[0][i]=.04*molecular_feed_fraction*pressure/(kb*Tin);
+            physical.trace[0][i]=.04*molecular_feed_fraction*pressure/(kb*Tin);
             if(init.contains("ne")){
                 auto value=[&](const std::string& key){return init.at(key).at(i);};
                 for(int j=0;j<nc;++j)x[1+j]=value(names[j])/scale;
-                x[0]=value("potential");x[temp]=value("Te");Tg[i]=get(p,"gas_heat")?value("Tg"):Tin;
-                for(int k=0;k<4;++k)trace[k][i]=value(names[atom+k]);
-                y[i]=value(names[molecule]+"_equivalent");
+                x[0]=value("potential");x[temp]=value("Te");physical.gas_temperature[i]=get(p,"gas_heat")?value("Tg"):Tin;
+                for(int k=0;k<4;++k)physical.trace[k][i]=value(names[atom+k]);
+                physical.molecular_fraction[i]=value(names[molecule]+"_equivalent");
             }
         }
         report=g.profile;
@@ -174,22 +198,22 @@ struct GeneralPlasma {
     void freeze(){
         moment::Requests query;
         for(int i=0;i<n;++i){
-            auto& c=cells[i];auto& x=state[i];
-            c.Tg=Tg[i];c.N=pressure/(kb*Tg[i]);
-            c.tm=kb/q*(get(p,"negative_ion_temperature")?get(p,"negative_ion_temperature"):Tg[i]);
+            auto& c=cells[i];auto& x=physical.charged[i];
+            c.Tg=physical.gas_temperature[i];c.N=pressure/(kb*physical.gas_temperature[i]);
+            c.tm=kb/q*(get(p,"negative_ion_temperature")?get(p,"negative_ion_temperature"):physical.gas_temperature[i]);
             auto& a=c.n;
             for(int j=0;j<nc;++j)a[j]=scale*x[j+1];
-            for(int j=0;j<4;++j)a[j+atom]=trace[j][i];
+            for(int j=0;j<4;++j)a[j+atom]=physical.trace[j][i];
             auto inventory0=inventory(c.N,a);
             double W=mixture.W[i]=inventory0.total;
             mixture.bound_molecular_equivalents[i]=inventory0.molecular;
-            a[base]=(helium_nitrogen || hydrogen)?(1.-y[i])*W-inventory0.noble:(1.-y[i])*W-a[1]-a[atom+2];
-            a[molecule]=y[i]*W-mixture.bound_molecular_equivalents[i];
+            a[base]=(helium_nitrogen || hydrogen)?(1.-physical.molecular_fraction[i])*W-inventory0.noble:(1.-physical.molecular_fraction[i])*W-a[1]-a[atom+2];
+            a[molecule]=physical.molecular_fraction[i]*W-mixture.bound_molecular_equivalents[i];
             require(a[base]>=0 && a[molecule]>=0 && W>0,"Ground-state depletion: reduce continuation step");
             double sum=a[base]+a[molecule]+a[atom];
             for(int j=0;j<nions;++j)c.mobility[j]=nstp*sum/(c.N*(a[base]/K0[j*3]+a[atom]/K0[j*3+1]+a[molecule]/K0[j*3+2]));
             double fragment=a[molecule]+a[atom];
-            c.point={fragment/sum,fragment>0?a[atom]/fragment:0.,Tg[i]};
+            c.point={fragment/sum,fragment>0?a[atom]/fragment:0.,physical.gas_temperature[i]};
             if(get(p,"cache_coulomb")){
                 c.point.push_back(a[0]/c.N);
                 c.point.push_back(std::accumulate(a.begin()+1,a.begin()+nc,0.)/c.N);
@@ -210,7 +234,7 @@ struct GeneralPlasma {
         for(auto& c:cells)c.pos=view->locate(c.point);
     }
     void local(int i,double* t_interp=nullptr,double* t_chem=nullptr){
-        auto& c=cells[i];auto& x=state[i];auto& a=c.n;
+        auto& c=cells[i];auto& x=physical.charged[i];auto& a=c.n;
         for(int j=0;j<nc;++j)a[j]=scale*x[j+1];
         Stopwatch timer;
         moment::LocalMoments v(c.pos,x[temp],columns,view->linear);
@@ -231,7 +255,7 @@ struct GeneralPlasma {
         }
         if(t_interp)*t_interp+=timer.lap();
         chem::MomentSlots packed{rate_slots,w,d};
-        c.rates=net.evaluate(a,Tg[i],x[temp],false,nullptr,&packed);
+        c.rates=net.evaluate(a,physical.gas_temperature[i],x[temp],false,nullptr,&packed);
         if(t_chem)*t_chem+=timer.lap();
     }
     double positive_sum(const Row& x)const{
@@ -261,25 +285,26 @@ struct GeneralPlasma {
     }
     void face(size_t edge,double& work,double& ion_work){
         const auto& link=g.links[edge];
-        charged::assemble_face<block,false>(layout,link,edge,state,J,
+        charged::assemble_face<block,false>(layout,link,edge,physical.charged,J,
             charged::FaceTransport(cells[link.i]),charged::FaceTransport(cells[link.j]),
             ions,{work,ion_work,heating},scale);
     }
-    double assemble(double inv){
+    double assemble(double pseudo_inv_dt,const StepContext& ctx){
+        ctx.require_steady();
         J.clear();
         constexpr double unit=q*scale;
         Vec gross(nc),balance(nc);
         double el=0.,att=0.,recomb=0.,inelastic=0.,ewall=0.,current_work=0.,jc=0.,jd=0.,ji=0.;
         double wa=0.,wn=0.,wallneg=0.,edge=0.,volume=0.;
         for(int i=0;i<n;++i){
-            auto& x=state[i];auto& c=cells[i];auto& r=J.b[i];auto& A=J.diagonal[i];
+            auto& x=physical.charged[i];auto& c=cells[i];auto& r=J.b[i];auto& A=J.diagonal[i];
             double v=g.vol[i],t=x[temp];
             // Molecular DR removes Te per event in this closure. Use the
             // same event rates in the energy ledger and the Newton rows.
             double extra_dr=helium_nitrogen?c.rates.rates.at(int(p.at("dimer_dr"))):0.;
             if constexpr(hydrogen)extra_dr=c.rates.rates.at(int(p.at("tri_dr")))+c.rates.rates.at(int(p.at("hydride_dr")));
             volume+=v*(x[1]*c.cost+(c.rates.rates[dr]+extra_dr)*t/scale);
-            auto loc=layout.local(c.rates,c.n,c.n,net.n,v,inv);
+            auto loc=layout.local(c.rates,c.n,c.n,net.n,v,pseudo_inv_dt);
             r[0]=Layout::poisson(loc.charge,v);
             for(int j=0;j<nc;++j){
                 A(0,j+1)=Layout::poisson(scale*layout.charge[j],v);
@@ -290,9 +315,9 @@ struct GeneralPlasma {
             }
             double drloss=v*c.rates.rates[dr]*t/scale;
             r[temp]=drloss+v*(x[1]*c.cost-Q[i]/unit);
-            A(temp,1)=v*(c.cost+1.5*inv*t)+drloss/x[1];
+            A(temp,1)=v*(c.cost+1.5*pseudo_inv_dt*t)+drloss/x[1];
             if(x[3]>0.)A(temp,3)=drloss/x[3];
-            A(temp,temp)=v*x[1]*(c.dcost+1.5*inv)+(1.+net.events[dr].params[1])*drloss/t;
+            A(temp,temp)=v*x[1]*(c.dcost+1.5*pseudo_inv_dt)+(1.+net.events[dr].params[1])*drloss/t;
             auto extra_recombination=[&](int ion,int event){
                 double loss=v*c.rates.rates.at(event)*t/scale;
                 r[temp]+=loss;
@@ -346,7 +371,7 @@ struct GeneralPlasma {
         double e=0.,charge=0.,poisson=0.,inventory=0.;
         for(int i=0;i<n;++i){
             auto& r=J.b[i];
-            poisson+=std::abs(r[0])*eps0/unit;inventory+=g.vol[i]*state[i][1];
+            poisson+=std::abs(r[0])*eps0/unit;inventory+=g.vol[i]*physical.charged[i][1];
             for(int j=0;j<nc;++j)balance[j]+=std::abs(r[1+j]);
             e+=std::abs(r[temp])*unit;
             layout.current_row(r);layout.current_row(J.diagonal[i]);charge+=std::abs(r[1]);
@@ -383,7 +408,8 @@ struct GeneralPlasma {
     // Reuse the same face integrals for tracer transport, the binary
     // complement and diagnostics. Each ion face flux carries its actual
     // number of noble atoms and diatomic feed equivalents.
-    std::vector<Vec> neutrals(){
+    std::vector<Vec> neutrals(const StepContext& ctx){
+        ctx.require_steady();
         Vec D(n),src(n),sink(n),old(n);
         double aout=std::accumulate(g.exit.begin(),g.exit.end(),0.);
         double ain=std::accumulate(g.inlet.begin(),g.inlet.end(),0.);
@@ -409,11 +435,11 @@ struct GeneralPlasma {
             for(int i=0;i<n;++i){
                 auto& c=cells[i];
                 double W=mixture.W[i],v=g.vol[i];
-                double speed=std::sqrt(kb*Tg[i]/(2*pi*net.mass[j]));
+                double speed=std::sqrt(kb*physical.gas_temperature[i]/(2*pi*net.mass[j]));
                 bool atomic=k==0 || (k==3 && !helium_nitrogen && !hydrogen);
                 double prob=atomic?atom_recombination_probability:1.;
                 double out=flow?flow*mixture.Nin*g.exit[i]/aout:0.;
-                lD[i]=W*p.at("binary_diffusion")*std::pow(Tg[i]/300.,1.75)*101325./pressure;
+                lD[i]=W*p.at("binary_diffusion")*std::pow(physical.gas_temperature[i]/300.,1.75)*101325./pressure;
                 double returned=walls[i][4]+(helium_nitrogen?0.:walls[i][nc]);
                 if constexpr(hydrogen)returned+=walls[i][5]+walls[i][6];
                 lsrc[i]=c.rates.production[j]*v+(k==0?scale*returned:0.);
@@ -450,7 +476,7 @@ struct GeneralPlasma {
         report["wall_"+names[molecule]+"_recombined_s"]=recombined;
         Vec noble(n),diatomic(n);
         for(int i=0;i<n;++i){noble[i]=cells[i].n[base];diatomic[i]=cells[i].n[molecule];}
-        Vec equivalent=mixture.solve(op,noble,diatomic,Tg,flow,report);
+        Vec equivalent=mixture.solve(op,noble,diatomic,physical.gas_temperature,flow,report);
         require(!get(report,"mixture_limited"),"Equivalent flux exceeds available ground-state inventory");
         trial.push_back(std::move(equivalent));
         double heat_error=0.;
@@ -461,24 +487,24 @@ struct GeneralPlasma {
             double gaswall=0.,exhaust=0.,total=0.;
             for(int i=0;i<n;++i){
                 double h=0.;
-                for(int j=base;j<nspecies;++j)h+=2*kb*cells[i].n[j]*std::sqrt(kb*Tg[i]/(2*pi*net.mass[j]));
+                for(int j=base;j<nspecies;++j)h+=2*kb*cells[i].n[j]*std::sqrt(kb*physical.gas_temperature[i]/(2*pi*net.mass[j]));
                 double out=flow?cp*mixture.Nin*flow*g.exit[i]/aout:0.;
                 double in=flow?cp*mixture.Nin*flow*g.inlet[i]/ain:0.;
                 double conductivity=get(p,"helium_carrier")?.15531*(1.-molecular_feed_fraction)+(helium_nitrogen?.0258:.0262)*molecular_feed_fraction:.0177+.0085*molecular_feed_fraction;
                 if constexpr(hydrogen)conductivity=(get(p,"helium_carrier")?.15531:.0177)*(1.-molecular_feed_fraction)+.186*molecular_feed_fraction;
-                D[i]=conductivity*std::pow(Tg[i]/300.,.7);
+                D[i]=conductivity*std::pow(physical.gas_temperature[i]/300.,.7);
                 sink[i]=g.wall[i]*h+out;
                 src[i]=heating[i]+g.wall[i]*h*p.at("wall_temperature")+in*Tin;
-                gaswall+=g.wall[i]*h*(Tg[i]-p.at("wall_temperature"));
-                exhaust+=out*Tg[i]-in*Tin;total+=heating[i];
+                gaswall+=g.wall[i]*h*(physical.gas_temperature[i]-p.at("wall_temperature"));
+                exhaust+=out*physical.gas_temperature[i]-in*Tin;total+=heating[i];
             }
             op.assemble(D,sink,nullptr,false,&drift);
-            auto f=op.flux(Tg);
+            auto f=op.flux(physical.gas_temperature);
             for(int i=0;i<n;++i)heat_error+=std::abs(f[i]-src[i]);
             heat_error/=std::max(1.,std::abs(total));
             report["gas_walls_W"]=gaswall;report["gas_exhaust_W"]=exhaust;
             trial.push_back(op.solve(src,1.e-24));
-        }else trial.push_back(Tg);
+        }else trial.push_back(physical.gas_temperature);
         report["gas_energy_error"]=heat_error;
         return trial;
     }
@@ -488,7 +514,7 @@ struct GeneralPlasma {
     // Adaptive factor reuse (as in coupled::Charge<K>): the factored
     // diagonal blocks, and the GCR length/contraction of the last accept.
     BlockChargeWorkspace<temp> workspace;
-    State linear(){
+    ChargedRows linear(){
         auto& [A,age,reference,iterations,contraction]=workspace;
         scale_poisson_rows<temp>(g,J,scale);
         auto& a=workspace.prepare(g,J,report);
@@ -524,8 +550,8 @@ struct GeneralPlasma {
         // Fused serial kernels below 16k nodes, one parallel region per
         // Gram-Schmidt step above; node-ordered sums, so the iterates are
         // bit-identical for every thread count (and to the former kernel).
-        BlockKrylov<State> krylov(n);
-        auto inner=[&](const State& x,const State& y){return krylov.inner(x,y);};
+        BlockKrylov<ChargedRows> krylov(n);
+        auto inner=[&](const ChargedRows& x,const ChargedRows& y){return krylov.inner(x,y);};
         bool fresh=false;
         for(int attempt=0;attempt<2;++attempt){
             if(attempt)++report["charge_retries"];
@@ -539,8 +565,8 @@ struct GeneralPlasma {
                 report["charge_double_fallbacks"]+=a.precision_fallback;
                 report["charge_factor_bytes"]=double(a.bytes());
             }
-            State r=J.b,dx(n,Row::Zero());
-            std::vector<State> U,V;
+            ChargedRows r=J.b,dx(n,Row::Zero());
+            std::vector<ChargedRows> U,V;
             double norm=inner(r,r);
             if(norm==0)return dx;
             double previous=norm;
@@ -625,9 +651,9 @@ struct GeneralPlasma {
                 if(ok){
                     for(int i=0;i<n;++i){
                         auto z=trial.data()+stride*i;
-                        for(int j=0;j<block;++j)state[i][j]=z[j];
-                        for(int j=0;j<4;++j)trace[j][i]=z[block+j]*mixture.Nin;
-                        y[i]=z[stride-2];Tg[i]=z[stride-1]*Tin;
+                        for(int j=0;j<block;++j)physical.charged[i][j]=z[j];
+                        for(int j=0;j<4;++j)physical.trace[j][i]=z[block+j]*mixture.Nin;
+                        physical.molecular_fraction[i]=z[stride-2];physical.gas_temperature[i]=z[stride-1]*Tin;
                     }
                     report["anderson_accepted"]++;
                 }
@@ -639,15 +665,16 @@ struct GeneralPlasma {
         Vec z;
         z.reserve(n*stride);
         for(int i=0;i<n;++i){
-            for(int j=0;j<block;++j)z.push_back(state[i][j]);
-            for(int j=0;j<4;++j)z.push_back(trace[j][i]/mixture.Nin);
-            z.push_back(y[i]);z.push_back(Tg[i]/Tin);
+            for(int j=0;j<block;++j)z.push_back(physical.charged[i][j]);
+            for(int j=0;j<4;++j)z.push_back(physical.trace[j][i]/mixture.Nin);
+            z.push_back(physical.molecular_fraction[i]);z.push_back(physical.gas_temperature[i]/Tin);
         }
         return z;
     }
-    void iterate(const Progress& cb){
+    void iterate(const Progress& cb,const StepContext& ctx){
+        ctx.require_steady();
         bool warm=get(p,"warm");
-        double inv=warm?0.:5.e5;
+        double pseudo_inv_dt=warm?0.:5.e5;
         double ramp=warm?1.:0.;
         eta=!helium_nitrogen && molecular_feed_fraction>0 && !warm?.15:1.;
         std::vector<bool> front(n);
@@ -665,33 +692,33 @@ struct GeneralPlasma {
             seconds_interp+=ti_sum/used_t;
             seconds_chem+=tc_sum/used_t;
             report["seconds_lookup"]+=timer.lap();
-            field=microwave?discharge_tm(wave,p,media,sigma,state,temp,scale):wave.te(p,media,sigma,true);
+            field=microwave?discharge_tm(wave,p,media,sigma,physical.charged,temp,scale):wave.te(p,media,sigma,true);
             Q=m.localize(field.nodes.at("q_mw"));
             if(ramp<1.){
                 double density=dot(g.vol,Q)/std::accumulate(g.vol.begin(),g.vol.end(),0.);
                 for(double& q0:Q)q0=ramp*q0+(1-ramp)*density;
             }
             report["seconds_maxwell"]+=timer.lap();
-            double charge=assemble(inv);
+            double charge=assemble(pseudo_inv_dt,ctx);
             report["seconds_assembly"]+=timer.lap();
-            auto next=neutrals();
+            auto next=neutrals(ctx);
             report["seconds_neutrals"]+=timer.lap();
             err=std::max({charge,report["element_error"],report["neutral_residual"],report["gas_energy_error"]});
             report["inductive_fraction"]=ramp;report["residual"]=err;report["iterations"]=it;
             if(microwave)report["tm_fraction"]=ramp;
-            report["ramp"]=ramp;report["eta"]=eta;report["pseudo_inverse_dt"]=inv;
+            report["ramp"]=ramp;report["eta"]=eta;report["pseudo_inverse_dt"]=pseudo_inv_dt;
             int moved=0;
             for(int i=0;i<n;++i){
-                bool inside=!helium_nitrogen && state[i][nc]>=state[i][1];
+                bool inside=!helium_nitrogen && physical.charged[i][nc]>=physical.charged[i][1];
                 moved+=front[i]!=inside;front[i]=inside;
             }
-            bool accelerate=inv==0 && ramp==1 && eta==1 && !moved && err<.05 && get(p,"anderson");
+            bool accelerate=pseudo_inv_dt==0 && ramp==1 && eta==1 && !moved && err<.05 && get(p,"anderson");
             if(!accelerate){last_delta.clear();last_image.clear();++resets;}
             report["anderson_resets"]=resets;
             report["seconds_chem_eval"]=seconds_chem;
             report["seconds_moment_interp"]=seconds_interp;
             if(cb){timer.lap();cb(it,report,nullptr);report["seconds_callback"]+=timer.lap();}
-            if(ramp==1 && inv==0 && eta==1 && err<5.e-7 && report["element_local_error"]<1.e-5){
+            if(ramp==1 && pseudo_inv_dt==0 && eta==1 && err<5.e-7 && report["element_local_error"]<1.e-5){
                 report["converged"]=1.;break;
             }
             if(it==limit)break;
@@ -708,7 +735,7 @@ struct GeneralPlasma {
                 if(step<before){li=i;lj=j;kind=reason;}
             };
             for(int i=0;i<n;++i){
-                auto& x=state[i];
+                auto& x=physical.charged[i];
                 for(int j=0;j<=temp;++j){
                     if((!molecular_feed_fraction && j>=3 && j<=nc && !(helium_nitrogen && j==5)) ||
                             (molecular_feed_fraction==1 && (j==2 || (helium_nitrogen && j==5) || (hydrogen && j==6)))){
@@ -746,10 +773,10 @@ struct GeneralPlasma {
                 auto feasible=[&](double a){
                     Vec trial(nspecies);
                     for(int i=0;i<n;++i){
-                        for(int j=1;j<=nions;++j)trial[j]=scale*(state[i][j+1]-a*dx[i][j+1]);
-                        for(int j=0;j<4;++j)trial[atom+j]=trace[j][i]+a*(next[j][i]-trace[j][i]);
-                        double density=pressure/(kb*(Tg[i]+a*(next[5][i]-Tg[i])));
-                        double f=y[i]+a*(next[4][i]-y[i]);
+                        for(int j=1;j<=nions;++j)trial[j]=scale*(physical.charged[i][j+1]-a*dx[i][j+1]);
+                        for(int j=0;j<4;++j)trial[atom+j]=physical.trace[j][i]+a*(next[j][i]-physical.trace[j][i]);
+                        double density=pressure/(kb*(physical.gas_temperature[i]+a*(next[5][i]-physical.gas_temperature[i])));
+                        double f=physical.molecular_fraction[i]+a*(next[4][i]-physical.molecular_fraction[i]);
                         if(!inventory(density,trial).valid(f)){inventory_node=i;return false;}
                     }
                     return true;
@@ -769,7 +796,7 @@ struct GeneralPlasma {
                               "grounded_drop","window_drop","grounded_current_A","window_current_A"})
                     report.erase(std::string("limiter_")+key);
             }else{
-                const auto& x=state[li];
+                const auto& x=physical.charged[li];
                 const double units=lj>=1 && lj<=nc?scale:1.;
                 report["limiter_r_m"]=m.x[m.node[li]][0];
                 report["limiter_z_m"]=m.x[m.node[li]][1];
@@ -807,21 +834,21 @@ struct GeneralPlasma {
             for(int i=0;i<n;++i)if(std::abs(dx[i][0])>maxdelta){
                 maxdelta=std::abs(dx[i][0]);
                 report["rstep"]=m.x[m.node[i]][0];report["zstep"]=m.x[m.node[i]][1];
-                report["astep"]=state[i][nc]/state[i][1];
+                report["astep"]=physical.charged[i][nc]/physical.charged[i][1];
             }
             report["dstep"]=maxdelta;
             if(step<1.e-8){report["step_failed"]=1.;break;}
             Vec before=accelerate?pack():Vec{};
-            for(int i=0;i<n;++i)state[i]-=step*dx[i];
+            for(int i=0;i<n;++i)physical.charged[i]-=step*dx[i];
             double relax=microwave?step:std::min(.68,step+.04);
             for(int i=0;i<n;++i){
-                for(int j=0;j<4;++j)trace[j][i]+=relax*(next[j][i]-trace[j][i]);
-                y[i]+=relax*(next[4][i]-y[i]);Tg[i]+=relax*(next[5][i]-Tg[i]);
+                for(int j=0;j<4;++j)physical.trace[j][i]+=relax*(next[j][i]-physical.trace[j][i]);
+                physical.molecular_fraction[i]+=relax*(next[4][i]-physical.molecular_fraction[i]);physical.gas_temperature[i]+=relax*(next[5][i]-physical.gas_temperature[i]);
             }
             if(accelerate)mix(before);
             if(it>=4)ramp=std::min(1.,ramp+.19*step);
             if(eta<1. && it>=8)eta=std::min(1.,eta+.09*step);
-            inv=inv<10 || err<1.e-3?0.:inv/(1.+.6*step);
+            pseudo_inv_dt=pseudo_inv_dt<10 || err<1.e-3?0.:pseudo_inv_dt/(1.+.6*step);
         }
     }
     void wall_audit(Values& s,const std::string& label,const Vec& surface,bool dielectric)const{
@@ -831,7 +858,7 @@ struct GeneralPlasma {
             double w=surface[i];
             if(!(w>0))continue;
             double d=0.;
-            const auto& x=state[i];
+            const auto& x=physical.charged[i];
             auto f=wall(x,i,dielectric?BoundaryKind::dielectric:BoundaryKind::grounded,d);
             double alpha=helium_nitrogen?0.:x[nc]/x[1],pos=positive_sum(f);
             double j=pos-f[1]-(helium_nitrogen?0.:f[nc]);
@@ -913,13 +940,13 @@ struct GeneralPlasma {
         double V=0.,dist=INFINITY,front=0.,sumQ=0.;
         for(int i=0;i<n;++i){
             auto [r,z]=m.x[m.node[i]];
-            phi[i]=state[i][0];t[i]=state[i][temp];alpha[i]=helium_nitrogen?0.:state[i][nc]/state[i][1];
+            phi[i]=physical.charged[i][0];t[i]=physical.charged[i][temp];alpha[i]=helium_nitrogen?0.:physical.charged[i][nc]/physical.charged[i][1];
             V+=g.vol[i];
             if(g.wall[i]>0)edge_alpha[i]=alpha[i];
             double ionic=0.;
-            for(int j=2;j<=nc;++j)ionic+=state[i][j];
+            for(int j=2;j<=nc;++j)ionic+=physical.charged[i][j];
             z2[i]=scale*ionic;
-            space[i]=q*(z2[i]-scale*(state[i][1]+(helium_nitrogen?0.:2*state[i][nc])));
+            space[i]=q*(z2[i]-scale*(physical.charged[i][1]+(helium_nitrogen?0.:2*physical.charged[i][nc])));
             double d=std::hypot(r,z-.5*p.at("gap"));
             if(!helium_nitrogen && d<dist){dist=d;s["alpha_0"]=alpha[i];}
             if(z>.75*p.at("gap"))sumQ+=Q[i]*g.vol[i];
@@ -927,12 +954,12 @@ struct GeneralPlasma {
                 auto& a=o.series;
                 a["r"].push_back(r);a["area"].push_back(g.wafer[i]);
                 double drop=0.;
-                auto f=wall(state[i],i,BoundaryKind::grounded,drop);
+                auto f=wall(physical.charged[i],i,BoundaryKind::grounded,drop);
                 for(int j=0;j<nc;++j)a[names[j]+"_flux"].push_back(scale*f[j+1]);
                 a["ion_flux"].push_back(scale*positive_sum(f));
-                a[names[atom]+"_flux"].push_back(trace[0][i]*std::sqrt(kb*Tg[i]/(2*pi*net.mass[atom])));
+                a[names[atom]+"_flux"].push_back(physical.trace[0][i]*std::sqrt(kb*physical.gas_temperature[i]/(2*pi*net.mass[atom])));
                 if(helium_nitrogen || hydrogen)for(int j=1;j<4;++j)
-                    a[names[atom+j]+"_flux"].push_back(trace[j][i]*std::sqrt(kb*Tg[i]/(2*pi*net.mass[atom+j])));
+                    a[names[atom+j]+"_flux"].push_back(physical.trace[j][i]*std::sqrt(kb*physical.gas_temperature[i]/(2*pi*net.mass[atom+j])));
             }
         }
         // Outermost axial alpha=1 crossing, measured from the wafer.
@@ -948,8 +975,8 @@ struct GeneralPlasma {
             s["front_position"]=front;
             s["alpha_inventory"]=s[names[nions]+"_avg"]/s["ne_avg"];s["alpha_local_avg"]=dot(g.vol,alpha)/V;
         }
-        s["Te_volume_average"]=dot(g.vol,t)/V;s["Tg_avg"]=dot(g.vol,Tg)/V;
-        o.nodes["Te"]=m.extend(t);o.nodes["Tg"]=m.extend(Tg,get(p,"gas_heat")?0.:Tin);
+        s["Te_volume_average"]=dot(g.vol,t)/V;s["Tg_avg"]=dot(g.vol,physical.gas_temperature)/V;
+        o.nodes["Te"]=m.extend(t);o.nodes["Tg"]=m.extend(physical.gas_temperature,get(p,"gas_heat")?0.:Tin);
         o.nodes["potential"]=m.extend(phi);
         if(!helium_nitrogen){
             o.nodes["alpha"]=m.extend(alpha);
@@ -960,21 +987,45 @@ struct GeneralPlasma {
         o.nodes["window_drop"]=m.extend(window_drops);
         o.nodes["ground_drop"]=m.extend(drops);
         for(int i=0;i<n;++i)if(g.wall[i]==g.window[i])drops[i]=window_drops[i];
-        o.nodes["sheath_drop"]=m.extend(drops);o.nodes[names[molecule]+"_equivalent"]=m.extend(y);
+        o.nodes["sheath_drop"]=m.extend(drops);o.nodes[names[molecule]+"_equivalent"]=m.extend(physical.molecular_fraction);
         return o;
     }
 };
+
+template<int nions> bool independent_state_copy(){
+    typename GeneralPlasma<nions>::PhysicalState accepted(2,.25,300.);
+    for(auto& row:accepted.charged)row.setConstant(2.);
+    for(auto& tracer:accepted.trace)tracer[0]=3.;
+
+    auto trial=accepted;
+    if(trial.charged[0][0]!=2. || trial.molecular_fraction[0]!=.25 ||
+       trial.gas_temperature[0]!=300.)return false;
+    trial.charged[0][0]=5.;
+    trial.molecular_fraction[0]=.5;
+    trial.gas_temperature[0]=400.;
+    for(size_t k=0;k<trial.trace.size();++k){
+        if(trial.trace[k][0]!=3.)return false;
+        trial.trace[k][0]=7.;
+        if(accepted.trace[k][0]!=3.)return false;
+    }
+    return accepted.charged[0][0]==2. && accepted.molecular_fraction[0]==.25 &&
+           accepted.gas_temperature[0]==300.;
+}
 } // namespace
+
+bool verify_general_plasma_state_copy(){
+    return independent_state_copy<4>() && independent_state_copy<6>();
+}
 
 Output general_plasma(const Mesh& m,const Values& p,const Media& media,const chem::Network& net,
                       const Fields& initial,moment::Provider& provider,Progress cb){
     if(get(p,"hydrogen_carrier")){
         GeneralPlasma<6> solve(m,p,media,net,initial,provider);
-        solve.iterate(cb);
+        solve.iterate(cb,GeneralPlasma<6>::StepContext{});
         return solve.finish();
     }
     GeneralPlasma<4> solve(m,p,media,net,initial,provider);
-    solve.iterate(cb);
+    solve.iterate(cb,GeneralPlasma<4>::StepContext{});
     return solve.finish();
 }
 } // namespace ef

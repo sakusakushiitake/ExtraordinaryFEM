@@ -325,7 +325,7 @@ def integrate(project, spec, *, initial=None, progress=None, store=None):
         return _advance([trajectory],spec)[0]
     if not spec.verify_timestep:
         return single()
-    if initial is None and spec.constant:
+    if initial is None and spec.constant and project.model.parameters.gas.keys() <= {"Ar","N2"}:
         cw = single()
         cw.metadata["pulse"].update(timestep_verified=True, time_grid_change={},
                                     verification_method="exact_constant_drive")
@@ -395,6 +395,43 @@ def _advance(trajectories,spec):
     return [path.send(True) for path in trajectories]
 
 
+def _accept_step(candidate,time_s,previous):
+    if candidate.convergence["extinct"]:
+        raise PulseStepError("discharge extinguished; no artificial reseeding",time_s,previous)
+    if not _usable(candidate):
+        raise ArithmeticError("step failed: "+", ".join(candidate.warnings))
+
+
+def _advance_interval(interval,last,spec,budget,*,offset,trial,accept,discard,failed):
+    """Yield accepted substeps in time order. A trial owns its writable inventories."""
+    queue=deque([interval])
+    while queue:
+        start,end,depth=queue.popleft()
+        dt=end-start
+        t=offset+start
+        power=spec.power(.5*(start+end))
+        if budget.attempts>=budget.limit:
+            raise PulseStepError("max_steps reached",t,last)
+        budget.attempts+=1
+        bp=spec.bias_power(.5*(start+end))
+        try:
+            candidate=trial(last,dt,power,bp)
+            accept(candidate,t,last)
+        except PulseStepError:
+            raise
+        except (ArithmeticError,ValueError,RuntimeError) as exc:
+            failed.append(dict(t_s=t,dt_s=dt,reason=str(exc)))
+            discard()
+            if depth>=spec.max_subdivisions:
+                raise PulseStepError(str(exc),t,last) from exc
+            mid=.5*(start+end)
+            queue.extendleft(((mid,end,depth+1),(start,mid,depth+1)))
+            continue
+        last=candidate
+        budget.accepted+=1
+        yield start,end,dt,power,last
+
+
 def _trajectory(project, spec, budget, *, initial=None, progress=None, store=None, intervals=None,grid="single"):
     """Start on an established discharge and evolve every pulse interval."""
     from .project import Project
@@ -434,74 +471,62 @@ def _trajectory(project, spec, budget, *, initial=None, progress=None, store=Non
     current = _sample(last)
     initial_state = current.copy()
     attempts = 0
-    equilibrated = initial is None
+    equilibrated = initial is None and model.parameters.gas.keys() <= {"Ar","N2"}
     cycles = []
     step_count = 0
+
+    def trial(previous,dt,power,bp):
+        nonlocal attempts,equilibrated
+        attempts+=1
+        equilibrated = equilibrated and power==spec.power_on and bp==spec.bias_power_on
+        if equilibrated:
+            return previous
+        return _step(model,previous,dt,power,shared,**({} if bp is None else dict(bp=bp)))
+
+    def discard():
+        # Only the numerical factors depend on the rejected trial. The rate
+        # tables remain fixed for this trajectory.
+        if spec.reuse_preconditioner:
+            shared["cache"]=_core.StageCache()
+
     for cycle in range(spec.cycles):
         beginning = last
-        queue = deque(intervals)
         averages = {k:0. for k in current}
         profiles = {k:np.zeros_like(last.series[k]) for k in ("ion_flux","N_flux","Ar_meta_flux","N2_A_flux")
                     if k in last.series}
         period_energy = 0.
         afterglow_start = None
         start_index = len(history)
-        while queue:
-            start,end,depth = queue.popleft()
-            dt = end-start
-            t = cycle*period+start
-            power = spec.power(.5*(start+end))
-            if budget.attempts>=budget.limit:
-                raise PulseStepError("max_steps reached",t,last)
-            budget.attempts+=1
-            attempts += 1
-            bp=spec.bias_power(.5*(start+end))
-            equilibrated = equilibrated and power==spec.power_on and bp==spec.bias_power_on
-            try:
-                candidate = last if equilibrated else _step(model,last,dt,power,shared,
-                                                           **({} if bp is None else dict(bp=bp)))
-                if candidate.convergence["extinct"]:
-                    raise PulseStepError("discharge extinguished; no artificial reseeding",t,last)
-                if not _usable(candidate):
-                    raise ArithmeticError("step failed: "+", ".join(candidate.warnings))
-            except PulseStepError:
-                raise
-            except (ArithmeticError, ValueError, RuntimeError) as exc:
-                failed.append(dict(t_s=t,dt_s=dt,reason=str(exc)))
-                if spec.reuse_preconditioner:
-                    shared["cache"]=_core.StageCache()
-                if depth>=spec.max_subdivisions:
-                    raise PulseStepError(str(exc),t,last) from exc
-                mid=.5*(start+end)
-                queue.extendleft(((mid,end,depth+1),(start,mid,depth+1)))
-                continue
-            if power==0. and afterglow_start is None:
-                afterglow_start = (start,current["ne"],current["wall_ions_s"]/current["electron_count"],
-                                   current["recombination_s"]/(current["electron_count"]*current["ne"]))
-            last = candidate
-            if not equilibrated:
-                reused+=int(last.stats.get("charge_stage_reused",0))
-                factorizations+=int(last.stats.get("charge_factorizations",0))
-            current = _sample(last)
-            warnings.update(last.warnings)
-            for k,value in current.items():
-                averages[k] += value*dt/period
-            for k in profiles:
-                profiles[k] += last.series[k]*dt/period
-            period_energy += current["absorbed"]*dt
-            step_count += 1
-            budget.accepted+=1
-            zero_d = current["ne"]
-            if power==0.:
-                begin,n0,wall,alpha = afterglow_start
-                zero_d = afterglow(n0,wall,alpha,end-begin)
-            history.append(dict(time_s=cycle*period+end,dt_s=dt,power_W=power,cycle=cycle+1,
-                                reference_ne=zero_d,**current))
-            if store is not None:
-                store(step_count,cycle*period+end,last)
-            if progress:
-                progress(budget.accepted,dict(time_s=cycle*period+end,cycle=cycle+1,time_grid=grid,
-                                        ne_avg=current["ne"],absorbed=current["absorbed"]))
+        for interval in intervals:
+            for start,end,dt,power,candidate in _advance_interval(
+                    interval,last,spec,budget,offset=cycle*period,trial=trial,
+                    accept=_accept_step,discard=discard,failed=failed):
+                if power==0. and afterglow_start is None:
+                    afterglow_start = (start,current["ne"],current["wall_ions_s"]/current["electron_count"],
+                                       current["recombination_s"]/(current["electron_count"]*current["ne"]))
+                last = candidate
+                if not equilibrated:
+                    reused+=int(last.stats.get("charge_stage_reused",0))
+                    factorizations+=int(last.stats.get("charge_factorizations",0))
+                current = _sample(last)
+                warnings.update(last.warnings)
+                for k,value in current.items():
+                    averages[k] += value*dt/period
+                for k in profiles:
+                    profiles[k] += last.series[k]*dt/period
+                period_energy += current["absorbed"]*dt
+                step_count += 1
+                zero_d = current["ne"]
+                if power==0.:
+                    begin,n0,wall,alpha = afterglow_start
+                    zero_d = afterglow(n0,wall,alpha,end-begin)
+                history.append(dict(time_s=cycle*period+end,dt_s=dt,power_W=power,cycle=cycle+1,
+                                    reference_ne=zero_d,**current))
+                if store is not None:
+                    store(step_count,cycle*period+end,last)
+                if progress:
+                    progress(budget.accepted,dict(time_s=cycle*period+end,cycle=cycle+1,time_grid=grid,
+                                            ne_avg=current["ne"],absorbed=current["absorbed"]))
         dose=sum(row["ion_flux"]*row["dt_s"] for row in history[start_index:])
         changes = _change(beginning,last)
         error = max(changes.values())

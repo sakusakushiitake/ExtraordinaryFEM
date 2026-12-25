@@ -1,5 +1,6 @@
 // Exercise internal solver state without exporting test hooks in the Python module.
 #include "../core/plasma.cpp"
+#include "../core/plasma.hpp"
 #include "../core/boltzmann.hpp"
 #include "../core/charged_transport.hpp"
 #include "../core/electronegative.hpp"
@@ -674,6 +675,7 @@ int main(int argc,char** argv){
     else if(test=="mixed_fallback")mixed_fallback_test(gas);
     else if(test=="swarm_kernel")swarm_kernel_test();
     else if(test=="saved_state")saved_state_test();
+    else if(test=="general_plasma_state_copy")assert(verify_general_plasma_state_copy());
     else if(test=="signed_swarm")signed_swarm_test();
     else if(test=="explicit_h2")charge_blocks(true);
     else if(test=="charge_blocks")charge_blocks();
