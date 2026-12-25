@@ -12,15 +12,11 @@ import json
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
-from .config import Strict
-from .chemistry import ME
+from .primitives import AMU as AMU, ME, Positive as Positive, Nonnegative as Nonnegative, Strict
 from . import _core
 
 Name = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
 Count = Annotated[int, Field(strict=True, ge=1, le=10000)]
-Positive = Annotated[float, Field(gt=0)]
-Nonnegative = Annotated[float, Field(ge=0)]
-AMU = 1.66053906660e-27
 
 
 class Species(Strict):

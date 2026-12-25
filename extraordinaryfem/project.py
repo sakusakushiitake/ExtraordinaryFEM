@@ -9,6 +9,7 @@ from uuid import uuid4
 import numpy as np
 from . import chemistry, _core
 from .config import Model, changed, ar_n2_physics
+from .resolved import driver_key
 from .geometry import topology,partition
 from .mesh import build
 from .result import Result,WARNINGS
@@ -76,7 +77,7 @@ class Project:
         return export_citations(self,fmt,db=db)
 
     def _physics(self,field,value):
-        from .physics_db import PhysicsSelection
+        from .physics.models import PhysicsSelection
         data=(self.model.physics or PhysicsSelection()).model_dump()
         if field=="datasets":data[field].update(value)
         else:data[field].append(value)
@@ -329,6 +330,7 @@ class Project:
         p=model.parameters
         if p.wave_response!="linear":
             raise ValueError("Use Project.solve for nonlinear SWP feedback")
+        driver=driver_key(model)
         registered=None
         if p.collision_dataset_id and model.discharge:
             if self._local_collisions is not None:raise ValueError("Conflicting collision sources")
@@ -348,7 +350,7 @@ class Project:
         if p.mode=="icp":
             meta.update(icp_power_plane=p.icp_power_plane,icp_wall="Leontovich" if p.wall_conductivity else "PEC",
                         icp_circuit="Net delivered generator power; series losses referred to coil RMS current")
-        if "SiH4" in p.gas and model.discharge:
+        if driver=="silane":
             from . import silane,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
                 raise ValueError("Supply a certified silane Result for continuation")
@@ -369,7 +371,7 @@ class Project:
                 attach(result)
             record_execution(result)
             return result
-        if ({"O2","He","H2"} & p.gas.keys()) and model.discharge:
+        if driver=="general_plasma":
             from . import oxygen,power
             if resume or fields is not None or (initial is not None and not isinstance(initial,Result)):
                 raise ValueError("Use a matching GeneralPlasma discharge for continuation")
@@ -387,13 +389,13 @@ class Project:
             record_execution(result)
             return result
         if model.discharge:
-            if p.mode=="pic":
+            if driver=="pic":
                 meta.update(plasma_model="1D3V electrostatic PIC/MCC, Ar, absorbing plane electrodes",
                     chemistry={"origin":"bundled_literature","dataset_id":"phelps-1999-ar-becker",
                         "source":"https://doi.org/10.1088/0963-0252/8/3/201","ion_model":p.pic_ion_fit,"revision":"ar-fig3-r2",
                         "thresholds_ev":[11.55,15.76]} if p.pic_cross_sections=="becker" else chemistry.metadata(model.chemistry),
                     eedf="particle histogram",experimentally_validated=False,dimensions=1)
-            elif p.mode=="rf_fluid" and p.rf_electron_model!="project":
+            elif driver=="rf_fluid" and p.rf_electron_model!="project":
                 from . import becker
                 rates={}
                 meta.update(chemistry=becker.metadata(),eedf="tabulated eight-term Boltzmann moments",
@@ -511,10 +513,10 @@ class Project:
                     os.replace(tmp,dest)
                 if progress:progress(i,metrics)
             start=time.perf_counter()
-            if p.mode=="pic":
+            if driver=="pic":
                 from . import pic
                 raw=pic.solve(model,init,notify if checkpoint or progress else None)
-            elif p.mode=="rf_fluid":
+            elif driver=="rf_fluid":
                 from . import rf_fluid
                 raw=rf_fluid.solve(model,init,rates,notify if checkpoint or progress else None)
             else:

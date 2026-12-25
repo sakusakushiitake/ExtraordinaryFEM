@@ -721,17 +721,23 @@ def _helium_network(p):
     return he
 
 
-def _chemistry(p,physics=None):
-    from .physics_db import apply_reaction_overrides
-    def compile_network(network):
-        if physics:network=apply_reaction_overrides(network,physics.reaction_overrides)
-        return network.compile()
+def general_chemistry(p):
+    """Build the selected gas mechanism before applying project overrides."""
     if "H2" in p.gas:
         from . import hydrogen
-        return compile_network(hydrogen.mechanism(p))
+        return hydrogen.mechanism(p),hydrogen.sources(p)
     if "He" in p.gas:
-        return compile_network(_helium_network(p).mechanism(p))
-    return compile_network(mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation))
+        module=_helium_network(p)
+        return module.mechanism(p),module.SOURCES
+    return mechanism(True,p.gamma_O,p.secondary_emission,p.sr_dissociation),{"source":IAA,"sha256":DIGEST}
+
+
+def _chemistry(p,physics=None):
+    network,_=general_chemistry(p)
+    if physics:
+        from .physics_db import apply_reaction_overrides
+        network=apply_reaction_overrides(network,physics.reaction_overrides)
+    return network.compile()
 
 
 def icp(model,mesh,initial,progress):

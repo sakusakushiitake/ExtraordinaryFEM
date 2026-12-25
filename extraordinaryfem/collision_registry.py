@@ -18,10 +18,8 @@ import re
 import numpy as np
 
 from .collision_data import CollisionDataset,CollisionCatalogue,CollisionSet,DIGEST,builtin
-from .chemistry import KB
-from .chem_model import AMU
+from .primitives import AMU, KB, REPO_ROOT
 
-ROOT=Path(__file__).resolve().parents[1]
 PROCESSES=("momentum","excitation","dissociation","ionization","attachment")
 KINDS=("measured","evaluated_review","theoretical","explicit_proxy","missing")
 MANDATORY={"Ar":("momentum","ionization"),
@@ -118,7 +116,7 @@ class CollisionRegistry:
         base=root or os.environ.get("EFEM_COLLISION_REGISTRY")
         if not base:raise ValueError("Set EFEM_COLLISION_REGISTRY for registered runs")
         self.root=Path(base).resolve()
-        if self.root.is_relative_to(ROOT):raise ValueError("Registry must be outside the repository")
+        if self.root.is_relative_to(REPO_ROOT):raise ValueError("Registry must be outside the repository")
 
     def _file(self,dataset,version):
         f=self.root/_key(dataset,version)
@@ -132,7 +130,7 @@ class CollisionRegistry:
             raise ValueError("Specify explicit boolean flags")
         target=self._file(manifest.dataset_id,manifest.version)
         path=Path(file).resolve()
-        if path.is_relative_to(ROOT) or not path.is_file():raise ValueError("Provide a regular external file")
+        if path.is_relative_to(REPO_ROOT) or not path.is_file():raise ValueError("Provide a regular external file")
         info=dict(file=str(path),manifest=manifest.model_dump(mode="json"),
                   retrieved=retrieved,classes=dict(classes),proxies=dict(proxies or {}),
                   bundled_ar=bool(bundled_ar),bundled_sha256=DIGEST if bundled_ar else None,

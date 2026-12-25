@@ -1,15 +1,26 @@
 """Electron transport from Becker et al. PSST 26 (2017) 044001, Ar supplement."""
-from pathlib import Path
 from functools import lru_cache
 import hashlib
 
 import numpy as np
 
-from .chemistry import KB, ME, EV
-from .rf_fluid import tabulate
+from .primitives import AMU, DATA_DIR, KB, ME, EV
 
-TABLE=Path(__file__).parent/"data/argon-becker-2017.csv"
+TABLE=DATA_DIR/"argon-becker-2017.csv"
 DIGEST="96d1650ec7b8378cc2f706577873f76bbfb2a28de7ee0c865c43a2f2d949704b"
+
+
+def tabulate(tables,name,energy,values,method="pchip"):
+    """Pack a local cubic in increasing powers of energy. Energies are in eV."""
+    from scipy.interpolate import CubicSpline, PchipInterpolator
+    if method=="spline":
+        coeff=CubicSpline(energy,values,bc_type="natural").c
+    elif method=="pchip":
+        coeff=PchipInterpolator(energy,values).c
+    else:
+        raise ValueError("Unknown RF interpolation method")
+    tables[name+"_energy"]=np.asarray(energy,dtype=float)
+    tables[name+"_coefficients"]=np.ascontiguousarray(coeff[::-1].T).ravel()
 
 
 @lru_cache(maxsize=1)
@@ -49,7 +60,7 @@ def tables(pressure,closure):
 
 def frost_mobility(pressure,temperature):
     """Weak field drift limit of Khrapak 2019 Eq. (4) and Table I."""
-    speed=np.sqrt(KB*temperature/(39.948*1.66053906660e-27))
+    speed=np.sqrt(KB*temperature/(39.948*AMU))
     return .0168*speed*1.e21*KB*temperature/pressure
 
 

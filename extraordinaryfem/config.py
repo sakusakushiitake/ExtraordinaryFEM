@@ -1,22 +1,18 @@
 """Strict, versioned project schema. Bare values use SI, apart from explicitly named units."""
 from __future__ import annotations
-from typing import Annotated, Literal
-from .network import Mechanism
-from .physics_db import PhysicsSelection
-from .chemistry import KEY_PATTERN, cold_limit
 import math
-import re
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated, Literal
 
-Positive = Annotated[float, Field(gt=0)]
-Fraction = Annotated[float, Field(ge=0, le=1)]
-Nonnegative = Annotated[float, Field(ge=0)]
-Pair = tuple[float, float]
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .network import Mechanism
+from .physics.models import PhysicsSelection
+from .primitives import (
+    KEY_PATTERN, Fraction, Nonnegative, Pair, Positive, Strict, UNITS as UNITS, cold_limit, quantity as _quantity,
+)
+
 BoundaryName = Literal["axis", "wafer", "ground", "inlet", "exhaust", "interface", "inner", "outer", "insulator", "terminal", "floating"]
 BOUNDARIES = ("", "axis", "wafer", "ground", "inlet", "exhaust", "interface", "inner", "outer", "insulator", "terminal", "floating")
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
 
 class Material(Strict):
     name: str = Field(min_length=1, max_length=60)
@@ -423,14 +419,46 @@ class Controls(Strict):
     relaxation: float = Field(default=.16,ge=.005,le=1)
     linear_solver: Literal["direct","amg"]="direct"
 
+    @field_validator("gas")
+    @classmethod
+    def helium_endpoint(cls, gas):
+        # An omitted partner in pure He denotes the He/N2 limit.
+        return {"He":gas["He"],"N2":0.} if set(gas)=={"He"} else gas
+
     @model_validator(mode="after")
     def composition(self):
+        if abs(sum(self.gas.values())-1)>1e-9:
+            raise ValueError("Gas mole fractions must sum to 1")
+        # Validate restrictions on family-specific options even when another
+        # family is selected, so an inactive override cannot be silently lost.
+        self._validate_general_plasma()
+        self._validate_silane()
+        self._validate_ar_n2()
+        self._validate_transport()
+        self._validate_em()
+        if self.mode=="rf_fluid":
+            self._validate_rf_fluid()
+        elif self.mode=="pic":
+            self._validate_pic()
+        elif self.mode=="dc_glow":
+            self._validate_dc_glow()
+        elif self.mode in ("swp","icp","ccp"):
+            if self.ne_initial==0:
+                raise ValueError("A positive electron seed is required for a discharge")
+            if self.mode=="ccp" and self.bias_mode=="off":
+                raise ValueError("CCP requires an active RF source")
+        return self
+
+    def _validate_dc_glow(self):
+        if self.ne_initial==0:
+            raise ValueError("A positive electron seed is required for a discharge")
+
+    def _validate_general_plasma(self):
         if "H2" in self.gas:
             if (set(self.gas)-{"H2","He","Ar"} or {"Ar","He"}<=self.gas.keys()
                     or self.mode not in ("swp","microwave")):
                 raise ValueError("Hydrogen transport requires pure H2, Ar/H2 or He/H2 in SWP")
         elif "He" in self.gas:
-            if set(self.gas)=={"He"}:self.gas={"He":self.gas["He"],"N2":0.}
             if set(self.gas) not in ({"He","O2"},{"He","N2"}) or self.mode not in ("swp","microwave"):
                 raise ValueError("Helium transport requires a binary He/O2 or He/N2 SWP model")
         if self.he_penning!=6.8e-17 and not ("He" in self.gas and "N2" in self.gas and self.mode=="swp"):
@@ -441,38 +469,40 @@ class Controls(Strict):
             raise ValueError("h2_energy_max_ev requires a hydrogen SWP discharge")
         if self.he_h2_penning_fraction and not ({"He","H2"}==set(self.gas) and self.mode=="swp"):
             raise ValueError("he_h2_penning_fraction requires He/H2 SWP")
-        if self.wave_response=="maxwell":
-            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
-                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
-                    self.sheath_domain!="fixed" or self.microwave_reference!="incident" or
-                    self.microwave_power<=0. or self.matching!="off" or self.port_model!="modal" or
-                    self.tm_basis=="tem" or set(self.gas)-{"Ar","N2"} or
-                    (0.<self.inner_power_fraction<1. and not self.coherent)):
-                raise ValueError("Maxwell harmonics require a fixed incident-power Ar/N2 SWP, fixed sheath and mesh, "
-                                 "single or coherent modal drive, no tuner, radial fluid pressure 1 or 3 and no MCC")
-        elif self.wave_response=="nonlinear":
-            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
-                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
-                    self.sheath_domain!="fixed" or self.microwave_reference!="absorbed" or
-                    self.microwave_power<=0. or self.matching=="automatic" or
-                    (0.<self.inner_power_fraction<1. and not self.coherent)):
-                raise ValueError("Nonlinear SWP requires fixed absorbed power, fixed sheath and mesh, "
-                                 "single or coherent drive, off or fixed matching, fluid pressure 1 or 3, no MCC")
-        elif self.wave_harmonics!=3:
-            raise ValueError("wave_harmonics requires wave_response='nonlinear' or 'maxwell'")
-        if (self.cold_rates=="extended" or self.kinetic_grid!="uniform" or
-                self.n2_rotation!="forward_only" or self.triplet_solver=="coupled"):
-            if {"SiH4","O2","He","H2"} & self.gas.keys() or self.hybrid_iterations:
-                raise ValueError("Ar/N2 convergence options require Ar/N2 fluid kinetics without hybrid MCC")
-            if self.mode not in ("swp","icp","ccp","dc_glow","microwave"):
-                raise ValueError("Ar/N2 convergence options require a supported plasma mode")
-        if self.vibration_pumping!="low" and self.vibration_vdf!="two_moment":
-            raise ValueError("state_resolved pumping requires a two_moment VDF")
-        if self.vibration_products and self.vibration_vdf!="two_moment":
-            raise ValueError("vibration_products requires a two_moment VDF")
-        if self.vibration_vdf=="two_moment":
-            if self.vibration_model!="transport" or {"O2","SiH4"} & self.gas.keys() or not self.gas.get("N2"):
-                raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
+        if self.sr_dissociation!="off" and "O2" not in self.gas:
+            raise ValueError("SR sensitivity requires an oxygen plasma")
+        general=bool({"O2","He","H2"} & self.gas.keys())
+        system="O2" if "O2" in self.gas else "H2" if "H2" in self.gas else "He/N2"
+        if general and self.mode=="microwave":
+            if (self.ne_initial or ("O2" in self.gas and "N2" in self.gas) or self.bias_mode!="off" or self.rate_cache!="off"):
+                raise ValueError(f"{system} requires a prescribed TM load with ne_initial=0 for microwave mode")
+        elif general:
+            if "He" in self.gas and "N2" in self.gas and (
+                    self.vibration_model!="off" or self.cluster_ions!="off" or self.negative_ion_temperature):
+                raise ValueError("He/N2 uses reduced positive-ion chemistry without vibrational transport")
+            if self.vv_heating:raise ValueError(f"{system} does not support changing vv_heating")
+            for key,field in type(self).model_fields.items():
+                if (key.startswith("n2_plus_") or key=="vib_ct_v4_rate") and getattr(self,key)!=field.default:
+                    raise ValueError(f"{system} does not support changing {key}")
+            if self.n2_predissociation!="legacy":
+                raise ValueError(f"{system} does not support changing n2_predissociation")
+            for key,default in PHASE2_DEFAULTS.items():
+                if getattr(self,key)!=default:raise ValueError(f"{system} does not support changing {key}")
+            required=dict(electron_transport="eedf",rate_cache="adaptive",rate_model="local",gas_model="mixture")
+            for key,value in required.items():
+                if getattr(self,key)!=value:
+                    raise ValueError(f"{system} requires {key}={value!r}")
+            if (self.mode not in ("icp","swp") or ("N2" in self.gas and "He" not in self.gas) or self.bias_mode!="off" or self.sheath_domain!="fixed"
+                    or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
+                    or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
+                    or self.ion_transport=="momentum" or self.microwave_power<=0):
+                raise ValueError(f"{system} requires unbiased two-term ICP or SWP with Poisson SG, mixed or krylov")
+            if self.mode=="swp" and (self.wave_response!="linear" or self.wave_refinements
+                    or self.ion_samples or self.electron_wave_refinements or self.conductivity_model!="eedf"
+                    or self.nonlocal_broadening or self.collision_frequency or self.ne_initial<=0.):
+                raise ValueError(f"{system} requires linear single-mesh SWP with EEDF conductivity, positive seed and no trajectories")
+
+    def _validate_silane(self):
         if "SiH4" not in self.gas:
             if self.energy_cells<600:raise ValueError("At least 600 energy cells required outside R1")
             for key in ("neutral_transport","inlet_bc","outlet_backflow_policy","deposition_wall",
@@ -490,8 +520,6 @@ class Controls(Strict):
             raise ValueError("Supply hydrogenated_density (kg/m3) with a nonzero atomic film H fraction")
         if (self.temperature_jump_mfp or self.electron_heat_fraction) and not self.gas_heat:
             raise ValueError("Thermal sensitivities require gas_heat")
-        if self.sr_dissociation!="off" and "O2" not in self.gas:
-            raise ValueError("SR sensitivity requires an oxygen plasma")
         if "SiH4" in self.gas and self.mode=="microwave":
             if (set(self.gas)-{"Ar","SiH4"} or self.ne_initial or self.bias_mode!="off" or self.rate_cache!="off"):
                 raise ValueError("R1 requires a prescribed TM load with ne_initial=0 and no discharge")
@@ -518,10 +546,21 @@ class Controls(Strict):
                     self.coulomb!="off" or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
                     or not self.flow_sccm or self.electron_samples or self.hybrid_iterations or self.microwave_power<=0):
                 raise ValueError("R1 requires unbiased two-term ICP or SWP with screened ports and no secondary emission")
-            self.electron_transport="eedf"
-            self.rate_cache="adaptive"
-            self.gas_model="mixture"
-            self.rate_model="local"
+
+    def _validate_ar_n2(self):
+        if (self.cold_rates=="extended" or self.kinetic_grid!="uniform" or
+                self.n2_rotation!="forward_only" or self.triplet_solver=="coupled"):
+            if {"SiH4","O2","He","H2"} & self.gas.keys() or self.hybrid_iterations:
+                raise ValueError("Ar/N2 convergence options require Ar/N2 fluid kinetics without hybrid MCC")
+            if self.mode not in ("swp","icp","ccp","dc_glow","microwave"):
+                raise ValueError("Ar/N2 convergence options require a supported plasma mode")
+        if self.vibration_pumping!="low" and self.vibration_vdf!="two_moment":
+            raise ValueError("state_resolved pumping requires a two_moment VDF")
+        if self.vibration_products and self.vibration_vdf!="two_moment":
+            raise ValueError("vibration_products requires a two_moment VDF")
+        if self.vibration_vdf=="two_moment":
+            if self.vibration_model!="transport" or {"O2","SiH4"} & self.gas.keys() or not self.gas.get("N2"):
+                raise ValueError("two_moment requires N2, vibration_model='transport' and no O2 or SiH4")
         if self.n2_plus_closure=="two_group" and self.mode not in ("swp","icp","ccp"):
             raise ValueError("Two-group N2+ closure requires swp, icp or ccp")
         if self.arn_ions is not None and type(self.arn_ions) is not ArNIonRates:
@@ -543,55 +582,6 @@ class Controls(Strict):
                 raise ValueError("cluster_ions requires a swp, icp or ccp discharge")
             if self.hybrid_iterations:
                 raise ValueError("Hybrid MCC feedback does not resolve cluster ions. Disable feedback for cluster_ions.")
-        general=bool({"O2","He","H2"} & self.gas.keys())
-        system="O2" if "O2" in self.gas else "H2" if "H2" in self.gas else "He/N2"
-        if general and self.mode=="microwave":
-            if (self.ne_initial or ("O2" in self.gas and "N2" in self.gas) or self.bias_mode!="off" or self.rate_cache!="off"):
-                raise ValueError(f"{system} requires a prescribed TM load with ne_initial=0 for microwave mode")
-        elif general:
-            if "He" in self.gas and "N2" in self.gas and (
-                    self.vibration_model!="off" or self.cluster_ions!="off" or self.negative_ion_temperature):
-                raise ValueError("He/N2 uses reduced positive-ion chemistry without vibrational transport")
-            if self.vv_heating:raise ValueError(f"{system} does not support changing vv_heating")
-            for key,field in type(self).model_fields.items():
-                if (key.startswith("n2_plus_") or key=="vib_ct_v4_rate") and getattr(self,key)!=field.default:
-                    raise ValueError(f"{system} does not support changing {key}")
-            if self.n2_predissociation!="legacy":
-                raise ValueError(f"{system} does not support changing n2_predissociation")
-            for key,default in PHASE2_DEFAULTS.items():
-                if getattr(self,key)!=default:raise ValueError(f"{system} does not support changing {key}")
-            self.electron_transport="eedf"
-            if (self.mode not in ("icp","swp") or ("N2" in self.gas and "He" not in self.gas) or self.bias_mode!="off" or self.sheath_domain!="fixed"
-                    or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations
-                    or self.transport_model!="poisson" or self.charge_solver not in ("mixed","krylov")
-                    or self.ion_transport=="momentum" or self.microwave_power<=0):
-                raise ValueError(f"{system} requires unbiased two-term ICP or SWP with Poisson SG, mixed or krylov")
-            if self.mode=="swp" and (self.wave_response!="linear" or self.wave_refinements
-                    or self.ion_samples or self.electron_wave_refinements or self.conductivity_model!="eedf"
-                    or self.nonlocal_broadening or self.collision_frequency or self.ne_initial<=0.):
-                raise ValueError(f"{system} requires linear single-mesh SWP with EEDF conductivity, positive seed and no trajectories")
-            self.rate_cache="adaptive"
-            self.rate_model="local"
-            self.gas_model="mixture"
-        if self.rate_cache=="adaptive":
-            if self.mode not in ("swp","icp","ccp") or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations:
-                raise ValueError("Adaptive cache requires a two-term 2D discharge without electron MCC")
-            if self.rate_tg_grid or self.rate_fraction_grid or self.rate_dissociation_grid or self.vibration_grid:
-                raise ValueError("Fixed grid overrides are not used by the adaptive cache")
-        if self.pressure_poles and self.wave_pressure!=3.:
-            raise ValueError("Use wave_pressure=3 for the kinetic pressure closure")
-        if self.wave_refinements and self.mode not in ("swp","microwave"):
-            raise ValueError("Separate electromagnetic meshes require SWP or microwave mode")
-        if self.wave_pressure_levels and (not self.wave_pressure or self.wave_pressure_levels>self.wave_refinements):
-            raise ValueError("wave_pressure_levels requires positive wave_pressure and may not exceed wave_refinements")
-        if self.wave_pressure and self.mode not in ("swp","microwave"):
-            raise ValueError("Longitudinal pressure is defined only for SWP and TM waves")
-        if self.microwave_reference!="incident" and self.mode not in ("microwave","swp"):
-            raise ValueError("Net or plasma microwave power requires the axisymmetric TM solver")
-        if self.rf_samples<4*self.rf_harmonics:
-            raise ValueError("At least four phase samples per highest RF harmonic required")
-        if self.ion_transport=="momentum" and (self.transport_model!="poisson" or self.mode not in ("swp","icp","ccp","rf_fluid")):
-            raise ValueError("Ion momentum requires coupled Poisson transport")
         if self.n2_predissociation!="legacy" and self.hybrid_iterations:
             raise ValueError("Hybrid MCC feedback uses residual dissociation only. Disable feedback for non-legacy n2_predissociation.")
         if self.ar_newton and not (
@@ -620,59 +610,96 @@ class Controls(Strict):
             if self.hybrid_iterations:
                 raise ValueError("Electron MCC feedback currently uses v=0 targets. Disable feedback for vibrational transport.")
             if len(self.vibration_grid)==1:raise ValueError("Need at least two vibrational temperatures")
+
+    def _validate_transport(self):
+        if self.rate_cache=="adaptive":
+            if self.mode not in ("swp","icp","ccp") or self.eedf!="two_term" or self.electron_samples or self.hybrid_iterations:
+                raise ValueError("Adaptive cache requires a two-term 2D discharge without electron MCC")
+            if self.rate_tg_grid or self.rate_fraction_grid or self.rate_dissociation_grid or self.vibration_grid:
+                raise ValueError("Fixed grid overrides are not used by the adaptive cache")
+        if self.rf_samples<4*self.rf_harmonics:
+            raise ValueError("At least four phase samples per highest RF harmonic required")
+        if self.ion_transport=="momentum" and (self.transport_model!="poisson" or self.mode not in ("swp","icp","ccp","rf_fluid")):
+            raise ValueError("Ion momentum requires coupled Poisson transport")
         if (self.rate_model=="local" or self.gas_model=="mixture") and self.mode not in ("swp","icp","ccp"):
             raise ValueError("Local gas tables and element transport require a SWP, ICP or CCP discharge")
         for grid in (self.vibration_grid,self.rate_tg_grid,self.rate_fraction_grid,self.rate_dissociation_grid):
             if any(a>=b for a,b in zip(grid,grid[1:])):raise ValueError("Rate grids must be strictly increasing")
         if self.coulomb!="off" and (self.eedf!="two_term" or self.mode not in ("swp","icp","ccp")):
             raise ValueError("Coulomb collisions require a two-term SWP, ICP or CCP model")
-        if max(math.hypot(*self.matching_inner),math.hypot(*self.matching_outer))>=1:
-            raise ValueError("Matching network must be passive")
-        if abs(sum(self.gas.values())-1)>1e-9:
-            raise ValueError("Gas mole fractions must sum to 1")
-        if self.mode in ("swp","icp","ccp","dc_glow") and self.ne_initial==0:
-            raise ValueError("A positive electron seed is required for a discharge")
         if self.bias_mode=="current" and self.mode!="rf_fluid":
             raise ValueError("Current density control requires rf_fluid")
-        if self.mode=="rf_fluid":
-            if self.rf_electron_model=="project" and self.rf_closure_density:
-                raise ValueError("Tail continuation requires a pressure-moment transport model")
-            if self.rf_discretization!="sg" and self.rf_energy_floor:
-                raise ValueError("Mean energy regularization requires finite volumes")
-            if self.rf_electron_model!="project" and self.gas_temperature!=300.:
-                raise ValueError("Becker electron tables require 300 K Ar")
-            if self.rf_discretization!="sg" and (self.rf_electron_model!="project" or self.ion_transport=="momentum"):
-                raise ValueError("Becker coefficients and ion inertia require finite volumes")
-            if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
-                raise ValueError("Planar RF fluid requires pure argon and a positive seed")
-            if self.bias_mode=="off" or self.bias_voltage<=0 or (self.bias_mode=="power" and self.bias_power<=0):
-                raise ValueError("RF fluid needs a positive RF voltage or power with a voltage estimate")
-            if self.rf_samples*(self.rf_cells+1)>2200000:
-                raise ValueError("Too many space-time samples")
-            if self.rf_series_inductance or self.rf_series_resistance:
-                raise ValueError("The planar RF solver supports a series capacitor only")
-        if self.mode=="pic":
-            if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
-                raise ValueError("Planar PIC requires pure argon and a positive seed")
-            if self.bias_mode!="voltage":
-                raise ValueError("PIC requires voltage drive")
-            if self.pic_particles>self.pic_limit or self.pic_average>self.pic_cycles:
-                raise ValueError("Check PIC particle and sampling limits")
-            if self.pic_steps%self.pic_ion_stride or self.pic_steps%self.pic_phases:
-                raise ValueError("PIC steps must be multiples of stride and phase bins")
         if self.electron_wave_refinements and (self.mode!="swp" or self.wave_refinements+self.electron_wave_refinements>8):
             raise ValueError("Trajectory-only wave refinement requires SWP and at most eight combined levels")
         if self.electron_samples and self.electron_field=="edge" and self.mode!="swp":
             raise ValueError("Edge recovery requires a TM chamber in SWP mode")
         if self.hybrid_iterations and (self.electron_samples<256 or self.mode not in ("swp","icp","ccp")):
             raise ValueError("Hybrid feedback requires at least 256 electron samples and an RF discharge")
-        if self.mode=="ccp" and self.bias_mode=="off":
-            raise ValueError("CCP requires an active RF source")
+
+    def _validate_em(self):
+        if self.wave_response=="maxwell":
+            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
+                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
+                    self.sheath_domain!="fixed" or self.microwave_reference!="incident" or
+                    self.microwave_power<=0. or self.matching!="off" or self.port_model!="modal" or
+                    self.tm_basis=="tem" or set(self.gas)-{"Ar","N2"} or
+                    (0.<self.inner_power_fraction<1. and not self.coherent)):
+                raise ValueError("Maxwell harmonics require a fixed incident-power Ar/N2 SWP, fixed sheath and mesh, "
+                                 "single or coherent modal drive, no tuner, radial fluid pressure 1 or 3 and no MCC")
+        elif self.wave_response=="nonlinear":
+            if (self.mode!="swp" or self.wave_pressure not in (1.,3.) or self.pressure_poles or
+                    self.wave_refinements or self.electron_samples or self.hybrid_iterations or
+                    self.sheath_domain!="fixed" or self.microwave_reference!="absorbed" or
+                    self.microwave_power<=0. or self.matching=="automatic" or
+                    (0.<self.inner_power_fraction<1. and not self.coherent)):
+                raise ValueError("Nonlinear SWP requires fixed absorbed power, fixed sheath and mesh, "
+                                 "single or coherent drive, off or fixed matching, fluid pressure 1 or 3, no MCC")
+        elif self.wave_harmonics!=3:
+            raise ValueError("wave_harmonics requires wave_response='nonlinear' or 'maxwell'")
+        if self.pressure_poles and self.wave_pressure!=3.:
+            raise ValueError("Use wave_pressure=3 for the kinetic pressure closure")
+        if self.wave_refinements and self.mode not in ("swp","microwave"):
+            raise ValueError("Separate electromagnetic meshes require SWP or microwave mode")
+        if self.wave_pressure_levels and (not self.wave_pressure or self.wave_pressure_levels>self.wave_refinements):
+            raise ValueError("wave_pressure_levels requires positive wave_pressure and may not exceed wave_refinements")
+        if self.wave_pressure and self.mode not in ("swp","microwave"):
+            raise ValueError("Longitudinal pressure is defined only for SWP and TM waves")
+        if self.microwave_reference!="incident" and self.mode not in ("microwave","swp"):
+            raise ValueError("Net or plasma microwave power requires the axisymmetric TM solver")
+        if max(math.hypot(*self.matching_inner),math.hypot(*self.matching_outer))>=1:
+            raise ValueError("Matching network must be passive")
         if (self.port_model=="tem" or self.mode=="edge") and (self.inner_mode or self.outer_mode):
             raise ValueError("Higher orders require a modal microwave port")
         if self.mode=="edge" and self.inner_power_fraction not in (0,1):
             raise ValueError("Use one incident TEM port in the edge-element reference solve")
-        return self
+
+    def _validate_rf_fluid(self):
+        if self.rf_electron_model=="project" and self.rf_closure_density:
+            raise ValueError("Tail continuation requires a pressure-moment transport model")
+        if self.rf_discretization!="sg" and self.rf_energy_floor:
+            raise ValueError("Mean energy regularization requires finite volumes")
+        if self.rf_electron_model!="project" and self.gas_temperature!=300.:
+            raise ValueError("Becker electron tables require 300 K Ar")
+        if self.rf_discretization!="sg" and (self.rf_electron_model!="project" or self.ion_transport=="momentum"):
+            raise ValueError("Becker coefficients and ion inertia require finite volumes")
+        if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
+            raise ValueError("Planar RF fluid requires pure argon and a positive seed")
+        if self.bias_mode=="off" or self.bias_voltage<=0 or (self.bias_mode=="power" and self.bias_power<=0):
+            raise ValueError("RF fluid needs a positive RF voltage or power with a voltage estimate")
+        if self.rf_samples*(self.rf_cells+1)>2200000:
+            raise ValueError("Too many space-time samples")
+        if self.rf_series_inductance or self.rf_series_resistance:
+            raise ValueError("The planar RF solver supports a series capacitor only")
+
+    def _validate_pic(self):
+        if self.gas.get("Ar",0)!=1 or self.ne_initial<=0:
+            raise ValueError("Planar PIC requires pure argon and a positive seed")
+        if self.bias_mode!="voltage":
+            raise ValueError("PIC requires voltage drive")
+        if self.pic_particles>self.pic_limit or self.pic_average>self.pic_cycles:
+            raise ValueError("Check PIC particle and sampling limits")
+        if self.pic_steps%self.pic_ion_stride or self.pic_steps%self.pic_phases:
+            raise ValueError("PIC steps must be multiples of stride and phase bins")
 
 def default_materials():
     return [Material(name="Plasma"),Material(name="Quartz",epsilon_r=3.78,loss_tangent=.0002),
@@ -914,41 +941,9 @@ def ar_n2_physics(level="validated", **overrides):
     return params
 
 
-UNITS = {
-    "frequency":{"Hz":1,"kHz":1e3,"MHz":1e6,"GHz":1e9},
-    "power":{"W":1,"kW":1e3,"mW":1e-3},
-    "voltage":{"V":1,"kV":1e3},
-    "length":{"m":1,"cm":1e-2,"mm":1e-3,"um":1e-6,"µm":1e-6},
-    "inductance":{"H":1,"mH":1e-3,"uH":1e-6,"µH":1e-6,"nH":1e-9},
-    "capacitance":{"F":1,"nF":1e-9,"pF":1e-12,"uF":1e-6,"µF":1e-6},
-    "resistance":{"ohm":1,"Ω":1,"kΩ":1e3,"kohm":1e3},
-    "pressure":{"Pa":1,"kPa":1e3,"Torr":133.322368421,"mTorr":.133322368421},
-    "temperature":{"K":1},
-    "sccm":{"sccm":1,"slm":1000},
-    "deg":{"deg":1,"°":1},
-    "te_initial":{"eV":1},"rf_secondary_energy":{"eV":1},"electron_max_ev":{"eV":1},"h2_energy_max_ev":{"eV":1},
-    "time":{"s":1.,"ms":.001,"us":1e-6,"µs":1e-6,"ns":1e-9,"ps":1e-12},
-    "rf_current_density":{"A/m^2":1,"A/m²":1,"mA/cm^2":10},
-    "rf_background_energy":{"eV":1},
-    "rf_closure_energy":{"eV":1},
-    "rf_closure_density":{"m^-3":1,"m⁻³":1,"1/m3":1},
-    "rf_absolute_tolerance":{"A/m2":1,"A/m²":1},
-    "ne_initial":{"m^-3":1,"cm^-3":1e6}
-}
-
 def quantity(key,value):
-    if not isinstance(value,str):return value
-    m=re.fullmatch(r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*?)\s*",value)
-    if not m:return value
-    num,unit=m.groups()
-    if not unit:return float(num)
-    dim="length" if key in Shape.model_fields or key in ("size","edge_exclusion","wafer_spacing","interface_spacing") else key
-    if key=="electron_max_dt":dim="time"
-    if key=="electron_smoothing":dim="length"
-    if dim not in UNITS:dim=key.split("_")[-1]
-    if unit not in UNITS.get(dim,{}):
-        raise ValueError(f"Unexpected unit {unit!r} for {key}")
-    return float(num)*UNITS[dim][unit]
+    return _quantity(key,value,length_keys=Shape.model_fields)
+
 
 def changed(model: Model, params):
     data=model.model_dump()

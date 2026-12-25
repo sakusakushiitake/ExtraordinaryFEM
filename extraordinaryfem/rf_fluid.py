@@ -2,19 +2,8 @@
 from __future__ import annotations
 
 import numpy as np
-
-
-def tabulate(tables,name,energy,values,method="pchip"):
-    """Pack a local cubic in increasing powers of energy. Energies are in eV."""
-    from scipy.interpolate import CubicSpline, PchipInterpolator
-    if method=="spline":
-        coeff=CubicSpline(energy,values,bc_type="natural").c
-    elif method=="pchip":
-        coeff=PchipInterpolator(energy,values).c
-    else:
-        raise ValueError("Unknown RF interpolation method")
-    tables[name+"_energy"]=np.asarray(energy,dtype=float)
-    tables[name+"_coefficients"]=np.ascontiguousarray(coeff[::-1].T).ravel()
+from .becker import tabulate
+from .primitives import AMU, ME, KB, EV
 
 
 def phases(series):
@@ -59,7 +48,6 @@ def initial(model,previous=None):
 
 
 def coefficients(model,rates):
-    from .chemistry import ME,KB,EV
     p=model.parameters
     if p.rf_electron_model!="project":
         from .becker import tables
@@ -69,7 +57,7 @@ def coefficients(model,rates):
     tables={}
     mu=rates["mobility_N"]/ng
     diffusion=rates["diffusion_N"]/ng if p.electron_transport=="eedf" else mu*rates["temperature"]
-    loss=rates["Ar_loss"]+(3*ME/(39.948*1.66053906660e-27))*rates["Ar_mt"]*(rates["temperature"]-kT)
+    loss=rates["Ar_loss"]+(3*ME/(39.948*AMU))*rates["Ar_mt"]*(rates["temperature"]-kT)
     for key,array in (("mobility",mu),("diffusion",diffusion),
                       ("ionization",rates["Ar_ion"]*ng),("loss",loss*ng)):
         tabulate(tables,key,1.5*rates["temperature"],array)
@@ -107,7 +95,6 @@ def config(model):
 
 def solve(model,state,rates,progress=None):
     from . import _core
-    from .chemistry import EV
     p=model.parameters
     z=grid(model)
     tables=coefficients(model,rates)

@@ -14,7 +14,7 @@ from scipy.sparse import coo_matrix, diags, vstack
 from scipy.sparse.linalg import LinearOperator, gmres, splu
 
 from . import _core
-from .axis_harmonics import _coefficients, _samples
+from .harmonic_helpers import AxisStudy, _coefficients, _samples, heating_diagnostics, collect_history, join_history
 from .chemistry import EV, EPS0, ME
 from .nonlinear import _require_source
 from .resonance import gradients
@@ -507,7 +507,6 @@ def coupled(project, *, progress=None, initial=None, pulse=None, shared=None):
     plasma power and its heat ratio at every quadrature point. In a pulse
     the old state is invariant through all these corrections.
     """
-    from .axis_harmonics import AxisStudy,heating_diagnostics,collect_history,join_history
     from .config import changed
     from .project import Project
     start=perf_counter()

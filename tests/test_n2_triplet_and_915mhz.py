@@ -105,7 +105,7 @@ def test_n2_option_constraints_and_classification():
                         "triplet_solver": "coupled", "cold_rates": "extended"}.items():
         assert variable_class(name)
         for template in ("icp_ar_o2", "icp_sih4_ar"):
-            with pytest.raises(ValueError, match="Ar/N2"):
+            with pytest.raises(ValueError, match="Ar/N2|R1 does not support"):
                 Project.from_template(template).set_parameters(**{name: value})
         with pytest.raises(ValueError, match="Ar/N2"):
             Project.from_template("swp_50ohm").set_parameters(hybrid_iterations=1, **{name: value})

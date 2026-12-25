@@ -51,6 +51,13 @@ def surface_split(s,beta,theta,*,vacancy_factor=False,branch="coverage_split"):
 
 
 def compile_physical(model,products,p,library):
+    chemistry,info,h2_source_index=physical_mechanism(model,products,p,library)
+    return chemistry.compile(),info,h2_source_index
+
+
+def physical_mechanism(model,products,p,library):
+    """Assemble a private R1 chemistry for the solver or species inventory."""
+    model=model.model_copy(deep=True)
     retained=[]
     info={}
     def keep(r,record):
@@ -142,7 +149,7 @@ def compile_physical(model,products,p,library):
         grow(target,{"Si_bulk":1,gas:1},k,
              provenance("evaluated_review",REVIEW,"Assumed s=beta in cited model",axis="Tw"))
     model.reactions=retained
-    return model.compile(),info,h2_source_index
+    return model,info,h2_source_index
 
 
 def mobility(net):

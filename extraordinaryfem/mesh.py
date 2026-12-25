@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from .primitives import PACKAGE_DIR
 import subprocess
 import sys
 import tempfile
@@ -87,7 +88,7 @@ def _build(payload):
     with tempfile.TemporaryDirectory(prefix="efem-") as tmp:
         output=Path(tmp)/"mesh.npz"
         options={"creationflags":subprocess.CREATE_NO_WINDOW} if os.name=="nt" else {}
-        run=subprocess.run([sys.executable,"-X","utf8",str(Path(__file__).with_name("mesher.py")),str(output)],
+        run=subprocess.run([sys.executable,"-X","utf8",str(PACKAGE_DIR/"mesher.py"),str(output)],
                            input=payload,capture_output=True,timeout=100,**options)
         if run.returncode:
             raise ValueError("Gmsh: "+run.stderr.decode("utf8","replace")[-800:])

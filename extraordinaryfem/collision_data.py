@@ -11,7 +11,8 @@ import re
 
 import numpy as np
 
-from .chemistry import DIGEST, HEADER, KB, EV
+from .chemistry import DIGEST, HEADER
+from .primitives import AMU, DATA_DIR, REPO_ROOT, KB, EV, Strict
 
 # Half-open target-local ranges, pinned to the uncompressed file hash.
 MAP = {
@@ -175,7 +176,7 @@ def legacy_labels(channels, omitted):
 
 
 def builtin(targets=tuple(MAP)):
-    raw = gzip.decompress(Path(__file__).with_name("data").joinpath("iaa-2023.txt.gz").read_bytes())
+    raw = gzip.decompress((DATA_DIR/"iaa-2023.txt.gz").read_bytes())
     if hashlib.sha256(raw).hexdigest()!=DIGEST:raise ValueError("Cross-section digest mismatch")
     table = {(s,i):kind for s in targets for a,b,kind in MAP[s] for i in range(a,b)}
     blocks = parse(raw.decode("utf-8-sig"),targets,table)
@@ -251,7 +252,7 @@ class CollisionSet:
         self.targets = sorted(k for k,x in gas.items() if x>0 or include_zero)
         self.fractions = [gas[k] for k in self.targets]
         masses = masses if masses is not None else MASS_U
-        self.mass = [masses[k]*1.6605390666e-27 for k in self.targets]
+        self.mass = [masses[k]*AMU for k in self.targets]
         self.density,self.temperature = density,temperature
         self.du = max_ev/bins
         if energy_grid not in ("uniform","refined"):
@@ -552,7 +553,6 @@ class BranchMap:
 # exported by the registration object, committed, or fetched by the solver.
 from typing import Literal
 from pydantic import Field, model_validator
-from .config import Strict
 
 
 class ProductBranch(Strict):
@@ -667,7 +667,7 @@ class CollisionDataset(Strict):
     def register_local(self,path,network,*,with_levels=False):
         if self.origin!="user_local":raise ValueError("Only user_local accepts an external file")
         p=Path(path).resolve(strict=True)
-        if p.is_relative_to(Path(__file__).resolve().parents[1]) or not p.is_file():
+        if p.is_relative_to(REPO_ROOT) or not p.is_file():
             raise ValueError("Use a regular file outside the repository")
         with p.open("rb") as f:raw=f.read(32*1024*1024+1)
         if len(raw)>32*1024*1024:raise ValueError("Collision file exceeds registration limit")

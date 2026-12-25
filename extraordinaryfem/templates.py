@@ -35,7 +35,8 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
         p.update(bias_mode="off",gas={"Ar":.9,"O2":.1},pressure=10.,gas_temperature=300.,
                  wall_temperature=300.,tm_basis="radial",microwave_reference="absorbed",
                  ne_initial=1.e16,te_initial=2.2,flow_sccm=100.,secondary_emission=0.,fmg=False,
-                 max_iterations=800,energy_cells=2400)
+                 max_iterations=800,energy_cells=2400,electron_transport="eedf",
+                 rate_cache="adaptive",rate_model="local",gas_model="mixture")
         obj["mesh"].update(size=.008)
         if name=="swp_he_o2":
             p.update(gas={"He":.8,"O2":.2},binary_diffusion=7.29e-5)
@@ -66,6 +67,7 @@ def build_template_dict(obj: dict, name: str = "swp_300mm") -> dict:
             g.update(radius=.30,gap=.15,stage_height=.05,window=.03,shield_height=.07,
                      rings=[.035,.080,.125,.170],coil_width=.01,coil_height=.01)
             p.update(microwave_power=500.,bias_mode="off",pressure=2.6664,gas={"Ar":.1,"O2":.9},
+                     rate_cache="adaptive",rate_model="local",gas_model="mixture",
                      icp_power_plane="coil",electron_transport="eedf",charge_solver="mixed",flow_sccm=250.,secondary_emission=0.,ne_initial=2.e16,
                      te_initial=3.,gas_temperature=300.,wall_temperature=300.,fmg=False)
             obj["mesh"].update(size=.006,generator="mapped",interface_spacing=.00015,wafer_spacing=.002)

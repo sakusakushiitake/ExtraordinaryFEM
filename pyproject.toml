@@ -17,7 +17,7 @@ dependencies = [
 efem = "extraordinaryfem.cli:main"
 
 [tool.setuptools]
-packages = ["extraordinaryfem"]
+packages = ["extraordinaryfem", "extraordinaryfem.physics"]
 
 [tool.setuptools.package-data]
 extraordinaryfem = ["*.pyd","*.so","data/*.gz","data/*.json","data/*.csv","data/*.md","web/*","web/assets/*"]

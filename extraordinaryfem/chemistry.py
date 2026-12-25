@@ -13,15 +13,12 @@ import json
 import os
 import numpy as np
 
+from .primitives import (
+    AMU, DATA_DIR, KEY_PATTERN, cold_limit, EV as EV, ME as ME, KB as KB, EPS0 as EPS0, GAMMA as GAMMA,
+)
+
 BUILTIN="iaa-2023"
-KEY_PATTERN=r"^(iaa-2023|[0-9a-f]{64})(~[0-9]{1,4}(,[0-9]{1,4}){0,31})?$"
 DIGEST="a203418d62b3ff62d34f0d1d8ad670df27058bd62bb7d88a8f1405a6bdfa1c1b"
-EV=1.602176634e-19
-ME=9.1093837139e-31
-KB=1.380649e-23
-# Same CODATA values and operation order as core/mesh.hpp.
-EPS0=1./(1.25663706127e-6*299792458.*299792458.)
-GAMMA=np.sqrt(2*EV/ME)
 TARGETS=("Ar","N2","N")
 MASSES={"Ar":39.948,"N2":28.0134,"N":14.0067}
 HEADER=re.compile(r"(?m)^(EFFECTIVE|ELASTIC|EXCITATION|IONIZATION|ROTATION|ATTACHMENT)\s*$")
@@ -201,7 +198,7 @@ def _load(key,home):
         base,omit=selection(key)
         return tuple(c for i,c in enumerate(load(base)) if i not in omit)
     meta=metadata(key)
-    raw=(gzip.decompress(Path(__file__).with_name("data").joinpath("iaa-2023.txt.gz").read_bytes())
+    raw=(gzip.decompress((DATA_DIR/"iaa-2023.txt.gz").read_bytes())
          if key==BUILTIN else (directory()/(key+".txt")).read_bytes())
     if hashlib.sha256(raw).hexdigest()!=meta["sha256"]:raise ValueError("Cross-section hash mismatch")
     return parse(raw.decode("utf-8-sig"))
@@ -489,7 +486,7 @@ class CrossSections:
         if not set(mixture)<=self.gases or abs(sum(mixture.values())-1)>1e-8:
             raise ValueError("No complete cross sections for the specified gas")
         mt=sum(self.mt[k]*v for k,v in mixture.items())
-        recoil=sum(self.elastic[k]*(v*ME/(MASSES[k]*1.6605390666e-27)) for k,v in mixture.items())
+        recoil=sum(self.elastic[k]*(v*ME/(MASSES[k]*AMU)) for k,v in mixture.items())
         active=[(e,m,s*mixture[g]) for g,e,m,s in self.processes if mixture.get(g,0)>0]
         if not active:raise ValueError("No inelastic channels")
         args=(self.du,self.tg,omega_n,mt,recoil,*zip(*active))
@@ -533,11 +530,6 @@ class CrossSections:
         return dict(energy_ev=energy,temperature=energy/1.5,F=f,mobility_N=mobility.real,
                     mobility_imag_N=mobility.imag,diffusion_N=diffusion.real,
                     diffusion_imag_N=diffusion.imag,rates=rates,u=self.u)
-
-def cold_limit(first_center):
-    """Minimum mean-energy temperature with margin for a nonnegative tail."""
-    return first_center/1.5*1.001
-
 
 def cold_knots(lo, first_center):
     """Include the fluid floor and its derivative probes when representable."""

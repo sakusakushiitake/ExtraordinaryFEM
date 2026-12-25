@@ -13,6 +13,7 @@ import socket
 import struct
 from contextlib import asynccontextmanager
 from pathlib import Path
+from .primitives import PACKAGE_DIR, REPO_ROOT
 from threading import Thread
 import time
 import webbrowser
@@ -707,8 +708,8 @@ def create_app(root,token,workers=1,memory_mb=8192,timeout=3600):
         dest=file.with_suffix("."+fmt)
         if not dest.is_file():Result.load(file).export(dest)
         return FileResponse(dest,filename=dest.name)
-    web=Path(__file__).with_name("web")
-    if not web.exists():web=Path(__file__).resolve().parents[1]/"gui"/"dist"
+    web=PACKAGE_DIR/"web"
+    if not web.exists():web=REPO_ROOT/"gui"/"dist"
     if web.exists():app.mount("/",StaticFiles(directory=web,html=True),name="workbench")
     return app
 

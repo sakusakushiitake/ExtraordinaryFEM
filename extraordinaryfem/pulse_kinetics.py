@@ -10,7 +10,8 @@ import math
 import numpy as np
 
 from .chem_model import Reaction, legacy_network
-from .chemistry import KB, MASSES, for_model
+from .chemistry import MASSES, for_model
+from .primitives import AMU, KB
 from .reactor import Reactor
 
 IONS=("Ar_plus","N2_plus","N_plus")
@@ -60,9 +61,9 @@ def _network(model,table,te,tg,wall,area_volume):
     for name,product in zip(IONS,("Ar","N2","N")):
         removal(name,product,wall,"Matched electron and ion loss at 2D mean frequency",ion=True)
     for name,product in zip(METASTABLES,("Ar","N2","N2","N2")):
-        mass=MASSES[product]*1.66053906660e-27
+        mass=MASSES[product]*AMU
         removal(name,product,area_volume*math.sqrt(KB*tg/(2*np.pi*mass)),"Thermal unit wall quench")
-    n_thermal=math.sqrt(KB*tg/(2*np.pi*MASSES["N"]*1.66053906660e-27))
+    n_thermal=math.sqrt(KB*tg/(2*np.pi*MASSES["N"]*AMU))
     removal("N","N2",model.parameters.wall_n_recombination*n_thermal*area_volume,
             "Atomic wall return at prescribed probability",count=2)
     return mechanism

@@ -20,6 +20,7 @@ import json
 import math
 import os
 from pathlib import Path
+from .primitives import REPO_ROOT
 import re
 import shutil
 import sys
@@ -1115,7 +1116,7 @@ def main(argv=None):
     root=Path(args.root).resolve()
     home=Path(args.home or os.getenv("EFEM_HOME") or root/"runs").resolve()
     os.environ["EFEM_HOME"]=str(home)
-    package=str(Path(__file__).resolve().parents[1])
+    package=str(REPO_ROOT)
     os.environ["PYTHONPATH"]=os.pathsep.join(x for x in (package,os.getenv("PYTHONPATH")) if x)
     server=Server(root,home,max_nodes=args.max_nodes,timeout=args.timeout,memory_mb=args.memory_mb,
                   max_cases=args.max_cases,max_budget=args.max_budget,max_solves=args.max_solves,

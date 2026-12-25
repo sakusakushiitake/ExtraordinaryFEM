@@ -18,10 +18,11 @@ from typing import Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from .chemistry import DIGEST, EV, KB, ME
+from .chemistry import DIGEST
+from .primitives import AMU, EV, KB, ME, REPO_ROOT, Strict
 from .collision_data import MASS_U, CollisionSet, builtin, parse
-from .config import Strict
-from .physics_db import PhysicsSelection, selected, resolve, provenance_report
+from .physics.models import PhysicsSelection
+from .physics_db import selected, resolve, provenance_report
 from .ammonia import AmmoniaExposure
 
 
@@ -43,7 +44,7 @@ REFERENCE = "https://doi.org/10.5281/zenodo.8192503"
 
 def data_directory():
     """Server-side location only. Clients cannot supply filesystem paths."""
-    return Path(os.environ.get("EFEM_MIXTURE_DIR", Path(__file__).resolve().parents[1]/".cache"/"phase8"))
+    return Path(os.environ.get("EFEM_MIXTURE_DIR", REPO_ROOT/".cache"/"phase8"))
 
 
 def composition(name):
@@ -396,7 +397,7 @@ def _helium(spec,s,ne,radius,gap,kp,sigma,sums=None):
     he,n2 = n*spec.gas["He"],n*spec.gas.get("N2",0.)
     mfp = 1./(n*sigma)
     def wall(mass, ion):
-        m = mass*1.66053906660e-27
+        m = mass*AMU
         speed = math.sqrt(8*KB*tg/(math.pi*m))
         diffusion = KB*tg*mfp/(m*speed)
         if ion:

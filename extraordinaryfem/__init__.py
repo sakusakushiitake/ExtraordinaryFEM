@@ -1,5 +1,6 @@
 """Axisymmetric plasma equipment modelling on a local computer."""
 import os
+from importlib import import_module
 if "OMP_NUM_THREADS" not in os.environ:
     try:
         import psutil
@@ -7,18 +8,41 @@ if "OMP_NUM_THREADS" not in os.environ:
     except Exception:
         _cores = os.cpu_count() or 4
     os.environ["OMP_NUM_THREADS"] = str(max(4, min(32, _cores)))
-from .project import AutoContinuationError, Project, VERSION as __version__, capabilities
-from .result import Result
-from .config import ArNIonRates, Model, ar_n2_physics
 
-from .edge import EdgeResult, EdgeStudy
-from .swarm import SwarmStudy
-from .nonlinear import Layer, LayerStudy
-from .arn import ArNRates, ArNState
-from .pulse import Pulse, PulseStepError
-from .mixtures import ElectronMixture, MixtureStudy
-from .ammonia import AmmoniaExposure
+# Keep schema imports independent of the native solver and application modules.
+_EXPORTS = {
+    "AutoContinuationError": ("project", "AutoContinuationError"),
+    "Project": ("project", "Project"),
+    "__version__": ("project", "VERSION"),
+    "capabilities": ("project", "capabilities"),
+    "Result": ("result", "Result"),
+    "ArNIonRates": ("config", "ArNIonRates"),
+    "Model": ("config", "Model"),
+    "ar_n2_physics": ("config", "ar_n2_physics"),
+    "EdgeResult": ("edge", "EdgeResult"),
+    "EdgeStudy": ("edge", "EdgeStudy"),
+    "SwarmStudy": ("swarm", "SwarmStudy"),
+    "Layer": ("nonlinear", "Layer"),
+    "LayerStudy": ("nonlinear", "LayerStudy"),
+    "ArNRates": ("arn", "ArNRates"),
+    "ArNState": ("arn", "ArNState"),
+    "Pulse": ("pulse", "Pulse"),
+    "PulseStepError": ("pulse", "PulseStepError"),
+    "ElectronMixture": ("mixtures", "ElectronMixture"),
+    "MixtureStudy": ("mixtures", "MixtureStudy"),
+    "AmmoniaExposure": ("ammonia", "AmmoniaExposure"),
+}
+__all__ = list(_EXPORTS)
 
-__all__ = ["AutoContinuationError", "SwarmStudy", "EdgeResult", "EdgeStudy", "Model", "Project", "Result",
-           "ar_n2_physics", "capabilities", "Layer", "LayerStudy", "ArNRates", "ArNIonRates", "ArNState", "Pulse",
-           "PulseStepError", "ElectronMixture", "MixtureStudy", "AmmoniaExposure", "__version__"]
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module, attr = _EXPORTS[name]
+    value = getattr(import_module(f".{module}", __name__), attr)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | _EXPORTS.keys())
